@@ -1,0 +1,13 @@
+[package]
+name = "ampoule-consumer"
+description = "A stand-in for a product that depends on ampoule. Its tests use the library crates, never the command, to prove that they are enough."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+ampoule = { path = "../ampoule" }
+ampoule-process = { path = "../ampoule-process" }

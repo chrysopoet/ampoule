@@ -1,0 +1,36 @@
+# ampoule
+
+The core of ampoule: the supervisor's types and ports ([ADR 0001](../../docs/adr/0001-ampoule-product.md)). It depends on nothing, and knows no system. The adapter that starts real processes is [`ampoule-process`](../ampoule-process/README.md).
+
+## Interface
+
+| Item | Is |
+|---|---|
+| `Start` | What to run: a command line with no shell, its folder, its environment (inherited unless cleared), where its output goes, and the grace time of a stop |
+| `Program` | The port: `execute` runs a command to its end, with an optional time limit; `start` starts a service that keeps running |
+| `Execution` | How a command ended: exit code, time, whether the limit was reached, standard output, the tail of standard error, peak memory |
+| `Service` | A started service: `state`, `memory` (now), `tail` (of standard error), `stop`. Dropping it stops it |
+| `wait_ready` | Waits until the caller's `Probe` says a service is ready, the service exits, or a limit passes |
+| `Error` | `NoProgram`, `NotStarted` (with a reason: `NotFound`, `NotAllowed`, `Other`), `Interrupted`, `Machine` |
+
+A time limit or a non-zero exit is not an error: it is part of the `Execution`. A memory figure a system cannot give is `None`, never zero.
+
+## Output
+
+| Stream | Default | Other |
+|---|---|---|
+| Standard output | `Stdout::Keep`: to a file, read when a command ends; a service's is discarded | `Stdout::Inherit`: to the caller's |
+| Standard error | `Stderr::Inherit`: to the caller's | `Stderr::Tail`: to a file, of which the last `TAIL_BYTES` (64 KiB) are read |
+
+## Example
+
+```rust
+use std::time::Duration;
+use ampoule::{Program, Start};
+
+fn run(program: &dyn Program) -> Result<(), ampoule::Error> {
+    let execution = program.execute(&Start::new("make").arg("test"), Some(Duration::from_secs(600)))?;
+    println!("exit {:?}, peak {} bytes", execution.code, execution.peak_memory);
+    Ok(())
+}
+```

@@ -1,0 +1,10 @@
+[package]
+name = "ampoule-testkit"
+description = "Test support for ampoule: a fake program that fails on demand, and the contract every Program passes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ampoule = { path = "../ampoule" }

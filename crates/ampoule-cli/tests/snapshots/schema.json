@@ -1,0 +1,80 @@
+{
+  "$defs": {
+    "error": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "description": "Stable. Scripts match this, never the message.",
+              "enum": [
+                "usage",
+                "program_not_found",
+                "program_not_allowed",
+                "program_not_started",
+                "interrupted",
+                "machine"
+              ]
+            },
+            "message": {
+              "description": "For people; its wording may change.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. No command reads input. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
+  "input": {},
+  "outputs": {
+    "error": {
+      "$ref": "#/$defs/error"
+    },
+    "run": {
+      "additionalProperties": false,
+      "properties": {
+        "elapsed_ms": {
+          "description": "The time from starting the program until it ended, in milliseconds.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "exit_code": {
+          "description": "The program's exit code; null when a signal or the time limit ended it.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "peak_memory_bytes": {
+          "description": "The largest resident memory of the program's own process, in bytes. A process it started is not counted.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timed_out": {
+          "description": "Whether the time limit was reached, and the program and everything it started were stopped.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "exit_code",
+        "timed_out",
+        "elapsed_ms",
+        "peak_memory_bytes"
+      ],
+      "type": "object"
+    }
+  },
+  "title": "ampoule JSON interface"
+}

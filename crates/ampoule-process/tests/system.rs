@@ -1,0 +1,426 @@
+//! The process adapter on this machine: the contract every `Program` passes, then what only real
+//! processes show, such as process groups, memory, the escalation of a stop, the folder and the
+//! environment. Tests of process groups, escalation and interruption run on Unix; tests of the
+//! footprint run on macOS.
+
+use std::ffi::OsString;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ampoule::{Program, Start};
+use ampoule_process::System;
+
+/// The real system, described for the contract with small shell scripts.
+struct Real;
+
+#[cfg(unix)]
+fn shell(script: &str) -> Start {
+    Start::new("sh").args(["-c", script])
+}
+
+#[cfg(windows)]
+fn shell(script: &str) -> Start {
+    Start::new("cmd").args(["/C", script])
+}
+
+impl ampoule_testkit::contract::Subject for Real {
+    fn program(&self, interrupted: Arc<AtomicBool>) -> Box<dyn Program> {
+        Box::new(System::new(interrupted))
+    }
+
+    #[cfg(unix)]
+    fn exits(&self, code: i32, stdout: &str, stderr: &str) -> Start {
+        shell(&format!(
+            "printf '%s' '{stdout}'; printf '%s' '{stderr}' >&2; exit {code}"
+        ))
+    }
+
+    #[cfg(windows)]
+    fn exits(&self, code: i32, stdout: &str, stderr: &str) -> Start {
+        shell(&format!(
+            "echo {stdout}& echo {stderr} 1>&2& exit /b {code}"
+        ))
+    }
+
+    fn missing(&self) -> Start {
+        Start::new("ampoule-no-such-program-here")
+    }
+
+    #[cfg(unix)]
+    fn sleeps(&self) -> Start {
+        shell("sleep 30")
+    }
+
+    #[cfg(windows)]
+    fn sleeps(&self) -> Start {
+        shell("ping -n 31 127.0.0.1 > nul")
+    }
+
+    #[cfg(unix)]
+    fn says(&self, stderr: &str) -> Start {
+        shell(&format!("printf '%s' '{stderr}' >&2; sleep 30"))
+    }
+
+    #[cfg(windows)]
+    fn says(&self, stderr: &str) -> Start {
+        shell(&format!("echo {stderr} 1>&2& ping -n 31 127.0.0.1 > nul"))
+    }
+}
+
+ampoule_testkit::contract!(Real);
+
+fn argv(items: &[&str]) -> Vec<OsString> {
+    items.iter().map(OsString::from).collect()
+}
+
+#[test]
+fn a_command_line_runs_as_given_with_no_shell() {
+    let start = Start::from_argv(&argv(&["ampoule-no-such-program-here", "a b"])).unwrap();
+    let error = System::default().execute(&start, None).unwrap_err();
+    assert!(
+        matches!(error, ampoule::Error::NotStarted { .. }),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn the_time_a_command_took_is_reported() {
+    let execution = System::default().execute(&shell("exit 0"), None).unwrap();
+    assert!(!execution.timed_out);
+    assert!(execution.elapsed < Duration::from_secs(20));
+}
+
+#[cfg(unix)]
+mod processes {
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::Ordering;
+    use std::thread;
+    use std::time::Instant;
+
+    use ampoule::{Error, Service, ServiceState, Stdout};
+
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("ampoule-process-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// The process id a script wrote to a file, once it has.
+    fn written_pid(file: &Path) -> libc::pid_t {
+        for _ in 0..400 {
+            if let Ok(text) = std::fs::read_to_string(file) {
+                if let Ok(pid) = text.trim().parse() {
+                    return pid;
+                }
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("no process id was written to {}", file.display());
+    }
+
+    fn alive(pid: libc::pid_t) -> bool {
+        // SAFETY: signal 0 only checks that the process exists.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    /// Waits for a process to be gone: it may need a moment after it is killed.
+    fn gone(pid: libc::pid_t) -> bool {
+        for _ in 0..400 {
+            if !alive(pid) {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    /// A shell that keeps `megabytes` MiB of text in memory, then runs `then`.
+    fn allocating(megabytes: u64, then: &str) -> Start {
+        shell(&format!(
+            "x=$(head -c {} /dev/zero | tr '\\0' a); test -n \"$x\"; {then}",
+            megabytes * 1_048_576
+        ))
+    }
+
+    #[test]
+    fn the_peak_memory_of_a_command_is_reported_in_bytes() {
+        let small = System::default().execute(&shell("exit 0"), None).unwrap();
+        assert!(small.peak_memory > 0, "a process always uses some memory");
+        assert!(
+            small.peak_memory < 1 << 34,
+            "{} is not a byte count",
+            small.peak_memory
+        );
+        let big = System::default()
+            .execute(&allocating(40, "exit 0"), None)
+            .unwrap();
+        assert!(
+            big.peak_memory >= 20 << 20,
+            "{} bytes for a 40 MiB output",
+            big.peak_memory
+        );
+    }
+
+    /// A command that leaves a child holding its standard output must not hold the caller.
+    #[test]
+    fn a_child_left_holding_the_output_does_not_hold_the_caller() {
+        let started = Instant::now();
+        let execution = System::default()
+            .execute(&shell("sleep 6 & exit 0"), None)
+            .unwrap();
+        assert_eq!(execution.code, Some(0));
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "waited {:?} for a leftover child",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_command_stopped_at_its_limit_takes_its_children_with_it() {
+        let file = scratch("limit").join("pid");
+        let script = format!("sleep 30 & echo $! > {}; wait", file.display());
+        let execution = System::default()
+            .execute(&shell(&script), Some(Duration::from_millis(300)))
+            .unwrap();
+        assert!(execution.timed_out);
+        assert!(gone(written_pid(&file)), "the child outlived its command");
+    }
+
+    #[test]
+    fn what_a_command_leaves_running_ends_with_it() {
+        let file = scratch("leftover").join("pid");
+        let script = format!("sleep 30 & echo $! > {}; exit 0", file.display());
+        let execution = System::default().execute(&shell(&script), None).unwrap();
+        assert_eq!(execution.code, Some(0));
+        assert!(
+            gone(written_pid(&file)),
+            "a leftover process was not stopped"
+        );
+    }
+
+    #[test]
+    fn a_service_is_running_until_it_is_dropped_and_then_it_and_its_children_are_gone() {
+        let dir = scratch("service");
+        let (own, child) = (dir.join("own"), dir.join("child"));
+        let script = format!(
+            "sleep 30 & echo $! > {}; echo $$ > {}; wait",
+            child.display(),
+            own.display()
+        );
+        let mut service = System::default().start(&shell(&script)).unwrap();
+        let (own, child) = (written_pid(&own), written_pid(&child));
+        assert_eq!(service.state().unwrap(), ServiceState::Running);
+        assert!(alive(own) && alive(child));
+        drop(service);
+        assert!(gone(own), "the service outlived its handle");
+        assert!(gone(child), "the service's child outlived its handle");
+    }
+
+    /// Starts a service that keeps `megabytes` MiB of text in memory, and waits until it has.
+    fn holding(name: &str, megabytes: u64) -> Box<dyn Service> {
+        let file = scratch(name).join("allocated");
+        let start = allocating(
+            megabytes,
+            &format!("touch {}; while :; do sleep 1; done", file.display()),
+        );
+        let service = System::default().start(&start).unwrap();
+        for _ in 0..1000 {
+            if file.exists() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(file.exists(), "the service did not allocate in time");
+        service
+    }
+
+    #[test]
+    fn a_running_service_reports_at_least_the_memory_it_holds_now() {
+        let mut service = holding("service-memory-now", 40);
+        let reading = service.memory().unwrap().expect("it runs");
+        assert!(
+            reading.resident >= 40 << 20,
+            "{} bytes for a 40 MiB string",
+            reading.resident
+        );
+        #[cfg(target_os = "macos")]
+        assert!(
+            reading.footprint.is_some_and(|bytes| bytes >= 40 << 20),
+            "{reading:?}"
+        );
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(reading.footprint, None);
+    }
+
+    #[test]
+    fn a_stopped_service_reports_at_least_the_memory_it_allocated() {
+        let mut service = holding("service-memory", 40);
+        let stopped = service.stop().expect("the service stops");
+        assert!(
+            stopped.peak_memory >= 40 << 20,
+            "{} bytes for a 40 MiB string",
+            stopped.peak_memory
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_stopped_service_reports_at_least_the_footprint_it_allocated() {
+        let mut service = holding("service-footprint", 100);
+        let stopped = service.stop().expect("the service stops");
+        let footprint = stopped.peak_footprint.expect("macOS reads a footprint");
+        assert!(
+            footprint >= 100 << 20,
+            "{footprint} bytes for a 100 MiB string"
+        );
+        assert!(footprint < 1 << 34, "{footprint} is not a byte count");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_service_that_ended_before_it_was_stopped_still_reports_its_footprint() {
+        let mut service = System::default().start(&shell("exit 0")).unwrap();
+        for _ in 0..400 {
+            if service.state().unwrap() != ServiceState::Running {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let stopped = service.stop().expect("an ended service stops");
+        assert!(stopped.peak_footprint.is_some_and(|bytes| bytes > 0));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_service_has_no_footprint_off_macos() {
+        let mut service = holding("service-no-footprint", 1);
+        assert_eq!(service.stop().unwrap().peak_footprint, None);
+    }
+
+    #[test]
+    fn a_service_that_ended_before_it_was_stopped_still_reports_its_memory() {
+        let mut service = System::default().start(&shell("exit 3")).unwrap();
+        for _ in 0..400 {
+            if service.state().unwrap() != ServiceState::Running {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let stopped = service.stop().expect("an ended service stops");
+        assert!(stopped.peak_memory > 0, "a process always uses some memory");
+    }
+
+    #[test]
+    fn a_service_that_ignores_the_request_to_end_is_killed_after_the_grace_time() {
+        let file = scratch("stubborn").join("pid");
+        let script = format!(
+            "trap '' TERM; echo $$ > {}; while :; do sleep 1; done",
+            file.display()
+        );
+        let start = shell(&script).grace(Duration::from_secs(1));
+        let service = System::default().start(&start).unwrap();
+        let pid = written_pid(&file);
+        let started = Instant::now();
+        drop(service);
+        assert!(
+            started.elapsed() >= Duration::from_millis(900),
+            "killed before the grace time"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the kill did not hold"
+        );
+        assert!(gone(pid));
+    }
+
+    #[test]
+    fn an_interruption_stops_what_the_command_started() {
+        let file = scratch("interrupt").join("pid");
+        let script = format!("echo $$ > {}; sleep 30", file.display());
+        let flag = Arc::new(AtomicBool::new(false));
+        let setter = flag.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            setter.store(true, Ordering::SeqCst);
+        });
+        let error = System::new(flag)
+            .execute(&shell(&script), None)
+            .unwrap_err();
+        assert!(matches!(error, Error::Interrupted), "{error:?}");
+        assert!(
+            gone(written_pid(&file)),
+            "the command outlived the interruption"
+        );
+    }
+
+    #[test]
+    fn a_program_that_is_not_executable_may_not_run() {
+        let file = scratch("not-executable").join("script");
+        std::fs::write(&file, "#!/bin/sh\nexit 0\n").unwrap();
+        let error = System::default()
+            .execute(&Start::new(&file), None)
+            .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::NotStarted {
+                    reason: ampoule::NotStarted::NotAllowed,
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_command_runs_in_the_folder_it_is_given() {
+        let dir = std::fs::canonicalize(scratch("folder")).unwrap();
+        let execution = System::default()
+            .execute(&Start::new("pwd").dir(&dir), None)
+            .unwrap();
+        let printed = String::from_utf8_lossy(&execution.stdout);
+        assert_eq!(Path::new(printed.trim()), dir);
+    }
+
+    #[test]
+    fn the_environment_is_inherited_changed_or_cleared() {
+        let print = || shell("printf '%s|%s' \"${AMPOULE_SET:-}\" \"${HOME:-}\"");
+        let run = |start: Start| {
+            let execution = System::default().execute(&start, None).unwrap();
+            String::from_utf8_lossy(&execution.stdout).into_owned()
+        };
+        let home = std::env::var("HOME").unwrap_or_default();
+        assert_eq!(run(print()), format!("|{home}"));
+        assert_eq!(
+            run(print().env("AMPOULE_SET", "1").remove_env("HOME")),
+            "1|"
+        );
+        assert_eq!(run(print().clear_env().env("AMPOULE_SET", "2")), "2|");
+    }
+
+    #[test]
+    fn standard_output_can_go_to_the_callers() {
+        let execution = System::default()
+            .execute(&shell("printf hidden").stdout(Stdout::Inherit), None)
+            .unwrap();
+        assert!(
+            execution.stdout.is_empty(),
+            "it went to the caller's output"
+        );
+    }
+
+    #[test]
+    fn a_tail_keeps_only_the_end_of_a_long_output() {
+        let start = shell("head -c 200000 /dev/zero | tr '\\0' a >&2; printf END >&2")
+            .stderr(ampoule::Stderr::Tail);
+        let execution = System::default().execute(&start, None).unwrap();
+        assert_eq!(execution.stderr_tail.len(), ampoule::TAIL_BYTES);
+        assert!(execution.stderr_tail.ends_with(b"END"));
+    }
+}
