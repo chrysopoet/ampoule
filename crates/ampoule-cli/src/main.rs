@@ -1,0 +1,299 @@
+//! The `ampoule` command: runs a program under supervision and reports how it ended. It parses
+//! arguments, calls the `ampoule` libraries and prints the answer, following the command-line rules
+//! of the principles: `--json` for scripts, errors with stable codes, and the exit codes they name.
+
+mod error;
+mod output;
+mod schema;
+
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use ampoule::{Program, Start, Stdout};
+use ampoule_process::System;
+use clap::{Parser, Subcommand};
+
+use error::CliError;
+
+/// The exit code when standard output is closed before everything was written.
+const EXIT_OUTPUT_CLOSED: u8 = 141;
+
+/// The root help ends with this: what the product is for, and how to start. A test checks that each
+/// command in it parses, so it cannot go stale unseen.
+const START_HERE: &str =
+    "Start here: ampoule runs a program, stops it and everything it started at a time limit, and
+reports how it ended, how long it took and its peak memory.
+
+  ampoule run -- make test                       run a program, and report on standard error
+  ampoule run --timeout 10m -- make test         stop it after ten minutes
+  ampoule run --json -- make test                the report as JSON on standard output
+
+`ampoule schema` prints the JSON of every --json output, and every error code.";
+
+#[derive(Parser)]
+#[command(
+    name = "ampoule",
+    version,
+    about = "Runs a program under supervision: a time limit, a stop of everything it started, and its peak memory",
+    after_help = START_HERE
+)]
+struct Cli {
+    /// Print the result, or the error, as JSON.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run a program, with no shell, and report its exit code, the time it took and its peak
+    /// memory. Everything it starts is stopped when it ends. Without --json, the program's output
+    /// goes to ours and the report to standard error; with --json, the program's standard output
+    /// goes to our standard error, and the report is the only thing on standard output. A program
+    /// that ran is a success (exit 0) whatever its own exit code, which the report gives.
+    Run {
+        /// Stop the program, and everything it started, after this long: a number with ms, s, m or
+        /// h, such as 500ms or 10m. Without it, there is no limit.
+        #[arg(long, value_parser = parse_duration)]
+        timeout: Option<Duration>,
+        /// The program, then its arguments, after --.
+        #[arg(required = true, last = true, value_name = "PROGRAM")]
+        argv: Vec<OsString>,
+    },
+    /// Print the JSON Schema of every --json output, with every error code. Always JSON, so a script
+    /// or a model can read the interface from the program itself.
+    Schema,
+}
+
+/// A duration as `--timeout` takes it: a whole number and a unit, `ms`, `s`, `m` or `h`.
+fn parse_duration(text: &str) -> Result<Duration, String> {
+    let split = text
+        .find(|c: char| !c.is_ascii_digit())
+        .ok_or_else(|| format!("'{text}' has no unit; use ms, s, m or h"))?;
+    let (number, unit) = text.split_at(split);
+    let number: u64 = number
+        .parse()
+        .map_err(|_| format!("'{text}' does not start with a whole number"))?;
+    let duration = match unit {
+        "ms" => Duration::from_millis(number),
+        "s" => Duration::from_secs(number),
+        "m" => Duration::from_secs(number.saturating_mul(60)),
+        "h" => Duration::from_secs(number.saturating_mul(3600)),
+        _ => return Err(format!("'{unit}' is not a unit; use ms, s, m or h")),
+    };
+    if duration.is_zero() {
+        return Err("a time limit must be more than zero".to_string());
+    }
+    Ok(duration)
+}
+
+fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => return parse_failure(error, wants_json(std::env::args_os())),
+    };
+    let as_json = cli.json;
+    match run(cli.command, as_json) {
+        Ok(answer) => {
+            if let Some(report) = &answer.report {
+                // Without --json the report is for people, beside the program's own output.
+                let _ = io::stderr().write_all(report.as_bytes());
+            }
+            write_out(&if as_json {
+                output::json_text(&answer.json)
+            } else {
+                answer.text
+            })
+        }
+        Err(error) => {
+            report(&error, as_json);
+            ExitCode::from(error.exit_code())
+        }
+    }
+}
+
+/// Writes the result. A closed output, as when piped into `head`, is exit code 141, not a crash.
+fn write_out(text: &str) -> ExitCode {
+    let mut out = io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
+            ExitCode::from(EXIT_OUTPUT_CLOSED)
+        }
+        Err(error) => {
+            let _ = writeln!(io::stderr(), "ampoule: could not write the result: {error}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// One line on standard error: `ampoule: <message>`, or a JSON object with the error's code.
+fn report(error: &CliError, as_json: bool) {
+    let line = if as_json {
+        serde_json::json!({ "error": { "code": error.code(), "message": error.to_string() } })
+            .to_string()
+    } else {
+        format!("ampoule: {error}")
+    };
+    let _ = writeln!(io::stderr(), "{line}");
+}
+
+/// Whether `--json` appears before `--` on the command line. Read from the arguments, not from
+/// clap, so a usage error is reported as JSON even when clap cannot make sense of the rest.
+fn wants_json(args: impl Iterator<Item = OsString>) -> bool {
+    args.skip(1)
+        .take_while(|arg| arg != "--")
+        .any(|arg| arg == "--json")
+}
+
+/// Help and the version go to standard output with exit code 0. A usage error is reported like any
+/// other error: one line, exit code 2.
+fn parse_failure(error: clap::Error, as_json: bool) -> ExitCode {
+    use clap::error::ErrorKind;
+    match error.kind() {
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => write_out(&error.to_string()),
+        kind => {
+            let rendered = error.to_string();
+            let first = rendered
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim_start_matches("error:")
+                .trim();
+            let message = if kind == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+                || first.is_empty()
+            {
+                "a command is needed; see --help".to_string()
+            } else {
+                format!("{first}; see --help")
+            };
+            report(&CliError::Usage(message), as_json);
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// A flag that Ctrl-C sets, so a wait ends and stops what it waits for.
+fn interrupt_flag() -> Arc<AtomicBool> {
+    let flag = Arc::new(AtomicBool::new(false));
+    let set = flag.clone();
+    if let Err(error) = ctrlc::set_handler(move || set.store(true, Ordering::SeqCst)) {
+        let _ = writeln!(
+            io::stderr(),
+            "ampoule: warning: Ctrl-C cannot be handled ({error}); an interrupt may leave the program running"
+        );
+    }
+    flag
+}
+
+fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
+    match command {
+        Command::Schema => {
+            let document = schema::document();
+            Ok(output::Answer {
+                text: output::json_text(&document),
+                report: None,
+                json: document,
+            })
+        }
+        Command::Run { timeout, argv } => {
+            // Without --json the program's output is ours, as it is written. With --json it is kept
+            // and copied to standard error, so standard output carries only the report.
+            let stdout = if as_json {
+                Stdout::Keep
+            } else {
+                Stdout::Inherit
+            };
+            let start = Start::from_argv(&argv)?.stdout(stdout);
+            let execution = System::new(interrupt_flag()).execute(&start, timeout)?;
+            if as_json {
+                let _ = io::stderr().write_all(&execution.stdout);
+            }
+            Ok(output::ran(&execution, timeout))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    /// Every command the start-here text shows parses: its command names and its flags exist.
+    #[test]
+    fn the_start_here_text_shows_real_commands() {
+        let commands: Vec<&str> = START_HERE
+            .lines()
+            .filter(|line| line.trim_start().starts_with("ampoule "))
+            // A command ends where its explanation begins: after two spaces.
+            .map(|line| line.trim_start().split("  ").next().unwrap())
+            .collect();
+        assert!(commands.len() >= 3, "{commands:?}");
+        for command in commands {
+            let parsed = Cli::command().try_get_matches_from(command.split_whitespace());
+            assert!(parsed.is_ok(), "'{command}' does not parse: {parsed:?}");
+        }
+    }
+
+    #[test]
+    fn the_root_help_ends_with_the_start_here_text() {
+        let help = Cli::command().render_long_help().to_string();
+        assert!(help.contains("Start here:"), "{help}");
+        assert!(help.trim_end().ends_with("every error code."), "{help}");
+    }
+
+    /// Every command and flag has help text.
+    #[test]
+    fn every_command_and_argument_has_help_text() {
+        fn check(command: &clap::Command, path: &str) {
+            assert!(
+                command.get_about().is_some(),
+                "command '{path}' has no help text"
+            );
+            for arg in command.get_arguments() {
+                let id = arg.get_id().as_str();
+                if id == "help" || id == "version" {
+                    continue;
+                }
+                assert!(arg.get_help().is_some(), "'{path} {id}' has no help text");
+            }
+            for sub in command.get_subcommands() {
+                check(sub, &format!("{path} {}", sub.get_name()));
+            }
+        }
+        check(&Cli::command(), "ampoule");
+    }
+
+    #[test]
+    fn the_command_definition_is_valid() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn a_time_limit_is_a_whole_number_and_a_unit() {
+        assert_eq!(parse_duration("500ms"), Ok(Duration::from_millis(500)));
+        assert_eq!(parse_duration("2s"), Ok(Duration::from_secs(2)));
+        assert_eq!(parse_duration("10m"), Ok(Duration::from_secs(600)));
+        assert_eq!(parse_duration("1h"), Ok(Duration::from_secs(3600)));
+        for wrong in ["10", "m", "1.5s", "10d", "0s", "-1s", ""] {
+            assert!(parse_duration(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn json_is_wanted_only_before_the_programs_arguments() {
+        let args = |items: &[&str]| items.iter().map(OsString::from).collect::<Vec<_>>();
+        assert!(wants_json(
+            args(&["ampoule", "--json", "run", "--", "x"]).into_iter()
+        ));
+        assert!(!wants_json(
+            args(&["ampoule", "run", "--", "x", "--json"]).into_iter()
+        ));
+    }
+}
