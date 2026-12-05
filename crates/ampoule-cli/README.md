@@ -7,7 +7,7 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 | Command | Does |
 |---|---|
 | `ampoule run [--timeout D] -- PROGRAM [ARGS...]` | Runs the program under supervision, and reports its exit code, time and peak memory |
-| `ampoule vm run --workspace DIR [--policy FILE] [--timeout D] [--apply] [--json] -- PROGRAM [ARGS...]` | The VM sandbox: runs a command in a Linux microVM over a copy of the project in `DIR`, with only what the TOML policy grants. The copy is discarded unless `--apply`. No GPU. Unix only. See [ADR 0009](../../docs/adr/0009-the-sandbox-command.md) and [ADR 0022](../../docs/adr/0022-the-vm-and-the-native-sandbox.md) |
+| `ampoule vm run --workspace DIR [--init] [--policy FILE] [--timeout D] [--apply] [--json] -- PROGRAM [ARGS...]` | The VM sandbox: runs a command in a Linux microVM over a copy of the project in `DIR`, with only what the TOML policy grants. The copy is discarded unless `--apply`. No GPU. Unix only. See [ADR 0009](../../docs/adr/0009-the-sandbox-command.md) and [ADR 0022](../../docs/adr/0022-the-vm-and-the-native-sandbox.md) |
 | `ampoule native run --folder DIR [--file NAME=PATH]... [--read-only DIR]... [--listen] [--gpu] [--json] -- PROGRAM [ARGS...]` | The native sandbox: runs a program (a path inside `DIR`) under the system's own sandbox (the App Sandbox on macOS, Landlock on Linux) until it exits or Ctrl-C, and reports how it ended, its peak memory, its standard error's tail and its GPU grant. `{files}` in an argument is the folder of the `--file` files. macOS and Linux. See [ADR 0017](../../docs/adr/0017-the-engine-sandbox-on-macos.md), [ADR 0018](../../docs/adr/0018-the-engine-sandbox-on-linux.md) and [ADR 0022](../../docs/adr/0022-the-vm-and-the-native-sandbox.md) |
 | `ampoule receipt verify [--file FILE] [--json]` | Checks the signature of a run's receipt, from the document `vm run --json` printed. A receipt that does not verify exits 3. See [ADR 0019](../../docs/adr/0019-signed-receipts.md) |
 | `ampoule receipt key [--json]` | Prints this user's public receipt key |
@@ -17,7 +17,7 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 
 | | |
 |---|---|
-| The workspace | `DIR` must be inside a workspace (`workroom init`). The run holds it, so `workroom rename` and `delete` wait |
+| The workspace | `DIR`'s workspace. When it has none: on a terminal, workroom's questions are asked (the main directory when the repository root is not `DIR`, then the name) and the answer is made; with no terminal, `--init` makes workroom's proposal, and without it the run is refused with `no_workspace`. What is made is said on standard error ([ADR 0025](../../docs/adr/0025-a-workspace-made-on-first-use.md)). The run holds the workspace, so `workroom rename` and `delete` wait |
 | The policy | `--policy FILE`, or standard input; never read from a terminal. Its schema is under `input` |
 | The image and the runner | The image is `~/.chrysopoet/ampoule/images/<digest>/rootfs`; the runner is `ampoule-krun-runner` beside the binary. No environment variable names either |
 | The receipt key | `~/.chrysopoet/ampoule/keys/receipt.key`, mode 0600 |

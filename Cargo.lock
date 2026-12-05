@@ -112,6 +112,7 @@ dependencies = [
  "tempfile",
  "workroom",
  "workroom-fs",
+ "workroom-prompt",
 ]
 
 [[package]]
@@ -2688,6 +2689,13 @@ version = "0.1.0"
 
 [[package]]
 name = "workroom-fs"
+version = "0.1.0"
+dependencies = [
+ "workroom",
+]
+
+[[package]]
+name = "workroom-prompt"
 version = "0.1.0"
 dependencies = [
  "workroom",

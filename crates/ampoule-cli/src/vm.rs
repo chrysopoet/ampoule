@@ -4,7 +4,8 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, IsTerminal, Read};
+use std::io::{self, IsTerminal, Read, Write};
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -22,6 +23,8 @@ use crate::output::Answer;
 pub struct Args {
     /// The project folder: the run copies it.
     pub workspace: PathBuf,
+    /// Whether to make the workspace of the folder when it has none, with no question.
+    pub init: bool,
     /// The policy file, or `None` to read it from standard input.
     pub policy: Option<PathBuf>,
     /// The command's time limit.
@@ -58,6 +61,54 @@ fn policy_text(path: &Option<PathBuf>) -> Result<String, CliError> {
     }
 }
 
+/// When set to `1`, the session is treated as a terminal, so tests can answer workroom's questions
+/// through a pipe. For tests only.
+const ASSUME_TERMINAL: &str = "AMPOULE_ASSUME_TERMINAL";
+
+/// Whether the user can be asked a question: standard input and standard error are both a terminal.
+fn interactive() -> bool {
+    std::env::var_os(ASSUME_TERMINAL).is_some_and(|value| value == "1")
+        || (io::stdin().is_terminal() && io::stderr().is_terminal())
+}
+
+/// The workspace of the project (ADR 0025). With `--init`, workroom's proposal is made when there
+/// is none; on a terminal, workroom's questions are asked first; otherwise a folder with none is
+/// refused. What was made is said on standard error.
+fn workspace(
+    locations: &ampoule_data::Locations,
+    source: &Path,
+    init: bool,
+) -> Result<Workspace, CliError> {
+    if init {
+        let (workspace, created) = locations.locate_or_create_workspace(source)?;
+        if created {
+            say_created(&workspace);
+        }
+        return Ok(workspace);
+    }
+    match locations.workspace_of(source) {
+        Err(ampoule_data::DataError::NoWorkspace { .. }) if interactive() => {
+            let workspace = locations.create_workspace_asking(
+                source,
+                &mut io::stdin().lock(),
+                &mut io::stderr(),
+            )?;
+            say_created(&workspace);
+            Ok(workspace)
+        }
+        other => Ok(other?),
+    }
+}
+
+fn say_created(workspace: &Workspace) {
+    let _ = writeln!(
+        io::stderr(),
+        "ampoule: created workspace '{}' for {}",
+        workspace.name,
+        workspace.dir.display()
+    );
+}
+
 /// Runs the command. `interrupted` is the flag Ctrl-C sets.
 pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
     let source = fs::canonicalize(&args.workspace).map_err(|error| {
@@ -66,10 +117,11 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
             args.workspace.display()
         ))
     })?;
-    let locations = ampoule_data::Locations::here()?;
-    let workspace = locations.workspace_of(&source)?;
+    // The policy is read and parsed first, so a request that fails at once makes no workspace.
     let text = policy_text(&args.policy)?;
     let file = parse(&text)?;
+    let locations = ampoule_data::Locations::here()?;
+    let workspace = workspace(&locations, &source, args.init)?;
     let secret = |name: &str| {
         locations
             .read_secret(&workspace, name)
