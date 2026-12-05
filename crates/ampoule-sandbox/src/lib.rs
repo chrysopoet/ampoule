@@ -28,8 +28,8 @@ pub use egress::{
 };
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{
-    boot_checked, verify_start, Access, Grant, Guest, GuestCommand, GuestExit, GuestOutcome,
-    GuestReport, Machine, Mount, World, OUTPUT_LIMIT,
+    boot_checked, is_guest_path, verify_start, Access, Grant, Guest, GuestCommand, GuestExit,
+    GuestOutcome, GuestReport, Machine, Mount, World, OUTPUT_LIMIT,
 };
 pub use image::Images;
 pub use workspace::{Cloner, Workspace};

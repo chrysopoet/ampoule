@@ -12,7 +12,7 @@ hosts = ["crates.io", "static.crates.io"]   # top-level keys come before the tab
 
 [[grants]]
 host = "~/vendor"       # absolute, or starting with ~/
-guest = "/vendor"       # not /work, which is the workspace
+guest = "/vendor"       # canonical, with no name . or ..; not /work, which is the workspace
 access = "ro"           # or "rw"
 
 [[secrets]]
@@ -34,3 +34,5 @@ hosts = ["crates.io"]   # must be allowed hosts
 ## Tests
 
 `tests/policy.rs` checks what the file means, each refusal, that no secret value is printed, and that the schema describes exactly the keys the parser reads.
+
+`tests/properties.rs` ([ADR 0012](../../docs/adr/0012-property-and-fuzz-tests-of-the-parsers.md)) checks, with a fixed seed, that the schema accepts exactly the files the product accepts (parse, `Policy::from_file`, then the core's `World::validate`), validated by `jsonschema`, for files whose other rules hold: folders that exist, secrets that have values and are bound to allowed hosts, and guest paths used once. It also checks that the schema's patterns for a guest path and a host name are the core's rules, that random and altered text never makes `parse` panic, and that a valid file means the values it was made from.

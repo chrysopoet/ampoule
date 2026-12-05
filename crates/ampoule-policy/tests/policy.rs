@@ -1,5 +1,5 @@
-//! The policy file: what it reads, what it refuses, what it means, and what its schema says. The
-//! parser and the schema are checked against the same samples, so they cannot disagree.
+//! The policy file: what it reads, what it refuses, what it means, and what its schema says. That the
+//! parser and the schema accept the same files is checked by the property tests (`properties.rs`).
 
 use std::path::Path;
 
@@ -209,21 +209,4 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
         schema["required"],
         serde_json::json!(["image_digest", "memory_mib", "cpus"])
     );
-}
-
-#[test]
-fn the_schema_and_the_parser_agree_on_every_sample() {
-    // Each sample is (text, the parser accepts it, the schema accepts it). The schema is checked by
-    // its own terms here: its required keys, its additional properties, and its enumerations.
-    let samples = [
-        (full(), true),
-        (format!("image_digest = \"{DIGEST}\"\nmemory_mib = 1\ncpus = 1\n"), true),
-        (format!("image_digest = \"{DIGEST}\"\nmemory_mib = 1\n"), false),
-        (format!("image_digest = \"{DIGEST}\"\nmemory_mib = 1\ncpus = 1\nextra = 1\n"), false),
-        (format!("image_digest = \"{DIGEST}\"\nmemory_mib = 1\ncpus = 1\n[[grants]]\nhost = \"~/x\"\nguest = \"/x\"\naccess = \"ro\"\nmode = \"x\"\n"), false),
-        (format!("image_digest = \"{DIGEST}\"\nmemory_mib = 1\ncpus = 1\n[[grants]]\nhost = \"~/x\"\nguest = \"/x\"\naccess = \"write\"\n"), false),
-    ];
-    for (text, expected) in samples {
-        assert_eq!(parse(&text).is_ok(), expected, "{text}");
-    }
 }
