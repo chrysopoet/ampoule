@@ -6,7 +6,7 @@
 use std::process::ExitCode;
 
 use ampoule_download::HttpDownload;
-use ampoule_toolchain::{Catalog, Download, Layout, Pack, Part, Store};
+use ampoule_toolchain::{Catalog, Download, Layout, Pack, Part, Script, Store};
 
 fn fetch_text(download: &HttpDownload, url: &str) -> Result<String, String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -105,8 +105,23 @@ fn parts(
                 })
                 .collect()
         }
+        "zig" => {
+            let index: serde_json::Value = serde_json::from_str(&fetch_text(
+                download,
+                "https://ziglang.org/download/index.json",
+            )?)
+            .map_err(|e| e.to_string())?;
+            let entry = &index[version][format!("{arch}-linux")];
+            let url = entry["tarball"]
+                .as_str()
+                .ok_or_else(|| format!("index.json has no zig {version} for {arch}-linux"))?;
+            let sha = entry["shasum"]
+                .as_str()
+                .ok_or_else(|| format!("index.json has no checksum for {url}"))?;
+            Ok(vec![part(Layout::Top, url.to_string(), sha.to_string())])
+        }
         other => Err(format!(
-            "{other} is not a tool this script knows: node, go, rust"
+            "{other} is not a tool this script knows: node, go, rust, zig"
         )),
     }
 }
@@ -124,11 +139,30 @@ fn main() -> ExitCode {
     let download = HttpDownload::new();
     let run = || -> Result<String, String> {
         let parts = parts(&download, &tool, &version, &arch)?;
+        // The C compiler pack's scripts (ADR 0034).
+        let scripts: Vec<Script> = if tool == "zig" {
+            [
+                ("bin/cc", "zig-cc"),
+                ("bin/c++", "zig-c++"),
+                ("bin/ar", "zig-ar"),
+                ("bin/ranlib", "zig-ranlib"),
+                ("bin/zig", "zig"),
+            ]
+            .iter()
+            .map(|(path, name)| Script {
+                path: path.to_string(),
+                name: name.to_string(),
+            })
+            .collect()
+        } else {
+            vec![]
+        };
         let mut pack = Pack {
             tool: tool.clone(),
             version: version.clone(),
             arch: arch.clone(),
             parts,
+            scripts,
             tree: String::new(),
         };
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -144,6 +178,12 @@ fn main() -> ExitCode {
             lines.push_str(&format!(
                 "part {tool} {version} {arch} {layout} {} {}\n",
                 part.url, part.sha256
+            ));
+        }
+        for script in &pack.scripts {
+            lines.push_str(&format!(
+                "script {tool} {version} {arch} {} {}\n",
+                script.path, script.name
             ));
         }
         lines.push_str(&format!("tree {tool} {version} {arch} {}\n", pack.tree));

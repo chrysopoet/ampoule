@@ -63,6 +63,30 @@ fn sha256_of(path: &Path) -> io::Result<String> {
         .collect())
 }
 
+/// Writes the pack's scripts into its tree, executable, naming the folder it is mounted at.
+fn write_scripts(pack: &Pack, tree: &Path) -> Result<(), ToolchainError> {
+    let guest = format!("/toolchains/{}", pack.tool);
+    for script in &pack.scripts {
+        let text = crate::scripts::script(&script.name, &guest).ok_or_else(|| {
+            ToolchainError::Invalid {
+                detail: format!("no script {}", script.name),
+            }
+        })?;
+        let path = tree.join(&script.path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(ToolchainError::StoreFailed)?;
+        }
+        fs::write(&path, text).map_err(ToolchainError::StoreFailed)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+                .map_err(ToolchainError::StoreFailed)?;
+        }
+    }
+    Ok(())
+}
+
 impl Store {
     /// The store under `root`, made when first written.
     pub fn new(root: impl Into<PathBuf>) -> Store {
@@ -182,6 +206,7 @@ impl Store {
             unpack(&file, part.layout, &tree)?;
             fs::remove_file(&file).map_err(store)?;
         }
+        write_scripts(pack, &tree)?;
         let found = ampoule_image::tree_digest(&tree).map_err(store)?;
         if found != pack.tree {
             return Err(ToolchainError::Mismatch {
@@ -234,6 +259,7 @@ impl Store {
             }
             unpack(&file, part.layout, into)?;
         }
+        write_scripts(pack, into)?;
         ampoule_image::tree_digest(into).map_err(store)
     }
 }

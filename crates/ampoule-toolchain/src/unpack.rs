@@ -95,11 +95,34 @@ fn symlink(_target: &Path, _link: &Path) -> io::Result<()> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 
-/// Unpacks the gzip tar `archive` into `into`, without its one top folder: every entry must be in
-/// the same top folder, which is not kept.
-pub(crate) fn unpack_top(archive: &Path, into: &Path) -> Result<(), ToolchainError> {
+/// The tar inside `archive`, gzip or xz by its first bytes. An xz archive is decoded to a file
+/// beside it first (the decoder writes, and tar reads).
+fn open_tar(archive: &Path) -> Result<Box<dyn Read>, ToolchainError> {
+    let mut magic = [0u8; 6];
+    let mut file = fs::File::open(archive).map_err(store)?;
+    let n = file.read(&mut magic).map_err(store)?;
     let file = fs::File::open(archive).map_err(store)?;
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
+    if n >= 2 && magic[..2] == [0x1f, 0x8b] {
+        return Ok(Box::new(flate2::read::GzDecoder::new(file)));
+    }
+    if n == 6 && magic == [0xfd, b'7', b'z', b'X', b'Z', 0] {
+        let mut name = archive.file_name().unwrap_or_default().to_os_string();
+        name.push(".tar");
+        let plain = archive.with_file_name(name);
+        let mut out = io::BufWriter::new(fs::File::create(&plain).map_err(store)?);
+        lzma_rs::xz_decompress(&mut io::BufReader::new(file), &mut out)
+            .map_err(|e| invalid(format!("not an xz archive ({e})")))?;
+        io::Write::flush(&mut out).map_err(store)?;
+        drop(out);
+        return Ok(Box::new(fs::File::open(&plain).map_err(store)?));
+    }
+    Err(invalid("an archive that is neither gzip nor xz"))
+}
+
+/// Unpacks the tar `archive` (gzip or xz) into `into`, without its one top folder: every entry must
+/// be in the same top folder, which is not kept.
+pub(crate) fn unpack_top(archive: &Path, into: &Path) -> Result<(), ToolchainError> {
+    let mut tar = tar::Archive::new(open_tar(archive)?);
     let mut top: Option<String> = None;
     fs::create_dir_all(into).map_err(store)?;
     for entry in tar
@@ -363,6 +386,33 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, 0o755);
         }
+    }
+
+    #[test]
+    fn an_xz_archive_is_read_as_a_gzip_one_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let gz = archive(dir.path(), &[("zig/", 'd', ""), ("zig/zig", 'f', "binary")]);
+        let mut tar = Vec::new();
+        io::copy(
+            &mut flate2::read::GzDecoder::new(fs::File::open(&gz).unwrap()),
+            &mut tar,
+        )
+        .unwrap();
+        let xz = dir.path().join("a.tar.xz");
+        let mut out = fs::File::create(&xz).unwrap();
+        lzma_rs::xz_compress(&mut io::Cursor::new(tar), &mut out).unwrap();
+        drop(out);
+        let into = dir.path().join("pack");
+        unpack_top(&xz, &into).unwrap();
+        assert_eq!(fs::read_to_string(into.join("zig")).unwrap(), "binary");
+        let other = dir.path().join("a.zip");
+        fs::write(&other, b"PK\x03\x04").unwrap();
+        assert_eq!(
+            unpack_top(&other, &dir.path().join("p2"))
+                .unwrap_err()
+                .code(),
+            "toolchain_invalid"
+        );
     }
 
     #[test]

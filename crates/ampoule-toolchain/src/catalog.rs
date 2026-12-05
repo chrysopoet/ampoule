@@ -24,6 +24,15 @@ pub struct Part {
     pub sha256: String,
 }
 
+/// A script the store writes into a pack after its parts (ADR 0034).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Script {
+    /// Where in the pack, such as `bin/cc`.
+    pub path: String,
+    /// Which script: one `ampoule-toolchain` has.
+    pub name: String,
+}
+
 /// A pack the catalog can fetch: one tool, one version, one architecture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pack {
@@ -35,6 +44,8 @@ pub struct Pack {
     pub arch: String,
     /// The downloads, in order.
     pub parts: Vec<Part>,
+    /// The scripts written after the parts.
+    pub scripts: Vec<Script>,
     /// The digest of the assembled tree (ADR 0011).
     pub tree: String,
 }
@@ -98,6 +109,7 @@ impl Catalog {
                             version,
                             arch,
                             parts: vec![],
+                            scripts: vec![],
                             tree: String::new(),
                         });
                         first_line.push(number);
@@ -137,8 +149,27 @@ impl Catalog {
                     }
                     packs[at].tree = rest[3].into();
                 }
-                ("part" | "tree", _) => return Err(bad("the wrong number of fields")),
-                _ => return Err(bad("not a kind: part or tree")),
+                ("script", 5) => {
+                    let (tool, version, arch) = key(rest)?;
+                    let path = rest[3];
+                    let plain = !path.starts_with('/')
+                        && path
+                            .split('/')
+                            .all(|n| !n.is_empty() && n != "." && n != "..");
+                    if !plain {
+                        return Err(bad("a script path that is not a plain relative path"));
+                    }
+                    if !crate::scripts::known(rest[4]) {
+                        return Err(bad("not a script ampoule has"));
+                    }
+                    let at = entry(tool, version, arch);
+                    packs[at].scripts.push(Script {
+                        path: path.into(),
+                        name: rest[4].into(),
+                    });
+                }
+                ("part" | "tree" | "script", _) => return Err(bad("the wrong number of fields")),
+                _ => return Err(bad("not a kind: part, script or tree")),
             }
         }
         for (pack, line) in packs.iter().zip(first_line) {
@@ -199,6 +230,21 @@ mod tests {
             .find(&ToolchainRef::parse("rust@1.0.0").unwrap(), "x86_64")
             .unwrap_err();
         assert_eq!(unknown.code(), "toolchain_unknown");
+    }
+
+    #[test]
+    fn a_script_line_names_a_script_ampoule_has_at_a_plain_path() {
+        let text = format!(
+            "part zig 1.0 aarch64 top https://x/z.tar.xz {SHA}\nscript zig 1.0 aarch64 bin/cc zig-cc\ntree zig 1.0 aarch64 {SHA}\n"
+        );
+        let catalog = Catalog::parse(&text).unwrap();
+        assert_eq!(catalog.packs()[0].scripts[0].path, "bin/cc");
+        for bad in ["bin/cc nothing", "/bin/cc zig-cc", "bin/../cc zig-cc"] {
+            let text = format!(
+                "part zig 1.0 aarch64 top https://x/z.tar.xz {SHA}\nscript zig 1.0 aarch64 {bad}\ntree zig 1.0 aarch64 {SHA}\n"
+            );
+            assert!(Catalog::parse(&text).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -937,6 +937,140 @@ mod vm {
         assert_eq!(tools, ["node", "go", "rust"]);
     }
 
+    /// The C compiler pack (ADR 0034): with Zig's pack, C builds and runs, Rust links a crate whose
+    /// build script compiles C with `cc` and `ar` from PATH, and cgo builds; no variable is set. Needs
+    /// the network when this user's store does not have the packs.
+    #[test]
+    #[ignore = "needs libkrun, the image, the hypervisor entitlement, and the network or the packs"]
+    #[cfg(target_os = "macos")]
+    fn the_c_compiler_pack_builds_c_rust_with_c_and_cgo() {
+        let real = real();
+        clone_packs(&real);
+        let crate_dir = real.project.join("withc");
+        fs::create_dir_all(crate_dir.join("src")).unwrap();
+        fs::write(
+            crate_dir.join("Cargo.toml"),
+            "[package]\nname = \"withc\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        fs::write(
+            crate_dir.join("src/main.rs"),
+            "extern \"C\" { fn add(a: i32, b: i32) -> i32; }\nfn main() { println!(\"sum {}\", unsafe { add(2, 3) }); }\n",
+        )
+        .unwrap();
+        fs::write(
+            crate_dir.join("add.c"),
+            "int add(int a, int b) { return a + b; }\n",
+        )
+        .unwrap();
+        fs::write(
+            crate_dir.join("build.rs"),
+            "fn main() { let out = std::env::var(\"OUT_DIR\").unwrap(); let run = |p: &str, a: &[String]| assert!(std::process::Command::new(p).args(a).status().unwrap().success()); run(\"cc\", &[\"-c\".into(), \"add.c\".into(), \"-o\".into(), format!(\"{out}/add.o\")]); run(\"ar\", &[\"rcs\".into(), format!(\"{out}/libadd.a\"), format!(\"{out}/add.o\")]); println!(\"cargo:rustc-link-search={out}\"); println!(\"cargo:rustc-link-lib=static=add\"); }\n",
+        )
+        .unwrap();
+        fs::write(
+            real.project.join("cg.go"),
+            "package main\n\n/*\nint twice(int x) { return 2 * x; }\n*/\nimport \"C\"\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"cgo\", C.twice(21)) }\n",
+        )
+        .unwrap();
+        let policy = real.home.join("cc.toml");
+        let text = fs::read_to_string(&real.policy).unwrap();
+        fs::write(
+            &policy,
+            format!(
+                "toolchains = [\"zig@0.17.1\", \"rust@1.100.1\", \"go@1.27.4\"]\n{}",
+                text.replace("memory_mib = 512", "memory_mib = 4096")
+            ),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&policy, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let events = session(
+            &real,
+            &policy,
+            &[
+                r#"{"argv":["sh","-c","cd /tmp && printf '#include <stdio.h>\\nint main(){puts(\"hello c\");return 0;}\\n' > h.c && cc h.c -o h && ./h"],"timeout_ms":300000}"#,
+                r#"{"argv":["sh","-c","cd /work/withc && CARGO_HOME=/tmp/cargo cargo run --offline -q"],"timeout_ms":600000}"#,
+                r#"{"argv":["sh","-c","cd /work && GOCACHE=/tmp/gocache CGO_ENABLED=1 CC=cc go run cg.go"],"timeout_ms":600000}"#,
+            ],
+        );
+        let text_of = |n: u64| -> String {
+            events
+                .iter()
+                .filter(|e| e["event"] == "output" && e["command"] == n)
+                .map(|e| e["text"].as_str().unwrap())
+                .collect()
+        };
+        let exits: Vec<Json> = events
+            .iter()
+            .filter(|e| e["event"] == "exited")
+            .map(|e| e["exit"].clone())
+            .collect();
+        assert_eq!(exits, vec![serde_json::json!({"code": 0}); 3], "{events:?}");
+        assert!(text_of(0).contains("hello c"), "{}", text_of(0));
+        assert!(text_of(1).contains("sum 5"), "{}", text_of(1));
+        assert!(text_of(2).contains("cgo 42"), "{}", text_of(2));
+    }
+
+    /// Clones this user's packs, when the store has them, into the test's home, to spare the network.
+    #[cfg(target_os = "macos")]
+    fn clone_packs(real: &Real) {
+        let catalog = ampoule_toolchain::Catalog::builtin().unwrap();
+        let mine = std::env::var_os("HOME")
+            .map(|home| Path::new(&home).join(".chrysopoet/ampoule/toolchains"))
+            .unwrap();
+        let theirs = real.home.join(".chrysopoet/ampoule/toolchains");
+        fs::create_dir_all(&theirs).unwrap();
+        for pack in catalog.packs() {
+            let have = mine.join(&pack.tree).join("pack");
+            if have.is_dir() {
+                fs::create_dir_all(theirs.join(&pack.tree)).unwrap();
+                let cloned = Command::new("cp")
+                    .args(["-c", "-R", "-p"])
+                    .arg(&have)
+                    .arg(theirs.join(&pack.tree))
+                    .status()
+                    .unwrap();
+                assert!(cloned.success());
+            }
+        }
+    }
+
+    /// A sandbox session of `lines` with `policy`, and its events.
+    #[cfg(target_os = "macos")]
+    fn session(real: &Real, policy: &Path, lines: &[&str]) -> Vec<Json> {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args([
+                "vm",
+                "session",
+                "--workspace",
+                real.project.to_str().unwrap(),
+                "--policy",
+                policy.to_str().unwrap(),
+            ])
+            .env("HOME", &real.home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            let mut input = child.stdin.take().unwrap();
+            for line in lines {
+                writeln!(input, "{line}").unwrap();
+            }
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
     /// Without --json, `vm run` writes the command's output as it comes, to ampoule's own streams
     /// (ADR 0027).
     #[test]

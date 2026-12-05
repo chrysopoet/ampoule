@@ -7,3 +7,10 @@ part rust 1.100.1 aarch64 rust https://static.rust-lang.org/dist/2026-11-27/rust
 part rust 1.100.1 aarch64 rust https://static.rust-lang.org/dist/2026-11-27/cargo-1.100.1-aarch64-unknown-linux-gnu.tar.gz f5093f119f1390caea4acbc7d97476e53b88f959964ebfe57718773c7ed693b7
 part rust 1.100.1 aarch64 rust https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-unknown-linux-gnu.tar.gz 49d26d5591cb129588397dfb4fd3156206a9f5ab8323bb189533536f0fc88ba0
 tree rust 1.100.1 aarch64 e4d6be657a5ea85749d60e1bce33f32a25ff4926a56e2d010a9e61428f9842e6
+part zig 0.17.1 aarch64 top https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+script zig 0.17.1 aarch64 bin/cc zig-cc
+script zig 0.17.1 aarch64 bin/c++ zig-c++
+script zig 0.17.1 aarch64 bin/ar zig-ar
+script zig 0.17.1 aarch64 bin/ranlib zig-ranlib
+script zig 0.17.1 aarch64 bin/zig zig
+tree zig 0.17.1 aarch64 9108eda52eb7884adc7d6eb18dd6d3e7d07ec135f36e9995f15d12a56394e655
