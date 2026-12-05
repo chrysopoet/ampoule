@@ -556,7 +556,7 @@ mod sandbox_run {
     }
 
     #[test]
-    fn an_image_that_cannot_be_read_or_cloned_boots_nothing_and_leaves_nothing() {
+    fn an_image_that_cannot_be_read_boots_nothing_and_leaves_nothing() {
         let place = place();
         let (cloner, machine, egress) = (
             DiskCloner::new(&place.copies),
@@ -583,10 +583,86 @@ mod sandbox_run {
             ampoule_testkit::FAKE_BUILD,
         );
         let error = sandbox.run(missing).err().unwrap();
-        assert_eq!(error.code(), ErrorCode::WorkspaceCloneFailed);
-        assert!(error.to_string().contains("the image"), "{error}");
+        assert_eq!(error.code(), ErrorCode::SandboxUnavailable);
         assert!(machine.roots.lock().unwrap().is_empty());
         assert_eq!(entries(&place.copies), 0);
+    }
+
+    /// Images that answer the right digest once, then another, as an image changed while it was
+    /// cloned would.
+    struct ChangesWhileCloned {
+        calls: std::sync::atomic::AtomicUsize,
+        first: String,
+    }
+
+    impl ampoule_sandbox::Images for ChangesWhileCloned {
+        fn digest(&self, _image: &Path) -> Result<String, Error> {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(if call == 0 {
+                self.first.clone()
+            } else {
+                "e".repeat(64)
+            })
+        }
+    }
+
+    #[test]
+    fn an_image_that_changes_while_it_is_cloned_is_refused_and_nothing_boots() {
+        let place = place();
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            Recording::default(),
+            FakeEgress::default(),
+        );
+        let images = ChangesWhileCloned {
+            calls: Default::default(),
+            first: tree_digest(&place.image).unwrap(),
+        };
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &images,
+            ampoule_testkit::FAKE_BUILD,
+        );
+        let error = sandbox.run(request(&place, &["exit", "0"])).err().unwrap();
+        assert_eq!(error.code(), ErrorCode::ImageMismatch);
+        assert_eq!(
+            images.calls.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "checked before and after the clone"
+        );
+        assert!(
+            machine.roots.lock().unwrap().is_empty(),
+            "a guest was booted"
+        );
+        assert_eq!(entries(&place.copies), 0, "a copy was left behind");
+    }
+
+    #[test]
+    fn the_stamped_adapter_gives_a_run_the_same_answer_as_the_hashing_one() {
+        let place = place();
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &ampoule_image::StampedImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
+        for _ in 0..2 {
+            let run = sandbox.run(request(&place, &["exit", "0"])).unwrap();
+            run.workspace.discard().unwrap();
+        }
+        fs::write(place.image.join("etc/os-release"), "changed").unwrap();
+        // The stamp was for the image before the change: the adapter sees the change, hashes again,
+        // and a request that names the new digest runs.
+        let run = sandbox.run(request(&place, &["exit", "0"]));
+        assert!(run.is_ok(), "a stale stamp answered for a changed image");
     }
 
     fn request_with_digest(place: &Place, digest: &str) -> Request {
