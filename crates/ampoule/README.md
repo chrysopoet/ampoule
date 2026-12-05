@@ -10,6 +10,7 @@ The core of ampoule: the supervisor's types and ports ([ADR 0001](../../docs/adr
 | `Program` | The port: `execute` runs a command to its end, with an optional time limit; `start` starts a service that keeps running |
 | `Execution` | How a command ended: exit code, time, whether the limit was reached, standard output, the tail of standard error, peak memory |
 | `Service` | A started service: `state`, `memory` (now), `tail` (of standard error), `stop`. Dropping it stops it |
+| `Stopped` | What `stop` returns: the peak memory (and on macOS the peak footprint) of the service's own process, and the sum of the peaks of every process of its group, with how many could not be read ([ADR 0003](../../docs/adr/0003-the-memory-of-a-services-processes.md)) |
 | `wait_ready` | Waits until the caller's `Probe` says a service is ready, the service exits, or a limit passes |
 | `Error` | `NoProgram`, `NotStarted` (with a reason: `NotFound`, `NotAllowed`, `Other`), `Interrupted`, `Machine` |
 

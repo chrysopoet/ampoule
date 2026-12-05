@@ -17,8 +17,9 @@ The adapter of the [`ampoule`](../ampoule/README.md) `Program` port on this mach
 | Peak resident memory of the program's own process | `wait4` | `wait4` | peak working set |
 | A service's memory now | `proc_pid_rusage`: resident size and physical footprint | `/proc/<pid>/status` (`VmRSS`) | working set |
 | A service's lifetime peak footprint, which counts GPU memory | `proc_pid_rusage`, read after it ends and before it is reaped | none | none |
+| A stopped service's group: the sum of each process's lifetime peak, read just before the stop | footprint: `proc_listpgrppids`, then `proc_pid_rusage` | resident: `/proc/*/stat` for the group, then `VmHWM` | working set: the job's process list, then `PeakWorkingSetSize` |
 
-A process the program started is not counted.
+The first three figures are of the program's own process only. The group's figure counts every process of the group that runs when the stop begins, and `group_unread` says how many of them could not be read ([ADR 0003](../../docs/adr/0003-the-memory-of-a-services-processes.md)). A process that ended before the stop, or left the group, is not counted.
 
 ## Test
 

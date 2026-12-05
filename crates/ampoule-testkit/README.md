@@ -13,6 +13,7 @@ A `Program` that runs nothing. The program name says what it does, so a test can
 | `sleep` | runs until its limit, or until interrupted | runs until stopped |
 | `say STDERR` | exits 0 | runs, with the text in its tail |
 | `stubborn` | as `sleep` | runs; its stop fails |
+| `hold MEGABYTES FILE` | as `sleep` | creates the file, runs until stopped, and reports the megabytes as its group's memory |
 | `denied` | not allowed to start | not allowed to start |
 | anything else | not found | not found |
 
@@ -24,7 +25,7 @@ A `Program` that runs nothing. The program name says what it does, so a test can
 ampoule_testkit::contract!(MySubject);
 ```
 
-Every implementation passes the same cases, the fake and [`ampoule-process`](../ampoule-process/README.md) alike: exit code and output, the tail of standard error, a program that is not found, a time limit, a service's state, memory and stop, a service that exits, waiting until ready, and interruption.
+Every implementation passes the same cases, the fake and [`ampoule-process`](../ampoule-process/README.md) alike: exit code and output, the tail of standard error, a program that is not found, a time limit, a service's state, memory and stop, the memory of a service's child in its group's figure, a service that exits, waiting until ready, and interruption.
 
 ## The workspace contract
 

@@ -37,6 +37,7 @@ pub const FAKE_MEMORY: u64 = 1 << 20;
 /// | `sleep` | | runs until its limit, or until interrupted | runs until stopped |
 /// | `say` | standard error | exits 0 | runs until stopped, with the text in its tail |
 /// | `stubborn` | | as `sleep` | runs; its stop fails |
+/// | `hold` | megabytes, a file | as `sleep` | creates the file, runs until stopped, and reports the megabytes as its group's memory |
 /// | `denied` | | is not allowed to start | is not allowed to start |
 /// | anything else | | is not found | is not found |
 #[derive(Default)]
@@ -61,7 +62,7 @@ fn arg(start: &Start, index: usize) -> &str {
 
 fn refused(start: &Start) -> Option<Error> {
     let kind = match start.program().to_str() {
-        Some("exit" | "crash" | "sleep" | "say" | "stubborn") => return None,
+        Some("exit" | "crash" | "sleep" | "say" | "stubborn" | "hold") => return None,
         Some("denied") => io::ErrorKind::PermissionDenied,
         _ => io::ErrorKind::NotFound,
     };
@@ -127,6 +128,12 @@ impl Program for Fake {
         }
         let keep_err = start.stderr_to() == Stderr::Tail;
         let program = start.program().to_str().unwrap_or("");
+        let group_memory = if program == "hold" {
+            std::fs::File::create(arg(start, 1)).map_err(Error::Machine)?;
+            arg(start, 0).parse::<u64>().unwrap_or(0) << 20
+        } else {
+            FAKE_MEMORY
+        };
         let (ended, tail) = match program {
             "exit" => (
                 Some(arg(start, 0).parse().ok()),
@@ -141,6 +148,7 @@ impl Program for Fake {
             tail,
             stubborn: program == "stubborn",
             stopped: false,
+            group_memory,
         }))
     }
 }
@@ -152,6 +160,8 @@ struct FakeService {
     tail: Vec<u8>,
     stubborn: bool,
     stopped: bool,
+    /// What it reports as its group's peak resident memory, in bytes.
+    group_memory: u64,
 }
 
 impl Service for FakeService {
@@ -185,6 +195,9 @@ impl Service for FakeService {
         Ok(Stopped {
             peak_memory: FAKE_MEMORY,
             peak_footprint: None,
+            group_peak_memory: Some(self.group_memory),
+            group_peak_footprint: None,
+            group_unread: 0,
         })
     }
 }
@@ -212,6 +225,11 @@ mod tests {
         }
         fn says(&self, stderr: &str) -> Start {
             Start::new("say").arg(stderr)
+        }
+        fn holds_in_a_child(&self, megabytes: u64, ready: &std::path::Path) -> Start {
+            Start::new("hold")
+                .arg(megabytes.to_string())
+                .arg(ready.as_os_str())
         }
     }
 

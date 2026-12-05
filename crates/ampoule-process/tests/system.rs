@@ -66,6 +66,36 @@ impl ampoule_testkit::contract::Subject for Real {
     fn says(&self, stderr: &str) -> Start {
         shell(&format!("echo {stderr} 1>&2& ping -n 31 127.0.0.1 > nul"))
     }
+
+    #[cfg(unix)]
+    fn holds_in_a_child(&self, megabytes: u64, ready: &std::path::Path) -> Start {
+        // The child's script comes as an argument, so it needs no second level of quoting.
+        let child = format!(
+            "x=$(head -c {} /dev/zero | tr '\\0' a); test -n \"$x\"; touch \"$0\"; while :; do sleep 1; done",
+            megabytes * 1_048_576
+        );
+        Start::new("sh")
+            .args(["-c", "sh -c \"$1\" \"$0\" & wait"])
+            .arg(ready.as_os_str())
+            .arg(child)
+    }
+
+    #[cfg(windows)]
+    fn holds_in_a_child(&self, megabytes: u64, ready: &std::path::Path) -> Start {
+        let child = format!(
+            "$x = 'a' * {}; New-Item -ItemType File -Path '{}' | Out-Null; while ($true) {{ Start-Sleep 1; $x.Length | Out-Null }}",
+            megabytes * 1_048_576,
+            ready.display()
+        );
+        Start::new("powershell").args([
+            "-NoProfile".to_string(),
+            "-Command".to_string(),
+            format!(
+                "Start-Process powershell -NoNewWindow -Wait -ArgumentList '-NoProfile','-Command',\"{}\"",
+                child.replace('\"', "`\"")
+            ),
+        ])
+    }
 }
 
 ampoule_testkit::contract!(Real);
