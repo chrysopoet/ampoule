@@ -31,3 +31,7 @@ workspace.apply()?; // or drop it, to discard
 - **A coarse clock:** after each snapshot the adapter waits until a change would get a later time, so a change made at once is found on any file system.
 - **Apply** writes each file beside its place and renames it in, so a path is never half written.
 - **`unsafe`** is only in `src/sys.rs` (`clonefile` and `FICLONE`), with a comment on each block.
+
+## Speed
+
+A snapshot is read by one thread per processor, sixteen at most, sharing a queue of folders ([ADR 0016](../../docs/adr/0016-a-workspace-read-by-several-threads.md)). `examples/workspace.rs` measures one workspace's phases (the copy, the changes, the removal) and prints them as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES`.
