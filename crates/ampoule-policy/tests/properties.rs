@@ -265,6 +265,7 @@ fn product_accepts(text: &str, place: &Place) -> bool {
         memory_mib: policy.memory_mib,
         cpus: policy.cpus,
         relay: None,
+        trust: None,
     }
     .validate()
     .is_ok()

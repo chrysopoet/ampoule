@@ -24,6 +24,8 @@ use std::time::Duration;
 use ampoule_sandbox::{Decision, Egress, EgressRules, Error, Host, Relay, Tunnel};
 use tempfile::TempDir;
 
+mod inspect;
+
 /// How a host name becomes an address to connect to, given as `host:port`.
 pub type Resolver = Arc<dyn Fn(&str) -> io::Result<SocketAddr> + Send + Sync>;
 
@@ -47,6 +49,7 @@ const ACCEPT_RETRY: Duration = Duration::from_millis(5);
 pub struct RelayEgress {
     folder: PathBuf,
     resolve: Resolver,
+    roots: Option<String>,
 }
 
 impl RelayEgress {
@@ -55,7 +58,15 @@ impl RelayEgress {
         RelayEgress {
             folder: folder.into(),
             resolve: Arc::new(system_resolver),
+            roots: None,
         }
+    }
+
+    /// Checks the certificates of inspected hosts (ADR 0020) against these roots, PEM certificates,
+    /// instead of the Mozilla roots. Tests use it with a stand-in host and an authority of their own.
+    pub fn with_upstream_roots(mut self, pem: impl Into<String>) -> RelayEgress {
+        self.roots = Some(pem.into());
+        self
     }
 
     /// A relay that connects to a host name with `resolve`. Tests use it to send an allowed name to a
@@ -67,6 +78,7 @@ impl RelayEgress {
         RelayEgress {
             folder: folder.into(),
             resolve: Arc::new(resolve),
+            roots: None,
         }
     }
 }
@@ -93,11 +105,31 @@ impl Egress for RelayEgress {
             ))));
         }
         let listener = UnixListener::bind(&socket).map_err(failed)?;
+        let roots = inspect::roots(self.roots.as_deref()).map_err(|reason| {
+            failed(io::Error::other(format!(
+                "the roots for HTTPS hosts: {reason}"
+            )))
+        })?;
+        // An authority only when a host has a secret bound to it: nothing else is inspected.
+        let authority = if rules
+            .bindings()
+            .iter()
+            .any(|binding| !binding.hosts.is_empty())
+        {
+            Some(
+                inspect::Authority::new()
+                    .map_err(|error| failed(io::Error::other(error.to_string())))?,
+            )
+        } else {
+            None
+        };
         let shared = Arc::new(Shared {
             rules: rules.clone(),
             resolve: self.resolve.clone(),
             decisions: Mutex::new(Vec::new()),
             stop: AtomicBool::new(false),
+            roots: Arc::new(roots),
+            authority,
         });
         let worker = {
             let shared = shared.clone();
@@ -118,6 +150,10 @@ struct Shared {
     resolve: Resolver,
     decisions: Mutex<Vec<Decision>>,
     stop: AtomicBool,
+    /// The roots an inspected host's certificate is checked against.
+    roots: Arc<rustls::RootCertStore>,
+    /// The run's certificate authority, when a host is to be inspected (ADR 0020).
+    authority: Option<inspect::Authority>,
 }
 
 impl Shared {
@@ -167,6 +203,13 @@ impl Relay for UnixRelay {
     fn close(mut self: Box<Self>) -> Result<Vec<Decision>, Error> {
         self.stop();
         Ok(self.shared.decisions())
+    }
+
+    fn trust_anchor(&self) -> Option<String> {
+        self.shared
+            .authority
+            .as_ref()
+            .map(|authority| authority.pem().to_string())
     }
 }
 
@@ -224,6 +267,9 @@ fn exchange(client: &mut UnixStream, shared: &Shared) -> io::Result<()> {
     let Some(host) = Host::from_header(&parsed.host) else {
         return reply(client, "400 Bad Request", BAD_REQUEST);
     };
+    if parsed.https {
+        return https_request(client, shared, &host, &head, &parsed, rest);
+    }
     let port = port_of(&parsed.host);
     let mut decision = shared.rules.decide(&host, port, &parsed.path);
     if !decision.allowed {
@@ -243,6 +289,54 @@ fn exchange(client: &mut UnixStream, shared: &Shared) -> io::Result<()> {
     carry(client, upstream, &rest)
 }
 
+/// A request for an `https://` URL, from a client that leaves TLS to the proxy (ADR 0020): the
+/// relay makes the TLS connection to the host itself, on port 443 only, with the host's certificate
+/// checked, and replaces the placeholder for a host the secret is bound to.
+fn https_request(
+    client: &mut UnixStream,
+    shared: &Shared,
+    host: &Host,
+    head: &[u8],
+    parsed: &Parsed,
+    rest: Vec<u8>,
+) -> io::Result<()> {
+    let port = match parsed.host.rsplit_once(':') {
+        Some((_, port)) => port.parse().unwrap_or(0),
+        None => 443,
+    };
+    if port != 443 {
+        let mut decision = shared.rules.decide(host, port, &parsed.path);
+        decision.allowed = false;
+        shared.record(decision);
+        return reply(
+            client,
+            "403 Forbidden",
+            &EgressRules::port_refused_body(host, port),
+        );
+    }
+    let decision = shared.rules.decide(host, 443, &parsed.path);
+    if !decision.allowed {
+        shared.record(decision);
+        return reply(client, "403 Forbidden", &EgressRules::denied_body(host));
+    }
+    let Some(body) = inspect::read_body(client, head, rest)? else {
+        let mut decision = decision;
+        decision.allowed = false;
+        shared.record(decision);
+        return reply(client, "411 Length Required", inspect::LENGTH_REQUIRED);
+    };
+    inspect::forward_https(
+        shared,
+        host,
+        decision,
+        &origin_form(head, parsed),
+        &body,
+        client,
+    )?;
+    let _ = client.shutdown(Shutdown::Both);
+    Ok(())
+}
+
 /// Opens a tunnel (`CONNECT`, ADR 0010). The relay checks the host and the port, connects, answers
 /// `200`, and copies bytes both ways without reading them. A refusal is answered as the rules say
 /// and recorded.
@@ -256,8 +350,12 @@ fn tunnel(
     let Some(host) = Host::from_header(authority) else {
         return reply(client, "400 Bad Request", BAD_REQUEST);
     };
-    shared.record(shared.rules.tunnel_decision(&host, port));
-    match shared.rules.tunnel(&host, port) {
+    let verdict = shared.rules.tunnel(&host, port);
+    // An inspected tunnel records the decision on its request instead (ADR 0020).
+    if !(verdict == Tunnel::NeedsInspection && shared.authority.is_some()) {
+        shared.record(shared.rules.tunnel_decision(&host, port));
+    }
+    match verdict {
         Tunnel::Open => {}
         Tunnel::NotAllowed => {
             return reply(client, "403 Forbidden", &EgressRules::denied_body(&host));
@@ -270,11 +368,14 @@ fn tunnel(
             );
         }
         Tunnel::NeedsInspection => {
-            return reply(
-                client,
-                "403 Forbidden",
-                &EgressRules::inspection_body(&host),
-            );
+            return match &shared.authority {
+                Some(authority) => inspect::inspect(client, shared, authority, &host, rest),
+                None => reply(
+                    client,
+                    "403 Forbidden",
+                    &EgressRules::inspection_body(&host),
+                ),
+            };
         }
     }
     let address = format!("{}:{port}", host.as_str());
@@ -292,24 +393,23 @@ fn connect_upstream(
     shared: &Shared,
     address: &str,
 ) -> io::Result<Option<TcpStream>> {
-    let upstream_address = match (shared.resolve)(address) {
-        Ok(address) => address,
-        Err(_) => {
-            reply(client, "502 Bad Gateway", UNREACHABLE)?;
-            return Ok(None);
-        }
-    };
-    match TcpStream::connect_timeout(&upstream_address, CONNECT_TIMEOUT) {
-        Ok(stream) => {
-            stream.set_read_timeout(Some(IO_TIMEOUT))?;
-            stream.set_write_timeout(Some(IO_TIMEOUT))?;
-            Ok(Some(stream))
-        }
-        Err(_) => {
+    match connect_to(shared, address) {
+        Some(stream) => Ok(Some(stream)),
+        None => {
             reply(client, "502 Bad Gateway", UNREACHABLE)?;
             Ok(None)
         }
     }
+}
+
+/// Connects to `address` at the address the resolver gives, with the time limits; `None` when that
+/// cannot be done.
+fn connect_to(shared: &Shared, address: &str) -> Option<TcpStream> {
+    let upstream_address = (shared.resolve)(address).ok()?;
+    let stream = TcpStream::connect_timeout(&upstream_address, CONNECT_TIMEOUT).ok()?;
+    stream.set_read_timeout(Some(IO_TIMEOUT)).ok()?;
+    stream.set_write_timeout(Some(IO_TIMEOUT)).ok()?;
+    Some(stream)
 }
 
 /// Sends `initial` to the host, then copies bytes both ways until either side ends.
@@ -383,6 +483,9 @@ struct Parsed {
     path: String,
     /// The host the request is for: the authority of an absolute-form target, else the `Host` header.
     host: String,
+    /// Whether the target is an `https://` URL: a proxy client that leaves TLS to the proxy, as
+    /// BusyBox `wget` does (ADR 0020).
+    https: bool,
 }
 
 /// Reads a request in origin form (`GET /p`, with a `Host` header), or in absolute form, which a
@@ -407,7 +510,11 @@ fn parse(head: &[u8]) -> Option<Parsed> {
             return None;
         }
     }
-    let (path, host) = if let Some(absolute) = target.strip_prefix("http://") {
+    let https = target.starts_with("https://");
+    let (path, host) = if let Some(absolute) = target
+        .strip_prefix("http://")
+        .or_else(|| target.strip_prefix("https://"))
+    {
         let (authority, path) = match absolute.find('/') {
             Some(at) => (&absolute[..at], &absolute[at..]),
             None => (absolute, "/"),
@@ -423,6 +530,7 @@ fn parse(head: &[u8]) -> Option<Parsed> {
         version: version.to_string(),
         path,
         host,
+        https,
     })
 }
 
@@ -454,6 +562,11 @@ fn forwardable(head: &[u8]) -> Vec<u8> {
 }
 
 fn reply(client: &mut UnixStream, status: &str, body: &str) -> io::Result<()> {
+    reply_on(client, status, body)
+}
+
+/// Writes an answer of the relay's own on any stream, plain or inside TLS.
+fn reply_on(client: &mut impl Write, status: &str, body: &str) -> io::Result<()> {
     write!(
         client,
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

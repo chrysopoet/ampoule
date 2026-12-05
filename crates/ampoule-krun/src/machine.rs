@@ -68,6 +68,9 @@ impl KrunMachine {
 
 impl Machine for KrunMachine {
     fn boot(&self, world: &World) -> Result<Box<dyn Guest>, Error> {
+        if let Some(trust) = &world.trust {
+            trust_in(&world.image, trust).map_err(Error::WorkspaceFailed)?;
+        }
         let folder = tempfile::Builder::new()
             .prefix("ak")
             .tempdir_in(&self.sockets)
@@ -362,5 +365,47 @@ impl Watch {
             let _ = handle.join();
         }
         self.fired.lock().unwrap_or_else(|p| p.into_inner()).take()
+    }
+}
+
+/// The trust bundle of a guest's root, which its HTTPS clients check certificates against.
+pub const TRUST_BUNDLE: &str = "etc/ssl/certs/ca-certificates.crt";
+
+/// Adds the certificate `pem` to the trust bundle of the root `image` (ADR 0020). The root is the
+/// run's own clone of the image, so the image itself is never changed.
+pub fn trust_in(image: &std::path::Path, pem: &str) -> io::Result<()> {
+    use std::io::Write;
+    let bundle = image.join(TRUST_BUNDLE);
+    if let Some(folder) = bundle.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&bundle)?;
+    write!(file, "\n{}\n", pem.trim())
+}
+
+#[cfg(test)]
+mod trust_tests {
+    use super::{trust_in, TRUST_BUNDLE};
+
+    #[test]
+    fn a_certificate_is_added_to_the_bundle_after_what_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        trust_in(
+            dir.path(),
+            "-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----",
+        )
+        .unwrap();
+        let first = std::fs::read_to_string(dir.path().join(TRUST_BUNDLE)).unwrap();
+        assert!(first.contains("AAA"));
+        trust_in(
+            dir.path(),
+            "-----BEGIN CERTIFICATE-----\nBBB\n-----END CERTIFICATE-----",
+        )
+        .unwrap();
+        let both = std::fs::read_to_string(dir.path().join(TRUST_BUNDLE)).unwrap();
+        assert!(both.find("AAA").unwrap() < both.find("BBB").unwrap());
     }
 }
