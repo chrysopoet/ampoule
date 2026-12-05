@@ -1,0 +1,231 @@
+//! Where ampoule keeps its files (ADR 0009). A project's copies and secrets are in its workspace,
+//! in the folder workroom gives the product `ampoule`; the guest image is not per project, so it is
+//! in the product's own folder. No environment variable names a location.
+
+// Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
+#![warn(missing_docs)]
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use workroom::Product;
+
+/// A workspace, as workroom names it: its name, and its main directory.
+pub use workroom::Workspace;
+use workroom_fs::{FsDirectories, FsRegistry};
+
+/// The name of this product in workroom: its folder in every workspace.
+pub const PRODUCT: &str = "ampoule";
+
+/// The folder, in a workspace's ampoule folder, where a run's copies are made.
+pub const COPIES_FOLDER: &str = "copies";
+
+/// The folder, in a workspace's ampoule folder, where the secrets are kept.
+pub const SECRETS_FOLDER: &str = "secrets";
+
+/// The hold a run keeps on its workspace, from workroom. It is released when dropped.
+pub type Hold = <FsRegistry as workroom::Registry>::Hold;
+
+/// Why a location could not be found or used.
+#[derive(Debug)]
+pub enum DataError {
+    /// The directory is not inside any workspace.
+    NoWorkspace {
+        /// The directory.
+        dir: PathBuf,
+    },
+    /// The home directory cannot be found.
+    NoHome,
+    /// workroom refused, or could not do what was asked.
+    Workroom(workroom::Error),
+    /// A secret's file cannot be read.
+    Secret {
+        /// The secret's name.
+        name: String,
+        /// The system's error.
+        source: io::Error,
+    },
+    /// A secret's file can be read by others than its owner. It is refused, not used.
+    SecretNotPrivate {
+        /// The secret's name.
+        name: String,
+        /// The file.
+        path: PathBuf,
+    },
+    /// A digest is not 64 lowercase hex digits, so it names no image folder.
+    BadDigest(String),
+    /// Another error of the file system.
+    Io(io::Error),
+}
+
+impl std::fmt::Display for DataError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DataError::NoWorkspace { dir } => {
+                write!(f, "{} is not inside a workspace", dir.display())
+            }
+            DataError::NoHome => write!(f, "the home directory cannot be found"),
+            DataError::Workroom(error) => write!(f, "{error}"),
+            DataError::Secret { name, source } => {
+                write!(f, "secret {name} cannot be read ({source})")
+            }
+            DataError::SecretNotPrivate { name, path } => write!(
+                f,
+                "secret {name} is readable by others than its owner: {}",
+                path.display()
+            ),
+            DataError::BadDigest(digest) => write!(f, "{digest} is not an image digest"),
+            DataError::Io(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for DataError {}
+
+/// The locations of one user's machine: the home directory, and the workspaces in it.
+pub struct Locations {
+    home: PathBuf,
+    rooms: workroom::Workroom<FsRegistry, FsDirectories>,
+}
+
+impl Locations {
+    /// The locations of the user running the program.
+    pub fn here() -> Result<Locations, DataError> {
+        let place = workroom_fs::here().map_err(DataError::Workroom)?;
+        Ok(Locations::at(place.real_home.clone(), place.home))
+    }
+
+    /// The locations of the home directory `home` (its real path), with the workspaces in
+    /// `<home>/.chrysopoet`. Tests use it with a folder of their own.
+    pub fn at(real_home: PathBuf, home: PathBuf) -> Locations {
+        let rooms = workroom::Workroom::new(
+            FsRegistry::for_home(&home),
+            FsDirectories,
+            real_home.clone(),
+        );
+        Locations {
+            home: real_home,
+            rooms,
+        }
+    }
+
+    /// The real path of the home directory these locations are in.
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    /// The workspace of `dir`: the one whose main directory is `dir`, or the nearest above it.
+    /// [`DataError::NoWorkspace`] when there is none. A workspace is never created here.
+    pub fn workspace_of(&self, dir: &Path) -> Result<Workspace, DataError> {
+        self.rooms.locate(dir).map_err(|error| match error {
+            workroom::Error::NoWorkspace => DataError::NoWorkspace {
+                dir: dir.to_path_buf(),
+            },
+            other => DataError::Workroom(other),
+        })
+    }
+
+    fn product() -> Product {
+        Product::parse(PRODUCT).expect("the product name is valid")
+    }
+
+    /// Holds the workspace for this product while the hold lives: `rename` and `delete` of the
+    /// workspace are refused meanwhile.
+    pub fn hold(&self, workspace: &Workspace) -> Result<Hold, DataError> {
+        self.rooms
+            .hold(&workspace.name, &Self::product())
+            .map_err(DataError::Workroom)
+    }
+
+    /// The folder of this product in the workspace, made for its owner only when first asked for.
+    pub fn product_dir(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
+        self.rooms
+            .data_dir(&workspace.name, &Self::product())
+            .map_err(DataError::Workroom)
+    }
+
+    /// The folder a run's copies are made in: made when first asked for.
+    pub fn copies_dir(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
+        let dir = self.product_dir(workspace)?.join(COPIES_FOLDER);
+        fs::create_dir_all(&dir).map_err(DataError::Io)?;
+        Ok(dir)
+    }
+
+    /// The file that holds the value of a secret, in the workspace. Its name is the secret's.
+    pub fn secret_file(&self, workspace: &Workspace, name: &str) -> Result<PathBuf, DataError> {
+        Ok(self.product_dir(workspace)?.join(SECRETS_FOLDER).join(name))
+    }
+
+    /// The value of a secret: its file's content, or `None` when there is no file. A file that others
+    /// can read is refused, and never used. The value is not logged or shown by this function.
+    pub fn read_secret(
+        &self,
+        workspace: &Workspace,
+        name: &str,
+    ) -> Result<Option<Vec<u8>>, DataError> {
+        let path = self.secret_file(workspace, name)?;
+        let meta = match fs::metadata(&path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => {
+                return Err(DataError::Secret {
+                    name: name.to_string(),
+                    source,
+                })
+            }
+        };
+        if !private(&meta) {
+            return Err(DataError::SecretNotPrivate {
+                name: name.to_string(),
+                path,
+            });
+        }
+        let mut value = fs::read(&path).map_err(|source| DataError::Secret {
+            name: name.to_string(),
+            source,
+        })?;
+        // A file written by an editor ends with a newline that is not part of the secret.
+        while value.last() == Some(&b'\n') {
+            value.pop();
+        }
+        Ok(Some(value))
+    }
+
+    /// The folder of the guest image with this digest, as the image's build makes it:
+    /// `<home>/.chrysopoet/ampoule/images/<digest>/rootfs`. It is not per project, so no workspace is
+    /// named. The folder may not exist.
+    pub fn image_dir(&self, digest: &str) -> Result<PathBuf, DataError> {
+        let valid = digest.len() == 64
+            && digest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !valid {
+            return Err(DataError::BadDigest(digest.to_string()));
+        }
+        Ok(workroom_fs::products_root(&self.home)
+            .join(PRODUCT)
+            .join("images")
+            .join(digest)
+            .join("rootfs"))
+    }
+}
+
+/// The runner that starts a microVM: the program `ampoule-krun-runner` that is installed beside the
+/// `ampoule` binary `exe`. It is never looked for on the `PATH`.
+pub fn runner_beside(exe: &Path) -> PathBuf {
+    exe.with_file_name("ampoule-krun-runner")
+}
+
+#[cfg(unix)]
+fn private(meta: &fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o077 == 0
+}
+
+#[cfg(not(unix))]
+fn private(_meta: &fs::Metadata) -> bool {
+    // Windows has no owner-only mode in the standard library; the folder is private to its owner
+    // (workroom), and that is what this checks on such a system.
+    true
+}

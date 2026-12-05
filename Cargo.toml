@@ -10,6 +10,8 @@ members = [
     "crates/ampoule-clone",
     "crates/ampoule-wire",
     "crates/ampoule-agent",
+    "crates/ampoule-data",
+    "crates/ampoule-policy",
     "crates/ampoule-krun",
     "crates/ampoule-relay",
 ]

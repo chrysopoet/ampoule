@@ -20,7 +20,7 @@ pub struct Sandbox<'a> {
 }
 
 /// What one run is asked to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Request {
     /// The folder to copy: the run works on a copy, never on this.
     pub source: PathBuf,
@@ -38,6 +38,10 @@ pub struct Request {
     pub cpus: u8,
     /// The command. A run starts it in `/work` unless it names another folder.
     pub command: GuestCommand,
+    /// The command's time limit, if any (see [`GuestCommand::timeout`]).
+    pub timeout: Option<std::time::Duration>,
+    /// The caller's interruption flag, if any (see [`GuestCommand::interrupted`]).
+    pub interrupted: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// What a run produced. The workspace holds the command's changes until it is applied or discarded;
@@ -148,6 +152,8 @@ impl<'a> Sandbox<'a> {
         if command.dir.is_none() {
             command.dir = Some(WORKSPACE_GUEST_PATH.to_string());
         }
+        command.timeout = request.timeout;
+        command.interrupted = request.interrupted.clone();
         let outcome = guest.exec(&command);
         let stopped = guest.stop();
         let outcome = outcome?;

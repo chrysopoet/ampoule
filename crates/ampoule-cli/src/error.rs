@@ -1,27 +1,32 @@
 //! The command's errors. Each has a stable code, for `--json`, and an exit code: 2 when the request
-//! was wrong, 1 when the program could not be started or the machine failed, 130 when interrupted.
+//! was wrong or refused, 1 when the program could not be started or the machine failed, 130 when
+//! interrupted. The sandbox's and the locations' errors carry their own codes, from their own
+//! tables, so every code the command can print is listed by `ampoule schema`.
 
 use std::fmt;
 #[cfg(test)]
 use std::io;
 
 use ampoule::{Error, NotStarted};
+use ampoule_data::DataError;
+use ampoule_sandbox::{Error as SandboxError, ErrorCode};
 
-/// The table of error codes: one row per outcome a caller can match. It generates `code()`, the
-/// list `CODES` and the examples the tests use. Its match is exhaustive, so a variant without a row
-/// does not compile, and a row cannot be added without its example.
+/// The table of error codes of the command's own variants: one row per outcome a caller can match.
+/// It generates `row_code()`, the list `CODES`, and the examples the tests use. Its match lists every
+/// variant that is not wrapped, so a new one without a row does not compile.
 macro_rules! error_codes {
     ($( $($pat:pat_param)|+ => $code:literal, $example:expr; )*) => {
         impl CliError {
-            /// The error's identity, as `--json` reports it. Scripts match it; it does not change.
-            pub fn code(&self) -> &'static str {
+            /// The code of a variant of this command's own table.
+            fn row_code(&self) -> Option<&'static str> {
                 match self {
-                    $( $($pat)|+ => $code, )*
+                    $( $($pat)|+ => Some($code), )*
+                    CliError::Sandbox(_) | CliError::Data(_) => None,
                 }
             }
         }
 
-        /// Every code `code()` returns. `ampoule schema` lists them.
+        /// The codes of this command's own table. `ampoule schema` lists them with the sandbox's.
         pub const CODES: &[&str] = &[$($code),*];
 
         #[cfg(test)]
@@ -35,6 +40,10 @@ macro_rules! error_codes {
 pub enum CliError {
     Usage(String),
     Ampoule(Error),
+    /// A sandbox run failed or was refused. Its code is the sandbox's.
+    Sandbox(SandboxError),
+    /// A location could not be found or used. Its code comes from [`data_code`].
+    Data(DataError),
 }
 
 #[cfg(test)]
@@ -51,13 +60,55 @@ error_codes! {
     CliError::Ampoule(Error::Machine(_)) => "machine", CliError::Ampoule(Error::Machine(io::Error::other("x")));
 }
 
+/// The code of a location error.
+fn data_code(error: &DataError) -> &'static str {
+    match error {
+        DataError::NoWorkspace { .. } => "no_workspace",
+        DataError::Secret { .. } | DataError::SecretNotPrivate { .. } => "secret_unreadable",
+        DataError::BadDigest(_) => "policy_invalid",
+        DataError::NoHome | DataError::Workroom(_) | DataError::Io(_) => "data",
+    }
+}
+
+/// Every code the command can print: its own table's, then the sandbox's and the location's.
+pub fn all_codes() -> Vec<&'static str> {
+    let mut codes: Vec<&'static str> = CODES.to_vec();
+    codes.extend(ErrorCode::ALL.iter().map(|code| code.as_str()));
+    codes.extend(["no_workspace", "secret_unreadable", "data"]);
+    codes
+}
+
 impl CliError {
+    /// The error's identity, as `--json` reports it. Scripts match it; it does not change.
+    pub fn code(&self) -> &'static str {
+        match self {
+            CliError::Sandbox(error) => error.code().as_str(),
+            CliError::Data(error) => data_code(error),
+            _ => self.row_code().expect("every table variant has a row"),
+        }
+    }
+
+    /// The exit code: 0 is never an error's.
     pub fn exit_code(&self) -> u8 {
         match self {
             Self::Usage(_) | Self::Ampoule(Error::NoProgram) => 2,
             Self::Ampoule(Error::NotStarted { .. } | Error::Machine(_)) => 1,
             // Interrupted (Ctrl-C), as every product's command reports it.
             Self::Ampoule(Error::Interrupted) => 130,
+            Self::Sandbox(error) => match error {
+                SandboxError::PolicyInvalid(_)
+                | SandboxError::SecretMissing { .. }
+                | SandboxError::SandboxUnsupported { .. }
+                | SandboxError::WorkspaceChanged { .. } => 2,
+                _ => 1,
+            },
+            Self::Data(
+                DataError::NoWorkspace { .. }
+                | DataError::Secret { .. }
+                | DataError::SecretNotPrivate { .. }
+                | DataError::BadDigest(_),
+            ) => 2,
+            Self::Data(_) => 1,
         }
     }
 }
@@ -76,6 +127,13 @@ impl fmt::Display for CliError {
                 write!(f, "{error}; check its name, or give its path")
             }
             Self::Ampoule(error) => write!(f, "{error}"),
+            Self::Sandbox(error) => write!(f, "{error}"),
+            Self::Data(DataError::NoWorkspace { dir }) => write!(
+                f,
+                "{} is not inside a workspace; run `workroom init` in the project's directory",
+                dir.display()
+            ),
+            Self::Data(error) => write!(f, "{error}"),
         }
     }
 }
@@ -83,6 +141,18 @@ impl fmt::Display for CliError {
 impl From<Error> for CliError {
     fn from(error: Error) -> Self {
         Self::Ampoule(error)
+    }
+}
+
+impl From<SandboxError> for CliError {
+    fn from(error: SandboxError) -> Self {
+        Self::Sandbox(error)
+    }
+}
+
+impl From<DataError> for CliError {
+    fn from(error: DataError) -> Self {
+        Self::Data(error)
     }
 }
 
@@ -99,12 +169,13 @@ mod tests {
 
     #[test]
     fn the_listed_codes_are_unique_lower_snake_case_and_are_the_rows() {
-        let mut sorted = CODES.to_vec();
+        let codes = all_codes();
+        let mut sorted = codes.clone();
         sorted.sort_unstable();
         sorted.dedup();
-        assert_eq!(sorted.len(), CODES.len(), "a code appears twice");
+        assert_eq!(sorted.len(), codes.len(), "a code appears twice");
         assert_eq!(examples().len(), CODES.len());
-        for code in CODES {
+        for code in codes {
             assert!(
                 !code.is_empty() && code.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
                 "{code}"
@@ -121,6 +192,26 @@ mod tests {
             1
         );
         assert_eq!(CliError::Ampoule(Error::Interrupted).exit_code(), 130);
+        assert_eq!(
+            CliError::Sandbox(SandboxError::SecretMissing { name: "T".into() }).exit_code(),
+            2
+        );
+        assert_eq!(
+            CliError::Sandbox(SandboxError::GuestLost(io::Error::other("x"))).exit_code(),
+            1
+        );
+    }
+
+    #[test]
+    fn the_wrapped_errors_carry_the_codes_of_their_own_tables() {
+        assert_eq!(
+            CliError::Sandbox(SandboxError::SecretMissing { name: "T".into() }).code(),
+            "secret_missing"
+        );
+        assert_eq!(
+            CliError::Data(DataError::NoWorkspace { dir: "/x".into() }).code(),
+            "no_workspace"
+        );
     }
 
     #[test]
@@ -130,5 +221,7 @@ mod tests {
             message.ends_with("check its name, or give its path"),
             "{message}"
         );
+        let message = CliError::Data(DataError::NoWorkspace { dir: "/x".into() }).to_string();
+        assert!(message.contains("workroom init"), "{message}");
     }
 }

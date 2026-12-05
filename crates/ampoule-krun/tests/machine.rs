@@ -98,6 +98,9 @@ impl Subject for Real {
     fn reads(&self, path: &str) -> GuestCommand {
         command(&["cat", path])
     }
+    fn hangs(&self) -> GuestCommand {
+        sh("sleep 30", &[])
+    }
     fn floods(&self, bytes: usize) -> GuestCommand {
         sh(
             r#"head -c "$1" /dev/zero | tr '\0' x"#,
@@ -384,6 +387,8 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
             memory_mib: 512,
             cpus: 2,
             command: sh(script, &[]),
+            timeout: None,
+            interrupted: None,
         })
         .unwrap();
     let mut run = run;

@@ -13,9 +13,22 @@ path = "src/main.rs"
 [dependencies]
 ampoule = { path = "../ampoule" }
 ampoule-process = { path = "../ampoule-process" }
+ampoule-sandbox = { path = "../ampoule-sandbox" }
+ampoule-policy = { path = "../ampoule-policy" }
+ampoule-data = { path = "../ampoule-data" }
 clap.workspace = true
 ctrlc = { version = "3", features = ["termination"] }
 serde_json.workspace = true
 
+# The sandbox's platform adapters: the command runs a sandbox only where they exist (Unix, ADR 0005).
+[target.'cfg(unix)'.dependencies]
+ampoule-agent = { path = "../ampoule-agent" }
+ampoule-clone = { path = "../ampoule-clone" }
+ampoule-krun = { path = "../ampoule-krun" }
+ampoule-relay = { path = "../ampoule-relay" }
+
 [dev-dependencies]
 jsonschema = "0.64"
+tempfile = "3"
+workroom = { path = "../../../../workroom/src/crates/workroom" }
+workroom-fs = { path = "../../../../workroom/src/crates/workroom-fs" }

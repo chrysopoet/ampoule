@@ -7,7 +7,21 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 | Command | Does |
 |---|---|
 | `ampoule run [--timeout D] -- PROGRAM [ARGS...]` | Runs the program under supervision, and reports its exit code, time and peak memory |
-| `ampoule schema` | Prints the JSON Schema of every `--json` output |
+| `ampoule sandbox run --workspace DIR [--policy FILE] [--timeout D] [--apply] [--json] -- PROGRAM [ARGS...]` | Runs a command in a sandbox over a copy of the project in `DIR`, with only what the TOML policy grants. The copy is discarded unless `--apply`. Unix only. See [ADR 0009](../../docs/adr/0009-the-sandbox-command.md) |
+| `ampoule schema` | Prints the JSON Schema of every `--json` output, of the sandbox policy (`input`), and every error code |
+
+## `sandbox run`
+
+| | |
+|---|---|
+| The workspace | `DIR` must be inside a workspace (`workroom init`). The run holds it, so `workroom rename` and `delete` wait |
+| The policy | `--policy FILE`, or standard input; never read from a terminal. Its schema is under `input` |
+| The image and the runner | The image is `~/.chrysopoet/ampoule/images/<digest>/rootfs`; the runner is `ampoule-krun-runner` beside the binary. No environment variable names either |
+| The copies | `~/.chrysopoet/workspaces/<name>/ampoule/copies/`, removed when the run ends |
+| Output | Without `--json`: the command's output on standard output, a report on standard error. With `--json`: one document, `outcome`, `changeset`, `receipt`, `applied` |
+| Interrupted (Ctrl-C) | The copy is discarded, and the command exits 130 with an `interrupted` error |
+
+
 
 ## Streams of `run`
 
@@ -23,7 +37,7 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 |---|---|
 | 0 | The program ran, whatever its own exit code or its time limit; the report says how it ended |
 | 1 | The program could not be started, or the machine failed |
-| 2 | The request was wrong, such as a time limit with no unit |
+| 2 | The request was wrong, such as a time limit with no unit; for `sandbox run`, also a policy that is not valid, no workspace, a secret with no value, an unsupported system, or a changed file on `--apply` |
 | 130 | Interrupted (Ctrl-C); the program and everything it started were stopped |
 | 141 | Standard output was closed |
 

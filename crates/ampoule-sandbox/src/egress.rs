@@ -158,9 +158,9 @@ impl EgressRules {
     ) -> Result<EgressRules, Error> {
         for binding in &bindings {
             if !secrets.iter().any(|secret| secret.name == binding.name) {
-                return Err(Error::PolicyInvalid(PolicyProblem::SecretMissing(
-                    binding.name.clone(),
-                )));
+                return Err(Error::SecretMissing {
+                    name: binding.name.clone(),
+                });
             }
             for host in &binding.hosts {
                 if !hosts.contains(host) {
@@ -383,7 +383,7 @@ mod tests {
         );
         assert!(matches!(
             rules,
-            Err(Error::PolicyInvalid(PolicyProblem::SecretMissing(name))) if name == "TOKEN"
+            Err(Error::SecretMissing { name }) if name == "TOKEN"
         ));
     }
 

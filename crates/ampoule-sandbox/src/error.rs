@@ -41,6 +41,7 @@ codes! {
     StartCheckFailed => "start_check_failed", Error::StartCheckFailed(StartCheckFailure::NetworkInterface("eth0".to_string()));
     GuestLost => "guest_lost", Error::GuestLost(io::Error::other("example"));
     EgressFailed => "egress_failed", Error::EgressFailed(io::Error::other("example"));
+    SecretMissing => "secret_missing", Error::SecretMissing { name: "TOKEN".into() };
 }
 
 /// What is wrong with a policy, or with a world made from it.
@@ -57,12 +58,25 @@ pub enum PolicyProblem {
     BadImageDigest(String),
     /// A host name the rules cannot hold.
     BadHost(String),
+    /// The policy file is not valid TOML of the expected shape: the message says where.
+    Syntax(String),
+    /// A grant's folder is not absolute and not under `~/`.
+    BadGrantPath(String),
+    /// The guest has no memory.
+    NoMemory,
+    /// The guest has no processor.
+    NoCpus,
+    /// A secret's value cannot be read, with what the system said.
+    SecretUnreadable {
+        /// The secret.
+        name: String,
+        /// The reason, for people.
+        detail: String,
+    },
     /// A secret name that is not letters, digits and `_`.
     BadSecretName(String),
     /// A secret with an empty value.
     SecretEmpty(String),
-    /// A binding to a secret that was not given.
-    SecretMissing(String),
     /// A secret bound to a host that the rules do not allow.
     BindingOutsideHosts {
         /// The secret.
@@ -126,6 +140,11 @@ pub enum Error {
     GuestLost(io::Error),
     /// The relay could not listen for the guest's requests.
     EgressFailed(io::Error),
+    /// A policy names a secret that has no value.
+    SecretMissing {
+        /// The secret's name.
+        name: String,
+    },
 }
 
 impl Error {
@@ -141,6 +160,7 @@ impl Error {
             Error::StartCheckFailed(_) => ErrorCode::StartCheckFailed,
             Error::GuestLost(_) => ErrorCode::GuestLost,
             Error::EgressFailed(_) => ErrorCode::EgressFailed,
+            Error::SecretMissing { .. } => ErrorCode::SecretMissing,
         }
     }
 }
@@ -174,6 +194,7 @@ impl fmt::Display for Error {
             }
             Error::GuestLost(source) => write!(f, "the guest was lost ({source})"),
             Error::EgressFailed(source) => write!(f, "the relay could not listen ({source})"),
+            Error::SecretMissing { name } => write!(f, "the secret {name} has no value"),
         }
     }
 }
@@ -189,7 +210,8 @@ impl std::error::Error for Error {
             Error::WorkspaceChanged { .. }
             | Error::PolicyInvalid(_)
             | Error::SandboxUnsupported { .. }
-            | Error::StartCheckFailed(_) => None,
+            | Error::StartCheckFailed(_)
+            | Error::SecretMissing { .. } => None,
         }
     }
 }

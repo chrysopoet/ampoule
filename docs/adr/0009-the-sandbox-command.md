@@ -2,7 +2,7 @@
 number: 0009
 title: "The sandbox command: ampoule sandbox run, its TOML policy, its workspace, its time limit, interruption and output"
 type: piece
-status: Proposed
+status: Approved
 date: 2026-12-05
 amends: [0005]
 needs: [0005, 0006, 0008]
@@ -40,14 +40,14 @@ image_digest = "11bbe73835fa26b3f16876537589ae86ef22a83266741bccc143a9ed645cac94
 memory_mib = 512
 cpus = 2
 
+# The hosts the relay allows, and nothing else. Top-level keys come before the tables below.
+hosts = ["crates.io", "static.crates.io"]
+
 # Folders of the host the guest sees besides the workspace. Paths are absolute or start with ~/.
 [[grants]]
 host = "~/vendor"
 guest = "/vendor"
 access = "ro"        # or "rw"
-
-# The hosts the relay allows, and nothing else.
-hosts = ["crates.io", "static.crates.io"]
 
 # A secret, and the hosts it may be sent to. Its value is not in this file (see "The secret values").
 [[secrets]]

@@ -5,6 +5,9 @@
 use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
 
 use ampoule::NotStarted;
 use ampoule_sandbox::{
@@ -31,6 +34,8 @@ pub trait Subject {
     fn reads(&self, path: &str) -> GuestCommand;
     /// A command that writes `bytes` bytes of `x` to standard output and exits 0.
     fn floods(&self, bytes: usize) -> GuestCommand;
+    /// A command that runs for a long time (half a minute at least), until it is stopped.
+    fn hangs(&self) -> GuestCommand;
 }
 
 /// A command from words, for adapters whose guest runs real programs.
@@ -39,6 +44,8 @@ pub fn command(words: &[&str]) -> GuestCommand {
         argv: words.iter().map(OsString::from).collect(),
         dir: None,
         env: vec![],
+        timeout: None,
+        interrupted: None,
     }
 }
 
@@ -65,6 +72,8 @@ macro_rules! machine_contract {
                 a_file_of_the_host_is_read_in_the_guest
                 output_over_the_limit_is_cut_and_says_so
                 a_guest_that_expects_another_build_is_refused
+                a_command_past_its_time_limit_is_stopped_and_says_so
+                an_interrupted_command_is_stopped_and_says_so
             );
         }
     };
@@ -237,4 +246,47 @@ pub fn a_guest_that_expects_another_build_is_refused(subject: &dyn Subject) {
         Err(error) => assert_eq!(error.code(), ampoule_sandbox::ErrorCode::StartCheckFailed),
         Ok(_) => panic!("a guest of another build was accepted"),
     }
+}
+
+/// A command that runs past its time limit is stopped at the limit, and the outcome says so.
+pub fn a_command_past_its_time_limit_is_stopped_and_says_so(subject: &dyn Subject) {
+    let (_folders, grants) = folders();
+    let world = subject.world(grants);
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let mut command = subject.hangs();
+    command.timeout = Some(std::time::Duration::from_millis(300));
+    let started = std::time::Instant::now();
+    let outcome = guest.exec(&command).unwrap();
+    assert_eq!(outcome.exit, GuestExit::TimedOut);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "the limit was not enforced"
+    );
+    guest.stop().unwrap();
+}
+
+/// A command whose caller is interrupted is stopped, and the outcome says so.
+pub fn an_interrupted_command_is_stopped_and_says_so(subject: &dyn Subject) {
+    let (_folders, grants) = folders();
+    let world = subject.world(grants);
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let flag = Arc::new(AtomicBool::new(false));
+    let mut command = subject.hangs();
+    command.interrupted = Some(flag.clone());
+    let setter = flag.clone();
+    let interrupt = thread::spawn(move || {
+        thread::sleep(std::time::Duration::from_millis(300));
+        setter.store(true, Ordering::SeqCst);
+    });
+    let started = std::time::Instant::now();
+    let outcome = guest.exec(&command).unwrap();
+    interrupt.join().unwrap();
+    assert_eq!(outcome.exit, GuestExit::Interrupted);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "the interruption was not seen"
+    );
+    guest.stop().unwrap();
 }

@@ -2,9 +2,12 @@
 
 use std::ffi::OsString;
 use std::io;
+use std::net::Shutdown;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -232,50 +235,33 @@ impl Guest for KrunGuest {
         });
         let mut stream = self.connect()?;
         write_request(&mut stream, &request).map_err(|e| self.broken(e))?;
+        let watch = Watch::start(&stream, command.timeout, command.interrupted.clone())
+            .map_err(|e| self.lost(e))?;
         let (mut stdout, mut stderr, mut truncated) = (vec![], vec![], false);
-        loop {
-            match read_response(&mut stream).map_err(|e| self.broken(e))? {
-                Some(Response::Output { stream, data }) => {
-                    let into = if stream == Stream::Stdout {
-                        &mut stdout
-                    } else {
-                        &mut stderr
-                    };
-                    let room = OUTPUT_LIMIT - into.len();
-                    truncated |= data.len() > room;
-                    into.extend_from_slice(&data[..data.len().min(room)]);
-                }
-                Some(Response::Exited(exit)) => {
-                    let exit = match exit {
-                        Exit::Code(code) => GuestExit::Code(code),
-                        Exit::Signal(signal) => GuestExit::Signal(signal),
-                    };
-                    return Ok(GuestOutcome {
-                        exit,
-                        stdout,
-                        stderr,
-                        truncated,
-                    });
-                }
-                Some(Response::Refused(reason)) => {
-                    let reason = match reason {
-                        Refusal::NotFound => NotStarted::NotFound,
-                        Refusal::NotAllowed => NotStarted::NotAllowed,
-                        Refusal::NoProgram | Refusal::Other => NotStarted::Other,
-                    };
-                    return Ok(GuestOutcome {
-                        exit: GuestExit::NotStarted(reason),
-                        stdout,
-                        stderr,
-                        truncated,
-                    });
-                }
-                Some(other) => {
-                    return Err(self.lost(format!("the agent answered a run with {other:?}")))
-                }
-                None => return Err(self.lost("the guest ended before the command did")),
-            }
-        }
+        let answer = read_answer(&mut stream, &mut stdout, &mut stderr, &mut truncated);
+        let fired = watch.finish();
+        let exit = match (answer, fired) {
+            // The command's own answer came first, so it is the outcome.
+            (Ok(Some(Answer::Exited(exit))), _) => match exit {
+                Exit::Code(code) => GuestExit::Code(code),
+                Exit::Signal(signal) => GuestExit::Signal(signal),
+            },
+            (Ok(Some(Answer::Refused(reason))), _) => GuestExit::NotStarted(match reason {
+                Refusal::NotFound => NotStarted::NotFound,
+                Refusal::NotAllowed => NotStarted::NotAllowed,
+                Refusal::NoProgram | Refusal::Other => NotStarted::Other,
+            }),
+            // The watch ended the connection: the command was stopped by its limit or interruption.
+            (_, Some(stopped)) => stopped,
+            (Ok(None), None) => return Err(self.lost("the guest ended before the command did")),
+            (Err(error), None) => return Err(self.broken(error)),
+        };
+        Ok(GuestOutcome {
+            exit,
+            stdout,
+            stderr,
+            truncated,
+        })
     }
 
     fn stop(mut self: Box<Self>) -> Result<(), Error> {
@@ -283,5 +269,98 @@ impl Guest for KrunGuest {
             .stop()
             .map(|_| ())
             .map_err(|error| Error::GuestLost(io::Error::other(error.to_string())))
+    }
+}
+
+/// The last answer of a command: its exit, or the refusal to start it.
+enum Answer {
+    Exited(Exit),
+    Refused(Refusal),
+}
+
+/// Reads the output of a command into the buffers, up to [`OUTPUT_LIMIT`] per stream, until its
+/// answer. `None` when the connection ended cleanly before an answer.
+fn read_answer(
+    stream: &mut UnixStream,
+    stdout: &mut Vec<u8>,
+    stderr: &mut Vec<u8>,
+    truncated: &mut bool,
+) -> Result<Option<Answer>, WireError> {
+    loop {
+        match read_response(stream)? {
+            Some(Response::Output { stream, data }) => {
+                let into = if stream == Stream::Stdout {
+                    &mut *stdout
+                } else {
+                    &mut *stderr
+                };
+                let room = OUTPUT_LIMIT - into.len();
+                *truncated |= data.len() > room;
+                into.extend_from_slice(&data[..data.len().min(room)]);
+            }
+            Some(Response::Exited(exit)) => return Ok(Some(Answer::Exited(exit))),
+            Some(Response::Refused(reason)) => return Ok(Some(Answer::Refused(reason))),
+            Some(_) => return Err(WireError::Malformed),
+            None => return Ok(None),
+        }
+    }
+}
+
+/// How often the watch looks at the clock and at the interruption flag.
+const WATCH_POLL: Duration = Duration::from_millis(10);
+
+/// Ends a command's connection when its time limit passes or its caller is interrupted. The guest
+/// itself is stopped by its caller when the run ends; this only stops the wait for the answer.
+struct Watch {
+    done: Arc<AtomicBool>,
+    fired: Arc<Mutex<Option<GuestExit>>>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl Watch {
+    fn start(
+        stream: &UnixStream,
+        timeout: Option<Duration>,
+        interrupted: Option<Arc<AtomicBool>>,
+    ) -> io::Result<Watch> {
+        let connection = stream.try_clone()?;
+        let done = Arc::new(AtomicBool::new(false));
+        let fired: Arc<Mutex<Option<GuestExit>>> = Arc::new(Mutex::new(None));
+        let deadline = timeout.map(|limit| Instant::now() + limit);
+        let (flag_done, flag_fired) = (done.clone(), fired.clone());
+        let handle = thread::spawn(move || {
+            while !flag_done.load(Ordering::SeqCst) {
+                let stopped = if interrupted
+                    .as_ref()
+                    .is_some_and(|f| f.load(Ordering::SeqCst))
+                {
+                    Some(GuestExit::Interrupted)
+                } else if deadline.is_some_and(|at| Instant::now() >= at) {
+                    Some(GuestExit::TimedOut)
+                } else {
+                    None
+                };
+                if let Some(stopped) = stopped {
+                    *flag_fired.lock().unwrap_or_else(|p| p.into_inner()) = Some(stopped);
+                    let _ = connection.shutdown(Shutdown::Both);
+                    return;
+                }
+                thread::sleep(WATCH_POLL);
+            }
+        });
+        Ok(Watch {
+            done,
+            fired,
+            handle: Some(handle),
+        })
+    }
+
+    /// Ends the watch, and returns how it stopped the command, if it did.
+    fn finish(mut self) -> Option<GuestExit> {
+        self.done.store(true, Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+        self.fired.lock().unwrap_or_else(|p| p.into_inner()).take()
     }
 }

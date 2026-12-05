@@ -8,7 +8,7 @@ The core of the sandbox ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md),
 |---|---|
 | `Cloner` | The port: `clone_workspace` copies a caller's folder into a `Workspace` |
 | `Workspace` | A copy of the folder: `root` (where a command writes), `changes`, `apply`, `discard`. Dropping it discards it |
-| `Machine`, `Guest` | The ports of the machine: `boot` a guest in a `World` (the image, the `Grant`s, memory, processors); the guest's `check`, `exec` and `stop` |
+| `Machine`, `Guest` | The ports of the machine: `boot` a guest in a `World` (the image and its digest, the `Grant`s, memory, processors, the relay); the guest's `check`, `exec` and `stop`. `exec` takes a `GuestCommand` with an optional time limit and interruption flag: it returns `TimedOut` or `Interrupted` with the output so far |
 | `boot_checked` | Validates the world, boots, checks, and stops a guest that fails. Returns the guest and the report the checks passed |
 | `verify_start` | The start checks: no network interface, mounts equal to the grants with their access, the expected agent build |
 | `Sandbox`, `Request`, `Run` | The one call (ADR 0008): `Sandbox::run` clones the request's folder, opens a relay, boots and checks a guest, runs the command, stops it, and returns the outcome, the `Receipt` and the workspace to apply or discard. Every failure after the clone discards the copy and closes the relay |

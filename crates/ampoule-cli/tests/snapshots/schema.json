@@ -14,7 +14,20 @@
                 "program_not_allowed",
                 "program_not_started",
                 "interrupted",
-                "machine"
+                "machine",
+                "workspace_clone_failed",
+                "workspace_changed",
+                "workspace_failed",
+                "policy_invalid",
+                "sandbox_unsupported",
+                "sandbox_unavailable",
+                "start_check_failed",
+                "guest_lost",
+                "egress_failed",
+                "secret_missing",
+                "no_workspace",
+                "secret_unreadable",
+                "data"
               ]
             },
             "message": {
@@ -36,8 +49,105 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. No command reads input. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
-  "input": {},
+  "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `sandbox run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
+  "input": {
+    "sandbox_run_policy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "cpus": {
+          "description": "The guest's processors.",
+          "maximum": 255,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "grants": {
+          "default": [],
+          "description": "Folders of the host the guest sees besides the workspace.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "access": {
+                "enum": [
+                  "ro",
+                  "rw"
+                ]
+              },
+              "guest": {
+                "description": "Where it is mounted in the guest. Not /work, which is the workspace.",
+                "not": {
+                  "const": "/work"
+                },
+                "pattern": "^/[A-Za-z0-9._/-]*$",
+                "type": "string"
+              },
+              "host": {
+                "description": "Absolute, or starting with ~/.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "guest",
+              "access"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "hosts": {
+          "default": [],
+          "description": "The hosts the relay allows, and nothing else.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "image_digest": {
+          "description": "The digest of the guest image, as its build states it.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "memory_mib": {
+          "description": "The guest's memory, in MiB.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "secrets": {
+          "default": [],
+          "description": "Secrets and the hosts each may be sent to. The value is not in this file.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "hosts": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "pattern": "^[A-Za-z0-9_]+$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "hosts"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "image_digest",
+        "memory_mib",
+        "cpus"
+      ],
+      "title": "ampoule sandbox policy (TOML)",
+      "type": "object"
+    }
+  },
   "outputs": {
     "error": {
       "$ref": "#/$defs/error"
@@ -72,6 +182,107 @@
         "timed_out",
         "elapsed_ms",
         "peak_memory_bytes"
+      ],
+      "type": "object"
+    },
+    "sandbox_run": {
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "changeset": {
+          "additionalProperties": false,
+          "properties": {
+            "added": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "changed": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "deleted": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "added",
+            "changed",
+            "deleted"
+          ],
+          "type": "object"
+        },
+        "outcome": {
+          "additionalProperties": false,
+          "properties": {
+            "exit": {
+              "description": "How the command ended: {code}, {signal}, {timed_out: true}, {not_started: reason}."
+            },
+            "stderr": {
+              "type": "string"
+            },
+            "stdout": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "exit",
+            "stdout",
+            "stderr",
+            "truncated"
+          ],
+          "type": "object"
+        },
+        "receipt": {
+          "additionalProperties": false,
+          "properties": {
+            "bindings": {
+              "type": "array"
+            },
+            "changeset": {
+              "type": "object"
+            },
+            "checks": {
+              "type": "object"
+            },
+            "decisions": {
+              "type": "array"
+            },
+            "exit": {
+              "type": "object"
+            },
+            "grants": {
+              "type": "array"
+            },
+            "hosts": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "image_digest": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "outcome",
+        "changeset",
+        "receipt",
+        "applied"
       ],
       "type": "object"
     }
