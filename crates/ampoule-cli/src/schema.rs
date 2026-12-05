@@ -14,6 +14,7 @@ pub fn document() -> Json {
         "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `sandbox run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `engine run` starts the engine's program given after --, confined. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
         "input": {
             "sandbox_run_policy": ampoule_policy::schema(),
+            "receipt_verify_document": { "$ref": "#/outputs/sandbox_run", "description": "What `receipt verify` reads: a run's document, as `sandbox run --json` prints it." },
         },
         "$defs": {
             "error": { "type": "object", "required": ["error"], "additionalProperties": false,
@@ -32,6 +33,15 @@ pub fn document() -> Json {
                     "peak_memory_bytes": { "type": "integer", "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes. A process it started is not counted." },
                 } },
             "sandbox_run": sandbox_run_output(),
+            "receipt_verify": { "type": "object", "required": ["valid", "public_key", "this_users_key"], "additionalProperties": false,
+                "description": "A receipt that verified (ADR 0019). One that does not is an error, receipt_invalid, exit 3.",
+                "properties": {
+                    "valid": { "const": true },
+                    "public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The ed25519 public key that signed it, in hex." },
+                    "this_users_key": { "type": "boolean", "description": "Whether that key is this user's. Whether to trust another key is the verifier's to decide." },
+                } },
+            "receipt_key": { "type": "object", "required": ["public_key"], "additionalProperties": false,
+                "properties": { "public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "This user's ed25519 public key, in hex." } } },
             "engine_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail"], "additionalProperties": false,
                 "description": "How an engine run by `engine run` ended (ADR 0017, ADR 0018).",
                 "properties": {
@@ -53,7 +63,7 @@ fn sandbox_run_output() -> Json {
     let list = json!({"type": "array", "items": {"type": "string"}});
     json!({
         "type": "object",
-        "required": ["outcome", "changeset", "receipt", "applied"],
+        "required": ["outcome", "changeset", "receipt", "signature", "applied"],
         "additionalProperties": false,
         "properties": {
             "outcome": {"type": "object", "required": ["exit", "stdout", "stderr", "truncated"], "additionalProperties": false, "properties": {
@@ -75,6 +85,13 @@ fn sandbox_run_output() -> Json {
                 "checks": {"type": "object"},
                 "exit": {"type": "object"}
             }},
+            "signature": {"type": "object", "required": ["algorithm", "public_key", "value"], "additionalProperties": false,
+                "description": "The ed25519 signature of the receipt's canonical bytes with the user's key (ADR 0019); `receipt verify` checks it.",
+                "properties": {
+                    "algorithm": {"const": "ed25519"},
+                    "public_key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                    "value": {"type": "string", "pattern": "^[0-9a-f]{128}$"},
+                }},
             "applied": {"type": "boolean"}
         }
     })

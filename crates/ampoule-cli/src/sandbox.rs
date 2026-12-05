@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use ampoule_data::Workspace;
 use ampoule_policy::{parse, Context, Policy};
-use ampoule_sandbox::{Access, Changeset, Error as SandboxError, GrantRecord, GuestExit, Receipt};
+use ampoule_sandbox::{Changeset, Error as SandboxError, GuestExit, Receipt};
 use serde_json::{json, Value as Json};
 
 use crate::error::CliError;
@@ -167,6 +167,8 @@ fn execute(
         timeout: args.timeout,
         interrupted: Some(interrupted),
     };
+    // The key is read, or made, before the run, so a key that cannot be used costs no run.
+    let key = ampoule_receipt::ReceiptKey::load_or_create(&locations.receipt_key_file())?;
     let mut run = sandbox.run(request)?;
     if matches!(run.outcome.exit, GuestExit::Interrupted) {
         // Ctrl-C: the copy is discarded when the run is dropped, and the command ends as ampoule's
@@ -196,7 +198,7 @@ fn execute(
     Ok(Answer {
         text,
         report: Some(report),
-        json: document(&run.outcome, &run.receipt, applied),
+        json: document(&run.outcome, &run.receipt, applied, &key)?,
     })
 }
 
@@ -221,81 +223,26 @@ fn changes(changes: &Changeset) -> String {
     )
 }
 
-fn paths(list: &[PathBuf]) -> Json {
-    list.iter()
-        .map(|path| Json::String(path.to_string_lossy().into_owned()))
-        .collect::<Vec<_>>()
-        .into()
-}
-
-fn exit_json(exit: &GuestExit) -> Json {
-    match exit {
-        GuestExit::Code(code) => json!({"code": code}),
-        GuestExit::Signal(signal) => json!({"signal": signal}),
-        GuestExit::TimedOut => json!({"timed_out": true}),
-        GuestExit::Interrupted => json!({"interrupted": true}),
-        GuestExit::NotStarted(reason) => json!({
-            "not_started": match reason {
-                ampoule::NotStarted::NotFound => "not_found",
-                ampoule::NotStarted::NotAllowed => "not_allowed",
-                ampoule::NotStarted::Other => "other",
-            }
-        }),
-    }
-}
-
-fn access_json(access: &GrantRecord) -> &'static str {
-    match access.access {
-        Access::ReadOnly => "ro",
-        Access::ReadWrite => "rw",
-    }
-}
-
-/// The `--json` document of a run, as `ampoule schema` describes it.
-fn document(outcome: &ampoule_sandbox::GuestOutcome, receipt: &Receipt, applied: bool) -> Json {
-    let changeset = json!({
-        "added": paths(&receipt.changeset.added),
-        "changed": paths(&receipt.changeset.changed),
-        "deleted": paths(&receipt.changeset.deleted),
-    });
-    json!({
+/// The `--json` document of a run, as `ampoule schema` describes it: the receipt in the receipt
+/// crate's form, and its signature with the user's key (ADR 0019).
+fn document(
+    outcome: &ampoule_sandbox::GuestOutcome,
+    receipt: &Receipt,
+    applied: bool,
+    key: &ampoule_receipt::ReceiptKey,
+) -> Result<Json, CliError> {
+    let receipt = ampoule_receipt::receipt_json(receipt);
+    let signature = key.sign(&receipt)?;
+    Ok(json!({
         "outcome": {
-            "exit": exit_json(&outcome.exit),
+            "exit": ampoule_receipt::exit_json(&outcome.exit),
             "stdout": String::from_utf8_lossy(&outcome.stdout),
             "stderr": String::from_utf8_lossy(&outcome.stderr),
             "truncated": outcome.truncated,
         },
-        "changeset": changeset,
-        "receipt": {
-            "image_digest": receipt.image_digest,
-            "grants": receipt.grants.iter().map(|grant| json!({
-                "host": grant.host.to_string_lossy(),
-                "guest": grant.guest,
-                "access": access_json(grant),
-            })).collect::<Vec<_>>(),
-            "hosts": receipt.hosts.iter().map(|host| host.as_str()).collect::<Vec<_>>(),
-            "bindings": receipt.bindings.iter().map(|binding| json!({
-                "name": binding.name,
-                "hosts": binding.hosts.iter().map(|host| host.as_str()).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
-            "decisions": receipt.decisions.iter().map(|decision| json!({
-                "host": decision.host,
-                "port": decision.port,
-                "path": decision.path,
-                "allowed": decision.allowed,
-                "substitutions": decision.substitutions,
-            })).collect::<Vec<_>>(),
-            "changeset": changeset,
-            "checks": {
-                "build": receipt.checks.build,
-                "interfaces": receipt.checks.interfaces,
-                "mounts": receipt.checks.mounts.iter().map(|(path, read_only)| json!({
-                    "path": path,
-                    "read_only": read_only,
-                })).collect::<Vec<_>>(),
-            },
-            "exit": exit_json(&receipt.exit),
-        },
+        "changeset": receipt["changeset"].clone(),
+        "receipt": receipt,
+        "signature": signature,
         "applied": applied,
-    })
+    }))
 }

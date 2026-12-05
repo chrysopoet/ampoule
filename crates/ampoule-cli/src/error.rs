@@ -21,7 +21,7 @@ macro_rules! error_codes {
             fn row_code(&self) -> Option<&'static str> {
                 match self {
                     $( $($pat)|+ => Some($code), )*
-                    CliError::Sandbox(_) | CliError::Data(_) => None,
+                    CliError::Sandbox(_) | CliError::Data(_) | CliError::Receipt(_) => None,
                 }
             }
         }
@@ -44,6 +44,8 @@ pub enum CliError {
     Sandbox(SandboxError),
     /// A location could not be found or used. Its code comes from [`data_code`].
     Data(DataError),
+    /// A receipt or its key. Its code is the receipt crate's.
+    Receipt(ampoule_receipt::Error),
 }
 
 #[cfg(test)]
@@ -75,6 +77,7 @@ pub fn all_codes() -> Vec<&'static str> {
     let mut codes: Vec<&'static str> = CODES.to_vec();
     codes.extend(ErrorCode::ALL.iter().map(|code| code.as_str()));
     codes.extend(["no_workspace", "secret_unreadable", "data"]);
+    codes.extend(ampoule_receipt::Error::CODES);
     codes
 }
 
@@ -84,6 +87,7 @@ impl CliError {
         match self {
             CliError::Sandbox(error) => error.code().as_str(),
             CliError::Data(error) => data_code(error),
+            CliError::Receipt(error) => error.code(),
             _ => self.row_code().expect("every table variant has a row"),
         }
     }
@@ -109,7 +113,17 @@ impl CliError {
                 | DataError::BadDigest(_),
             ) => 2,
             Self::Data(_) => 1,
+            // ADR 0019: a receipt that does not verify is exit 3, ampoule's own code.
+            Self::Receipt(ampoule_receipt::Error::Invalid(_)) => 3,
+            Self::Receipt(ampoule_receipt::Error::Malformed(_)) => 2,
+            Self::Receipt(ampoule_receipt::Error::Key(_)) => 1,
         }
+    }
+}
+
+impl From<ampoule_receipt::Error> for CliError {
+    fn from(error: ampoule_receipt::Error) -> CliError {
+        CliError::Receipt(error)
     }
 }
 
@@ -137,6 +151,7 @@ impl fmt::Display for CliError {
                 dir.display()
             ),
             Self::Data(error) => write!(f, "{error}"),
+            Self::Receipt(error) => write!(f, "{error}"),
         }
     }
 }

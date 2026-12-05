@@ -28,7 +28,10 @@
                 "image_mismatch",
                 "no_workspace",
                 "secret_unreadable",
-                "data"
+                "data",
+                "receipt_invalid",
+                "receipt_malformed",
+                "receipt_key"
               ]
             },
             "message": {
@@ -52,6 +55,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `sandbox run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `engine run` starts the engine's program given after --, confined. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
   "input": {
+    "receipt_verify_document": {
+      "$ref": "#/outputs/sandbox_run",
+      "description": "What `receipt verify` reads: a run's document, as `sandbox run --json` prints it."
+    },
     "sandbox_run_policy": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -214,6 +221,44 @@
     "error": {
       "$ref": "#/$defs/error"
     },
+    "receipt_key": {
+      "additionalProperties": false,
+      "properties": {
+        "public_key": {
+          "description": "This user's ed25519 public key, in hex.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "public_key"
+      ],
+      "type": "object"
+    },
+    "receipt_verify": {
+      "additionalProperties": false,
+      "description": "A receipt that verified (ADR 0019). One that does not is an error, receipt_invalid, exit 3.",
+      "properties": {
+        "public_key": {
+          "description": "The ed25519 public key that signed it, in hex.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "this_users_key": {
+          "description": "Whether that key is this user's. Whether to trust another key is the verifier's to decide.",
+          "type": "boolean"
+        },
+        "valid": {
+          "const": true
+        }
+      },
+      "required": [
+        "valid",
+        "public_key",
+        "this_users_key"
+      ],
+      "type": "object"
+    },
     "run": {
       "additionalProperties": false,
       "properties": {
@@ -338,12 +383,36 @@
             }
           },
           "type": "object"
+        },
+        "signature": {
+          "additionalProperties": false,
+          "description": "The ed25519 signature of the receipt's canonical bytes with the user's key (ADR 0019); `receipt verify` checks it.",
+          "properties": {
+            "algorithm": {
+              "const": "ed25519"
+            },
+            "public_key": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "value": {
+              "pattern": "^[0-9a-f]{128}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "algorithm",
+            "public_key",
+            "value"
+          ],
+          "type": "object"
         }
       },
       "required": [
         "outcome",
         "changeset",
         "receipt",
+        "signature",
         "applied"
       ],
       "type": "object"

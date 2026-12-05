@@ -5,6 +5,7 @@
 mod engine;
 mod error;
 mod output;
+mod receipt;
 #[cfg(unix)]
 mod sandbox;
 mod schema;
@@ -84,9 +85,28 @@ enum Command {
         #[command(subcommand)]
         command: EngineCommand,
     },
+    /// Verify a sandbox run's signed receipt, or show this user's receipt key.
+    Receipt {
+        #[command(subcommand)]
+        command: ReceiptCommand,
+    },
     /// Print the JSON Schema of every --json output, with every error code. Always JSON, so a script
     /// or a model can read the interface from the program itself.
     Schema,
+}
+
+#[derive(Subcommand)]
+enum ReceiptCommand {
+    /// Check the signature of a run's receipt: the JSON document `sandbox run --json` printed, read
+    /// from --file or standard input (its schema is the `sandbox_run` output in `ampoule schema`).
+    /// A receipt that does not verify exits 3, with the code receipt_invalid.
+    Verify {
+        /// The run's JSON document. Without it, standard input.
+        #[arg(long, value_name = "FILE")]
+        file: Option<PathBuf>,
+    },
+    /// Print this user's public receipt key, made the first time it is needed.
+    Key,
 }
 
 #[derive(Subcommand)]
@@ -323,6 +343,12 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             },
             interrupt_flag(),
         ),
+        Command::Receipt {
+            command: ReceiptCommand::Verify { file },
+        } => receipt::verify(file),
+        Command::Receipt {
+            command: ReceiptCommand::Key,
+        } => receipt::show_key(),
         Command::Run { timeout, argv } => {
             // Without --json the program's output is ours, as it is written. With --json it is kept
             // and copied to standard error, so standard output carries only the report.
