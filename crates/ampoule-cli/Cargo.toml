@@ -19,6 +19,7 @@ ampoule-data = { path = "../ampoule-data" }
 ampoule-appsandbox = { path = "../ampoule-appsandbox" }
 ampoule-landlock = { path = "../ampoule-landlock" }
 ampoule-receipt = { path = "../ampoule-receipt" }
+ampoule-toolchain = { path = "../ampoule-toolchain" }
 clap.workspace = true
 ctrlc = { version = "3", features = ["termination"] }
 serde_json.workspace = true
@@ -30,9 +31,11 @@ ampoule-clone = { path = "../ampoule-clone" }
 ampoule-krun = { path = "../ampoule-krun" }
 ampoule-relay = { path = "../ampoule-relay" }
 ampoule-image = { path = "../ampoule-image" }
+ampoule-download = { path = "../ampoule-download" }
 
 [dev-dependencies]
 ampoule-receipt = { path = "../ampoule-receipt" }
+ampoule-toolchain = { path = "../ampoule-toolchain" }
 jsonschema = "0.64"
 tempfile = "3"
 workroom = { path = "../../../../workroom/src/crates/workroom" }

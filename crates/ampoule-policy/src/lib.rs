@@ -16,6 +16,7 @@ use ampoule_sandbox::GUEST_PATH_PATTERN as GUEST_PATH;
 use ampoule_sandbox::{
     Access, EgressRules, Error, Grant, Host, PolicyProblem, Secret, SecretBinding,
 };
+use ampoule_toolchain::ToolchainRef;
 use serde::Deserialize;
 
 /// The file as it is written. Every key is required or defaulted as the schema says, and an unknown
@@ -41,6 +42,9 @@ pub struct PolicyFile {
     /// Paths reviewed even when the project's ignore rules cover them, in their syntax (ADR 0028).
     #[serde(default)]
     pub review: Vec<String>,
+    /// The toolchain packs the guest mounts, each `TOOL@VERSION` (ADR 0033).
+    #[serde(default)]
+    pub toolchains: Vec<String>,
 }
 
 /// A folder of the host the guest sees.
@@ -98,6 +102,8 @@ pub struct Policy {
     pub rules: EgressRules,
     /// Paths reviewed even when ignored (ADR 0028).
     pub review: Vec<String>,
+    /// The toolchain packs, one for each tool (ADR 0033).
+    pub toolchains: Vec<ToolchainRef>,
 }
 
 /// The value of a secret by its name: `Ok(None)` when it has none, and `Err` with the reason when it
@@ -180,7 +186,9 @@ impl Policy {
         {
             return invalid(PolicyProblem::BadReviewPattern(bad.clone()));
         }
+        let toolchains = toolchains_of(&file.toolchains)?;
         Ok(Policy {
+            toolchains,
             review: file.review,
             image_digest: file.image_digest,
             memory_mib: file.memory_mib,
@@ -189,6 +197,23 @@ impl Policy {
             rules,
         })
     }
+}
+
+/// The packs of a policy's `toolchains` list: each `TOOL@VERSION`, and one for each tool, since each
+/// is mounted at `/toolchains/<tool>`. Whether the catalog has them is checked when they are fetched.
+pub fn toolchains_of(list: &[String]) -> Result<Vec<ToolchainRef>, Error> {
+    let mut refs: Vec<ToolchainRef> = vec![];
+    for text in list {
+        let reference = ToolchainRef::parse(text)
+            .map_err(|_| Error::PolicyInvalid(PolicyProblem::BadToolchain(text.clone())))?;
+        if refs.iter().any(|r| r.tool == reference.tool) {
+            return Err(Error::PolicyInvalid(PolicyProblem::BadToolchain(
+                text.clone(),
+            )));
+        }
+        refs.push(reference);
+    }
+    Ok(refs)
 }
 
 /// The lock of the guest images this build was made with (ADR 0006): its `image-sha256` lines name
@@ -227,6 +252,7 @@ pub fn default_file(arch: &str, processors: usize) -> Result<PolicyFile, Error> 
         hosts: vec![],
         secrets: vec![],
         review: vec![],
+        toolchains: vec![],
     })
 }
 
@@ -284,6 +310,12 @@ pub fn schema() -> serde_json::Value {
                 "default": [],
                 "description": "The hosts the relay allows, and nothing else.",
                 "items": host.clone()
+            },
+            "toolchains": {
+                "type": "array",
+                "default": [],
+                "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool (ADR 0033). The host fetches a pack the first time.",
+                "items": {"type": "string", "pattern": ampoule_toolchain::REFERENCE_PATTERN}
             },
             "review": {
                 "type": "array",

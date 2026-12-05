@@ -185,8 +185,8 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .unwrap()
         .len();
     // Six of the command's own, then the sandbox's eleven (ADR 0011 adds `image_mismatch`), the
-    // locations' three (ADR 0009) and the receipt's three (ADR 0019).
-    assert_eq!(codes, 23);
+    // locations' three (ADR 0009), the receipt's three (ADR 0019) and the toolchains' six (ADR 0033).
+    assert_eq!(codes, 29);
 }
 
 /// `ampoule vm run` (ADR 0009, ADR 0022). The refusals need no machine; the real run is opt-in below.
@@ -830,6 +830,113 @@ mod vm {
             .all(|d| d["allowed"] == true));
     }
 
+    /// Node, Go and Rust from their packs start in a guest (ADR 0033): the policy names them, the
+    /// host fetches them (or clones them from this user's store, when it has them, to spare the
+    /// network), and the receipt names each pack. Needs the network when the store does not have them.
+    #[test]
+    #[ignore = "needs libkrun, the image, the hypervisor entitlement, and the network or the packs"]
+    #[cfg(target_os = "macos")]
+    fn the_toolchain_packs_run_in_a_guest() {
+        let real = real();
+        let catalog = ampoule_toolchain::Catalog::builtin().unwrap();
+        let mine = std::env::var_os("HOME")
+            .map(|home| Path::new(&home).join(".chrysopoet/ampoule/toolchains"))
+            .unwrap();
+        let theirs = real.home.join(".chrysopoet/ampoule/toolchains");
+        fs::create_dir_all(&theirs).unwrap();
+        for pack in catalog.packs() {
+            let have = mine.join(&pack.tree).join("pack");
+            if have.is_dir() {
+                fs::create_dir_all(theirs.join(&pack.tree)).unwrap();
+                let cloned = Command::new("cp")
+                    .args(["-c", "-R", "-p"])
+                    .arg(&have)
+                    .arg(theirs.join(&pack.tree))
+                    .status()
+                    .unwrap();
+                assert!(cloned.success());
+            }
+        }
+        let policy = real.home.join("packs.toml");
+        let text = fs::read_to_string(&real.policy).unwrap();
+        fs::write(
+            &policy,
+            format!("toolchains = [\"node@26.14.0\", \"go@1.27.4\", \"rust@1.100.1\"]\n{text}"),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&policy, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args([
+                "vm",
+                "session",
+                "--workspace",
+                real.project.to_str().unwrap(),
+                "--policy",
+                policy.to_str().unwrap(),
+            ])
+            .env("HOME", &real.home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            let mut input = child.stdin.take().unwrap();
+            for line in [
+                r#"{"argv":["node","-e","console.log('node', process.version)"]}"#,
+                r#"{"argv":["sh","-c","cd /tmp && printf 'package main\\nfunc main(){println(\"hello go\")}\\n' > h.go && GOCACHE=/tmp/gocache go run h.go"],"timeout_ms":120000}"#,
+                r#"{"argv":["rustc","-V"]}"#,
+                r#"{"argv":["sh","-c","touch /toolchains/node/bin/x"]}"#,
+            ] {
+                writeln!(input, "{line}").unwrap();
+            }
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let events: Vec<Json> = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let text_of = |n: u64| -> String {
+            events
+                .iter()
+                .filter(|e| e["event"] == "output" && e["command"] == n)
+                .map(|e| e["text"].as_str().unwrap())
+                .collect()
+        };
+        let exits: Vec<Json> = events
+            .iter()
+            .filter(|e| e["event"] == "exited")
+            .map(|e| e["exit"].clone())
+            .collect();
+        assert_eq!(
+            exits[..3].to_vec(),
+            vec![serde_json::json!({"code": 0}); 3],
+            "{events:?}"
+        );
+        assert!(text_of(0).starts_with("node v26.14.0"), "{}", text_of(0));
+        assert!(text_of(1).contains("hello go"), "{}", text_of(1));
+        assert!(text_of(2).starts_with("rustc 1.100.1"), "{}", text_of(2));
+        assert_ne!(
+            exits[3],
+            serde_json::json!({"code": 0}),
+            "a pack is read-only"
+        );
+        let finished = events.last().unwrap();
+        assert_matches("vm_session_event", finished);
+        let tools: Vec<&str> = finished["receipt"]["toolchains"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["tool"].as_str().unwrap())
+            .collect();
+        assert_eq!(tools, ["node", "go", "rust"]);
+    }
+
     /// Without --json, `vm run` writes the command's output as it comes, to ampoule's own streams
     /// (ADR 0027).
     #[test]
@@ -1193,6 +1300,7 @@ mod receipt {
             "changeset": {"added": [], "changed": [], "deleted": []},
             "checks": {"build": "ampoule-agent 0.1.0", "interfaces": [], "mounts": []},
             "ignored": {"added": 0, "changed": 0, "deleted": 0},
+            "toolchains": [],
             "commands": [{"argv": ["true"], "exit": {"code": 0}}],
         });
         serde_json::json!({

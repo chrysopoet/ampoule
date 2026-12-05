@@ -92,6 +92,11 @@ fn vm_run_output() -> Json {
                 "decisions": {"type": "array"},
                 "changeset": {"type": "object"},
                 "checks": {"type": "object"},
+                "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted (ADR 0033).", "items": {"type": "object", "required": ["tool", "version", "digest"], "additionalProperties": false, "properties": {
+                    "tool": {"type": "string"},
+                    "version": {"type": "string"},
+                    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                }}},
                 "ignored": {"type": "object", "required": ["added", "changed", "deleted"], "additionalProperties": false,
                     "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0028).",
                     "properties": {

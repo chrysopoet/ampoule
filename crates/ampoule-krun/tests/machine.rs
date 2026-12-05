@@ -407,6 +407,7 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
                 memory_mib: 512,
                 cpus: 2,
                 review: vec![],
+                toolchains: vec![],
             },
             sh(script, &[]),
         )
@@ -644,6 +645,7 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
             memory_mib: 512,
             cpus: 2,
             review: vec![],
+            toolchains: vec![],
             },
             sh(
                 "wget -q -O /work/answer.txt --header 'Authorization: Bearer ampoule-placeholder-TOKEN' https://bound.test/data",
@@ -705,6 +707,7 @@ fn a_command_in_a_sandbox_session_never_waits_for_input() {
             memory_mib: 512,
             cpus: 2,
             review: vec![],
+            toolchains: vec![],
         })
         .unwrap();
     for script in ["cat /dev/tty", "read line"] {

@@ -35,4 +35,4 @@ workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to disc
 
 ## Speed
 
-A snapshot is read by one thread per processor, sixteen at most, sharing a queue of folders ([ADR 0016](../../docs/adr/0016-a-workspace-read-by-several-threads.md)). `examples/workspace.rs` measures one workspace's phases (the copy, the changes, the removal) and prints them as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES`.
+A snapshot is read by one thread per processor, sixteen at most, sharing a queue of folders, with [`ampoule-walk`](../ampoule-walk/README.md) ([ADR 0016](../../docs/adr/0016-a-workspace-read-by-several-threads.md)). `examples/workspace.rs` measures one workspace's phases (the copy, the changes, the removal) and prints them as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES`.

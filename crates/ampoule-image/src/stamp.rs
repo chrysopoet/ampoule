@@ -62,23 +62,17 @@ pub fn fingerprint(root: &Path) -> io::Result<String> {
             format!("{} is not a folder", root.display()),
         ));
     }
-    let mut entries: Vec<(Vec<u8>, fs::Metadata)> = vec![(Vec::new(), meta)];
-    let mut folders = vec![(root.to_path_buf(), Vec::new())];
-    while let Some((dir, prefix)) = folders.pop() {
-        for entry in fs::read_dir(&dir)? {
-            let entry = entry?;
-            let mut relative: Vec<u8> = prefix.clone();
-            if !relative.is_empty() {
-                relative.push(b'/');
-            }
-            relative.extend_from_slice(entry.file_name().as_bytes());
-            let meta = fs::symlink_metadata(entry.path())?;
-            if meta.is_dir() {
-                folders.push((entry.path(), relative.clone()));
-            }
-            entries.push((relative, meta));
-        }
-    }
+    // The tree is read by one thread per processor (ADR 0033): a pack of tens of thousands of files
+    // is checked on every run that mounts it.
+    let found: std::sync::Mutex<Vec<(Vec<u8>, fs::Metadata)>> =
+        std::sync::Mutex::new(vec![(Vec::new(), meta)]);
+    ampoule_walk::walk(root, &|relative, meta| {
+        found
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push((relative.as_os_str().as_bytes().to_vec(), meta));
+    })?;
+    let mut entries = found.into_inner().unwrap_or_else(|p| p.into_inner());
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     let mut hasher = Sha256::new();
     hasher.update(STAMP_HEADER.as_bytes());

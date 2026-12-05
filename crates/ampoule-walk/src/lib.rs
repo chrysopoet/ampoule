@@ -1,6 +1,10 @@
-//! Walks a tree with one thread per processor, sixteen at most (ADR 0016). The threads share a queue of
-//! folders: each takes a folder, reads it, handles its files and links, and puts its subfolders back
-//! on the queue, so a deep tree and a wide one are both shared out.
+//! Walks a tree with one thread per processor, sixteen at most (ADR 0016, ADR 0033). The threads share
+//! a queue of folders: each takes a folder, reads it, visits every entry, and puts its subfolders back
+//! on the queue, so a deep tree and a wide one are both shared out. Used by the workspace's snapshots
+//! and by the fingerprint of an image or a toolchain pack.
+
+// Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
+#![warn(missing_docs)]
 
 use std::fs::{self, Metadata};
 use std::io;
@@ -22,12 +26,9 @@ struct State {
 }
 
 /// Calls `visit` with the path relative to `root` and the metadata (not followed) of every entry
-/// under `root` that is not a folder, from several threads, and returns every folder's relative path.
-/// The first error stops the walk and is returned.
-pub(crate) fn walk(
-    root: &Path,
-    visit: &(dyn Fn(PathBuf, Metadata) + Sync),
-) -> io::Result<Vec<PathBuf>> {
+/// under `root`, folders included, from several threads, in no set order. The first error stops the
+/// walk and is returned.
+pub fn walk(root: &Path, visit: &(dyn Fn(PathBuf, Metadata) + Sync)) -> io::Result<()> {
     let queue = Queue {
         state: Mutex::new(State {
             folders: vec![(root.to_path_buf(), PathBuf::new())],
@@ -36,23 +37,22 @@ pub(crate) fn walk(
         }),
         wake: Condvar::new(),
     };
-    let found = Mutex::new(Vec::new());
     let workers = thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(16);
     thread::scope(|scope| {
         for _ in 0..workers {
-            scope.spawn(|| work(&queue, visit, &found));
+            scope.spawn(|| work(&queue, visit));
         }
     });
     let state = queue.state.into_inner().unwrap_or_else(|p| p.into_inner());
     match state.error {
         Some(error) => Err(error),
-        None => Ok(found.into_inner().unwrap_or_else(|p| p.into_inner())),
+        None => Ok(()),
     }
 }
 
-fn work(queue: &Queue, visit: &(dyn Fn(PathBuf, Metadata) + Sync), found: &Mutex<Vec<PathBuf>>) {
+fn work(queue: &Queue, visit: &(dyn Fn(PathBuf, Metadata) + Sync)) {
     loop {
         let (folder, relative) = {
             let mut state = queue.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -75,13 +75,7 @@ fn work(queue: &Queue, visit: &(dyn Fn(PathBuf, Metadata) + Sync), found: &Mutex
         let mut state = queue.state.lock().unwrap_or_else(|p| p.into_inner());
         state.busy -= 1;
         match read {
-            Ok(subfolders) => {
-                let mut found = found.lock().unwrap_or_else(|p| p.into_inner());
-                for (path, relative) in subfolders {
-                    found.push(relative.clone());
-                    state.folders.push((path, relative));
-                }
-            }
+            Ok(subfolders) => state.folders.extend(subfolders),
             Err(error) => {
                 state.error.get_or_insert(error);
             }
@@ -90,7 +84,7 @@ fn work(queue: &Queue, visit: &(dyn Fn(PathBuf, Metadata) + Sync), found: &Mutex
     }
 }
 
-/// Reads one folder: visits its files and links, and returns its subfolders.
+/// Reads one folder: visits every entry, and returns its subfolders.
 fn read_folder(
     folder: &Path,
     relative: &Path,
@@ -103,10 +97,9 @@ fn read_folder(
         let name = relative.join(entry.file_name());
         let meta = fs::symlink_metadata(&path)?;
         if meta.is_dir() {
-            subfolders.push((path, name));
-        } else {
-            visit(name, meta);
+            subfolders.push((path.clone(), name.clone()));
         }
+        visit(name, meta);
     }
     Ok(subfolders)
 }
@@ -142,8 +135,16 @@ mod tests {
             expected_files.insert(file);
         }
         let files = Mutex::new(Vec::new());
-        let folders = walk(dir.path(), &|path, _| files.lock().unwrap().push(path)).unwrap();
-        let files = files.into_inner().unwrap();
+        let folders = Mutex::new(Vec::new());
+        walk(dir.path(), &|path, meta| {
+            if meta.is_dir() {
+                folders.lock().unwrap().push(path)
+            } else {
+                files.lock().unwrap().push(path)
+            }
+        })
+        .unwrap();
+        let (files, folders) = (files.into_inner().unwrap(), folders.into_inner().unwrap());
         assert_eq!(
             files.len(),
             expected_files.len(),
@@ -172,21 +173,16 @@ mod tests {
         std::fs::create_dir_all(&locked).unwrap();
         std::fs::write(locked.join("f"), "").unwrap();
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads every folder; anyone else is refused.
+        let is_root = std::fs::read_dir(&locked).is_ok();
         let result = walk(dir.path(), &|_, _| {});
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // Root reads every folder; anyone else is refused.
-        if is_root() {
+        if is_root {
             return;
         }
         assert_eq!(
             result.unwrap_err().kind(),
             std::io::ErrorKind::PermissionDenied
         );
-    }
-
-    #[cfg(unix)]
-    fn is_root() -> bool {
-        // SAFETY: geteuid takes nothing and cannot fail.
-        unsafe { libc::geteuid() == 0 }
     }
 }

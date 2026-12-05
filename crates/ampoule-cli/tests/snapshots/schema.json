@@ -31,7 +31,13 @@
                 "data",
                 "receipt_invalid",
                 "receipt_malformed",
-                "receipt_key"
+                "receipt_key",
+                "toolchain_unknown",
+                "toolchain_fetch_failed",
+                "toolchain_mismatch",
+                "toolchain_invalid",
+                "toolchain_store_failed",
+                "toolchain_catalog_invalid"
               ]
             },
             "message": {
@@ -158,6 +164,15 @@
               "hosts"
             ],
             "type": "object"
+          },
+          "type": "array"
+        },
+        "toolchains": {
+          "default": [],
+          "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool (ADR 0033). The host fetches a pack the first time.",
+          "items": {
+            "pattern": "^[a-z0-9-]+@[A-Za-z0-9.+-]+$",
+            "type": "string"
           },
           "type": "array"
         }
@@ -498,6 +513,31 @@
             },
             "image_digest": {
               "type": "string"
+            },
+            "toolchains": {
+              "description": "The toolchain packs the guest mounted (ADR 0033).",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "tool": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "version",
+                  "digest"
+                ],
+                "type": "object"
+              },
+              "type": "array"
             }
           },
           "type": "object"
@@ -759,6 +799,31 @@
                 },
                 "image_digest": {
                   "type": "string"
+                },
+                "toolchains": {
+                  "description": "The toolchain packs the guest mounted (ADR 0033).",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "digest": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "tool": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "version",
+                      "digest"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 }
               },
               "type": "object"

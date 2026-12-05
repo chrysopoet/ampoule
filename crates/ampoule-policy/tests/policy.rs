@@ -214,7 +214,8 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
             "image_digest",
             "memory_mib",
             "review",
-            "secrets"
+            "secrets",
+            "toolchains"
         ]
     );
     assert_eq!(
@@ -257,4 +258,26 @@ fn the_default_policy_is_the_locks_base_image_and_nothing_else() {
 fn an_architecture_with_no_pinned_base_image_has_no_default() {
     let error = ampoule_policy::default_file("riscv64", 4).unwrap_err();
     assert_eq!(error.code(), ampoule_sandbox::ErrorCode::SandboxUnsupported);
+}
+
+/// The toolchains list (ADR 0033): exact `TOOL@VERSION` references, one for each tool.
+#[test]
+fn toolchains_are_read_and_a_bad_or_second_one_for_a_tool_is_refused() {
+    let read = policy(
+        &format!("toolchains = [\"node@26.14.0\", \"go@1.27.4\"]\n{}", full()),
+        &value,
+    )
+    .unwrap();
+    let tools: Vec<String> = read.toolchains.iter().map(|r| r.to_string()).collect();
+    assert_eq!(tools, ["node@26.14.0", "go@1.27.4"]);
+    for bad in ["\"node\"", "\"Node@1\"", "\"node@1\", \"node@2\""] {
+        let text = format!("toolchains = [{bad}]\n{}", full());
+        assert!(
+            matches!(
+                policy(&text, &value),
+                Err(Error::PolicyInvalid(PolicyProblem::BadToolchain(_)))
+            ),
+            "{bad}"
+        );
+    }
 }

@@ -1,0 +1,10 @@
+[package]
+name = "ampoule-walk"
+description = "Walks a folder tree with one thread per processor, for ampoule's snapshots and image fingerprints."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

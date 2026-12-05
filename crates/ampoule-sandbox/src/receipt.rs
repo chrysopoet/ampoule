@@ -37,6 +37,17 @@ pub struct CommandRecord {
     pub exit: GuestExit,
 }
 
+/// A toolchain pack a run mounted (ADR 0033).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolchainRecord {
+    /// The tool.
+    pub tool: String,
+    /// Its version.
+    pub version: String,
+    /// The digest of its tree.
+    pub digest: String,
+}
+
 /// How many changes a run left out of its review (ADR 0028).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IgnoredCount {
@@ -77,6 +88,8 @@ pub struct Receipt {
     pub changeset: Changeset,
     /// How many changes were left out of the review.
     pub ignored: IgnoredCount,
+    /// The toolchain packs the guest mounted, each with its digest.
+    pub toolchains: Vec<ToolchainRecord>,
     /// What the start checks found.
     pub checks: ChecksRecord,
     /// The commands, in the order they ran, each with how it ended.
@@ -119,6 +132,7 @@ impl Receipt {
             },
             commands,
             ignored: IgnoredCount::default(),
+            toolchains: vec![],
         }
     }
 }

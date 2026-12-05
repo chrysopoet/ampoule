@@ -11,16 +11,17 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
         "ampoule" => &[],
         "ampoule-process" => &["ampoule"],
-        "ampoule-testkit" => &["ampoule", "ampoule-sandbox"],
+        "ampoule-testkit" => &["ampoule", "ampoule-sandbox", "ampoule-toolchain"],
         // ADR 0005: the core of the sandbox knows no adapter, and an adapter knows only the core.
         "ampoule-sandbox" => &["ampoule"],
-        "ampoule-clone" => &["ampoule-sandbox"],
+        "ampoule-clone" => &["ampoule-sandbox", "ampoule-walk"],
+        "ampoule-walk" => &[],
         "ampoule-wire" => &[],
         "ampoule-agent" => &["ampoule-wire"],
         "ampoule-krun" => &["ampoule", "ampoule-sandbox", "ampoule-wire"],
         "ampoule-relay" => &["ampoule-sandbox"],
         // ADR 0011: the image's digest, the adapter of the core's `Images` port.
-        "ampoule-image" => &["ampoule-sandbox"],
+        "ampoule-image" => &["ampoule-sandbox", "ampoule-walk"],
         // ADR 0017: the native sandbox on macOS starts every process through the supervisor's port.
         "ampoule-appsandbox" => &["ampoule", "ampoule-sandbox"],
         // ADR 0018: the native sandbox on Linux, the same shape as on macOS.
@@ -31,7 +32,9 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-consumer" => &[],
         // ADR 0009: the command composes the adapters and the libraries; it holds no rule of its own.
         "ampoule-data" => &[],
-        "ampoule-policy" => &["ampoule-sandbox"],
+        "ampoule-policy" => &["ampoule-sandbox", "ampoule-toolchain"],
+        "ampoule-toolchain" => &["ampoule-sandbox", "ampoule-image"],
+        "ampoule-download" => &["ampoule-toolchain"],
         "ampoule-cli" => &[
             "ampoule",
             "ampoule-process",
@@ -46,6 +49,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-appsandbox",
             "ampoule-landlock",
             "ampoule-receipt",
+            "ampoule-toolchain",
+            "ampoule-download",
         ],
         other => panic!("crate '{other}' has no dependency rule; add one with its ADR"),
     }
@@ -93,7 +98,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 17, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 20, "every crate in crates/ must have a rule");
 }
 
 #[test]
