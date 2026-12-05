@@ -11,7 +11,7 @@ ampoule = { path = "../ampoule" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 serde_json.workspace = true
 ed25519-dalek = "3"
-getrandom = "0.4"
+ring = "0.17"
 
 [dev-dependencies]
 tempfile = "3"

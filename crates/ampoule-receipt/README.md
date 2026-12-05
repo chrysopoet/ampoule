@@ -2,7 +2,7 @@
 
 The receipt of a run in the VM sandbox as JSON, its canonical bytes, and its ed25519 signature ([ADR 0019](../../docs/adr/0019-signed-receipts.md)). The command and any product render, sign and verify a receipt the same way through it.
 
-Depends on [`ampoule`](../ampoule/README.md), [`ampoule-sandbox`](../ampoule-sandbox/README.md), `serde_json`, `ed25519-dalek` and `getrandom`.
+Depends on [`ampoule`](../ampoule/README.md), [`ampoule-sandbox`](../ampoule-sandbox/README.md), `serde_json`, `ed25519-dalek` and `ring` (for the system's random source).
 
 ## Interface
 

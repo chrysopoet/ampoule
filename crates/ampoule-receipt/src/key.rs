@@ -6,6 +6,7 @@ use std::io;
 use std::path::Path;
 
 use ed25519_dalek::{Signer, SigningKey};
+use ring::rand::SecureRandom;
 use serde_json::{json, Value as Json};
 
 use crate::{hex, signed_bytes, unhex, Error, ALGORITHM};
@@ -45,8 +46,11 @@ impl ReceiptKey {
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let mut seed = [0u8; 32];
-                getrandom::fill(&mut seed)
-                    .map_err(|error| Error::Key(io::Error::other(error.to_string())))?;
+                ring::rand::SystemRandom::new()
+                    .fill(&mut seed)
+                    .map_err(|_| {
+                        Error::Key(io::Error::other("the system's random source failed"))
+                    })?;
                 write_private(path, &hex(&seed))?;
                 Ok(ReceiptKey {
                     signing: SigningKey::from_bytes(&seed),

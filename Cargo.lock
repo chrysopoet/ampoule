@@ -216,7 +216,7 @@ dependencies = [
  "ampoule",
  "ampoule-sandbox",
  "ed25519-dalek",
- "getrandom 0.4.3",
+ "ring",
  "serde_json",
  "tempfile",
 ]
