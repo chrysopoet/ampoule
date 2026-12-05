@@ -61,6 +61,8 @@ if [ "${1:-}" = "--build" ]; then
     check "the image has glibc's loader and busybox" sh -c "test -e '${first:-x}/usr/lib/ld-linux-aarch64.so.1' -o -e '${first:-x}/lib/ld-linux-aarch64.so.1' -o -e '${first:-x}/usr/lib/ld-linux-x86-64.so.2'; test -x '${first:-x}/usr/bin/busybox'"
     check "the image keeps no log of its install and no device node" sh -c "test ! -e '${first:-x}/var/log/apk.log' && test -z \"\$(ls -A '${first:-x}/dev')\""
     check "the owner can read every file" sh -c "! find '${first:-x}' -type f ! -perm -u+r | grep -q ."
+    check "the archive is beside the folder" test -f "$(dirname "${first:-x}")/rootfs-$arch.tar.gz"
+    check "two builds give the same archive" sh -c "cmp -s '$(dirname "${first:-x}")/rootfs-$arch.tar.gz' '$(dirname "${second:-y}")/rootfs-$arch.tar.gz'"
 
     # A changed input stops the build and says which.
     zeros=0000000000000000000000000000000000000000000000000000000000000000

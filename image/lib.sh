@@ -18,7 +18,7 @@ lock_one() {
 # Refuses a line of a kind this script does not know, so nothing is pinned by a line it ignores.
 lock_check() {
     [ -f "$lock" ] || die "no lock file at $lock" 2
-    bad=$(awk '!/^[[:space:]]*(#|$)/ && $1 !~ /^(builder-image|rust-image|resolver-image|package|epoch|image-sha256)$/ { print $1; exit }' "$lock")
+    bad=$(awk '!/^[[:space:]]*(#|$)/ && $1 !~ /^(builder-image|rust-image|resolver-image|package|epoch|image-sha256|image-asset)$/ { print $1; exit }' "$lock")
     [ -z "$bad" ] || die "$lock has an entry of an unknown kind: $bad" 2
 }
 

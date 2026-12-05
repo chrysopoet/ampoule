@@ -105,7 +105,25 @@ pinned=$(lock_entries image-sha256 | awk -v a="$arch" '$1 == "base" && $2 == a {
 [ -n "$pinned" ] || die "$lock pins no digest for $arch; this build is $digest. If it is the image to use, add: image-sha256 base $arch $digest" 3
 [ "$pinned" = "$digest" ] || die "the image for $arch is not the pinned one: built $digest, $lock has $pinned" 3
 
-# 5. Into its place, in one move.
+# 5. The archive a run fetches when this machine has no image (ADR 0035): the tree as a tar with
+# its names sorted, the lock's epoch as every time and owners 0, gzipped without a name or a time,
+# by the pinned builder, so two builds give the same bytes. Its digest must be the lock's, when the
+# lock pins one.
+asset="rootfs-$arch.tar.gz"
+docker run --rm --network none -v "$work/tree/rootfs:/rootfs:ro" -v "$work/tree:/out" "$builder" \
+    sh -ec "tar --sort=name --mtime=@$epoch --owner=0 --group=0 --numeric-owner --format=gnu \
+        -C /rootfs -cf - . | gzip -n -9 > /out/$asset" ||
+    die "the archive could not be made"
+asset_sha=$(shasum -a 256 "$work/tree/$asset" | cut -d' ' -f1)
+pinned_asset=$(lock_entries image-asset | awk -v a="$arch" '$1 == "base" && $2 == a { print $4 }')
+if [ -z "$pinned_asset" ]; then
+    printf 'image: the archive is %s; to have runs fetch it, upload it as a release asset and add: image-asset base %s URL %s\n' \
+        "$asset" "$arch" "$asset_sha" >&2
+elif [ "$pinned_asset" != "$asset_sha" ]; then
+    die "the archive for $arch is not the pinned one: built $asset_sha, $lock has $pinned_asset" 3
+fi
+
+# 6. Into its place, in one move.
 dest="$images/$digest"
 if [ -d "$dest/rootfs" ]; then
     printf 'image: %s is already built\n' "$dest" >&2
@@ -113,4 +131,5 @@ else
     mkdir -p "$dest"
     mv "$work/tree/rootfs" "$dest/rootfs"
 fi
+[ -f "$dest/$asset" ] || mv "$work/tree/$asset" "$dest/$asset"
 printf '%s\n' "$dest/rootfs"

@@ -1128,6 +1128,90 @@ mod toolchains {
         assert_eq!(run.receipt.toolchains[0].digest, tree);
     }
 
+    /// A product fetches a guest image as a pack is fetched (ADR 0035): a root archive, its absolute
+    /// links kept, checked against its digest; a wrong archive keeps nothing.
+    #[test]
+    fn an_image_is_fetched_by_the_same_mechanism_and_checked() {
+        use ampoule_toolchain::{fetch_into, Layout, Part};
+        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        let mut file = tar::Header::new_gnu();
+        file.set_mode(0o755);
+        file.set_size(2);
+        file.set_entry_type(tar::EntryType::Regular);
+        builder
+            .append_data(&mut file, "./usr/bin/busybox", &b"bb"[..])
+            .unwrap();
+        let mut link = tar::Header::new_gnu();
+        link.set_entry_type(tar::EntryType::Symlink);
+        link.set_size(0);
+        builder
+            .append_link(&mut link, "./usr/bin/sh", "/usr/bin/busybox")
+            .unwrap();
+        let bytes = builder.into_inner().unwrap().finish().unwrap();
+        let sha = {
+            use sha2::Digest;
+            sha2::Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        };
+        let download = FakeDownload::default();
+        download.serve("/rootfs.tar.gz", bytes);
+        let home = tempfile::tempdir().unwrap();
+        let part = |sha: &str| Part {
+            layout: Layout::Root,
+            url: "https://example.test/rootfs.tar.gz".into(),
+            sha256: sha.into(),
+        };
+        // The digest of the tree, as image/build pins it.
+        let probe = home.path().join("probe/rootfs");
+        let zero = "0".repeat(64);
+        let error = fetch_into(
+            &[part(&sha)],
+            &zero,
+            &probe,
+            &download,
+            &|_| Ok(()),
+            &|_| {},
+        )
+        .unwrap_err();
+        let digest = match error {
+            ampoule_toolchain::ToolchainError::Mismatch { found, .. } => found,
+            other => panic!("{other:?}"),
+        };
+        assert!(!probe.exists(), "a tree of another digest is not kept");
+        let image = home.path().join("images").join(&digest).join("rootfs");
+        fetch_into(
+            &[part(&sha)],
+            &digest,
+            &image,
+            &download,
+            &|_| Ok(()),
+            &|_| {},
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_link(image.join("usr/bin/sh")).unwrap(),
+            Path::new("/usr/bin/busybox")
+        );
+        assert_eq!(ampoule_image::tree_digest(&image).unwrap(), digest);
+        let other = home.path().join("other/rootfs");
+        let error = fetch_into(
+            &[part(&zero)],
+            &digest,
+            &other,
+            &download,
+            &|_| Ok(()),
+            &|_| {},
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), "toolchain_mismatch");
+        assert!(!other.exists());
+    }
+
     #[test]
     fn a_download_or_a_pack_that_is_not_the_catalogs_is_refused_and_nothing_is_kept() {
         let (bytes, sha) = archive();

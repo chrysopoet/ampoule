@@ -12,7 +12,7 @@ The guest image of the sandbox, and the scripts that build it ([ADR 0006](../doc
 image/build
 ```
 
-It needs Docker and the network, and prints the path of the folder. Every step runs in a container pinned by digest, so the host's tools do not matter. The folder goes to `$AMPOULE_IMAGES/<digest>/rootfs` (default `~/.chrysopoet/ampoule/images`); downloads are kept beside it, by digest.
+It needs Docker and the network, and prints the path of the folder. Beside the folder it writes `rootfs-ARCH.tar.gz`, the image's archive, the same bytes from every build ([ADR 0035](../docs/adr/0035-the-image-fetched-on-first-use.md)): the lock pins it as `image-asset base ARCH URL SHA256`, and a run on a machine with no image fetches it from that URL, a release asset of this repository, and checks it. The release is made by hand: a release named `image-<first 12 digits of the digest>` with the archive. Every step runs in a container pinned by digest, so the host's tools do not matter. The folder goes to `$AMPOULE_IMAGES/<digest>/rootfs` (default `~/.chrysopoet/ampoule/images`); downloads are kept beside it, by digest.
 
 ## What is pinned
 
