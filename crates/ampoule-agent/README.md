@@ -1,6 +1,6 @@
 # ampoule-agent
 
-The first process of an ampoule guest ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md)). It listens on vsock, answers the host's requests and runs the commands it is sent. It depends on [`ampoule-wire`](../ampoule-wire/README.md) and must not depend on any other ampoule crate: it is built static for Linux, and the image carries it ([`image/`](../../image/README.md)).
+The first process of an ampoule guest ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md), [ADR 0032](../../docs/adr/0032-a-glibc-base-image.md)). It mounts `/proc`, `/sys`, `/dev`, `/tmp` and the host folders `AMPOULE_MOUNTS` names (`TAG=PATH:ro|rw`, separated by commas; `init::parse_mounts`), removes the kernel's `dummy0` interface over netlink, then listens on vsock, answers the host's requests and runs the commands it is sent. It needs no tool of the image. A step that fails is said on standard error, and the host's start checks then refuse the guest. It depends on [`ampoule-wire`](../ampoule-wire/README.md) and must not depend on any other ampoule crate: it is built static for Linux, and the image carries it ([`image/`](../../image/README.md)).
 
 ## What it does
 
@@ -15,4 +15,4 @@ The first process of an ampoule guest ([ADR 0005](../../docs/adr/0005-the-comman
 - **Requests on one connection are answered one at a time, in order.** A request that cannot be decoded ends the connection with its error.
 - **The relay's guest side** (`forward`): with `AMPOULE_RELAY` set, the binary listens on `127.0.0.1:8080` (`ampoule_wire::PROXY_PORT`) and carries each connection to the host's vsock port 6000 (`RELAY_PORT`), byte for byte. A connection the host refuses is closed for the client.
 - **`serve`** is the logic, over any connection with a descriptor (watched as above) and any writer. The binary listens on vsock port `ampoule_wire::PORT` and serves each connection on a thread. The binary runs on Linux only; the logic and its tests run on any Unix.
-- **`unsafe`** is only in `src/sys.rs` (signals, reaping, the command's own session, the watch of the connection and the vsock socket), with a comment on each block.
+- **`unsafe`** is only in `src/sys.rs` (signals, reaping, the command's own session, the watch of the connection, mounts, the netlink request and the vsock socket), with a comment on each block.

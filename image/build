@@ -1,31 +1,26 @@
 #!/bin/sh
-# Builds a guest image reproducibly (ADR 0006, ADR 0011, ADR 0014): `image/build [VARIANT]`. It needs
-# Docker and the network.
+# Builds the guest image reproducibly (ADR 0006, ADR 0011, ADR 0032): `image/build`. It needs Docker
+# and the network.
 #
-# The image is a folder: Alpine's minirootfs, the variant's packages (base has none), the agent, and
-# the first process, `vinit`. Every input is pinned in image/lock and checked before it is used, and
-# the digest of the result must be the one the lock pins for the variant. The folder is written to $AMPOULE_IMAGES/<digest>/rootfs (default
+# The image is a folder: Wolfi's packages that the lock pins (glibc, busybox and the libraries the
+# official toolchains need), and the agent, which is the guest's first process. Every input is pinned
+# in image/lock and checked before it is used, and the digest of the result must be the one the lock
+# pins. The folder is written to $AMPOULE_IMAGES/<digest>/rootfs (default
 # ~/.chrysopoet/ampoule/images), and the path is printed on standard output.
 set -eu
 . "$(dirname "$0")/lib.sh"
-[ $# -le 1 ] || die "usage: image/build [VARIANT] (the variants and their inputs are in image/lock)" 2
-variant=${1:-base}
-check_variant_name "$variant"
+[ $# -eq 0 ] || die "usage: image/build (it builds the one image; its inputs are in image/lock)" 2
 
 lock_check
 need_docker
 arch=$(machine_arch)
 builder=$(lock_one builder-image)
+resolver=$(lock_one resolver-image)
 rust=$(lock_one rust-image)
 epoch=$(lock_one epoch)
-mini=$(lock_entries minirootfs | awk -v a="$arch" '$1 == a { print $2, $3 }')
-[ -n "$mini" ] || die "$lock pins no minirootfs for $arch" 2
-mini_url=${mini% *}
-mini_sha=${mini#* }
-# The packages of the variant, for this architecture: "URL SHA256", one a line. base has none.
-packages=$(lock_entries package | awk -v v="$variant" -v a="$arch" '$1 == v && $2 == a { print $3, $4 }')
-[ "$variant" = base ] || [ -n "$packages" ] ||
-    die "$lock pins no packages for the variant '$variant' on $arch (variants: $(lock_variants | tr '\n' ' '))" 2
+# The packages of the image, for this architecture: "URL SHA256", one a line.
+packages=$(lock_entries package | awk -v a="$arch" '$1 == "base" && $2 == a { print $3, $4 }')
+[ -n "$packages" ] || die "$lock pins no packages for $arch; pin them with image/lock-packages" 2
 root=$(cd "$here/.." && pwd)
 # ampoule depends on workroom by path while both are developed side by side (ADR 0009), so cargo
 # needs workroom's repository to read the workspace, at the place the manifests name: beside this
@@ -39,37 +34,24 @@ work=$(mktemp -d "$images/.work.XXXXXX")
 trap 'chmod -R u+w "${work:?}" 2>/dev/null; rm -rf "${work:?}"' EXIT INT TERM
 mkdir "$work/agent" "$work/tree" "$work/packages"
 
-# 1. The base, from the lock's URL, checked against the lock's digest.
-base="$images/.downloads/$mini_sha"
-if [ ! -f "$base" ]; then
-    printf 'image: fetching %s\n' "$mini_url" >&2
-    curl -fsSL -o "$work/download" "$mini_url" || die "cannot fetch $mini_url"
-    mv "$work/download" "$base"
-fi
-docker run --rm --network none -v "$base:/base:ro" "$builder" \
-    sh -c "echo '$mini_sha  /base' | sha256sum -c - >/dev/null" ||
-    { rm -f "$base"; die "the minirootfs for $arch is not the one in $lock (wanted $mini_sha): $mini_url"; }
-
-# 1b. The variant's packages, each from its URL in the lock, checked against the lock's digest, and
-# linked into one folder under its own file name.
-if [ -n "$packages" ]; then
-    printf 'image: fetching the packages of %s\n' "$variant" >&2
-    printf '%s\n' "$packages" > "$work/packages.list"
-    while read -r url sha; do
-        [ -f "$images/.downloads/$sha" ] || {
-            curl -fsSL -o "$work/download" "$url" || die "cannot fetch $url"
-            mv "$work/download" "$images/.downloads/$sha"
-        }
-        ln "$images/.downloads/$sha" "$work/packages/${url##*/}" 2>/dev/null ||
-            cp "$images/.downloads/$sha" "$work/packages/${url##*/}"
-        printf '%s  /packages/%s\n' "$sha" "${url##*/}" >> "$work/packages.sums"
-    done < "$work/packages.list"
-    docker run --rm --network none -v "$work/packages:/packages:ro" -v "$work/packages.sums:/sums:ro" "$builder" \
-        sh -c 'sha256sum -c --quiet /sums' >&2 || {
-        while read -r url sha; do rm -f "$images/.downloads/$sha"; done < "$work/packages.list"
-        die "a package of '$variant' is not the one in $lock; the downloads are removed, and the next build fetches them again"
+# 1. The packages, each from its URL in the lock, checked against the lock's digest, and linked into
+# one folder under its own file name.
+printf 'image: fetching the packages\n' >&2
+printf '%s\n' "$packages" > "$work/packages.list"
+while read -r url sha; do
+    [ -f "$images/.downloads/$sha" ] || {
+        curl -fsSL -o "$work/download" "$url" || die "cannot fetch $url"
+        mv "$work/download" "$images/.downloads/$sha"
     }
-fi
+    ln "$images/.downloads/$sha" "$work/packages/${url##*/}" 2>/dev/null ||
+        cp "$images/.downloads/$sha" "$work/packages/${url##*/}"
+    printf '%s  /packages/%s\n' "$sha" "${url##*/}" >> "$work/packages.sums"
+done < "$work/packages.list"
+docker run --rm --network none -v "$work/packages:/packages:ro" -v "$work/packages.sums:/sums:ro" "$builder" \
+    sh -c 'sha256sum -c --quiet /sums' >&2 || {
+    while read -r url sha; do rm -f "$images/.downloads/$sha"; done < "$work/packages.list"
+    die "a package is not the one in $lock; the downloads are removed, and the next build fetches them again"
+}
 
 # 2. The agent and the digest program, built static in the pinned Rust container, from the locked
 # sources. Two builds, so the digest program's dependencies cannot change the agent's.
@@ -86,25 +68,29 @@ docker run --rm -v "$root:/src:ro" -v "$workroom:/workroom/src:ro" -v "$work/age
         cp /tmp/digest/release/ampoule-image-digest /out/ampoule-image-digest' ||
     die "the agent or the digest program did not build"
 
-# 3. The tree, and its digest (ADR 0011), computed by the same code a run checks it with.
+# 3. The tree, installed by apk into an empty folder, offline. Wolfi signs its index, not each
+# package, so the trust is the lock: every file was taken from the signed index by image/lock-packages,
+# and checked against its pinned digest in step 1, so apk installs them as given. Then the agent, and the tree's digest (ADR 0011), computed by the same code
+# a run checks it with. apk keeps no cache and no log; the tree's own apk database stays.
 printf 'image: assembling the tree\n' >&2
-docker run --rm --network none -v "$base:/base:ro" -v "$work/agent:/agent:ro" -v "$work/tree:/out" \
-    -v "$here/vinit:/vinit:ro" -v "$work/packages:/packages:ro" \
-    "$builder" sh -ec '
+docker run --rm --network none -v "$work/agent:/agent:ro" -v "$work/tree:/out" \
+    -v "$work/packages:/packages:ro" \
+    "$resolver" sh -ec '
         mkdir /img
-        tar -C /img -xzf /base
+        apk add --root /img --initdb --no-network --no-cache --allow-untrusted \
+            --repositories-file /dev/null /packages/*.apk >&2
+        # ldconfig'"'"'s aux-cache holds file times and inodes, which differ from build to build; ld.so
+        # does not need it.
+        rm -rf /img/var/cache/apk /img/var/log/apk.log /img/var/cache/ldconfig/aux-cache
+        # Device nodes a package made: the guest mounts its own devtmpfs at /dev.
+        find /img/dev -mindepth 1 -delete
         mkdir -p /img/work /img/proc /img/sys /img/dev /img/tmp
-        # The packages, installed by the tree'"'"'s own apk, offline, with its own keys checking them.
-        # apk needs /dev/null for its scripts; the device and the log, which holds times, go after.
-        if [ -n "$(ls /packages)" ]; then
-            mkdir /img/tmp/packages
-            cp /packages/*.apk /img/tmp/packages/
-            mknod -m 666 /img/dev/null c 1 3
-            chroot /img /bin/sh -c "apk add --no-network --no-cache --repositories-file /dev/null /tmp/packages/*.apk" >&2
-            rm -rf /img/tmp/packages /img/dev/null /img/var/log/apk.log
-        fi
-        install -m 0755 /agent/ampoule-agent /img/sbin/ampoule-agent
-        install -m 0755 /vinit /img/sbin/vinit
+        # The tree is written on the host as the user, so the owner must be able to read and write
+        # every file and enter every folder (/etc/shadow comes as 000); the guest runs as root, which
+        # modes do not stop.
+        chmod -R u+rwX /img
+        cp /agent/ampoule-agent /img/usr/bin/ampoule-agent
+        chmod 0755 /img/usr/bin/ampoule-agent
         /agent/ampoule-image-digest /img > /out/digest
         tar -C /img -cf /out/rootfs.tar .' ||
     die "the tree could not be assembled"
@@ -115,9 +101,9 @@ tar -xpf "$work/tree/rootfs.tar" -C "$work/tree/rootfs" || die "the tree could n
 rm "$work/tree/rootfs.tar"
 
 # 4. The digest must be the one in the lock.
-pinned=$(lock_entries image-sha256 | awk -v v="$variant" -v a="$arch" '$1 == v && $2 == a { print $3 }')
-[ -n "$pinned" ] || die "$lock pins no digest for '$variant' on $arch; this build is $digest. If it is the image to use, add: image-sha256 $variant $arch $digest" 3
-[ "$pinned" = "$digest" ] || die "the image '$variant' for $arch is not the pinned one: built $digest, $lock has $pinned" 3
+pinned=$(lock_entries image-sha256 | awk -v a="$arch" '$1 == "base" && $2 == a { print $3 }')
+[ -n "$pinned" ] || die "$lock pins no digest for $arch; this build is $digest. If it is the image to use, add: image-sha256 base $arch $digest" 3
+[ "$pinned" = "$digest" ] || die "the image for $arch is not the pinned one: built $digest, $lock has $pinned" 3
 
 # 5. Into its place, in one move.
 dest="$images/$digest"

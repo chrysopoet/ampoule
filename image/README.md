@@ -1,41 +1,35 @@
 # image
 
-The guest images of the sandbox, and the scripts that build them ([ADR 0006](../docs/adr/0006-the-guest-image-is-reproducible.md), [ADR 0014](../docs/adr/0014-image-variants-and-a-rust-toolchain.md)). An image is a folder: Alpine's minirootfs, the packages of its variant, the [agent](../crates/ampoule-agent/README.md) as `/sbin/ampoule-agent`, and `vinit`, the first process, which mounts `/proc`, `/sys`, `/dev` and `/tmp` and becomes the agent. Each run clones it and the guest boots the clone, so a command cannot change the image. `vinit` also mounts the host folders the guest was given, listed in `AMPOULE_MOUNTS`, and removes the kernel's `dummy0` interface, so the start checks find none.
+The guest image of the sandbox, and the scripts that build it ([ADR 0006](../docs/adr/0006-the-guest-image-is-reproducible.md), [ADR 0032](../docs/adr/0032-a-glibc-base-image.md)). The image is a folder: Wolfi's packages for a small glibc system (glibc, `busybox-full`, `libgcc`, `libatomic`, `libstdc++`, `zlib`, the CA bundle), so official Node, Rust and Go builds run in it, and the [agent](../crates/ampoule-agent/README.md) as `/usr/bin/ampoule-agent` (`/sbin` is a link to `/usr/bin`). The agent is the guest's first process: it mounts `/proc`, `/sys`, `/dev`, `/tmp` and the host folders, and removes the kernel's `dummy0` interface. Each run clones the image and the guest boots the clone, so a command cannot change the image. Languages come as toolchain packs ([ADR 0024](../docs/adr/0024-toolchain-packs.md)), not in the image.
 
-## Variants
-
-| Variant | Has | Size |
-|---|---|---|
-| `base` | Alpine 3.23's minirootfs (busybox, apk) | 9 MB |
-| `rust` | also Rust 1.91 and cargo, and `build-base` (gcc, make, musl-dev) | 625 MB |
-
-A policy names its image by digest, so it chooses a variant by the digest the lock pins for it.
+| Size | Entries |
+|---|---|
+| 12 MB | 377 |
 
 ## Build
 
 ```sh
-image/build            # base
-image/build rust
+image/build
 ```
 
 It needs Docker and the network, and prints the path of the folder. Every step runs in a container pinned by digest, so the host's tools do not matter. The folder goes to `$AMPOULE_IMAGES/<digest>/rootfs` (default `~/.chrysopoet/ampoule/images`); downloads are kept beside it, by digest.
 
 ## What is pinned
 
-Everything is in [`lock`](lock): the builder, resolver and Rust container digests, the minirootfs for each architecture, every package file of each variant by URL and SHA-256, the epoch, and the digest of each finished variant for each architecture. The packages are installed by the tree's own `apk`, offline, which checks their signatures with Alpine's keys in the tree. A line of a kind the script does not know is refused, and so is any input that does not match. The build checks the base's digest before it uses it, and the finished image's digest against the lock; a difference stops it and names both. Updating a pin is one change to `lock`.
+Everything is in [`lock`](lock): the builder, resolver (Wolfi) and Rust container digests, every package file by URL and SHA-256, the epoch, and the digest of the finished image for each architecture. Wolfi signs its index, not each package, so the lock is the trust: each file came through apk's check against the signed index when it was pinned, and the build checks it against its pinned digest before apk installs it, offline, into an empty tree. A line of a kind the script does not know is refused, and so is any input that does not match. The finished image's digest is checked against the lock; a difference stops the build and names both. Updating a pin is one change to `lock`.
 
 | Architecture | Pinned |
 |---|---|
-| aarch64 | `base` and `rust` |
-| x86_64 | the minirootfs only; the packages and the image digests need a machine of that architecture |
+| aarch64 | the packages and the image |
+| x86_64 | nothing yet; the packages and the image digest need a machine of that architecture |
 
-## Pinning a variant's packages
+## Pinning the packages
 
 ```sh
-image/lock-packages rust rust cargo build-base
+image/lock-packages wolfi-baselayout ca-certificates-bundle glibc ld-linux glibc-locale-posix libgcc libatomic libstdc++ zlib busybox-full
 ```
 
-`image/lock-packages VARIANT PACKAGE...` resolves the packages and what they need with apk in the pinned resolver container, downloads each, and writes one `package` line for each into `lock`, in place of the variant's lines for this architecture. Then `image/build VARIANT` builds it and prints the digest to pin as `image-sha256 VARIANT ARCH DIGEST`. It needs Docker and the network.
+`image/lock-packages PACKAGE...` resolves the packages and what they need with Wolfi's apk in the pinned resolver container, downloads each, and writes one `package base ARCH URL SHA256` line for each into `lock`, in place of this architecture's. Then `image/build` builds it and prints the digest to pin as `image-sha256 base ARCH DIGEST`. It needs Docker and the network.
 
 ## The digest of a folder
 
@@ -48,8 +42,8 @@ ampoule depends on workroom by path while both are developed side by side, so th
 ## Test
 
 ```sh
-image/test.sh           # the digest script, the lock checks and the variant refusals, seconds
-image/test.sh --build   # also two builds of base from nothing, the rust variant, the pinned digests, and a changed input; minutes
+image/test.sh           # the digest script, the lock checks and the argument refusals, seconds
+image/test.sh --build   # also two builds from nothing, the pinned digest, and a changed input; minutes
 ```
 
 `--build` is in the local 30-minute group: it needs Docker and the network.

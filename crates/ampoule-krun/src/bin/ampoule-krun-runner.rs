@@ -70,7 +70,7 @@ fn main() {
         env.push(format!("HTTPS_PROXY={proxy}"));
         env.push(format!("https_proxy={proxy}"));
     }
-    check("set_exec", krun.set_exec(ctx, "/sbin/vinit", &env));
+    check("set_exec", krun.set_exec(ctx, "/sbin/ampoule-agent", &env));
     let result = krun.start_enter(ctx);
     fail("start_enter", result)
 }

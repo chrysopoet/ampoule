@@ -18,11 +18,11 @@ lock_one() {
 # Refuses a line of a kind this script does not know, so nothing is pinned by a line it ignores.
 lock_check() {
     [ -f "$lock" ] || die "no lock file at $lock" 2
-    bad=$(awk '!/^[[:space:]]*(#|$)/ && $1 !~ /^(builder-image|rust-image|resolver-image|minirootfs|package|epoch|image-sha256)$/ { print $1; exit }' "$lock")
+    bad=$(awk '!/^[[:space:]]*(#|$)/ && $1 !~ /^(builder-image|rust-image|resolver-image|package|epoch|image-sha256)$/ { print $1; exit }' "$lock")
     [ -z "$bad" ] || die "$lock has an entry of an unknown kind: $bad" 2
 }
 
-# The architecture of this machine, as Alpine and the lock name it.
+# The architecture of this machine, as Wolfi and the lock name it.
 machine_arch() {
     case $(uname -m) in
         arm64 | aarch64) echo aarch64 ;;
@@ -33,12 +33,3 @@ machine_arch() {
 
 need_docker() { docker info >/dev/null 2>&1 || die "Docker is not running; the image is built in containers"; }
 
-# The variants the lock knows: base, and every variant that has packages.
-lock_variants() { { echo base; lock_entries package | awk '{ print $1 }'; } | sort -u; }
-
-# Refuses a variant name that is not letters, digits and '-'.
-check_variant_name() {
-    case $1 in
-        '' | *[!a-z0-9-]*) die "a variant is lowercase letters, digits and '-': $1" 2 ;;
-    esac
-}

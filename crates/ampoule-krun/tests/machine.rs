@@ -146,11 +146,12 @@ fn a_guest_killed_under_a_command_is_lost() {
     let world = Real.world(vec![]);
     let (mut guest, _) =
         ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
-    // The guest powers itself off in the middle of a command.
+    // The guest powers itself off in the middle of a command, through the kernel: the image has
+    // no poweroff (ADR 0032).
     let outcome = guest.exec(&command(&[
         "sh",
         "-c",
-        "echo before; poweroff -f; sleep 30",
+        "echo before; echo o > /proc/sysrq-trigger; sleep 30",
     ]));
     match outcome {
         Err(error) => assert_eq!(error.code(), ErrorCode::GuestLost),
