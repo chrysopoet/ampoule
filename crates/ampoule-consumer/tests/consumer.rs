@@ -146,3 +146,242 @@ fn a_product_opens_a_relay_and_a_request_to_an_unlisted_host_is_refused() {
     assert!(!decisions[0].allowed);
     assert_eq!(decisions[0].path, "/data");
 }
+
+/// What a product does to run a command in a sandbox: one call, then read the receipt, then apply or
+/// discard. The copy and the relay are the real adapters; the machine is the fake, which runs a few
+/// made-up programs and writes into the granted folders.
+mod sandbox_run {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use ampoule_clone::DiskCloner;
+    use ampoule_sandbox::{
+        Access, Changeset, EgressRules, Error, ErrorCode, GuestCommand, GuestExit, Host, Request,
+        Sandbox,
+    };
+    use ampoule_testkit::{FakeEgress, FakeMachine};
+
+    const DIGEST: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+    /// A scratch place: the project to work on, an image folder, and the folder the copies go in.
+    struct Place {
+        _dir: tempfile::TempDir,
+        project: PathBuf,
+        image: PathBuf,
+        copies: PathBuf,
+    }
+
+    fn place() -> Place {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, image, copies) = (
+            dir.path().join("project"),
+            dir.path().join("image"),
+            dir.path().join("copies"),
+        );
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(&image).unwrap();
+        fs::write(project.join("notes.txt"), "before").unwrap();
+        Place {
+            _dir: dir,
+            project,
+            image,
+            copies,
+        }
+    }
+
+    fn request(place: &Place, command: &[&str]) -> Request {
+        Request {
+            source: place.project.clone(),
+            image: place.image.clone(),
+            image_digest: DIGEST.to_string(),
+            grants: vec![],
+            rules: EgressRules::new(vec![Host::new("allowed.example").unwrap()], vec![], vec![])
+                .unwrap(),
+            memory_mib: 256,
+            cpus: 1,
+            command: GuestCommand {
+                argv: command.iter().map(Into::into).collect(),
+                dir: None,
+                env: vec![],
+            },
+        }
+    }
+
+    fn entries(dir: &Path) -> usize {
+        fs::read_dir(dir).map(|d| d.count()).unwrap_or(0)
+    }
+
+    #[test]
+    fn a_command_writes_into_its_copy_and_the_changes_are_applied_to_the_project() {
+        let place = place();
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let mut run = sandbox
+            .run(request(
+                &place,
+                &["write", "/work/made.txt", "from the run"],
+            ))
+            .unwrap();
+
+        assert_eq!(run.outcome.exit, GuestExit::Code(0));
+        assert_eq!(
+            fs::read_to_string(place.project.join("made.txt")).ok(),
+            None,
+            "the project is not touched yet"
+        );
+        assert_eq!(run.receipt.changeset.added, [PathBuf::from("made.txt")]);
+        assert_eq!(run.receipt.image_digest, DIGEST);
+        assert_eq!(run.receipt.grants.len(), 1);
+        assert_eq!(run.receipt.grants[0].guest, "/work");
+        assert_eq!(run.receipt.grants[0].access, Access::ReadWrite);
+        assert_eq!(run.receipt.hosts, [Host::new("allowed.example").unwrap()]);
+        assert!(run.receipt.decisions.is_empty());
+        assert_eq!(run.receipt.checks.interfaces, Vec::<String>::new());
+
+        run.workspace.apply().unwrap();
+        assert_eq!(
+            fs::read_to_string(place.project.join("made.txt")).unwrap(),
+            "from the run"
+        );
+        assert_eq!(run.workspace.changes().unwrap(), Changeset::default());
+    }
+
+    #[test]
+    fn discarding_the_run_leaves_the_project_as_it_was_and_removes_the_copy() {
+        let place = place();
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let run = sandbox
+            .run(request(&place, &["write", "/work/notes.txt", "changed"]))
+            .unwrap();
+        assert_eq!(run.receipt.changeset.changed, [PathBuf::from("notes.txt")]);
+        run.workspace.discard().unwrap();
+        assert_eq!(
+            fs::read_to_string(place.project.join("notes.txt")).unwrap(),
+            "before"
+        );
+        assert_eq!(entries(&place.copies), 0);
+    }
+
+    #[test]
+    fn a_command_that_cannot_start_is_reported_in_the_run_and_its_receipt() {
+        let place = place();
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let run = sandbox.run(request(&place, &["no-such-program"])).unwrap();
+        assert!(matches!(run.outcome.exit, GuestExit::NotStarted(_)));
+        assert!(run.receipt.changeset.is_empty());
+    }
+
+    #[test]
+    fn each_failure_returns_its_code_and_leaves_nothing_behind() {
+        let cases: Vec<(FakeMachine, FakeEgress, ErrorCode)> = vec![
+            (
+                FakeMachine {
+                    cannot_boot: true,
+                    ..Default::default()
+                },
+                FakeEgress::default(),
+                ErrorCode::SandboxUnavailable,
+            ),
+            (
+                FakeMachine {
+                    interface: Some("eth0".into()),
+                    ..Default::default()
+                },
+                FakeEgress::default(),
+                ErrorCode::StartCheckFailed,
+            ),
+            (
+                FakeMachine {
+                    loses_guest: true,
+                    ..Default::default()
+                },
+                FakeEgress::default(),
+                ErrorCode::GuestLost,
+            ),
+            (
+                FakeMachine::default(),
+                FakeEgress {
+                    cannot_listen: true,
+                },
+                ErrorCode::EgressFailed,
+            ),
+        ];
+        for (machine, egress, code) in cases {
+            let place = place();
+            let cloner = DiskCloner::new(&place.copies);
+            let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+            let error: Error = match sandbox.run(request(&place, &["write", "/work/x", "y"])) {
+                Err(error) => error,
+                Ok(_) => panic!("a run that should fail for {code:?} succeeded"),
+            };
+            assert_eq!(error.code(), code);
+            assert_eq!(
+                fs::read_to_string(place.project.join("notes.txt")).unwrap(),
+                "before"
+            );
+            assert_eq!(
+                entries(&place.copies),
+                0,
+                "a copy was left behind for {code:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_cannot_give_a_guest_the_workspace_folder_twice() {
+        let place = place();
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let mut bad = request(&place, &["exit", "0"]);
+        bad.grants = vec![ampoule_sandbox::Grant {
+            host: place.project.clone(),
+            guest: "/work".into(),
+            access: Access::ReadOnly,
+        }];
+        assert!(sandbox.run(bad).is_err());
+        assert_eq!(entries(&place.copies), 0);
+    }
+
+    #[test]
+    fn a_receipt_names_a_secret_and_its_hosts_but_never_holds_its_value() {
+        use ampoule_sandbox::{Secret, SecretBinding};
+        let place = place();
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let mut bound = request(&place, &["exit", "0"]);
+        bound.rules = EgressRules::new(
+            vec![Host::new("allowed.example").unwrap()],
+            vec![SecretBinding {
+                name: "TOKEN".into(),
+                hosts: vec![Host::new("allowed.example").unwrap()],
+            }],
+            vec![Secret::new("TOKEN", "value-that-must-not-appear").unwrap()],
+        )
+        .unwrap();
+        let run = sandbox.run(bound).unwrap();
+        assert_eq!(run.receipt.bindings[0].name, "TOKEN");
+        assert!(!format!("{:?}", run.receipt).contains("value-that-must-not-appear"));
+    }
+}

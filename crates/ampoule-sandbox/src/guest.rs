@@ -36,6 +36,9 @@ pub struct Grant {
 pub struct World {
     /// The folder that is the guest's root.
     pub image: PathBuf,
+    /// The SHA-256 of the image, in lowercase hex, as the image's build states it (ADR 0006). The
+    /// receipt records it; ampoule does not check it against the folder.
+    pub image_digest: String,
     /// The host folders the guest sees. It sees no other, and has no network device.
     pub grants: Vec<Grant>,
     /// The guest's memory, in MiB.
@@ -73,6 +76,14 @@ impl World {
         }
         if !self.image.is_dir() {
             return invalid(PolicyProblem::FolderMissing(self.image.clone()));
+        }
+        let digest_ok = self.image_digest.len() == 64
+            && self
+                .image_digest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !digest_ok {
+            return invalid(PolicyProblem::BadImageDigest(self.image_digest.clone()));
         }
         Ok(())
     }
@@ -193,14 +204,16 @@ pub fn boot_checked(
     machine: &dyn Machine,
     world: &World,
     expected_build: &str,
-) -> Result<Box<dyn Guest>, Error> {
+) -> Result<(Box<dyn Guest>, GuestReport), Error> {
     world.validate()?;
     let mut guest = machine.boot(world)?;
     let verdict = guest.check().and_then(|report| {
-        verify_start(&report, &world.grants, expected_build).map_err(Error::StartCheckFailed)
+        verify_start(&report, &world.grants, expected_build)
+            .map(|()| report)
+            .map_err(Error::StartCheckFailed)
     });
     match verdict {
-        Ok(()) => Ok(guest),
+        Ok(report) => Ok((guest, report)),
         Err(error) => {
             // The check's own error is what matters; a failed stop adds nothing to it.
             let _ = guest.stop();
@@ -312,9 +325,12 @@ mod tests {
 mod world_tests {
     use super::*;
 
+    const DIGEST: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
     fn world(grants: Vec<Grant>) -> World {
         World {
             image: std::env::temp_dir(),
+            image_digest: DIGEST.into(),
             grants,
             memory_mib: 256,
             cpus: 1,

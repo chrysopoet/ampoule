@@ -76,6 +76,7 @@ impl Subject for Real {
     fn world(&self, grants: Vec<Grant>) -> World {
         World {
             image: image(),
+            image_digest: "0000000000000000000000000000000000000000000000000000000000000000".into(),
             grants,
             memory_mib: 512,
             cpus: 2,
@@ -117,7 +118,7 @@ ampoule_testkit::machine_contract!(Real, #[ignore = "needs libkrun, the image an
 fn a_guest_has_no_network_device_and_no_other_mount() {
     let machine = Real.machine();
     let world = Real.world(vec![]);
-    let mut guest =
+    let (mut guest, _) =
         ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
     let report = guest.check().unwrap();
     assert!(report.interfaces.is_empty());
@@ -132,7 +133,7 @@ fn a_guest_has_no_network_device_and_no_other_mount() {
 fn a_guest_killed_under_a_command_is_lost() {
     let machine = Real.machine();
     let world = Real.world(vec![]);
-    let mut guest =
+    let (mut guest, _) =
         ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
     // The guest powers itself off in the middle of a command.
     let outcome = guest.exec(&command(&[
@@ -160,7 +161,7 @@ fn a_guest_with_a_relay_has_the_relay_device_and_still_no_network_interface() {
         relay: Some(relay.address().to_path_buf()),
         ..Real.world(vec![])
     };
-    let mut guest =
+    let (mut guest, _) =
         ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
     let outcome = guest.exec(&command(&["ls", "/sys/class/net"])).unwrap();
     assert_eq!(String::from_utf8_lossy(&outcome.stdout).trim(), "lo");
@@ -173,7 +174,7 @@ fn a_guest_with_a_relay_has_the_relay_device_and_still_no_network_interface() {
 fn a_command_runs_in_the_directory_it_is_given() {
     let machine = Real.machine();
     let world = Real.world(vec![]);
-    let mut guest =
+    let (mut guest, _) =
         ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
     let mut pwd = command(&["pwd"]);
     pwd.dir = Some("/tmp".to_string());
@@ -251,7 +252,7 @@ fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
         relay: Some(relay.address().to_path_buf()),
         ..Real.world(vec![])
     };
-    let mut guest =
+    let (mut guest, _) =
         ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
 
     let allowed = guest
@@ -307,4 +308,128 @@ fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
     let stand_in_saw = received.lock().unwrap();
     assert_eq!(stand_in_saw.len(), 1, "only the allowed host was contacted");
     assert!(stand_in_saw[0].contains("Authorization: Bearer real-secret-value"));
+}
+
+/// One call, `Sandbox::run`, on a real microVM: the real copy, the real relay and libkrun. A command
+/// in the guest writes into its copy and makes an allowed request through the relay; the run's receipt
+/// records the change, the allowed request and the refused one, and the project is changed only when
+/// the caller applies the copy.
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    use ampoule_clone::DiskCloner;
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::{EgressRules, Host, Request, Sandbox, Secret, SecretBinding};
+
+    let stand_in = TcpListener::bind("127.0.0.1:0").unwrap();
+    let stand_in_address = stand_in.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for mut stream in stand_in.incoming().flatten() {
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap_or(0) == 1 {
+                head.push(byte[0]);
+            }
+            let body = "stand-in answer";
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+
+    let scratch = tempfile::tempdir().unwrap();
+    let project = scratch.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("notes.txt"), "before").unwrap();
+
+    let host = |name: &str| Host::new(name).unwrap();
+    let rules = EgressRules::new(
+        vec![host("stand-in.test")],
+        vec![SecretBinding {
+            name: "TOKEN".into(),
+            hosts: vec![host("stand-in.test")],
+        }],
+        vec![Secret::new("TOKEN", "real-secret-value").unwrap()],
+    )
+    .unwrap();
+    let cloner = DiskCloner::new(scratch.path().join("copies"));
+    let egress = RelayEgress::with_resolver(scratch.path().join("relays"), move |name: &str| {
+        if name.starts_with("stand-in.test:") {
+            Ok(stand_in_address)
+        } else {
+            Err(std::io::Error::other("not a stand-in host"))
+        }
+    });
+    let machine = KrunMachine::new(Box::<System>::default(), runner());
+    let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_agent_build());
+
+    let digest = image_digest();
+    let script = concat!(
+        "echo added > /work/added.txt; echo changed > /work/notes.txt; ",
+        "wget -q -O /work/answer.txt --header 'Authorization: Bearer ampoule-placeholder-TOKEN' http://stand-in.test/data; ",
+        "wget -q -O /dev/null http://evil.test/"
+    );
+    let run = sandbox
+        .run(Request {
+            source: project.clone(),
+            image: image(),
+            image_digest: digest,
+            grants: vec![],
+            rules,
+            memory_mib: 512,
+            cpus: 2,
+            command: sh(script, &[]),
+        })
+        .unwrap();
+    let mut run = run;
+
+    assert_eq!(
+        run.receipt.changeset.added.len(),
+        2,
+        "{:?}",
+        run.receipt.changeset
+    );
+    assert_eq!(
+        run.receipt.changeset.changed,
+        [std::path::PathBuf::from("notes.txt")]
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("notes.txt")).unwrap(),
+        "before"
+    );
+    let allowed: Vec<_> = run.receipt.decisions.iter().filter(|d| d.allowed).collect();
+    let refused: Vec<_> = run
+        .receipt
+        .decisions
+        .iter()
+        .filter(|d| !d.allowed)
+        .collect();
+    assert_eq!(allowed.len(), 1);
+    assert_eq!(allowed[0].substitutions, 1);
+    assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0].host, "evil.test");
+    assert!(!format!("{:?}", run.receipt).contains("real-secret-value"));
+
+    run.workspace.apply().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(project.join("notes.txt")).unwrap(),
+        "changed\n"
+    );
+    assert!(project.join("added.txt").exists());
+}
+
+/// The digest of the image under test, which the image's build names as its folder.
+fn image_digest() -> String {
+    let source = std::env::var("AMPOULE_TEST_IMAGE").expect("AMPOULE_TEST_IMAGE");
+    std::path::Path::new(&source)
+        .parent()
+        .and_then(|p| p.file_name())
+        .expect("the image is in its digest's folder")
+        .to_string_lossy()
+        .into_owned()
 }

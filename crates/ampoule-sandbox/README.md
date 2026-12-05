@@ -9,8 +9,10 @@ The core of the sandbox ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md),
 | `Cloner` | The port: `clone_workspace` copies a caller's folder into a `Workspace` |
 | `Workspace` | A copy of the folder: `root` (where a command writes), `changes`, `apply`, `discard`. Dropping it discards it |
 | `Machine`, `Guest` | The ports of the machine: `boot` a guest in a `World` (the image, the `Grant`s, memory, processors); the guest's `check`, `exec` and `stop` |
-| `boot_checked` | Validates the world, boots, checks, and stops a guest that fails: the only way to get a guest that may run a command |
+| `boot_checked` | Validates the world, boots, checks, and stops a guest that fails. Returns the guest and the report the checks passed |
 | `verify_start` | The start checks: no network interface, mounts equal to the grants with their access, the expected agent build |
+| `Sandbox`, `Request`, `Run` | The one call (ADR 0008): `Sandbox::run` clones the request's folder, opens a relay, boots and checks a guest, runs the command, stops it, and returns the outcome, the `Receipt` and the workspace to apply or discard. Every failure after the clone discards the copy and closes the relay |
+| `Receipt` | What a run did and was allowed to do: the image digest, the grants, the hosts and secret bindings (names only), the relay's decisions, the changeset, the start checks, and the exit. No secret value; not signed (ADR 0004) |
 | `Snapshot`, `Entry`, `Kind`, `Stamp` | A folder's files and links at one moment, each with its kind and change time |
 | `Changeset` | `added`, `changed` and `deleted` paths. `between` finds them from two snapshots; `check_applicable` says whether they may still be applied |
 | `Error`, `ErrorCode` | `WorkspaceCloneFailed`, `WorkspaceChanged`, `WorkspaceFailed`, `PolicyInvalid`, `SandboxUnsupported`, `SandboxUnavailable`, `StartCheckFailed`, `GuestLost`. A caller matches the code, whose text `ErrorCode::as_str` gives; the table of codes is in `error.rs` |

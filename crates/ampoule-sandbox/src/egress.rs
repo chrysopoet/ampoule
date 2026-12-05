@@ -178,6 +178,16 @@ impl EgressRules {
         })
     }
 
+    /// The hosts the rules allow.
+    pub fn hosts(&self) -> &[Host] {
+        &self.hosts
+    }
+
+    /// The secret bindings: names and hosts, never values.
+    pub fn bindings(&self) -> &[SecretBinding] {
+        &self.bindings
+    }
+
     /// The decision for a request to `host` for `path` (the query is not kept). The substitutions are
     /// counted by [`EgressRules::substitute`], which the adapter calls on the request it forwards.
     pub fn decide(&self, host: &Host, path: &str) -> Decision {

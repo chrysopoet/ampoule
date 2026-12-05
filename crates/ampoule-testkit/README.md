@@ -36,4 +36,6 @@ Every implementation passes the same cases, the fake and [`ampoule-process`](../
 
 `machine_contract::Subject` says how to make a `Machine`, a world and each kind of command for one adapter, and `machine_contract!(subject)` writes one test for each case (it takes `#[ignore = "..."]` as a second argument for adapters that need a real machine): a booted guest passes the start checks; exit code and output; a command that does not exist is not started; several commands in one guest; a read-write grant is written on the host, a read-only one cannot be, and a host file is read; output over the limit is cut and says so; a guest that expects another build is refused.
 
+`FakeEgress` is an `Egress` whose relays carry no traffic, and which can refuse to listen (`cannot_listen`).
+
 `FakeMachine` passes it, and fails on demand: a network interface, an extra mount, another build, a machine that cannot boot, a guest lost at its first command. Its programs are `exit`, `write`, `cat` and `flood`.

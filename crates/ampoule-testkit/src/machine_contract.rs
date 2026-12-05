@@ -118,7 +118,7 @@ fn text(bytes: &[u8]) -> String {
 pub fn a_booted_guest_passes_the_start_checks(subject: &dyn Subject) {
     let (_folders, grants) = folders();
     let world = subject.world(grants);
-    let guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let (guest, _) = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
     guest.stop().unwrap();
 }
 
@@ -126,7 +126,8 @@ pub fn a_booted_guest_passes_the_start_checks(subject: &dyn Subject) {
 pub fn a_command_reports_its_exit_code_and_its_output(subject: &dyn Subject) {
     let (_folders, grants) = folders();
     let world = subject.world(grants);
-    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
     let outcome = guest.exec(&subject.exits(3, "out", "err")).unwrap();
     assert_eq!(outcome.exit, GuestExit::Code(3));
     assert_eq!(
@@ -141,7 +142,8 @@ pub fn a_command_reports_its_exit_code_and_its_output(subject: &dyn Subject) {
 pub fn a_command_that_does_not_exist_is_not_started(subject: &dyn Subject) {
     let (_folders, grants) = folders();
     let world = subject.world(grants);
-    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
     let outcome = guest.exec(&subject.missing()).unwrap();
     assert_eq!(outcome.exit, GuestExit::NotStarted(NotStarted::NotFound));
     // The guest is still usable.
@@ -156,7 +158,8 @@ pub fn a_command_that_does_not_exist_is_not_started(subject: &dyn Subject) {
 pub fn commands_run_one_after_another_in_one_guest(subject: &dyn Subject) {
     let (_folders, grants) = folders();
     let world = subject.world(grants);
-    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
     for code in [0, 1, 2] {
         let outcome = guest.exec(&subject.exits(code, "n", "")).unwrap();
         assert_eq!(outcome.exit, GuestExit::Code(code));
@@ -168,7 +171,8 @@ pub fn commands_run_one_after_another_in_one_guest(subject: &dyn Subject) {
 pub fn a_read_write_grant_is_written_on_the_host(subject: &dyn Subject) {
     let (folders, grants) = folders();
     let world = subject.world(grants);
-    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
     let outcome = guest
         .exec(&subject.writes("/work/made.txt", "from the guest"))
         .unwrap();
@@ -189,7 +193,8 @@ pub fn a_read_write_grant_is_written_on_the_host(subject: &dyn Subject) {
 pub fn a_read_only_grant_cannot_be_written(subject: &dyn Subject) {
     let (folders, grants) = folders();
     let world = subject.world(grants);
-    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
     let outcome = guest
         .exec(&subject.writes("/vendor/made.txt", "no"))
         .unwrap();
@@ -203,7 +208,8 @@ pub fn a_file_of_the_host_is_read_in_the_guest(subject: &dyn Subject) {
     let (folders, grants) = folders();
     fs::write(folders.ro.join("given.txt"), "from the host").unwrap();
     let world = subject.world(grants);
-    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
     let outcome = guest.exec(&subject.reads("/vendor/given.txt")).unwrap();
     assert_eq!(outcome.exit, GuestExit::Code(0));
     assert_eq!(text(&outcome.stdout), "from the host");
@@ -214,7 +220,8 @@ pub fn a_file_of_the_host_is_read_in_the_guest(subject: &dyn Subject) {
 pub fn output_over_the_limit_is_cut_and_says_so(subject: &dyn Subject) {
     let (_folders, grants) = folders();
     let world = subject.world(grants);
-    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
     let outcome = guest.exec(&subject.floods(OUTPUT_LIMIT + 1024)).unwrap();
     assert_eq!(outcome.exit, GuestExit::Code(0));
     assert_eq!(outcome.stdout.len(), OUTPUT_LIMIT);

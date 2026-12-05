@@ -53,6 +53,8 @@ pub enum PolicyProblem {
     DuplicateGuestPath(String),
     /// A folder that does not exist.
     FolderMissing(PathBuf),
+    /// An image digest that is not 64 lowercase hex digits.
+    BadImageDigest(String),
     /// A host name the rules cannot hold.
     BadHost(String),
     /// A secret name that is not letters, digits and `_`.

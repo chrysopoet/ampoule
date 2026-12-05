@@ -5,12 +5,14 @@
 #![warn(missing_docs)]
 
 pub mod contract;
+pub mod egress;
 pub mod machine_contract;
 pub mod workspace_contract;
 
 mod machine;
 
-pub use machine::FakeMachine;
+pub use egress::FakeEgress;
+pub use machine::{FakeMachine, FAKE_BUILD};
 
 use std::ffi::OsStr;
 use std::io;

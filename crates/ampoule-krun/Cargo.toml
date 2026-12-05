@@ -16,6 +16,7 @@ libc = "0.2"
 tempfile = "3"
 
 [dev-dependencies]
+ampoule-clone = { path = "../ampoule-clone" }
 ampoule-process = { path = "../ampoule-process" }
 ampoule-relay = { path = "../ampoule-relay" }
 ampoule-testkit = { path = "../ampoule-testkit" }
