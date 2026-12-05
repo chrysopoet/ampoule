@@ -203,6 +203,19 @@ fn document() -> impl Strategy<Value = Value> {
             Some(json!([Value::Object(secret)]))
         }),
     ];
+    let review = prop_oneof![
+        2 => Just(None),
+        2 => prop::collection::vec(
+            pick(
+                vec![json!("dist/"), json!(".env.example"), json!("a b/*.txt")],
+                vec![json!(""), json!("   "), json!("two\nlines"), json!(7)],
+            )
+            .prop_map(|pattern| pattern.unwrap_or(json!("dist/"))),
+            0..3,
+        )
+        .prop_map(|patterns| Some(Value::Array(patterns))),
+        1 => Just(Some(json!("dist/"))),
+    ];
     (
         digest,
         memory,
@@ -210,27 +223,31 @@ fn document() -> impl Strategy<Value = Value> {
         hosts,
         grants,
         secrets,
+        review,
         prop::bool::weighted(0.05),
     )
-        .prop_map(|(digest, memory, cpus, hosts, grants, secrets, extra)| {
-            let mut document = Map::new();
-            for (key, value) in [
-                ("image_digest", digest),
-                ("memory_mib", memory),
-                ("cpus", cpus),
-                ("hosts", hosts),
-                ("grants", grants),
-                ("secrets", secrets),
-            ] {
-                if let Some(value) = value {
-                    document.insert(key.into(), value);
+        .prop_map(
+            |(digest, memory, cpus, hosts, grants, secrets, review, extra)| {
+                let mut document = Map::new();
+                for (key, value) in [
+                    ("image_digest", digest),
+                    ("memory_mib", memory),
+                    ("cpus", cpus),
+                    ("hosts", hosts),
+                    ("grants", grants),
+                    ("secrets", secrets),
+                    ("review", review),
+                ] {
+                    if let Some(value) = value {
+                        document.insert(key.into(), value);
+                    }
                 }
-            }
-            if extra {
-                document.insert("extra".into(), json!(1));
-            }
-            Value::Object(document)
-        })
+                if extra {
+                    document.insert("extra".into(), json!(1));
+                }
+                Value::Object(document)
+            },
+        )
 }
 
 /// The document as a TOML file.

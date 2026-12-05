@@ -107,6 +107,27 @@ impl Changeset {
         set
     }
 
+    /// The changes that are both in `self` and in `wanted`. Both are in path order, as every
+    /// changeset is.
+    pub fn only(&self, wanted: &Changeset) -> Changeset {
+        let keep = |mine: &[PathBuf], theirs: &[PathBuf]| -> Vec<PathBuf> {
+            mine.iter()
+                .filter(|path| theirs.binary_search(path).is_ok())
+                .cloned()
+                .collect()
+        };
+        Changeset {
+            added: keep(&self.added, &wanted.added),
+            changed: keep(&self.changed, &wanted.changed),
+            deleted: keep(&self.deleted, &wanted.deleted),
+        }
+    }
+
+    /// The number of paths it lists.
+    pub fn len(&self) -> usize {
+        self.added.len() + self.changed.len() + self.deleted.len()
+    }
+
     /// Whether nothing changed.
     pub fn is_empty(&self) -> bool {
         self.added.is_empty() && self.changed.is_empty() && self.deleted.is_empty()

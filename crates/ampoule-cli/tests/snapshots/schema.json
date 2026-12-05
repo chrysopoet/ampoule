@@ -125,6 +125,15 @@
           "minimum": 1,
           "type": "integer"
         },
+        "review": {
+          "default": [],
+          "description": "Paths reviewed, and applied, even when the project's ignore files cover them, in the ignore files' syntax, such as dist/ or .env.example (ADR 0028). Without them, an ignored path a command changed is left out of the review and not applied.",
+          "items": {
+            "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
         "secrets": {
           "default": [],
           "description": "Secrets and the hosts each may be sent to. The value is not in this file.",
@@ -456,6 +465,30 @@
               },
               "type": "array"
             },
+            "ignored": {
+              "additionalProperties": false,
+              "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0028).",
+              "properties": {
+                "added": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "changed": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "deleted": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "added",
+                "changed",
+                "deleted"
+              ],
+              "type": "object"
+            },
             "image_digest": {
               "type": "string"
             }
@@ -676,6 +709,30 @@
                     "type": "string"
                   },
                   "type": "array"
+                },
+                "ignored": {
+                  "additionalProperties": false,
+                  "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0028).",
+                  "properties": {
+                    "added": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "changed": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "deleted": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "added",
+                    "changed",
+                    "deleted"
+                  ],
+                  "type": "object"
                 },
                 "image_digest": {
                   "type": "string"

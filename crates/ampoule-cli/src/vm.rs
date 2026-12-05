@@ -15,7 +15,7 @@ use std::time::Duration;
 use ampoule_data::Workspace;
 use ampoule_policy::{parse, Context, Policy};
 use ampoule_sandbox::{
-    Changeset, Error as SandboxError, GuestCommand, GuestExit, OutputSink, Receipt, Request, Stream,
+    Error as SandboxError, GuestCommand, GuestExit, OutputSink, Receipt, Request, Stream,
 };
 use serde_json::{json, Value as Json};
 
@@ -227,6 +227,7 @@ fn with_sandbox<T>(
         rules: policy.rules,
         memory_mib: policy.memory_mib,
         cpus: policy.cpus,
+        review: policy.review,
     };
     let key = ampoule_receipt::ReceiptKey::load_or_create(&locations.receipt_key_file())?;
     body(&sandbox, request, &key)
@@ -262,7 +263,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
             return Err(CliError::Ampoule(ampoule::Error::Interrupted));
         }
         let applied = if args.apply {
-            run.workspace.apply()?;
+            run.apply()?;
             true
         } else {
             false
@@ -271,7 +272,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
         let report = format!(
             "ampoule: {}; changes: {}; {}\n",
             ended(&outcome.exit),
-            changes(&run.receipt.changeset),
+            changes(&run.receipt),
             if applied {
                 "applied to the project"
             } else {
@@ -395,7 +396,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
         }
         let mut run = session.finish()?;
         let applied = if args.apply {
-            run.workspace.apply()?;
+            run.apply()?;
             true
         } else {
             false
@@ -429,13 +430,21 @@ fn ended(exit: &GuestExit) -> String {
     }
 }
 
-/// The changes as the report counts them.
-fn changes(changes: &Changeset) -> String {
+/// The changes as the report counts them, with those left out of the review (ADR 0028).
+fn changes(receipt: &Receipt) -> String {
+    let changes = &receipt.changeset;
+    let ignored = receipt.ignored;
+    let left_out = ignored.added + ignored.changed + ignored.deleted;
     format!(
-        "{} added, {} changed, {} deleted",
+        "{} added, {} changed, {} deleted{}",
         changes.added.len(),
         changes.changed.len(),
-        changes.deleted.len()
+        changes.deleted.len(),
+        if left_out > 0 {
+            format!(", {left_out} ignored and not applied")
+        } else {
+            String::new()
+        }
     )
 }
 

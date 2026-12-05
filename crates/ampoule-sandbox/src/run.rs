@@ -6,8 +6,9 @@
 use std::path::PathBuf;
 
 use crate::{
-    boot_checked, Cloner, CommandRecord, Decision, Egress, EgressRules, Error, Grant, Guest,
-    GuestCommand, GuestOutcome, GuestReport, Images, Machine, Receipt, Relay, Workspace, World,
+    boot_checked, Changeset, Cloner, CommandRecord, Decision, Egress, EgressRules, Error, Grant,
+    Guest, GuestCommand, GuestOutcome, GuestReport, IgnoreRules, Images, Machine, Receipt, Relay,
+    Workspace, World,
 };
 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
@@ -40,15 +41,28 @@ pub struct Request {
     pub memory_mib: u32,
     /// The guest's processors.
     pub cpus: u8,
+    /// Paths reviewed even when the project's ignore rules cover them, in their syntax (ADR 0028).
+    pub review: Vec<String>,
 }
 
 /// What a run, or a sandbox session, produced. The workspace holds the commands' changes until it
 /// is applied or discarded; dropping the run discards them.
 pub struct Run {
-    /// The record of the run.
+    /// The record of the run. Its changeset is what is reviewed.
     pub receipt: Receipt,
+    /// The changes left out of the review: the project ignores them and the request's `review` does
+    /// not name them (ADR 0028). They are never applied.
+    pub ignored: Changeset,
     /// The copy the commands ran in.
     pub workspace: Box<dyn Workspace>,
+}
+
+impl Run {
+    /// Writes the reviewed changes, the receipt's changeset, to the caller's folder. Refused with
+    /// [`Error::WorkspaceChanged`], writing nothing, when a path they touch changed meanwhile.
+    pub fn apply(&mut self) -> Result<Changeset, Error> {
+        self.workspace.apply(&self.receipt.changeset)
+    }
 }
 
 /// A sandbox session (ADR 0027): one guest over one copy, that runs commands one after another until
@@ -155,7 +169,7 @@ impl Session {
     pub fn finish(mut self) -> Result<Run, Error> {
         let open = self.open.take().ok_or_else(ended)?;
         let (decisions, workspace) = open.close()?;
-        let changeset = match workspace.changes() {
+        let changes = match workspace.changes() {
             Ok(changes) => changes,
             Err(error) => {
                 let _ = workspace.discard();
@@ -163,7 +177,10 @@ impl Session {
             }
         };
         let request = &self.request;
-        let receipt = Receipt::new(
+        // The rules are the project's as the copy was made, so a command cannot hide its changes.
+        let rules = IgnoreRules::new(workspace.ignore_files(), &request.review);
+        let (changeset, ignored) = rules.split(changes);
+        let mut receipt = Receipt::new(
             request.image_digest.clone(),
             &self.grants,
             &request.rules,
@@ -172,7 +189,12 @@ impl Session {
             &self.report,
             std::mem::take(&mut self.commands),
         );
-        Ok(Run { receipt, workspace })
+        receipt.ignored = crate::IgnoredCount::of(&ignored);
+        Ok(Run {
+            receipt,
+            ignored,
+            workspace,
+        })
     }
 }
 

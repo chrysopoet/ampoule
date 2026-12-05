@@ -37,6 +37,28 @@ pub struct CommandRecord {
     pub exit: GuestExit,
 }
 
+/// How many changes a run left out of its review (ADR 0028).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct IgnoredCount {
+    /// Paths added.
+    pub added: usize,
+    /// Paths changed.
+    pub changed: usize,
+    /// Paths deleted.
+    pub deleted: usize,
+}
+
+impl IgnoredCount {
+    /// The counts of `ignored`.
+    pub fn of(ignored: &Changeset) -> IgnoredCount {
+        IgnoredCount {
+            added: ignored.added.len(),
+            changed: ignored.changed.len(),
+            deleted: ignored.deleted.len(),
+        }
+    }
+}
+
 /// The record of one run: one command, or every command of a sandbox session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Receipt {
@@ -50,8 +72,11 @@ pub struct Receipt {
     pub bindings: Vec<SecretBinding>,
     /// Every request the relay decided on, in order.
     pub decisions: Vec<Decision>,
-    /// What the command changed in its workspace.
+    /// What the commands changed in the workspace, less what the project ignores (ADR 0028): what
+    /// is reviewed and applied.
     pub changeset: Changeset,
+    /// How many changes were left out of the review.
+    pub ignored: IgnoredCount,
     /// What the start checks found.
     pub checks: ChecksRecord,
     /// The commands, in the order they ran, each with how it ended.
@@ -93,6 +118,7 @@ impl Receipt {
                     .collect(),
             },
             commands,
+            ignored: IgnoredCount::default(),
         }
     }
 }
