@@ -51,6 +51,10 @@ pub struct World {
     /// The Unix socket of the relay that carries the guest's requests (ADR 0005), reached by the guest
     /// at vsock port 6000. `None` gives the guest no way out at all.
     pub relay: Option<PathBuf>,
+    /// A certificate, in PEM, that the guest's HTTPS clients must trust: the relay's authority for
+    /// this run (ADR 0020). The adapter adds it to the trust bundle of the guest's root, which is the
+    /// run's own clone of the image. `None` adds nothing.
+    pub trust: Option<String>,
 }
 
 impl World {
@@ -360,6 +364,7 @@ mod world_tests {
             memory_mib: 256,
             cpus: 1,
             relay: None,
+            trust: None,
         }
     }
 

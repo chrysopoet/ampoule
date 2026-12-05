@@ -138,7 +138,13 @@ impl<'a> Sandbox<'a> {
                 return Err(error);
             }
         };
-        let attempt = self.execute(&request, workspace.root(), image.root(), relay.address());
+        let attempt = self.execute(
+            &request,
+            workspace.root(),
+            image.root(),
+            relay.address(),
+            relay.trust_anchor(),
+        );
         let decisions = relay.close();
         // What the command wrote outside its grants goes with the image's clone, whatever happened.
         if let Err(error) = image.discard() {
@@ -186,6 +192,7 @@ impl<'a> Sandbox<'a> {
         workspace: &Path,
         image: &Path,
         relay: &Path,
+        trust: Option<String>,
     ) -> Result<(GuestOutcome, crate::GuestReport, Vec<Grant>), Error> {
         let mut grants = vec![Grant {
             host: workspace.to_path_buf(),
@@ -200,6 +207,7 @@ impl<'a> Sandbox<'a> {
             memory_mib: request.memory_mib,
             cpus: request.cpus,
             relay: Some(relay.to_path_buf()),
+            trust,
         };
         let (mut guest, report) = boot_checked(self.machine, &world, &self.expected_build)?;
         let mut command = request.command.clone();

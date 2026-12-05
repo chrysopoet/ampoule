@@ -215,6 +215,7 @@ mod tests {
                 memory_mib: 512,
                 cpus: 1,
                 relay: None,
+                trust: None,
             }
         }
         fn exits(&self, code: i32, stdout: &str, stderr: &str) -> GuestCommand {

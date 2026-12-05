@@ -13,6 +13,7 @@ fn world() -> World {
         memory_mib: 256,
         cpus: 1,
         relay: None,
+        trust: None,
     }
 }
 

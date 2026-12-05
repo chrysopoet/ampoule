@@ -384,17 +384,16 @@ fn a_tunnel_to_another_port_is_refused_and_the_answer_names_the_port() {
 }
 
 #[test]
-fn a_tunnel_to_a_host_with_a_secret_is_refused_as_needing_inspection() {
+fn a_tunnel_to_a_host_with_a_secret_is_inspected_never_carried_blind() {
+    // ADR 0020: a bound host is inspected, not tunnelled; bytes sent before the relay's answer are
+    // never carried to the host, and the refusal is recorded. The inspection itself is in
+    // tests/inspect.rs.
     let (_folder, relay) = open_to(echo(), &tunnel_rules());
     let answer = ask(
         relay.address(),
         "CONNECT api.test:443 HTTP/1.1\r\n\r\nTOKEN-IN-THE-TUNNEL",
     );
-    assert!(answer.starts_with("HTTP/1.1 403 Forbidden"), "{answer}");
-    assert!(
-        answer.ends_with("{\"code\":\"inspection_required\",\"host\":\"api.test\"}"),
-        "{answer}"
-    );
+    assert!(!answer.contains("TOKEN-IN-THE-TUNNEL"), "{answer}");
     let decisions = relay.close().unwrap();
     assert!(!decisions[0].allowed, "the refusal is recorded");
 }

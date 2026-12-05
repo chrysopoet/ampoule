@@ -1,6 +1,6 @@
 # ampoule-relay
 
-The relay of the sandbox ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.md), [ADR 0005](../../docs/adr/0005-the-command-sandbox.md)): the host side of a guest's network. It implements the `Egress` port of [`ampoule-sandbox`](../ampoule-sandbox/README.md) and depends on that crate only.
+The relay of the sandbox ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.md), [ADR 0005](../../docs/adr/0005-the-command-sandbox.md)): the host side of a guest's network. It implements the `Egress` port of [`ampoule-sandbox`](../ampoule-sandbox/README.md), and depends on that crate and, for HTTPS ([ADR 0020](../../docs/adr/0020-https-inspection.md)), on `rustls` (with `ring`), `rcgen`, `webpki-roots` and `time`.
 
 ## What it does
 
@@ -15,17 +15,23 @@ The relay of the sandbox ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.m
 | `CONNECT host:443` (HTTPS, ADR 0010) for an allowed host, with no secret bound to it | connects, answers `200 Connection Established`, and copies bytes both ways without reading them |
 | `CONNECT` for a host that is not allowed | answers `403` with `egress_denied`, as for plain HTTP |
 | `CONNECT` to a port other than 443 | answers `403` with `egress_denied` and the port |
-| `CONNECT` to a host with a secret bound to it | answers `403` with `inspection_required`: a tunnel cannot carry a secret (ADR 0010) |
+| `CONNECT host:443` to a host with a secret bound to it | inspects it (ADR 0020): answers `200`, completes TLS with the guest with a certificate for the host from the run's authority, refuses a server name that is not the host, reads one request, replaces the placeholder, and sends it to the host over TLS with the host's certificate checked |
+| `GET https://host/path` (a proxy client that leaves TLS to the proxy, as BusyBox `wget`) for an allowed host | sends it to the host over TLS on port 443, with the host's certificate checked, replacing the placeholder for a bound host; another port is refused with `403` |
+| an HTTPS host whose certificate does not check | answers `502` with `upstream_certificate`, and sends nothing |
+| an HTTPS request with a body that is not given by `Content-Length` | answers `411` with `length_required` |
 
 - **Proxy clients** send absolute-form requests (`GET http://host/path`); the relay takes the host from the authority and sends the request on in origin form.
 - **One request per connection.** The forwarded head says `Connection: close`, so the host ends its answer and the relay ends with it.
 - **Decisions are recorded** in the order taken (`Relay::decisions`): host, port, path without its query (empty for a tunnel), allowed, and how many placeholders were replaced. A header value, a secret, or a byte of a tunnel is never recorded.
 - **`close`** stops listening, waits for the requests in progress, and returns the decisions. Dropping the relay does the same and removes the socket.
 - **`with_resolver`** replaces the system's name lookup. Tests use it to send an allowed name to a stand-in on this machine.
+- **The run's authority** (ADR 0020) is made when the relay opens, if a host has a secret bound to it: an ECDSA P-256 key, in memory only, and a certificate valid for a day, which `Relay::trust_anchor` gives so the guest can trust it.
+- **`with_upstream_roots(pem)`** replaces the Mozilla roots (`webpki-roots`) an HTTPS host's certificate is checked against. Tests use it with a stand-in host.
 
 ## Limits
 
-- HTTPS is a tunnel: the relay does not read it, so it cannot substitute a secret there (ADR 0010). Inspection for secret-bound hosts is a separate decision (ADR 0004 names its checks).
+- A tunnel to a host with no secret is not read, so the receipt records the connection, not its requests (ADR 0010).
+- HTTPS that the relay reads (an inspected tunnel, an `https://` URL) carries one request for each connection.
 - A tunnel with no traffic for 30 seconds is ended, as any connection is.
 - A request head over 64 KiB is refused with `400`. A body is forwarded as it comes.
 - The socket path must be under 100 bytes, because macOS limits Unix socket paths to 104.
@@ -33,4 +39,4 @@ The relay of the sandbox ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.m
 
 ## Tests
 
-`tests/relay.rs` checks the requests, the substitution, the refusals and the tunnel against stand-ins on this machine. `tests/contract.rs` runs the egress contract of [`ampoule-testkit`](../ampoule-testkit/README.md), the same cases as the fake's. The listener blocks in `accept`, so a request is taken at once ([ADR 0013](../../docs/adr/0013-the-command-sandbox-against-its-criteria.md)).
+`tests/relay.rs` checks the requests, the substitution, the refusals and the tunnel against stand-ins on this machine. `tests/inspect.rs` checks HTTPS against a stand-in host whose certificate a test authority signed: the inspected tunnel (the real value reaches the host, a wrong server name and a host whose certificate does not check get nothing, a chunked body gets `411`) and the `https://` form. `tests/contract.rs` runs the egress contract of [`ampoule-testkit`](../ampoule-testkit/README.md), the same cases as the fake's. The listener blocks in `accept`, so a request is taken at once ([ADR 0013](../../docs/adr/0013-the-command-sandbox-against-its-criteria.md)).

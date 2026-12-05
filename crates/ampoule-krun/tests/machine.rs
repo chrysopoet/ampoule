@@ -81,6 +81,7 @@ impl Subject for Real {
             memory_mib: 512,
             cpus: 2,
             relay: None,
+            trust: None,
         }
     }
     fn exits(&self, code: i32, stdout: &str, stderr: &str) -> GuestCommand {
@@ -162,6 +163,7 @@ fn a_guest_with_a_relay_has_the_relay_device_and_still_no_network_interface() {
     let machine = Real.machine();
     let world = World {
         relay: Some(relay.address().to_path_buf()),
+        trust: None,
         ..Real.world(vec![])
     };
     let (mut guest, _) =
@@ -253,6 +255,7 @@ fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
     let machine = Real.machine();
     let world = World {
         relay: Some(relay.address().to_path_buf()),
+        trust: None,
         ..Real.world(vec![])
     };
     let (mut guest, _) =
@@ -483,6 +486,7 @@ fn a_command_opens_a_tunnel_to_an_allowed_host_and_is_refused_for_another() {
     let machine = Real.machine();
     let world = World {
         relay: Some(relay.address().to_path_buf()),
+        trust: None,
         ..Real.world(vec![])
     };
     let (mut guest, _) =
@@ -515,4 +519,146 @@ fn a_command_opens_a_tunnel_to_an_allowed_host_and_is_refused_for_another() {
     assert_eq!(decisions.len(), 2);
     assert!(decisions[0].allowed && decisions[0].port == 443);
     assert!(!decisions[1].allowed);
+}
+
+/// HTTPS inspection from a command in a guest (ADR 0020): `wget` fetches an HTTPS address of a host
+/// with a secret bound to it, through the guest's proxy; the relay's authority is in the guest's
+/// trust (added to the run's image clone), the placeholder is replaced, and the stand-in host, whose
+/// certificate a test authority signed, sees the real value.
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+
+    use ampoule_clone::DiskCloner;
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::{EgressRules, Host, Request, Sandbox, Secret, SecretBinding};
+    use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+    use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let ca_key = KeyPair::generate().unwrap();
+    let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
+    ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let ca_pem = ca.self_signed(&ca_key).unwrap().pem();
+    let issuer = Issuer::new(ca, ca_key);
+    let key = KeyPair::generate().unwrap();
+    let certificate = CertificateParams::new(vec!["bound.test".to_string()])
+        .unwrap()
+        .signed_by(&key, &issuer)
+        .unwrap();
+    let config = Arc::new(
+        rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![certificate.der().clone()],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der())),
+            )
+            .unwrap(),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let recorded = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut tls = rustls::StreamOwned::new(
+                rustls::ServerConnection::new(config.clone()).unwrap(),
+                stream,
+            );
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                match tls.read(&mut byte) {
+                    Ok(1) => head.push(byte[0]),
+                    _ => break,
+                }
+            }
+            recorded
+                .lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(&head).into_owned());
+            let body = "inspected";
+            let _ = write!(
+                tls,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            tls.conn.send_close_notify();
+            let _ = tls.flush();
+        }
+    });
+
+    let scratch = tempfile::tempdir().unwrap();
+    let project = scratch.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let host = |name: &str| Host::new(name).unwrap();
+    let rules = EgressRules::new(
+        vec![host("bound.test")],
+        vec![SecretBinding {
+            name: "TOKEN".into(),
+            hosts: vec![host("bound.test")],
+        }],
+        vec![Secret::new("TOKEN", "real-secret-value").unwrap()],
+    )
+    .unwrap();
+    let cloner = DiskCloner::new(scratch.path().join("copies"));
+    let egress = RelayEgress::with_resolver(scratch.path().join("relays"), move |name: &str| {
+        if name.starts_with("bound.test:") {
+            Ok(address)
+        } else {
+            Err(std::io::Error::other("not the stand-in"))
+        }
+    })
+    .with_upstream_roots(ca_pem);
+    let machine = KrunMachine::new(Box::<System>::default(), runner());
+    let sandbox = Sandbox::new(
+        &cloner,
+        &machine,
+        &egress,
+        &ampoule_image::TreeImages,
+        ampoule_agent_build(),
+    );
+    let run = sandbox
+        .run(Request {
+            source: project.clone(),
+            image: image(),
+            image_digest: ampoule_image::tree_digest(&image()).unwrap(),
+            grants: vec![],
+            rules,
+            memory_mib: 512,
+            cpus: 2,
+            command: sh(
+                "wget -q -O /work/answer.txt --header 'Authorization: Bearer ampoule-placeholder-TOKEN' https://bound.test/data",
+                &[],
+            ),
+            timeout: None,
+            interrupted: None,
+        })
+        .unwrap();
+    assert_eq!(
+        run.outcome.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&run.outcome.stderr)
+    );
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(
+        seen[0].contains("Authorization: Bearer real-secret-value"),
+        "{}",
+        seen[0]
+    );
+    assert_eq!(run.receipt.decisions.len(), 1);
+    assert_eq!(run.receipt.decisions[0].port, 443);
+    assert_eq!(run.receipt.decisions[0].substitutions, 1);
+    assert_eq!(
+        run.receipt.changeset.added,
+        [std::path::PathBuf::from("answer.txt")]
+    );
 }

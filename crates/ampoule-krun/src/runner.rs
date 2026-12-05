@@ -211,6 +211,7 @@ mod tests {
             memory_mib: 512,
             cpus: 2,
             relay: None,
+            trust: None,
         }
     }
 
@@ -284,6 +285,7 @@ mod relay_tests {
             memory_mib: 256,
             cpus: 1,
             relay: Some("/tmp/ak/relay.sock".into()),
+            trust: None,
         };
         let args = RunnerArgs::for_world(&world, "/tmp/ak/agent.sock");
         let line = args.to_command_line();
@@ -297,6 +299,7 @@ mod relay_tests {
         let without = RunnerArgs::for_world(
             &World {
                 relay: None,
+                trust: None,
                 ..world
             },
             "/s",

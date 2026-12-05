@@ -8,7 +8,7 @@ The core of the sandbox ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md),
 |---|---|
 | `Cloner` | The port: `clone_workspace` copies a caller's folder into a `Workspace` |
 | `Workspace` | A copy of the folder: `root` (where a command writes), `changes`, `apply`, `discard`. Dropping it discards it |
-| `Machine`, `Guest` | The ports of the machine: `boot` a guest in a `World` (the image and its digest, the `Grant`s, memory, processors, the relay); the guest's `check`, `exec` and `stop`. `exec` takes a `GuestCommand` with an optional time limit and interruption flag: it returns `TimedOut` or `Interrupted` with the output so far |
+| `Machine`, `Guest` | The ports of the machine: `boot` a guest in a `World` (the image and its digest, the `Grant`s, memory, processors, the relay); the guest's `check`, `exec` and `stop`. A world's `trust` is a certificate the guest must trust (the relay's authority, from `Relay::trust_anchor`, ADR 0020). `exec` takes a `GuestCommand` with an optional time limit and interruption flag: it returns `TimedOut` or `Interrupted` with the output so far |
 | `Images` | The port of the guest image: `digest` reads the digest of a folder ([ADR 0011](../../docs/adr/0011-the-image-of-a-run.md)) |
 | `EngineRequest`, `EngineFile`, `Confiner` | The engine sandbox ([ADR 0017](../../docs/adr/0017-the-engine-sandbox-on-macos.md)): what an engine is run with (its folder, its program inside it, its arguments with `{files}`, its files, its read-only folders, whether it serves), the rules a request meets (`validate`), and the port that starts it confined as an `ampoule::Service` |
 | `boot_checked` | Validates the world, boots, checks, and stops a guest that fails. Returns the guest and the report the checks passed |

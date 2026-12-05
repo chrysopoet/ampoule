@@ -349,6 +349,12 @@ pub trait Relay {
 
     /// Closes the relay, waits for the requests in progress, and returns every decision.
     fn close(self: Box<Self>) -> Result<Vec<Decision>, Error>;
+
+    /// The certificate, in PEM, of the authority the relay inspects HTTPS with (ADR 0020), which the
+    /// guest must trust; `None` for a relay that does not inspect.
+    fn trust_anchor(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The error an adapter gives when it cannot open a relay, from the system's error.
