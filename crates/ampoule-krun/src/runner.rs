@@ -1,0 +1,304 @@
+//! What the host tells the runner, and how the runner answers. The runner is a program of its own,
+//! so its command line and its exit codes are its interface.
+
+use std::path::PathBuf;
+
+use ampoule_sandbox::{Access, World};
+
+/// The runner exited because its command line was wrong.
+pub const EXIT_USAGE: i32 = 2;
+/// The runner exited because it found no libkrun.
+pub const EXIT_NO_LIBKRUN: i32 = 3;
+/// The runner exited because a call into libkrun failed.
+pub const EXIT_KRUN_FAILED: i32 = 4;
+
+/// A host folder shared with the guest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Share {
+    /// The virtio-fs tag the guest mounts it by.
+    pub tag: String,
+    /// The folder on the host.
+    pub host: PathBuf,
+    /// The guest's path for it.
+    pub guest: String,
+    /// Whether the guest may not write to it. The host enforces it as well.
+    pub read_only: bool,
+}
+
+/// Everything the runner needs to start one VM.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunnerArgs {
+    /// The folder that is the guest's root.
+    pub image: PathBuf,
+    /// The guest's memory, in MiB.
+    pub memory_mib: u32,
+    /// The guest's processors.
+    pub cpus: u8,
+    /// The Unix socket on the host that libkrun creates for the agent's vsock port.
+    pub socket: PathBuf,
+    /// The host folders the guest gets.
+    pub shares: Vec<Share>,
+    /// The relay's Unix socket, which the guest reaches at vsock port 6000.
+    pub relay: Option<PathBuf>,
+}
+
+impl RunnerArgs {
+    /// The arguments for the VM of `world`, whose agent is reached at `socket`.
+    pub fn for_world(world: &World, socket: impl Into<PathBuf>) -> RunnerArgs {
+        RunnerArgs {
+            image: world.image.clone(),
+            memory_mib: world.memory_mib,
+            cpus: world.cpus,
+            socket: socket.into(),
+            relay: world.relay.clone(),
+            shares: world
+                .grants
+                .iter()
+                .enumerate()
+                .map(|(n, grant)| Share {
+                    tag: format!("g{n}"),
+                    host: grant.host.clone(),
+                    guest: grant.guest.clone(),
+                    read_only: grant.access == Access::ReadOnly,
+                })
+                .collect(),
+        }
+    }
+
+    /// The command line of the runner, without its own name.
+    pub fn to_command_line(&self) -> Vec<String> {
+        let path = |p: &PathBuf| p.to_string_lossy().into_owned();
+        let mut line = vec![
+            "--image".to_string(),
+            path(&self.image),
+            "--memory".to_string(),
+            self.memory_mib.to_string(),
+            "--cpus".to_string(),
+            self.cpus.to_string(),
+            "--socket".to_string(),
+            path(&self.socket),
+        ];
+        if let Some(relay) = &self.relay {
+            line.extend(["--relay".to_string(), path(relay)]);
+        }
+        for share in &self.shares {
+            line.extend([
+                "--share".to_string(),
+                share.tag.clone(),
+                path(&share.host),
+                share.guest.clone(),
+                if share.read_only { "ro" } else { "rw" }.to_string(),
+            ]);
+        }
+        line
+    }
+
+    /// Reads a command line made by [`RunnerArgs::to_command_line`]. A word it does not know, a
+    /// value that is missing or not a number, and a repeated or absent required flag are refused,
+    /// with a message for people.
+    pub fn parse(words: &[String]) -> Result<RunnerArgs, String> {
+        let (mut image, mut memory, mut cpus, mut socket) = (None, None, None, None);
+        let mut relay = None;
+        let mut shares = vec![];
+        let mut words = words.iter();
+        let value = |words: &mut std::slice::Iter<String>, flag: &str| {
+            words.next().cloned().ok_or(format!("{flag} needs a value"))
+        };
+        while let Some(flag) = words.next() {
+            match flag.as_str() {
+                "--image" => set(&mut image, flag, PathBuf::from(value(&mut words, flag)?))?,
+                "--socket" => set(&mut socket, flag, PathBuf::from(value(&mut words, flag)?))?,
+                "--memory" => {
+                    let text = value(&mut words, flag)?;
+                    let n: u32 = text
+                        .parse()
+                        .map_err(|_| format!("--memory is not a number: {text}"))?;
+                    if n == 0 {
+                        return Err("--memory must be more than 0".to_string());
+                    }
+                    set(&mut memory, flag, n)?
+                }
+                "--cpus" => {
+                    let text = value(&mut words, flag)?;
+                    let n: u8 = text
+                        .parse()
+                        .map_err(|_| format!("--cpus is not a number: {text}"))?;
+                    if n == 0 {
+                        return Err("--cpus must be more than 0".to_string());
+                    }
+                    set(&mut cpus, flag, n)?
+                }
+                "--relay" => set(&mut relay, flag, PathBuf::from(value(&mut words, flag)?))?,
+                "--share" => {
+                    let tag = value(&mut words, flag)?;
+                    let host = PathBuf::from(value(&mut words, flag)?);
+                    let guest = value(&mut words, flag)?;
+                    let read_only = match value(&mut words, flag)?.as_str() {
+                        "ro" => true,
+                        "rw" => false,
+                        other => return Err(format!("a share is ro or rw, not {other}")),
+                    };
+                    shares.push(Share {
+                        tag,
+                        host,
+                        guest,
+                        read_only,
+                    });
+                }
+                other => return Err(format!("unknown argument {other}")),
+            }
+        }
+        Ok(RunnerArgs {
+            image: need(image, "--image")?,
+            memory_mib: need(memory, "--memory")?,
+            cpus: need(cpus, "--cpus")?,
+            socket: need(socket, "--socket")?,
+            relay,
+            shares,
+        })
+    }
+
+    /// The `AMPOULE_MOUNTS` the first process of the guest reads: `TAG=PATH:ro|rw`, separated by
+    /// commas. Guest paths hold no comma, colon or space (`World::validate`).
+    pub fn mounts_variable(&self) -> String {
+        self.shares
+            .iter()
+            .map(|s| {
+                format!(
+                    "{}={}:{}",
+                    s.tag,
+                    s.guest,
+                    if s.read_only { "ro" } else { "rw" }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+fn need<T>(found: Option<T>, flag: &str) -> Result<T, String> {
+    found.ok_or(format!("{flag} is required"))
+}
+
+fn set<T>(slot: &mut Option<T>, flag: &str, value: T) -> Result<(), String> {
+    if slot.replace(value).is_some() {
+        return Err(format!("{flag} given twice"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ampoule_sandbox::Grant;
+
+    fn world() -> World {
+        World {
+            image: "/images/root".into(),
+            grants: vec![
+                Grant {
+                    host: "/data/work dir".into(),
+                    guest: "/work".into(),
+                    access: Access::ReadWrite,
+                },
+                Grant {
+                    host: "/data/vendor".into(),
+                    guest: "/vendor".into(),
+                    access: Access::ReadOnly,
+                },
+            ],
+            memory_mib: 512,
+            cpus: 2,
+            relay: None,
+        }
+    }
+
+    #[test]
+    fn the_command_line_survives_a_round_trip_even_with_a_space_in_a_path() {
+        let args = RunnerArgs::for_world(&world(), "/tmp/ak/agent.sock");
+        assert_eq!(RunnerArgs::parse(&args.to_command_line()), Ok(args));
+    }
+
+    #[test]
+    fn each_grant_has_its_own_tag_and_access() {
+        let args = RunnerArgs::for_world(&world(), "/s");
+        assert_eq!(args.mounts_variable(), "g0=/work:rw,g1=/vendor:ro");
+        assert!(!args.shares[0].read_only && args.shares[1].read_only);
+        assert_eq!(
+            RunnerArgs::for_world(
+                &World {
+                    grants: vec![],
+                    ..world()
+                },
+                "/s"
+            )
+            .mounts_variable(),
+            ""
+        );
+    }
+
+    #[test]
+    fn a_bad_command_line_is_refused_with_a_message() {
+        let line = RunnerArgs::for_world(&world(), "/s").to_command_line();
+        let words = |extra: &[&str]| -> Vec<String> {
+            line.iter()
+                .cloned()
+                .chain(extra.iter().map(|s| s.to_string()))
+                .collect()
+        };
+        let refused = |words: Vec<String>| RunnerArgs::parse(&words).unwrap_err();
+        assert!(refused(vec![]).contains("--image is required"));
+        assert!(refused(words(&["--surprise"])).contains("unknown"));
+        assert!(refused(words(&["--cpus", "3"])).contains("twice"));
+        assert!(refused(words(&["--share", "g9", "/h", "/g", "maybe"])).contains("ro or rw"));
+        assert!(refused(words(&["--share", "g9"])).contains("needs a value"));
+        let bad = |flag: &str, value: &str| {
+            let mut w = words(&[]);
+            let at = w.iter().position(|x| x == flag).unwrap();
+            w[at + 1] = value.to_string();
+            refused(w)
+        };
+        assert!(bad("--memory", "lots").contains("not a number"));
+        assert!(bad("--memory", "0").contains("more than 0"));
+        assert!(bad("--cpus", "256").contains("not a number"));
+        assert!(bad("--cpus", "0").contains("more than 0"));
+    }
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+    use ampoule_sandbox::Grant;
+
+    #[test]
+    fn the_relay_socket_is_on_the_command_line_only_when_the_world_has_one() {
+        let world = World {
+            image: "/images/root".into(),
+            grants: vec![Grant {
+                host: "/data".into(),
+                guest: "/work".into(),
+                access: Access::ReadWrite,
+            }],
+            memory_mib: 256,
+            cpus: 1,
+            relay: Some("/tmp/ak/relay.sock".into()),
+        };
+        let args = RunnerArgs::for_world(&world, "/tmp/ak/agent.sock");
+        let line = args.to_command_line();
+        let at = line
+            .iter()
+            .position(|w| w == "--relay")
+            .expect("a relay flag");
+        assert_eq!(line[at + 1], "/tmp/ak/relay.sock");
+        assert_eq!(RunnerArgs::parse(&line), Ok(args));
+
+        let without = RunnerArgs::for_world(
+            &World {
+                relay: None,
+                ..world
+            },
+            "/s",
+        );
+        assert!(!without.to_command_line().iter().any(|w| w == "--relay"));
+    }
+}

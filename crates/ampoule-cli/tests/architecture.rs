@@ -11,7 +11,14 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
         "ampoule" => &[],
         "ampoule-process" => &["ampoule"],
-        "ampoule-testkit" => &["ampoule"],
+        "ampoule-testkit" => &["ampoule", "ampoule-sandbox"],
+        // ADR 0005: the core of the sandbox knows no adapter, and an adapter knows only the core.
+        "ampoule-sandbox" => &["ampoule"],
+        "ampoule-clone" => &["ampoule-sandbox"],
+        "ampoule-wire" => &[],
+        "ampoule-agent" => &["ampoule-wire"],
+        "ampoule-krun" => &["ampoule", "ampoule-sandbox", "ampoule-wire"],
+        "ampoule-relay" => &["ampoule-sandbox"],
         // A stand-in for a product that depends on ampoule: its tests do the using.
         "ampoule-consumer" => &[],
         "ampoule-cli" => &["ampoule", "ampoule-process"],
@@ -26,7 +33,9 @@ fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
     for line in manifest.lines() {
         let line = line.trim();
         if line.starts_with('[') {
-            in_normal = line == "[dependencies]";
+            // A dependency for one system is still a dependency.
+            in_normal = line == "[dependencies]"
+                || (line.starts_with("[target.") && line.ends_with(".dependencies]"));
             continue;
         }
         if in_normal {
@@ -59,7 +68,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 5, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 11, "every crate in crates/ must have a rule");
 }
 
 #[test]
@@ -91,9 +100,9 @@ fn uses_unsafe(source: &str) -> bool {
         })
 }
 
-/// ADR 0001: the process adapter is the only crate with `unsafe` code.
+/// ADR 0001, amended by ADR 0005: only the platform adapters have `unsafe` code.
 #[test]
-fn only_the_process_adapter_has_unsafe_code() {
+fn only_the_platform_adapters_have_unsafe_code() {
     let crates_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     for entry in fs::read_dir(&crates_dir).expect("read crates/") {
         let dir = entry.expect("crate directory").path();
@@ -104,7 +113,10 @@ fn only_the_process_adapter_has_unsafe_code() {
         for source in sources {
             let path = source.expect("source file").path();
             let text = fs::read_to_string(&path).unwrap_or_default();
-            if name != "ampoule-process" {
+            if !matches!(
+                name.as_str(),
+                "ampoule-process" | "ampoule-clone" | "ampoule-agent" | "ampoule-krun"
+            ) {
                 assert!(!uses_unsafe(&text), "{} has unsafe code", path.display());
             }
         }

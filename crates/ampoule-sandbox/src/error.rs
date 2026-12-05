@@ -1,0 +1,224 @@
+//! The errors of the sandbox. Each outcome a caller acts on has its own case and its own code.
+
+use std::fmt;
+use std::io;
+use std::path::PathBuf;
+
+/// Declares every error code once: its case in [`ErrorCode`], the text a caller matches, and an
+/// example error. The list, the text and the examples all come from these rows, and
+/// [`Error::code`] matches every case, so an error without a row does not compile.
+macro_rules! codes {
+    ($($case:ident => $text:literal, $example:expr;)+) => {
+        /// What kind of error it is, as a caller matches it. The text of [`ErrorCode::as_str`] is
+        /// stable and is what `ampoule schema` lists; the wording of a message is not.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum ErrorCode { $(#[doc = $text] $case,)+ }
+
+        impl ErrorCode {
+            /// Every code, in the order of the table.
+            pub const ALL: &'static [ErrorCode] = &[$(ErrorCode::$case,)+];
+
+            /// The stable text of the code.
+            pub fn as_str(self) -> &'static str {
+                match self { $(ErrorCode::$case => $text,)+ }
+            }
+
+            /// An error that carries this code, for tests and for documents.
+            pub fn example(self) -> Error {
+                match self { $(ErrorCode::$case => $example,)+ }
+            }
+        }
+    };
+}
+
+codes! {
+    WorkspaceCloneFailed => "workspace_clone_failed", Error::WorkspaceCloneFailed(io::Error::other("example"));
+    WorkspaceChanged => "workspace_changed", Error::WorkspaceChanged { path: PathBuf::from("src/main.rs") };
+    WorkspaceFailed => "workspace_failed", Error::WorkspaceFailed(io::Error::other("example"));
+    PolicyInvalid => "policy_invalid", Error::PolicyInvalid(PolicyProblem::GuestPath("rel".to_string()));
+    SandboxUnsupported => "sandbox_unsupported", Error::SandboxUnsupported { reason: "no sandbox on this system yet" };
+    SandboxUnavailable => "sandbox_unavailable", Error::SandboxUnavailable { missing: "libkrun".to_string(), source: io::Error::other("example") };
+    StartCheckFailed => "start_check_failed", Error::StartCheckFailed(StartCheckFailure::NetworkInterface("eth0".to_string()));
+    GuestLost => "guest_lost", Error::GuestLost(io::Error::other("example"));
+    EgressFailed => "egress_failed", Error::EgressFailed(io::Error::other("example"));
+}
+
+/// What is wrong with a policy, or with a world made from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PolicyProblem {
+    /// A guest path that is not an absolute path of letters, digits, `/`, `.`, `_` and `-`, or is
+    /// the root.
+    GuestPath(String),
+    /// Two grants for one guest path.
+    DuplicateGuestPath(String),
+    /// A folder that does not exist.
+    FolderMissing(PathBuf),
+    /// A host name the rules cannot hold.
+    BadHost(String),
+    /// A secret name that is not letters, digits and `_`.
+    BadSecretName(String),
+    /// A secret with an empty value.
+    SecretEmpty(String),
+    /// A binding to a secret that was not given.
+    SecretMissing(String),
+    /// A secret bound to a host that the rules do not allow.
+    BindingOutsideHosts {
+        /// The secret.
+        secret: String,
+        /// The host it is bound to.
+        host: String,
+    },
+}
+
+/// Which start check a guest failed ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.md)).
+/// Nothing ran in a guest that failed one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartCheckFailure {
+    /// The guest has a network interface other than the loopback one.
+    NetworkInterface(String),
+    /// A host folder is mounted that no grant allows.
+    UnexpectedMount(String),
+    /// A grant's folder is not mounted.
+    MissingMount(String),
+    /// A folder is mounted with other access than its grant gives (read-only or not).
+    WrongAccess(String),
+    /// The agent is not the build that was expected.
+    AgentBuild {
+        /// The build the guest reports.
+        found: String,
+    },
+}
+
+/// What went wrong with a workspace. A library says what happened and carries no flag or command.
+#[derive(Debug)]
+pub enum Error {
+    /// The folder could not be cloned or copied. Nothing was left behind.
+    WorkspaceCloneFailed(io::Error),
+    /// A path the changeset touches was changed in the caller's folder while the run went on. Nothing
+    /// was written. The path is relative to the folder.
+    WorkspaceChanged {
+        /// The first such path.
+        path: PathBuf,
+    },
+    /// The machine failed while a workspace was read, applied or discarded. A failed apply may have
+    /// written part of the changes.
+    WorkspaceFailed(io::Error),
+    /// The policy, or the world made from it, is not valid. Nothing was started.
+    PolicyInvalid(PolicyProblem),
+    /// This system or architecture has no sandbox yet. The command never ran unconfined.
+    SandboxUnsupported {
+        /// What is missing, for people and logs.
+        reason: &'static str,
+    },
+    /// The system has a sandbox, but it cannot be used now: a hypervisor that is off, a library or
+    /// program that is not found.
+    SandboxUnavailable {
+        /// What is missing, for people and logs.
+        missing: String,
+        /// The system's error.
+        source: io::Error,
+    },
+    /// The guest failed a start check, and nothing ran in it.
+    StartCheckFailed(StartCheckFailure),
+    /// The guest ended or stopped answering before the command ended.
+    GuestLost(io::Error),
+    /// The relay could not listen for the guest's requests.
+    EgressFailed(io::Error),
+}
+
+impl Error {
+    /// The code of this error. Callers decide on it, never on the message.
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Error::WorkspaceCloneFailed(_) => ErrorCode::WorkspaceCloneFailed,
+            Error::WorkspaceChanged { .. } => ErrorCode::WorkspaceChanged,
+            Error::WorkspaceFailed(_) => ErrorCode::WorkspaceFailed,
+            Error::PolicyInvalid(_) => ErrorCode::PolicyInvalid,
+            Error::SandboxUnsupported { .. } => ErrorCode::SandboxUnsupported,
+            Error::SandboxUnavailable { .. } => ErrorCode::SandboxUnavailable,
+            Error::StartCheckFailed(_) => ErrorCode::StartCheckFailed,
+            Error::GuestLost(_) => ErrorCode::GuestLost,
+            Error::EgressFailed(_) => ErrorCode::EgressFailed,
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::WorkspaceCloneFailed(source) => {
+                write!(f, "the workspace could not be cloned ({source})")
+            }
+            Error::WorkspaceChanged { path } => write!(
+                f,
+                "{} changed in the workspace while the run went on; nothing was applied",
+                path.display()
+            ),
+            Error::WorkspaceFailed(source) => {
+                write!(
+                    f,
+                    "the machine failed while it worked on the workspace ({source})"
+                )
+            }
+            Error::PolicyInvalid(problem) => write!(f, "the policy is not valid: {problem:?}"),
+            Error::SandboxUnsupported { reason } => {
+                write!(f, "the sandbox is not available on this system ({reason})")
+            }
+            Error::SandboxUnavailable { missing, source } => {
+                write!(f, "the sandbox cannot be used: {missing} ({source})")
+            }
+            Error::StartCheckFailed(failure) => {
+                write!(f, "the guest failed a start check: {failure:?}")
+            }
+            Error::GuestLost(source) => write!(f, "the guest was lost ({source})"),
+            Error::EgressFailed(source) => write!(f, "the relay could not listen ({source})"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Error::WorkspaceCloneFailed(source)
+            | Error::WorkspaceFailed(source)
+            | Error::GuestLost(source)
+            | Error::EgressFailed(source)
+            | Error::SandboxUnavailable { source, .. } => Some(source),
+            Error::WorkspaceChanged { .. }
+            | Error::PolicyInvalid(_)
+            | Error::SandboxUnsupported { .. }
+            | Error::StartCheckFailed(_) => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_code_has_its_own_text_and_an_example_that_carries_it() {
+        let mut seen = std::collections::BTreeSet::new();
+        for code in ErrorCode::ALL {
+            assert_eq!(code.example().code(), *code);
+            assert!(seen.insert(code.as_str()), "{} twice", code.as_str());
+        }
+    }
+
+    #[test]
+    fn codes_are_lowercase_with_underscores() {
+        for code in ErrorCode::ALL {
+            assert!(code
+                .as_str()
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c == '_'));
+        }
+    }
+
+    #[test]
+    fn the_system_error_is_the_source() {
+        let error = Error::WorkspaceFailed(io::Error::other("detail"));
+        let source = std::error::Error::source(&error).expect("a source");
+        assert_eq!(source.to_string(), "detail");
+    }
+}

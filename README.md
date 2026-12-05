@@ -19,6 +19,13 @@ ampoule run --json --timeout 1s -- sleep 5             # stopped at its limit: "
 |---|---|
 | [`ampoule`](crates/ampoule/README.md) | The core: what to run, the `Program` port, waiting until a service is ready, the errors |
 | [`ampoule-process`](crates/ampoule-process/README.md) | The adapter that starts, watches and stops programs on this machine |
+| [`ampoule-sandbox`](crates/ampoule-sandbox/README.md) | The core of the sandbox: workspace ports, the rules that find what a run changed, the errors |
+| [`ampoule-clone`](crates/ampoule-clone/README.md) | The adapter that copies a folder, cloning where it can, and reads what changed |
+| [`ampoule-wire`](crates/ampoule-wire/README.md) | The messages between the host and the agent in a guest, and their encoding |
+| [`ampoule-agent`](crates/ampoule-agent/README.md) | The first process of a guest: runs the commands the host sends and returns their output |
+| [`image`](image/README.md) | The guest image: a pinned, reproducible build of the root folder a sandbox boots |
+| [`ampoule-krun`](crates/ampoule-krun/README.md) | The adapter that boots a libkrun microVM and drives its agent |
+| [`ampoule-relay`](crates/ampoule-relay/README.md) | The relay: carries a guest's HTTP requests to the hosts its rules allow, and refuses the others |
 | [`ampoule-cli`](crates/ampoule-cli/README.md) | The `ampoule` command |
 | [`ampoule-testkit`](crates/ampoule-testkit/README.md) | A fake program that fails on demand, and the contract every `Program` passes |
 | [`ampoule-consumer`](crates/ampoule-consumer/README.md) | A test of using ampoule as another product would |

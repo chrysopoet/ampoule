@@ -1,0 +1,68 @@
+//! The calls into the system. The only `unsafe` of this crate is here, and each block says why it is
+//! sound.
+
+use std::io;
+use std::path::Path;
+
+/// Clones the whole folder `from` to `to` in one call, which must not exist. Only macOS (APFS) can;
+/// elsewhere it fails and the caller copies.
+#[cfg(target_os = "macos")]
+pub(crate) fn clone_tree(from: &Path, to: &Path) -> io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both are valid NUL-terminated strings that live through the call, and `clonefile`
+    // only reads them.
+    let result = unsafe { libc::clonefile(from.as_ptr(), to.as_ptr(), 0) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn clone_tree(_from: &Path, _to: &Path) -> io::Result<()> {
+    Err(io::Error::from(io::ErrorKind::Unsupported))
+}
+
+/// Clones one file to `to`, which must not exist (a reflink). Only Linux file systems that have it
+/// can; elsewhere, and on the others, it fails and the caller copies.
+#[cfg(target_os = "linux")]
+pub(crate) fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
+    use std::fs::{File, OpenOptions};
+    use std::os::fd::AsRawFd;
+    /// `FICLONE` of `<linux/fs.h>`: `_IOW(0x94, 9, int)`.
+    const FICLONE: libc::c_ulong = 0x4004_9409;
+    let source = File::open(from)?;
+    let target = OpenOptions::new().write(true).create_new(true).open(to)?;
+    // SAFETY: both descriptors are open and owned by the files above for the whole call, and
+    // `FICLONE` takes the source descriptor as its argument and reads no memory.
+    let result = unsafe { libc::ioctl(target.as_raw_fd(), FICLONE, source.as_raw_fd()) };
+    if result == 0 {
+        Ok(())
+    } else {
+        let error = io::Error::last_os_error();
+        drop(target);
+        let _ = std::fs::remove_file(to);
+        Err(error)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn clone_file(_from: &Path, _to: &Path) -> io::Result<()> {
+    Err(io::Error::from(io::ErrorKind::Unsupported))
+}
+
+/// Makes a symbolic link at `link` that points to `target`.
+#[cfg(unix)]
+pub(crate) fn symlink(target: &Path, link: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+/// Windows needs administrator rights or developer mode for a link, so a link is not copied there.
+#[cfg(not(unix))]
+pub(crate) fn symlink(_target: &Path, _link: &Path) -> io::Result<()> {
+    Ok(())
+}

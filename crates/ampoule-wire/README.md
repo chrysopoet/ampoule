@@ -1,0 +1,23 @@
+# ampoule-wire
+
+The messages between the host and the agent in a guest, and their encoding ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md)). It depends on nothing, so the agent that links it stays small, and the host reads what a guest sends with decoders that are strict and bounded.
+
+## Messages
+
+| Request | Answered with |
+|---|---|
+| `Ping` | `Pong` |
+| `Check` | `Checked`: the agent's build identity, the network interfaces (a guest has none) and the mounts, for the start checks |
+| `Run` | `Output` (any number, in order, each with its stream), then one `Exited` (`Code` or `Signal`); or one `Refused` (`NoProgram`, `NotFound`, `NotAllowed`, `Other`) when nothing started |
+
+A `Run` is a program and its arguments, started with no shell, with an optional folder and variables.
+
+## Encoding
+
+A frame is a length (4 bytes, big-endian, at most `MAX_FRAME`, 1 MiB) and that many bytes. A payload is a tag byte and its fields: numbers big-endian, a byte string as its length and bytes, a list as its count (at most `MAX_ITEMS`, 4096) and items, a flag as 0 or 1. Every function reads from an `io::Read` and writes to an `io::Write`: `read_request`, `write_request`, `read_response`, `write_response`.
+
+## What the decoders refuse
+
+A frame over the limit (before anything is allocated), a payload that ends early, an unknown tag, a flag or enum value out of range, text that is not UTF-8, a list over the limit or longer than the bytes left, and bytes after the message. Each has its own `WireError`; a connection cut inside a frame is an `Io` error, and one that ends between frames is `None`.
+
+Its tests include a round trip of generated messages and a mutation test over random and altered frames that must never panic.

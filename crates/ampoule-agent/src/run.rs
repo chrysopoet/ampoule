@@ -1,0 +1,113 @@
+//! Running one command and streaming its output.
+
+use std::ffi::OsString;
+use std::io::{self, Read, Write};
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::thread;
+
+use ampoule_wire::{write_response, Exit, Refusal, Response, RunRequest, Stream, WireError};
+
+use crate::sys;
+
+/// How much output goes in one frame.
+const CHUNK: usize = 16 * 1024;
+
+pub(crate) fn run<W: Write + Send>(
+    request: &RunRequest,
+    to: &Mutex<&mut W>,
+) -> Result<(), WireError> {
+    let send = |response: &Response| {
+        let mut to = to.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        write_response(&mut **to, response)
+    };
+    let Some((program, arguments)) = request.argv.split_first() else {
+        return send(&Response::Refused(Refusal::NoProgram));
+    };
+    let mut command = Command::new(OsString::from_vec(program.clone()));
+    command
+        .args(arguments.iter().map(|arg| OsString::from_vec(arg.clone())))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    if let Some(dir) = &request.dir {
+        command.current_dir(PathBuf::from(OsString::from_vec(dir.clone())));
+    }
+    for (key, value) in &request.env {
+        command.env(
+            OsString::from_vec(key.clone()),
+            OsString::from_vec(value.clone()),
+        );
+    }
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => return send(&Response::Refused(refusal(&error))),
+    };
+    let group = child.id() as i32;
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+
+    let mut failure = None;
+    let status = thread::scope(|scope| {
+        let pump = |stream, from: Option<Box<dyn Read + Send>>| {
+            scope.spawn(move || -> Result<(), WireError> {
+                let Some(mut from) = from else { return Ok(()) };
+                let mut buffer = vec![0u8; CHUNK];
+                loop {
+                    match from.read(&mut buffer) {
+                        Ok(0) => return Ok(()),
+                        Ok(n) => {
+                            let data = buffer[..n].to_vec();
+                            let mut to = to.lock().unwrap_or_else(|p| p.into_inner());
+                            write_response(&mut **to, &Response::Output { stream, data })?;
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                        Err(e) => return Err(WireError::Io(e)),
+                    }
+                }
+            })
+        };
+        let out = pump(
+            Stream::Stdout,
+            stdout.map(|p| Box::new(p) as Box<dyn Read + Send>),
+        );
+        let err = pump(
+            Stream::Stderr,
+            stderr.map(|p| Box::new(p) as Box<dyn Read + Send>),
+        );
+        let status = child.wait();
+        // What the command left running ends with it, which also closes the pipes that the two
+        // readers are waiting on.
+        sys::kill_group(group);
+        sys::reap_group(group);
+        for reader in [out, err] {
+            if let Err(error) = reader.join().unwrap_or(Err(WireError::Truncated)) {
+                failure.get_or_insert(error);
+            }
+        }
+        status
+    });
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    let exit = match status {
+        Ok(status) => match (status.code(), status.signal()) {
+            (Some(code), _) => Exit::Code(code),
+            (None, Some(signal)) => Exit::Signal(signal),
+            (None, None) => Exit::Code(-1),
+        },
+        Err(error) => return Err(WireError::Io(error)),
+    };
+    send(&Response::Exited(exit))
+}
+
+fn refusal(error: &io::Error) -> Refusal {
+    match error.kind() {
+        io::ErrorKind::NotFound => Refusal::NotFound,
+        io::ErrorKind::PermissionDenied => Refusal::NotAllowed,
+        _ => Refusal::Other,
+    }
+}
