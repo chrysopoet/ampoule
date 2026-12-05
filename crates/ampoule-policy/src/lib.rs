@@ -323,11 +323,12 @@ pub fn schema() -> serde_json::Value {
         "maxLength": 253,
         "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
     });
-    // A host entry (ADR 0035): a host name, or `*.` followed by one, which allows every host under it.
+    // A host entry (ADR 0035, ADR 0036): a host name, `*.` followed by one, which allows every host under
+    // it, or `*`, which allows every host.
     let host_entry = serde_json::json!({
         "type": "string",
         "maxLength": 255,
-        "pattern": "^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+        "pattern": "^(\\*|(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)$"
     });
     serde_json::json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -361,7 +362,7 @@ pub fn schema() -> serde_json::Value {
             "hosts": {
                 "type": "array",
                 "default": [],
-                "description": "The hosts the relay allows, and nothing else: a host name, or a pattern `*.name` that allows every host under name at any depth (not name itself). Private and special addresses are refused whatever the list says.",
+                "description": "The hosts the relay allows, and nothing else: a host name, a pattern `*.name` that allows every host under name at any depth (not name itself), or `*`, which allows every host and is the user's risk to take (ADR 0036). Private and special addresses are refused whatever the list says.",
                 "items": host_entry
             },
             "ports": {

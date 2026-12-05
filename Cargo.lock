@@ -225,6 +225,7 @@ dependencies = [
 name = "ampoule-relay"
 version = "0.1.0"
 dependencies = [
+ "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-testkit",
  "rcgen",

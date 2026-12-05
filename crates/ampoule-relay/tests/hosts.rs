@@ -118,3 +118,79 @@ fn a_tunnel_to_a_name_that_resolves_to_a_private_address_is_refused() {
     assert!(!decisions[0].allowed);
     assert_eq!(decisions[0].address, Some(stand.ip()));
 }
+
+#[test]
+fn any_host_reaches_a_public_host_and_the_decision_names_star() {
+    let (stand, connections) = stand_in();
+    let rules = EgressRules::new(vec![HostRule::Any], vec![], vec![]).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let egress = RelayEgress::with_local_resolver(folder.path(), move |_: &str| Ok(stand));
+    let relay = egress.open(&rules).unwrap();
+
+    let answer = ask(
+        relay.address(),
+        "GET / HTTP/1.1\r\nHost: anything.example\r\nConnection: close\r\n\r\n",
+    );
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert_eq!(connections.load(Ordering::SeqCst), 1);
+    let decisions = relay.close().unwrap();
+    assert!(decisions[0].allowed);
+    assert_eq!(decisions[0].allowed_by.as_deref(), Some("*"));
+    assert_eq!(decisions[0].address, Some(stand.ip()));
+}
+
+#[test]
+fn any_host_still_refuses_a_private_address() {
+    let (stand, connections) = stand_in();
+    let rules = EgressRules::new(vec![HostRule::Any], vec![], vec![]).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let egress = RelayEgress::with_resolver(folder.path(), move |_: &str| Ok(stand));
+    let relay = egress.open(&rules).unwrap();
+
+    let answer = ask(
+        relay.address(),
+        "GET / HTTP/1.1\r\nHost: anything.example\r\nConnection: close\r\n\r\n",
+    );
+    assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
+    assert!(answer.contains("\"policy_line\":null"), "{answer}");
+    assert_eq!(connections.load(Ordering::SeqCst), 0, "nothing connected");
+    assert!(!relay.close().unwrap()[0].allowed);
+}
+
+#[test]
+fn any_host_refuses_a_tunnel_to_a_port_other_than_443() {
+    let (stand, connections) = stand_in();
+    let rules = EgressRules::new(vec![HostRule::Any], vec![], vec![]).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let egress = RelayEgress::with_local_resolver(folder.path(), move |_: &str| Ok(stand));
+    let relay = egress.open(&rules).unwrap();
+
+    let answer = ask(
+        relay.address(),
+        "CONNECT anything.example:8443 HTTP/1.1\r\nHost: anything.example:8443\r\n\r\n",
+    );
+    assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
+    assert!(answer.contains("\"port\":8443"), "{answer}");
+    assert_eq!(connections.load(Ordering::SeqCst), 0);
+    relay.close().unwrap();
+}
+
+#[test]
+fn a_plain_request_to_a_port_other_than_80_is_refused_even_for_an_allowed_host() {
+    let (stand, connections) = stand_in();
+    let rules = EgressRules::new(vec![HostRule::Name(host("api.test"))], vec![], vec![]).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let egress = RelayEgress::with_local_resolver(folder.path(), move |_: &str| Ok(stand));
+    let relay = egress.open(&rules).unwrap();
+
+    let answer = ask(
+        relay.address(),
+        "GET / HTTP/1.1\r\nHost: api.test:8080\r\nConnection: close\r\n\r\n",
+    );
+    assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
+    assert!(answer.contains("\"port\":8080"), "{answer}");
+    assert_eq!(connections.load(Ordering::SeqCst), 0, "nothing connected");
+    let decisions = relay.close().unwrap();
+    assert!(!decisions[0].allowed);
+    assert_eq!(decisions[0].port, 8080);
+}

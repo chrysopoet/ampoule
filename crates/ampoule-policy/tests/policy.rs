@@ -315,16 +315,16 @@ fn ports_are_read_and_another_address_zero_8080_or_twice_is_refused() {
 }
 
 #[test]
-fn a_host_entry_is_a_name_or_a_suffix_pattern_and_any_host_is_refused() {
+fn a_host_entry_is_a_name_a_suffix_pattern_or_any_host_and_nothing_else() {
     let text = full().replace(
         "hosts = [\"crates.io\", \"static.crates.io\"]",
-        "hosts = [\"crates.io\", \"*.github.com\"]",
+        "hosts = [\"crates.io\", \"*.github.com\", \"*\"]",
     );
     let read = policy(&text, &value).unwrap();
     let entries: Vec<String> = read.rules.hosts().iter().map(|rule| rule.text()).collect();
-    assert_eq!(entries, ["crates.io", "*.github.com"]);
+    assert_eq!(entries, ["crates.io", "*.github.com", "*"]);
 
-    for bad in ["*", "api.*.com", "*x.com", "*.*.example", "foo.*"] {
+    for bad in ["api.*.com", "*x.com", "*.*.example", "foo.*", "**"] {
         let text = full().replace(
             "hosts = [\"crates.io\", \"static.crates.io\"]",
             &format!("hosts = [\"{bad}\"]"),
@@ -340,10 +340,18 @@ fn a_host_entry_is_a_name_or_a_suffix_pattern_and_any_host_is_refused() {
 }
 
 #[test]
-fn a_secret_bound_to_a_pattern_is_refused() {
-    let text = full().replace("hosts = [\"crates.io\"]\n", "hosts = [\"*.crates.io\"]\n");
-    assert!(matches!(
-        policy(&text, &value),
-        Err(Error::PolicyInvalid(PolicyProblem::BadHost(ref name))) if name == "*.crates.io"
-    ));
+fn a_secret_bound_to_a_pattern_or_to_any_host_is_refused() {
+    for pattern in ["*.crates.io", "*"] {
+        let text = full().replace(
+            "hosts = [\"crates.io\"]\n",
+            &format!("hosts = [\"{pattern}\"]\n"),
+        );
+        assert!(
+            matches!(
+                policy(&text, &value),
+                Err(Error::PolicyInvalid(PolicyProblem::BadHost(ref name))) if name == pattern
+            ),
+            "{pattern} is refused in a binding"
+        );
+    }
 }

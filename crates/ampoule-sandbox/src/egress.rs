@@ -4,7 +4,7 @@
 
 use std::fmt;
 use std::io;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
 
 use crate::{Error, PolicyProblem};
@@ -74,12 +74,17 @@ pub enum HostRule {
     Name(Host),
     /// A suffix: the host name after `*.`. Matches whole labels only.
     Suffix(Host),
+    /// Every host, written as `*` (ADR 0036). The user takes the risk of granting it.
+    Any,
 }
 
 impl HostRule {
     /// Checks and makes an entry: a name as [`Host::new`] takes it, or `*.` followed by one.
     pub fn new(text: &str) -> Result<HostRule, Error> {
         let bad = || Error::PolicyInvalid(PolicyProblem::BadHost(text.to_string()));
+        if text == "*" {
+            return Ok(HostRule::Any);
+        }
         match text.strip_prefix("*.") {
             Some(rest) => Host::new(rest).map(HostRule::Suffix).map_err(|_| bad()),
             None => Host::new(text).map(HostRule::Name).map_err(|_| bad()),
@@ -90,6 +95,7 @@ impl HostRule {
     pub fn matches(&self, host: &Host) -> bool {
         match self {
             HostRule::Name(name) => name == host,
+            HostRule::Any => true,
             HostRule::Suffix(suffix) => {
                 let (host, suffix) = (host.as_str(), suffix.as_str());
                 host.len() > suffix.len()
@@ -104,6 +110,7 @@ impl HostRule {
         match self {
             HostRule::Name(name) => name.as_str().to_string(),
             HostRule::Suffix(suffix) => format!("*.{}", suffix.as_str()),
+            HostRule::Any => "*".to_string(),
         }
     }
 
@@ -118,31 +125,62 @@ impl HostRule {
 /// An IPv4-mapped IPv6 address is judged as its IPv4 address.
 pub fn is_public(address: IpAddr) -> bool {
     match address {
-        IpAddr::V4(v4) => {
-            let [a, b, _, _] = v4.octets();
-            !(v4.is_private()
-                || v4.is_loopback()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-                || v4.is_multicast()
-                || v4.is_documentation()
-                || a == 0
-                || (a == 100 && (b & 0xc0) == 64)
-                || (a == 198 && (b & 0xfe) == 18))
-        }
+        IpAddr::V4(v4) => is_public_v4(v4),
         IpAddr::V6(v6) => {
             if let Some(v4) = v6.to_ipv4_mapped() {
-                return is_public(IpAddr::V4(v4));
+                return is_public_v4(v4);
             }
-            let first = v6.segments()[0];
+            let [a, b, c, d, e, f, g, h] = v6.segments();
+            // An IPv4 address carried inside an IPv6 one is judged as that address: the NAT64 prefix
+            // 64:ff9b::/96 carries it in the last 32 bits, and 6to4 (2002::/16) in the next 32.
+            if [a, b, c, d, e, f] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return is_public_v4(embedded(g, h));
+            }
+            if a == 0x2002 {
+                return is_public_v4(embedded(b, c));
+            }
             !(v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
-                || first & 0xfe00 == 0xfc00
-                || first & 0xffc0 == 0xfe80)
+                // IPv4-compatible (::/96), deprecated, and not judged by the rules.
+                || [a, b, c, d, e, f] == [0; 6]
+                // Local-use NAT64 (64:ff9b:1::/48), Teredo and its prefixes (2001::/23), documentation
+                // (2001:db8::/32, 3fff::/20), the discard prefix (100::/64).
+                || [a, b, c] == [0x64, 0xff9b, 1]
+                || (a == 0x2001 && b < 0x200)
+                || (a == 0x2001 && b == 0x0db8)
+                || (a == 0x3fff && b < 0x1000)
+                || [a, b, c, d] == [0x100, 0, 0, 0]
+                // Unique local (fc00::/7), link-local (fe80::/10), site-local (fec0::/10).
+                || a & 0xfe00 == 0xfc00
+                || a & 0xffc0 == 0xfe80
+                || a & 0xffc0 == 0xfec0)
         }
     }
+}
+
+/// The IPv4 address written in two IPv6 segments.
+fn embedded(high: u16, low: u16) -> Ipv4Addr {
+    Ipv4Addr::new((high >> 8) as u8, high as u8, (low >> 8) as u8, low as u8)
+}
+
+/// Whether an IPv4 address is one a guest may reach (ADR 0035).
+fn is_public_v4(v4: Ipv4Addr) -> bool {
+    let [a, b, c, _] = v4.octets();
+    !(v4.is_private()
+        || v4.is_loopback()
+        || v4.is_link_local()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || v4.is_multicast()
+        || v4.is_documentation()
+        // This network (0/8), shared address space (100.64/10), benchmarking (198.18/15), IETF
+        // protocol assignments (192.0.0/24), and reserved (240/4, which holds the broadcast address).
+        || a == 0
+        || (a == 100 && (b & 0xc0) == 64)
+        || (a == 198 && (b & 0xfe) == 18)
+        || (a == 192 && b == 0 && c == 0)
+        || a >= 240)
 }
 
 /// The placeholder a guest holds in place of the secret `name` (ADR 0004). It is fixed, so it is
@@ -279,10 +317,15 @@ impl EgressRules {
     /// The entry that allows `host`, as written: a name is preferred to a pattern. `None` when no
     /// entry allows it.
     pub fn allowing(&self, host: &Host) -> Option<String> {
+        // The most exact entry names the host: a name, then a pattern, then `*`.
         self.hosts
             .iter()
-            .find(|rule| rule.is_name() && rule.matches(host))
-            .or_else(|| self.hosts.iter().find(|rule| rule.matches(host)))
+            .filter(|rule| rule.matches(host))
+            .min_by_key(|rule| match rule {
+                HostRule::Name(_) => 0,
+                HostRule::Suffix(_) => 1,
+                HostRule::Any => 2,
+            })
             .map(HostRule::text)
     }
 
@@ -469,6 +512,10 @@ fn replace_all(text: &[u8], from: &[u8], to: &[u8]) -> (Vec<u8>, usize) {
 
 /// The port of a tunnel (`CONNECT`) that is allowed: HTTPS.
 pub const TUNNEL_PORT: u16 = 443;
+
+/// The port of a plain HTTP request: the one a request names, or this one. Another port is refused
+/// (ADR 0010).
+pub const PLAIN_PORT: u16 = 80;
 
 /// The verdict on a tunnel (ADR 0010).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -758,6 +805,33 @@ mod tests {
     }
 
     #[test]
+    fn any_host_allows_every_host_and_is_the_least_exact_entry() {
+        let rule = HostRule::new("*").unwrap();
+        assert!(rule.matches(&host("anything.example")));
+        assert!(rule.matches(&host("localhost")));
+        assert_eq!(rule.text(), "*");
+        let rules = EgressRules::new(
+            vec![
+                HostRule::Any,
+                HostRule::Suffix(host("example.com")),
+                HostRule::Name(host("api.example.com")),
+            ],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(
+            rules.allowing(&host("api.example.com")).as_deref(),
+            Some("api.example.com")
+        );
+        assert_eq!(
+            rules.allowing(&host("b.example.com")).as_deref(),
+            Some("*.example.com")
+        );
+        assert_eq!(rules.allowing(&host("other.example")).as_deref(), Some("*"));
+    }
+
+    #[test]
     fn a_pattern_allows_every_host_under_it_at_any_depth_and_not_the_bare_suffix() {
         let rule = HostRule::new("*.github.com").unwrap();
         assert!(rule.matches(&host("api.github.com")));
@@ -779,16 +853,19 @@ mod tests {
 
     #[test]
     fn an_entry_is_a_name_or_a_pattern_and_nothing_else() {
-        for good in ["api.example", "*.example", "a-b.example.com"] {
+        for good in ["api.example", "*.example", "a-b.example.com", "*"] {
             assert!(HostRule::new(good).is_ok(), "{good} is an entry");
         }
         for bad in [
-            "*",
             "*.",
             "*.*.example",
             "api.*.com",
             "*x.com",
             "foo.*",
+            "**",
+            "*.*",
+            "* ",
+            "*.example.",
             "**.example",
             "",
             "192.168.1.1/24",
@@ -863,6 +940,28 @@ mod tests {
     }
 
     #[test]
+    fn an_address_carried_inside_an_ipv6_address_is_judged_as_the_ipv4_address() {
+        for public in ["64:ff9b::808:808", "2002:808:808::1"] {
+            assert!(is_public(public.parse().unwrap()), "{public} is public");
+        }
+        for private in [
+            "64:ff9b::a00:1",
+            "64:ff9b::c0a8:101",
+            "2002:c0a8:101::1",
+            "2002:7f00:1::1",
+            "64:ff9b:1::808:808",
+            "2001::1",
+            "2001:db8::1",
+            "3fff::1",
+            "::a00:1",
+            "100::1",
+            "fec0::1",
+        ] {
+            assert!(!is_public(private.parse().unwrap()), "{private} is private");
+        }
+    }
+
+    #[test]
     fn only_public_addresses_are_reachable() {
         for public in [
             "8.8.8.8",
@@ -884,7 +983,9 @@ mod tests {
             "0.0.0.0",
             "192.0.2.1",
             "198.18.0.1",
+            "192.0.0.8",
             "224.0.0.1",
+            "240.0.0.1",
             "255.255.255.255",
             "::1",
             "::",

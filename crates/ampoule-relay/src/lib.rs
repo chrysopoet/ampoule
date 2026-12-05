@@ -22,7 +22,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use ampoule_sandbox::{is_public, Decision, Egress, EgressRules, Error, Host, Relay, Tunnel};
+use ampoule_sandbox::{
+    is_public, Decision, Egress, EgressRules, Error, Host, Relay, Tunnel, PLAIN_PORT,
+};
 use tempfile::TempDir;
 
 mod inspect;
@@ -89,7 +91,9 @@ impl RelayEgress {
 
     /// A relay that connects to a host name with `resolve` and does not check the address, so a test
     /// can send an allowed name to a stand-in server on this machine. Only tests use it: the product
-    /// refuses a private address, and a stand-in is on one (ADR 0035).
+    /// refuses a private address, and a stand-in is on one (ADR 0035). It exists only with the
+    /// `test-stand-ins` feature, which the product never enables.
+    #[cfg(feature = "test-stand-ins")]
     pub fn with_local_resolver(
         folder: impl Into<PathBuf>,
         resolve: impl Fn(&str) -> io::Result<SocketAddr> + Send + Sync + 'static,
@@ -299,6 +303,17 @@ fn exchange(client: &mut UnixStream, shared: &Shared) -> io::Result<()> {
     }
     let port = port_of(&parsed.host);
     let mut decision = shared.rules.decide(&host, port, &parsed.path);
+    // A plain request goes to port 80 only: a host's other ports are not the grant (ADR 0010).
+    if port != PLAIN_PORT {
+        decision.allowed = false;
+        decision.allowed_by = None;
+        shared.record(decision);
+        return reply(
+            client,
+            "403 Forbidden",
+            &EgressRules::port_refused_body(&host, port),
+        );
+    }
     if !decision.allowed {
         shared.record(decision);
         return reply(client, "403 Forbidden", &shared.rules.denied_body(&host));

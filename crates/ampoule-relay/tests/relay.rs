@@ -194,7 +194,7 @@ fn a_host_header_with_a_port_is_matched_without_it() {
     let (_folder, relay) = open(&stand, &rules());
     let answer = ask(
         relay.address(),
-        "GET / HTTP/1.1\r\nHost: stand-in.test:8080\r\n\r\n",
+        "GET / HTTP/1.1\r\nHost: stand-in.test:80\r\n\r\n",
     );
     assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
     assert_eq!(relay.close().unwrap()[0].host, "stand-in.test");
