@@ -418,6 +418,13 @@
           ],
           "type": "object"
         },
+        "policy_line": {
+          "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0031).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "receipt": {
           "additionalProperties": false,
           "properties": {
@@ -524,7 +531,8 @@
         "changeset",
         "receipt",
         "signature",
-        "applied"
+        "applied",
+        "policy_line"
       ],
       "type": "object"
     },
@@ -575,6 +583,13 @@
             "exit": {
               "description": "How it ended: {code}, {signal}, {timed_out: true}, {not_started: reason}."
             },
+            "policy_line": {
+              "description": "The policy's hosts line with every host this command refused added; null when it refused none a line can allow (ADR 0031).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "truncated": {
               "description": "Whether its output passed the limit a run keeps. The output events still carried all of it.",
               "type": "boolean"
@@ -584,7 +599,8 @@
             "event",
             "command",
             "exit",
-            "truncated"
+            "truncated",
+            "policy_line"
           ],
           "type": "object"
         },
@@ -662,6 +678,13 @@
             },
             "event": {
               "const": "finished"
+            },
+            "policy_line": {
+              "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0031).",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "receipt": {
               "additionalProperties": false,
@@ -769,6 +792,7 @@
             "receipt",
             "signature",
             "applied",
+            "policy_line",
             "event"
           ],
           "type": "object"

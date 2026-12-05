@@ -15,7 +15,7 @@ use std::time::Duration;
 use ampoule_data::Workspace;
 use ampoule_policy::{parse, Context, Policy, PolicyFile};
 use ampoule_sandbox::{
-    Error as SandboxError, GuestCommand, GuestExit, OutputSink, Receipt, Request, Stream,
+    Decision, Error as SandboxError, GuestCommand, GuestExit, OutputSink, Receipt, Request, Stream,
 };
 use serde_json::{json, Value as Json};
 
@@ -280,6 +280,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
         ..GuestCommand::default()
     };
     with_sandbox(prepared, interrupted, |sandbox, request, key| {
+        let rules = request.rules.clone();
         let (outcome, mut run) = sandbox.run(request, command)?;
         if matches!(outcome.exit, GuestExit::Interrupted) {
             // Ctrl-C: the copy is discarded when the run is dropped, and the command ends as
@@ -293,7 +294,8 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
             false
         };
         // Without --apply the copy is dropped at the end, which discards it.
-        let report = format!(
+        let line = policy_line(&rules, &run.receipt.decisions);
+        let mut report = format!(
             "ampoule: {}; changes: {}; {}\n",
             ended(&outcome.exit),
             changes(&run.receipt),
@@ -303,11 +305,18 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
                 "not applied"
             }
         );
+        if let Some(line) = &line {
+            report.push_str(&format!(
+                "ampoule: requests to hosts the policy does not allow were refused; to allow them, put this line in the policy: {line}\n"
+            ));
+        }
+        let mut json = document(Some(&outcome), &run.receipt, applied, key)?;
+        json["policy_line"] = json!(line);
         Ok(Answer {
             // The output was written as it came.
             text: String::new(),
             report: Some(report),
-            json: document(Some(&outcome), &run.receipt, applied, key)?,
+            json,
         })
     })
 }
@@ -353,6 +362,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
     });
     let flag = interrupted.clone();
     with_sandbox(prepared, interrupted, move |sandbox, request, key| {
+        let rules = request.rules.clone();
         let mut session = sandbox.open(request)?;
         let mut number = 0usize;
         let mut line_number = 0usize;
@@ -396,7 +406,9 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
                     }
                 })),
             };
+            let before = session.decisions().len();
             let outcome = session.exec(command)?;
+            let line = policy_line(&rules, &session.decisions()[before..]);
             if matches!(outcome.exit, GuestExit::Interrupted) {
                 return Err(CliError::Ampoule(ampoule::Error::Interrupted));
             }
@@ -414,6 +426,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
                     "command": number,
                     "exit": ampoule_receipt::exit_json(&outcome.exit),
                     "truncated": outcome.truncated,
+                    "policy_line": line,
                 }),
             )?;
             number += 1;
@@ -426,6 +439,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
             false
         };
         let mut finished = document(None, &run.receipt, applied, key)?;
+        finished["policy_line"] = json!(policy_line(&rules, &run.receipt.decisions));
         finished["event"] = json!("finished");
         emit(&out, &finished)?;
         Ok(Answer {
@@ -434,6 +448,13 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
             json: Json::Null,
         })
     })
+}
+
+/// The policy line that would allow the hosts `decisions` refused, or `None` when they refused
+/// none that a line can allow (ADR 0031).
+fn policy_line(rules: &ampoule_sandbox::EgressRules, decisions: &[Decision]) -> Option<String> {
+    let refused = rules.refused_hosts(decisions);
+    (!refused.is_empty()).then(|| rules.hosts_line(&refused))
 }
 
 fn stream_index(stream: Stream) -> usize {

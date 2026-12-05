@@ -72,7 +72,7 @@ fn vm_run_output() -> Json {
     let list = json!({"type": "array", "items": {"type": "string"}});
     json!({
         "type": "object",
-        "required": ["outcome", "changeset", "receipt", "signature", "applied"],
+        "required": ["outcome", "changeset", "receipt", "signature", "applied", "policy_line"],
         "additionalProperties": false,
         "properties": {
             "outcome": {"type": "object", "required": ["exit", "stdout", "stderr", "truncated"], "additionalProperties": false, "properties": {
@@ -111,7 +111,8 @@ fn vm_run_output() -> Json {
                     "public_key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
                     "value": {"type": "string", "pattern": "^[0-9a-f]{128}$"},
                 }},
-            "applied": {"type": "boolean"}
+            "applied": {"type": "boolean"},
+            "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0031)."}
         }
     })
 }

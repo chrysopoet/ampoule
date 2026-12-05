@@ -760,6 +760,76 @@ mod vm {
         assert_eq!(last["receipt"]["hosts"], serde_json::json!([]));
     }
 
+    /// A request to a host the policy does not allow is refused with the line that allows it, in
+    /// the guest and in the command's events; with that line in the policy, the next session
+    /// reaches the host's relay (ADR 0031).
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn a_denied_host_names_the_policy_line_that_allows_it() {
+        let real = real();
+        let session = |policy: &Path| -> Vec<Json> {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+                .args([
+                    "vm",
+                    "session",
+                    "--workspace",
+                    real.project.to_str().unwrap(),
+                    "--policy",
+                    policy.to_str().unwrap(),
+                ])
+                .env("HOME", &real.home)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            {
+                use std::io::Write;
+                writeln!(
+                    child.stdin.take().unwrap(),
+                    r#"{{"argv":["sh","-c","wget -q -O - http://denied.test/ 2>&1; wget -q -S -O /dev/null http://denied.test/ 2>&1 | head -1; true"],"timeout_ms":20000}}"#
+                )
+                .unwrap();
+            }
+            let output = child.wait_with_output().unwrap();
+            assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect()
+        };
+        let events = session(&real.policy);
+        let exited = events.iter().find(|e| e["event"] == "exited").unwrap();
+        assert_eq!(exited["policy_line"], r#"hosts = ["denied.test"]"#);
+        let finished = events.last().unwrap();
+        assert_eq!(finished["policy_line"], r#"hosts = ["denied.test"]"#);
+        assert_matches("vm_session_event", exited);
+
+        // With the line in the policy the host is allowed: the relay forwards the request, and
+        // nothing is refused for a line to name.
+        let allowed = real.home.join("allowed.toml");
+        let text = fs::read_to_string(&real.policy).unwrap();
+        fs::write(
+            &allowed,
+            format!("{}\n{text}", exited["policy_line"].as_str().unwrap()),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&allowed, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let events = session(&allowed);
+        let exited = events.iter().find(|e| e["event"] == "exited").unwrap();
+        assert_eq!(exited["policy_line"], Json::Null, "{events:?}");
+        let receipt = &events.last().unwrap()["receipt"];
+        assert!(receipt["decisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| d["allowed"] == true));
+    }
+
     /// Without --json, `vm run` writes the command's output as it comes, to ampoule's own streams
     /// (ADR 0027).
     #[test]
@@ -1131,6 +1201,7 @@ mod receipt {
             "signature": key.sign(&receipt).unwrap(),
             "receipt": receipt,
             "applied": false,
+            "policy_line": null,
         })
     }
 
