@@ -147,3 +147,48 @@ fn the_runner_is_the_one_beside_the_binary() {
         PathBuf::from("/opt/bin/ampoule-krun-runner")
     );
 }
+
+// A workspace made on first use, through workroom (ADR 0025).
+
+#[test]
+fn a_first_use_makes_the_proposed_workspace_once() {
+    let home = home();
+    let src = home.project.join("src");
+    fs::create_dir_all(&src).unwrap();
+    let locations = locations(&home);
+    let (made, created) = locations.locate_or_create_workspace(&src).unwrap();
+    assert!(created);
+    assert_eq!(
+        made.dir, home.project,
+        "the repository root, as workroom proposes"
+    );
+    assert_eq!(made.name.as_str(), "project");
+    let (again, created) = locations.locate_or_create_workspace(&src).unwrap();
+    assert!(!created);
+    assert_eq!(again, made);
+}
+
+#[test]
+fn asking_creates_what_the_user_chose() {
+    let home = home();
+    let src = home.project.join("src");
+    fs::create_dir_all(&src).unwrap();
+    let mut out = Vec::new();
+    let made = locations(&home)
+        .create_workspace_asking(&src, &mut std::io::Cursor::new(".\nmine\n"), &mut out)
+        .unwrap();
+    assert_eq!(made.dir, src);
+    assert_eq!(made.name.as_str(), "mine");
+    let prompt = String::from_utf8(out).unwrap();
+    assert!(prompt.contains("Main directory ["), "{prompt}");
+    assert_eq!(locations(&home).workspace_of(&src).unwrap(), made);
+}
+
+#[test]
+fn the_home_directory_is_never_made_a_workspace() {
+    let home = home();
+    assert!(matches!(
+        locations(&home).locate_or_create_workspace(&home.home),
+        Err(DataError::Workroom(workroom::Error::RefusedDirectory(_)))
+    ));
+}

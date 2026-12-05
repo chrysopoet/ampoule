@@ -7,6 +7,8 @@ Where ampoule keeps its files ([ADR 0009](../../docs/adr/0009-the-sandbox-comman
 | Question | Answer |
 |---|---|
 | Which workspace is this directory in? | `Locations::workspace_of(dir)`: the one whose main directory is `dir` or above it. Never creates one |
+| Make it on first use, with no question | `locate_or_create_workspace(dir)`: the workspace of `dir`, or workroom's proposal created; says whether it made it ([ADR 0025](../../docs/adr/0025-a-workspace-made-on-first-use.md)) |
+| Make it on first use, asking the user | `create_workspace_asking(dir, input, output)`: workroom's questions (the main directory when the repository root is not `dir`, then the name), then the workspace created. The caller asks only on a terminal |
 | Hold the workspace while a run works | `Locations::hold(&workspace)`: `rename` and `delete` are refused while the hold lives |
 | Where are a run's copies? | `copies_dir(&workspace)`: `~/.chrysopoet/workspaces/<name>/ampoule/copies/`, made when first asked for |
 | Where is a secret's value? | `read_secret(&workspace, name)`: the file `…/ampoule/secrets/<NAME>`, without its trailing newline. `None` when there is no file. A file that others can read is refused |
@@ -21,4 +23,4 @@ No environment variable names a location.
 
 ## Tests
 
-`tests/locations.rs` runs on a home directory of the test's own, with real workroom folders: a directory with no workspace is refused and none is created; a hold keeps the workspace from `delete`; a secret is read without its newline; a readable-by-others secret is refused; the image is outside the workspaces.
+`tests/locations.rs` runs on a home directory of the test's own, with real workroom folders: a directory with no workspace is refused and none is created; a first use makes workroom's proposal once, or what the user answered, and never the home directory; a hold keeps the workspace from `delete`; a secret is read without its newline; a readable-by-others secret is refused; the image is outside the workspaces.

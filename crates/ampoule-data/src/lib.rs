@@ -116,7 +116,8 @@ impl Locations {
     }
 
     /// The workspace of `dir`: the one whose main directory is `dir`, or the nearest above it.
-    /// [`DataError::NoWorkspace`] when there is none. A workspace is never created here.
+    /// [`DataError::NoWorkspace`] when there is none. A workspace is not created here: see
+    /// [`Locations::locate_or_create_workspace`] and [`Locations::create_workspace_asking`].
     pub fn workspace_of(&self, dir: &Path) -> Result<Workspace, DataError> {
         self.rooms.locate(dir).map_err(|error| match error {
             workroom::Error::NoWorkspace => DataError::NoWorkspace {
@@ -124,6 +125,37 @@ impl Locations {
             },
             other => DataError::Workroom(other),
         })
+    }
+
+    /// The workspace of `dir`, or, when it has none, the one workroom proposes, created
+    /// (workroom ADR 0003). The flag says whether this call created it.
+    pub fn locate_or_create_workspace(&self, dir: &Path) -> Result<(Workspace, bool), DataError> {
+        let located = self
+            .rooms
+            .locate_or_create(dir)
+            .map_err(DataError::Workroom)?;
+        Ok((located.details.workspace, located.created))
+    }
+
+    /// Creates a workspace for `dir` with workroom's questions, asked through `input` and `out`: the
+    /// main directory when the repository root is not `dir`, and the name, each with workroom's
+    /// proposal as its default (workroom ADR 0003). The caller asks only when there is a terminal.
+    pub fn create_workspace_asking(
+        &self,
+        dir: &Path,
+        input: &mut impl io::BufRead,
+        out: &mut impl io::Write,
+    ) -> Result<Workspace, DataError> {
+        let choice = workroom_prompt::ask_new_workspace(&self.rooms, dir, None, None, input, out)
+            .map_err(|error| match error {
+            workroom_prompt::AskError::Io(error) => DataError::Io(error),
+            workroom_prompt::AskError::Workroom(error) => DataError::Workroom(error),
+        })?;
+        let details = self
+            .rooms
+            .create(&choice.name, &choice.dir, false)
+            .map_err(DataError::Workroom)?;
+        Ok(details.workspace)
     }
 
     fn product() -> Product {

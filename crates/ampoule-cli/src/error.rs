@@ -147,7 +147,7 @@ impl fmt::Display for CliError {
             Self::Sandbox(error) => write!(f, "{error}"),
             Self::Data(DataError::NoWorkspace { dir }) => write!(
                 f,
-                "{} is not inside a workspace; run `workroom init` in the project's directory",
+                "{} is not inside a workspace; pass --init, or run `workroom init` in the project's directory",
                 dir.display()
             ),
             Self::Data(error) => write!(f, "{error}"),

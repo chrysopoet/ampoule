@@ -153,12 +153,17 @@ enum NativeCommand {
 
 #[derive(Subcommand)]
 enum VmCommand {
-    /// Run a command in the VM sandbox over a copy of the project in DIR. DIR must be inside a workspace
-    /// (`workroom init` makes one). The policy is read from --policy, or from standard input.
+    /// Run a command in the VM sandbox over a copy of the project in DIR. DIR is in a workspace: on a
+    /// terminal, one is asked about and made when it has none; with no terminal, --init makes it. The
+    /// policy is read from --policy, or from standard input.
     Run {
         /// The project folder: the run copies it, and changes it only with --apply.
         #[arg(long, value_name = "DIR")]
         workspace: PathBuf,
+        /// Make the workspace of DIR, as workroom proposes it, when it has none. Needed when there is
+        /// no terminal to ask on.
+        #[arg(long)]
+        init: bool,
         /// The policy file, in TOML. Without it, the policy is read from standard input.
         #[arg(long, value_name = "FILE")]
         policy: Option<PathBuf>,
@@ -311,6 +316,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             command:
                 VmCommand::Run {
                     workspace,
+                    init,
                     policy,
                     timeout,
                     apply,
@@ -322,6 +328,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 vm::run(
                     vm::Args {
                         workspace,
+                        init,
                         policy,
                         timeout,
                         apply,
@@ -332,7 +339,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             }
             #[cfg(not(unix))]
             {
-                let _ = (workspace, policy, timeout, apply, argv);
+                let _ = (workspace, init, policy, timeout, apply, argv);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR 0005)",

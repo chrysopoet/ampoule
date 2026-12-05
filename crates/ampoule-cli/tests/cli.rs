@@ -193,27 +193,164 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
 mod vm {
     use super::*;
 
+    /// A home of the test's own, with a repository `project` that has a `src` folder, and a policy
+    /// whose image is not there, so a run stops after its workspace is found or made.
+    struct FirstUse {
+        _scratch: tempfile::TempDir,
+        home: std::path::PathBuf,
+        project: std::path::PathBuf,
+        policy: std::path::PathBuf,
+    }
+
+    fn first_use() -> FirstUse {
+        let scratch = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(scratch.path()).unwrap();
+        let project = home.join("project");
+        fs::create_dir_all(project.join(".git")).unwrap();
+        fs::create_dir_all(project.join("src")).unwrap();
+        let policy = home.join("policy.toml");
+        fs::write(
+            &policy,
+            format!(
+                "image_digest = \"{}\"\nmemory_mib = 512\ncpus = 2\n",
+                "0".repeat(64)
+            ),
+        )
+        .unwrap();
+        FirstUse {
+            _scratch: scratch,
+            home,
+            project,
+            policy,
+        }
+    }
+
+    impl FirstUse {
+        /// `vm run` from `dir`, with the test's home; `answers` makes it a terminal fed by a pipe.
+        fn run(&self, dir: &Path, extra: &[&str], answers: Option<&str>) -> Output {
+            let mut args = vec!["--json", "vm", "run", "--workspace", dir.to_str().unwrap()];
+            args.extend_from_slice(extra);
+            args.extend_from_slice(&["--", "true"]);
+            let mut command = Command::new(env!("CARGO_BIN_EXE_ampoule"));
+            command
+                .args(&args)
+                .env("HOME", &self.home)
+                .env_remove("AMPOULE_ASSUME_TERMINAL")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            match answers {
+                Some(_) => {
+                    command
+                        .env("AMPOULE_ASSUME_TERMINAL", "1")
+                        .stdin(Stdio::piped());
+                }
+                None => {
+                    command.stdin(Stdio::null());
+                }
+            }
+            let mut child = command.spawn().unwrap();
+            if let Some(text) = answers {
+                use std::io::Write;
+                child
+                    .stdin
+                    .take()
+                    .unwrap()
+                    .write_all(text.as_bytes())
+                    .unwrap();
+            }
+            child.wait_with_output().unwrap()
+        }
+
+        fn policy(&self) -> &str {
+            self.policy.to_str().unwrap()
+        }
+
+        fn workspaces(&self) -> Vec<workroom::Workspace> {
+            use workroom::Registry;
+            workroom_fs::FsRegistry::for_home(&self.home)
+                .list()
+                .unwrap()
+        }
+    }
+
+    /// The code of the JSON error on the last line of standard error, after any notice or question
+    /// before it.
+    fn last_error(output: &Output, exit: i32) -> String {
+        assert_eq!(output.status.code(), Some(exit), "{}", stderr(output));
+        assert!(
+            output.stdout.is_empty(),
+            "an error prints nothing on standard output"
+        );
+        let text = stderr(output);
+        let line = text.lines().last().unwrap_or("");
+        let value: Json =
+            serde_json::from_str(&line[line.find('{').unwrap_or(0)..]).expect("a JSON error");
+        assert_matches("error", &value);
+        value["error"]["code"].as_str().unwrap().to_string()
+    }
+
     #[test]
     fn a_directory_outside_any_workspace_is_refused_as_no_workspace() {
-        let dir = std::env::temp_dir().join(format!("ampoule-no-workspace-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let dir_text = dir.to_str().unwrap().to_string();
-        let output = ampoule(&[
-            "--json",
-            "vm",
-            "run",
-            "--workspace",
-            &dir_text,
-            "--",
-            "true",
-        ]);
+        let first = first_use();
+        let output = first.run(&first.project, &["--policy", first.policy()], None);
         assert_eq!(json_error(&output, 2), "no_workspace");
+        let text = stderr(&output);
         assert!(
-            stderr(&output).contains("workroom init"),
+            text.contains("--init") && text.contains("workroom init"),
+            "{text}"
+        );
+        assert!(first.workspaces().is_empty());
+    }
+
+    #[test]
+    fn init_makes_the_proposed_workspace_and_says_so() {
+        let first = first_use();
+        let src = first.project.join("src");
+        let output = first.run(&src, &["--init", "--policy", first.policy()], None);
+        // The image is not there, so the run stops after its workspace is made.
+        assert_eq!(last_error(&output, 1), "sandbox_unavailable");
+        let made = first.workspaces();
+        assert_eq!(made.len(), 1);
+        assert_eq!(made[0].dir, first.project, "the repository root");
+        assert!(
+            stderr(&output).contains(&format!(
+                "ampoule: created workspace 'project' for {}",
+                first.project.display()
+            )),
             "{}",
             stderr(&output)
         );
-        let _ = fs::remove_dir_all(&dir);
+        let again = first.run(&src, &["--init", "--policy", first.policy()], None);
+        assert!(!stderr(&again).contains("created workspace"));
+        assert_eq!(first.workspaces().len(), 1);
+    }
+
+    #[test]
+    fn on_a_terminal_workrooms_questions_are_asked_and_the_answer_is_made() {
+        let first = first_use();
+        let src = first.project.join("src");
+        let output = first.run(&src, &["--policy", first.policy()], Some(".\nmine\n"));
+        assert_eq!(last_error(&output, 1), "sandbox_unavailable");
+        let text = stderr(&output);
+        assert!(text.contains("Main directory ["), "{text}");
+        assert!(text.contains("Workspace name [src]: "), "{text}");
+        let made = first.workspaces();
+        assert_eq!(made.len(), 1);
+        assert_eq!(made[0].dir, src);
+        assert_eq!(made[0].name.as_str(), "mine");
+    }
+
+    #[test]
+    fn a_policy_that_is_not_valid_makes_no_workspace() {
+        let first = first_use();
+        fs::write(&first.policy, "not toml =").unwrap();
+        let output = first.run(
+            &first.project,
+            &["--init", "--policy", first.policy()],
+            None,
+        );
+        assert_eq!(json_error(&output, 2), "policy_invalid");
+        assert!(first.workspaces().is_empty());
     }
 
     #[test]
