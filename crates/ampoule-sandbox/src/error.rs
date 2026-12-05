@@ -63,11 +63,11 @@ pub enum PolicyProblem {
     Syntax(String),
     /// A grant's folder is not absolute and not under `~/`.
     BadGrantPath(String),
-    /// A `review` pattern that is empty or more than one line (ADR 0028).
+    /// A `review` pattern that is empty or more than one line (ADR 0025).
     BadReviewPattern(String),
-    /// A `toolchains` entry that is not `TOOL@VERSION`, or a second one for a tool (ADR 0033).
+    /// A `toolchains` entry that is not `TOOL@VERSION`, or a second one for a tool (ADR 0030).
     BadToolchain(String),
-    /// A `ports` entry that is not `127.0.0.1:PORT`, is port 0 or 8080, or is named twice (ADR 0037).
+    /// A `ports` entry that is not `127.0.0.1:PORT`, is port 0 or 8080, or is named twice (ADR 0034).
     BadPort(String),
     /// The guest has no memory.
     NoMemory,

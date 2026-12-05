@@ -1,4 +1,4 @@
-//! The native sandbox of ampoule on macOS (ADR 0017, ADR 0022): [`AppSandbox`] implements the core's
+//! The native sandbox of ampoule on macOS (ADR 0017, ADR 0021): [`AppSandbox`] implements the core's
 //! [`Confiner`] with a pool of App Sandbox helpers that it makes, signs ad hoc and reuses. Each slot
 //! of a pool is a folder with a copy of the helper `ampoule-cell`, whose embedded bundle identifier
 //! is the slot's, signed with the entitlements the program needs. A start empties the slot's
@@ -243,7 +243,7 @@ impl Confiner for AppSandbox {
         }))
     }
 
-    /// The App Sandbox gives a confined program Metal whatever it is signed with (ADR 0022).
+    /// The App Sandbox gives a confined program Metal whatever it is signed with (ADR 0021).
     fn can_withhold_gpu(&self) -> bool {
         false
     }

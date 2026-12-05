@@ -1,5 +1,5 @@
 ---
-number: 0024
+number: 0022
 title: "Toolchain packs: a general image, and language toolchains fetched on the host and mounted read-only"
 type: decision
 status: Approved
@@ -7,7 +7,7 @@ date: 2026-12-05
 amends: [0014]
 needs: [0005, 0006, 0009, 0011, 0014, 0019]
 ---
-# ADR 0024: Toolchain packs: a general image, and language toolchains fetched on the host and mounted read-only
+# ADR 0022: Toolchain packs: a general image, and language toolchains fetched on the host and mounted read-only
 
 ## Context
 
@@ -18,7 +18,7 @@ Limits that decide the design:
 - A run boots a clone of the image that is checked against its digest ([ADR 0011](0011-the-image-of-a-run.md)), and the receipt names the inputs of a run ([ADR 0019](0019-signed-receipts.md)). A tool installed inside the guest at run time would be downloaded again in every run, would need its package host in the policy, and would have no digest.
 - The guest is a Linux microVM, so a toolchain installed on a Mac host is a program it cannot run. Using it would also give the guest a folder the policy never named ([ADR 0005](0005-the-command-sandbox.md): nothing is granted by default).
 - The policy file is the one place a run's inputs are written ([ADR 0009](0009-the-sandbox-command.md)).
-- [ADR 0021](0021-what-ampoule-needs-next.md) B (a default policy) and [ADR 0023](0023-less-friction-for-an-agent-loop.md) (less friction for an agent loop) are proposals that this ADR serves and does not depend on.
+- A default policy and less friction for an agent loop are proposals that this ADR serves and does not depend on.
 
 ## Decision
 
@@ -38,7 +38,7 @@ Limits that decide the design:
 
 ### Which version
 
-The policy's `toolchains` list is what a run uses, with exact versions: `toolchains = ["go@1.23.4"]`. A run reads nothing else, so it never changes because a project file did. `ampoule policy suggest` ([ADR 0023](0023-less-friction-for-an-agent-loop.md) N2) writes the list, from these sources, highest first:
+The policy's `toolchains` list is what a run uses, with exact versions: `toolchains = ["go@1.23.4"]`. A run reads nothing else, so it never changes because a project file did. `ampoule policy suggest` writes the list, from these sources, highest first:
 
 1. **`mise.toml` or `.tool-versions`,** which many projects already have. They are read as files; mise itself is not run.
 2. **The language's own file:** `go.mod` (`toolchain`, then `go`), `rust-toolchain.toml` or `rust-toolchain`, then `rust-version` in `Cargo.toml`; `.nvmrc` or `.node-version`, then `engines.node`; `.python-version`, then `requires-python`.

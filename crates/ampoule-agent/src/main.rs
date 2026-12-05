@@ -1,4 +1,4 @@
-//! The agent binary: the first process of a guest (ADR 0032). It mounts what commands need and the
+//! The agent binary: the first process of a guest (ADR 0029). It mounts what commands need and the
 //! host folders, then listens on vsock and serves each connection on a thread of its own. It only
 //! ever runs in a Linux guest.
 
@@ -7,7 +7,7 @@ fn main() {
     use std::fs::File;
     use std::thread;
 
-    // The agent is the guest's first process (ADR 0032): it mounts and cleans up before it listens.
+    // The agent is the guest's first process (ADR 0029): it mounts and cleans up before it listens.
     ampoule_agent::init::start(&std::env::var("AMPOULE_MOUNTS").unwrap_or_default());
     let listener = match ampoule_agent::sys::listen_vsock(ampoule_wire::PORT) {
         Ok(listener) => listener,
@@ -32,7 +32,7 @@ fn main() {
         });
         thread::spawn(move || ampoule_agent::forward::forward(proxy, connect));
     }
-    // Each host port the guest may reach, at the guest's own loopback (ADR 0037).
+    // Each host port the guest may reach, at the guest's own loopback (ADR 0034).
     if let Ok(ports) = std::env::var("AMPOULE_PORTS") {
         use std::net::TcpListener;
         use std::os::fd::OwnedFd;

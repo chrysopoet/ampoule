@@ -28,7 +28,7 @@ pub struct ChecksRecord {
     pub mounts: Vec<(String, bool)>,
 }
 
-/// A command of a run, and how it ended (ADR 0027).
+/// A command of a run, and how it ended (ADR 0024).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandRecord {
     /// Its arguments, as UTF-8 with invalid bytes replaced.
@@ -37,7 +37,7 @@ pub struct CommandRecord {
     pub exit: GuestExit,
 }
 
-/// A toolchain pack a run mounted (ADR 0033).
+/// A toolchain pack a run mounted (ADR 0030).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolchainRecord {
     /// The tool.
@@ -48,7 +48,7 @@ pub struct ToolchainRecord {
     pub digest: String,
 }
 
-/// How many changes a run left out of its review (ADR 0028).
+/// How many changes a run left out of its review (ADR 0025).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IgnoredCount {
     /// Paths added.
@@ -83,14 +83,14 @@ pub struct Receipt {
     pub bindings: Vec<SecretBinding>,
     /// Every request the relay decided on, in order.
     pub decisions: Vec<Decision>,
-    /// What the commands changed in the workspace, less what the project ignores (ADR 0028): what
+    /// What the commands changed in the workspace, less what the project ignores (ADR 0025): what
     /// is reviewed and applied.
     pub changeset: Changeset,
     /// How many changes were left out of the review.
     pub ignored: IgnoredCount,
     /// The toolchain packs the guest mounted, each with its digest.
     pub toolchains: Vec<ToolchainRecord>,
-    /// The host ports the guest could reach (ADR 0037).
+    /// The host ports the guest could reach (ADR 0034).
     pub ports: Vec<u16>,
     /// What the start checks found.
     pub checks: ChecksRecord,

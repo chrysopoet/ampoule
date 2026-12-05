@@ -1,4 +1,4 @@
-//! Which changes stay out of the review (ADR 0028): git's ignore rules, as the project's ignore
+//! Which changes stay out of the review (ADR 0025): git's ignore rules, as the project's ignore
 //! files said when the copy was made, less what the policy's `review` list names.
 
 use std::path::{Component, Path, PathBuf};

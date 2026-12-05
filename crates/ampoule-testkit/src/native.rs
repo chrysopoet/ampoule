@@ -1,4 +1,4 @@
-//! A fake native sandbox, and the contract every [`Confiner`] passes (ADR 0017, ADR 0022).
+//! A fake native sandbox, and the contract every [`Confiner`] passes (ADR 0017, ADR 0021).
 
 use std::io;
 use std::path::{Path, PathBuf};

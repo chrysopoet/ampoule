@@ -234,7 +234,7 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
     );
 }
 
-/// The default policy (ADR 0029): the lock's base image, the workspace alone, and sizes from the
+/// The default policy (ADR 0026): the lock's base image, the workspace alone, and sizes from the
 /// machine.
 #[test]
 fn the_default_policy_is_the_locks_base_image_and_nothing_else() {
@@ -261,7 +261,7 @@ fn an_architecture_with_no_pinned_base_image_has_no_default() {
     assert_eq!(error.code(), ampoule_sandbox::ErrorCode::SandboxUnsupported);
 }
 
-/// The toolchains list (ADR 0033): exact `TOOL@VERSION` references, one for each tool.
+/// The toolchains list (ADR 0030): exact `TOOL@VERSION` references, one for each tool.
 #[test]
 fn toolchains_are_read_and_a_bad_or_second_one_for_a_tool_is_refused() {
     let read = policy(
@@ -283,7 +283,7 @@ fn toolchains_are_read_and_a_bad_or_second_one_for_a_tool_is_refused() {
     }
 }
 
-/// Host ports (ADR 0037): `127.0.0.1:PORT`, once each; not 0 or the guest's proxy port.
+/// Host ports (ADR 0034): `127.0.0.1:PORT`, once each; not 0 or the guest's proxy port.
 #[test]
 fn ports_are_read_and_another_address_zero_8080_or_twice_is_refused() {
     let read = policy(

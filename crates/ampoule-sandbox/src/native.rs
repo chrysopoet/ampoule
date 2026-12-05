@@ -1,4 +1,4 @@
-//! The native sandbox (ADR 0017, ADR 0018, ADR 0022): what a caller asks for when it runs a program
+//! The native sandbox (ADR 0017, ADR 0018, ADR 0021): what a caller asks for when it runs a program
 //! under the system's own sandbox, the rules a request must meet, the GPU grant, and the port an
 //! adapter implements.
 
@@ -42,7 +42,7 @@ pub struct NativeFile {
 }
 
 /// What a run was granted of the GPU, and whether the system could hold the program to it
-/// (ADR 0022). A caller sees the difference between a grant and a guarantee.
+/// (ADR 0021). A caller sees the difference between a grant and a guarantee.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GpuGrant {
     /// What the caller asked for: [`NativeRequest::gpu`].

@@ -1,4 +1,4 @@
-//! The lines of `ampoule vm session` (ADR 0027): the command line it reads, checked against one table
+//! The lines of `ampoule vm session` (ADR 0024): the command line it reads, checked against one table
 //! of fields that also makes its schema, and the events it writes.
 //!
 //! `vm session` runs only on Unix (ADR 0005), so elsewhere only the schema is used; the parser and
@@ -250,7 +250,7 @@ pub fn events_schema(run_document: Json) -> Json {
                 "command": {"type": "integer", "minimum": 0},
                 "exit": {"description": "How it ended: {code}, {signal}, {timed_out: true}, {not_started: reason}."},
                 "truncated": {"type": "boolean", "description": "Whether its output passed the limit a run keeps. The output events still carried all of it."},
-                "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host this command refused added; null when it refused none a line can allow (ADR 0031)."},
+                "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host this command refused added; null when it refused none a line can allow (ADR 0028)."},
              }},
             {"type": "object", "required": ["event", "line", "error"], "additionalProperties": false,
              "description": "A line that is not a command; nothing ran, and the sandbox session goes on.",

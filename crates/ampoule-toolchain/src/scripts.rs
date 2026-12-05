@@ -1,4 +1,4 @@
-//! The scripts a pack's catalog can name (ADR 0034): small programs the store writes into a pack
+//! The scripts a pack's catalog can name (ADR 0031): small programs the store writes into a pack
 //! after its parts, covered by its tree digest. `{pack}` stands for the folder the pack is mounted
 //! at in the guest.
 

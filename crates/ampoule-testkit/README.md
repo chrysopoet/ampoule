@@ -29,11 +29,11 @@ Every implementation passes the same cases, the fake and [`ampoule-process`](../
 
 ## The workspace contract
 
-`workspace_contract::Subject` says how to make a `Cloner` for one adapter, and `workspace_contract!(subject)` writes one test for each case: a copy has the source's files and leaves the source alone; added, changed, deleted, renamed and empty files are found; a change with its modification time put back is found; the changes match a model of generated edits; apply makes the source equal the copy and is refused, writing nothing, when the source changed meanwhile; a discarded or dropped copy is gone; a source that is not a folder is refused; apply writes only the changes it is given; the ignore files are those of the copy as it was made (ADR 0028).
+`workspace_contract::Subject` says how to make a `Cloner` for one adapter, and `workspace_contract!(subject)` writes one test for each case: a copy has the source's files and leaves the source alone; added, changed, deleted, renamed and empty files are found; a change with its modification time put back is found; the changes match a model of generated edits; apply makes the source equal the copy and is refused, writing nothing, when the source changed meanwhile; a discarded or dropped copy is gone; a source that is not a folder is refused; apply writes only the changes it is given; the ignore files are those of the copy as it was made (ADR 0025).
 
 `FailingCloner` cannot clone: every call fails with `workspace_clone_failed`.
 
-The egress contract also has a case for `open_port`: bytes written to a link reach a host port and come back ([ADR 0037](../../docs/adr/0037-a-host-port-as-a-grant.md)).
+The egress contract also has a case for `open_port`: bytes written to a link reach a host port and come back ([ADR 0034](../../docs/adr/0034-a-host-port-as-a-grant.md)).
 
 ## The download contract
 
@@ -41,7 +41,7 @@ The egress contract also has a case for `open_port`: bytes written to a link rea
 
 ## The machine contract
 
-`machine_contract::Subject` says how to make a `Machine`, a world and each kind of command for one adapter, and `machine_contract!(subject)` writes one test for each case (it takes `#[ignore = "..."]` as a second argument for adapters that need a real machine): a booted guest passes the start checks; exit code and output; a command that does not exist is not started; several commands in one guest; a read-write grant is written on the host, a read-only one cannot be, and a host file is read; output over the limit is cut and says so; a guest that expects another build is refused; a command past its time limit is stopped and says so; an interrupted command is stopped and says so; a command's output sink gets what its outcome holds, and gets it before the command ends; a command stopped at its limit does not go on running in the guest ([ADR 0027](../../docs/adr/0027-the-sandbox-session.md)); a command on a terminal gets its input and its size ([ADR 0036](../../docs/adr/0036-a-terminal-in-the-guest.md)).
+`machine_contract::Subject` says how to make a `Machine`, a world and each kind of command for one adapter, and `machine_contract!(subject)` writes one test for each case (it takes `#[ignore = "..."]` as a second argument for adapters that need a real machine): a booted guest passes the start checks; exit code and output; a command that does not exist is not started; several commands in one guest; a read-write grant is written on the host, a read-only one cannot be, and a host file is read; output over the limit is cut and says so; a guest that expects another build is refused; a command past its time limit is stopped and says so; an interrupted command is stopped and says so; a command's output sink gets what its outcome holds, and gets it before the command ends; a command stopped at its limit does not go on running in the guest ([ADR 0024](../../docs/adr/0024-the-sandbox-session.md)); a command on a terminal gets its input and its size ([ADR 0033](../../docs/adr/0033-a-terminal-in-the-guest.md)).
 
 ## The egress contract
 

@@ -1,4 +1,4 @@
-//! The core's ignore rules give git's answers (ADR 0028). Each case is a project of ignore files and
+//! The core's ignore rules give git's answers (ADR 0025). Each case is a project of ignore files and
 //! files; git lists the files it ignores, with the user's own configuration left out, and the core
 //! must find the same. It needs `git` on the machine.
 

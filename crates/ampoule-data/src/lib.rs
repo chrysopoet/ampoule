@@ -244,7 +244,7 @@ impl Locations {
 }
 
 impl Locations {
-    /// The store of toolchain packs: `<home>/.chrysopoet/ampoule/toolchains` (ADR 0033). It is not
+    /// The store of toolchain packs: `<home>/.chrysopoet/ampoule/toolchains` (ADR 0030). It is not
     /// per project: a pack is shared by every workspace.
     pub fn toolchains_dir(&self) -> PathBuf {
         workroom_fs::products_root(&self.home)

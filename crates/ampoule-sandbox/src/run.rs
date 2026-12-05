@@ -1,4 +1,4 @@
-//! Running commands in a sandbox (ADR 0005, ADR 0008, ADR 0011, ADR 0027): clone the workspace and
+//! Running commands in a sandbox (ADR 0005, ADR 0008, ADR 0011, ADR 0024): clone the workspace and
 //! the image, check the image, relay, boot, check; then run commands in a sandbox session, one after
 //! another; then stop, record. Every failure after the clone discards the copies and closes the
 //! relay.
@@ -14,11 +14,11 @@ use crate::{
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
 pub const WORKSPACE_GUEST_PATH: &str = "/work";
 
-/// The `PATH` of a command, after the `bin` folders of the run's toolchain packs (ADR 0033): the
+/// The `PATH` of a command, after the `bin` folders of the run's toolchain packs (ADR 0030): the
 /// image's own.
 pub const DEFAULT_PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
-/// A toolchain pack a run mounts (ADR 0033): read-only at `/toolchains/<tool>`, with its `bin`
+/// A toolchain pack a run mounts (ADR 0030): read-only at `/toolchains/<tool>`, with its `bin`
 /// folder first on `PATH`. The caller has checked the folder against its digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackMount {
@@ -39,7 +39,7 @@ impl PackMount {
     }
 }
 
-/// The variables every command is given, under its own, so it never waits for input (ADR 0030): no
+/// The variables every command is given, under its own, so it never waits for input (ADR 0027): no
 /// pager, no editor, no prompt, and no terminal.
 pub const NON_INTERACTIVE: &[(&str, &str)] = &[
     ("CI", "1"),
@@ -77,11 +77,11 @@ pub struct Request {
     pub memory_mib: u32,
     /// The guest's processors.
     pub cpus: u8,
-    /// Paths reviewed even when the project's ignore rules cover them, in their syntax (ADR 0028).
+    /// Paths reviewed even when the project's ignore rules cover them, in their syntax (ADR 0025).
     pub review: Vec<String>,
-    /// The toolchain packs the guest mounts (ADR 0033).
+    /// The toolchain packs the guest mounts (ADR 0030).
     pub toolchains: Vec<PackMount>,
-    /// The host ports the guest may reach (ADR 0037).
+    /// The host ports the guest may reach (ADR 0034).
     pub ports: Vec<u16>,
 }
 
@@ -91,7 +91,7 @@ pub struct Run {
     /// The record of the run. Its changeset is what is reviewed.
     pub receipt: Receipt,
     /// The changes left out of the review: the project ignores them and the request's `review` does
-    /// not name them (ADR 0028). They are never applied.
+    /// not name them (ADR 0025). They are never applied.
     pub ignored: Changeset,
     /// The copy the commands ran in.
     pub workspace: Box<dyn Workspace>,
@@ -105,7 +105,7 @@ impl Run {
     }
 }
 
-/// A sandbox session (ADR 0027): one guest over one copy, that runs commands one after another until
+/// A sandbox session (ADR 0024): one guest over one copy, that runs commands one after another until
 /// it is finished. Each command sees what the ones before it wrote. Dropping it discards it: the
 /// guest is stopped, the relay closed, and both copies removed.
 pub struct Session {
@@ -179,10 +179,10 @@ impl Session {
         self.record(command, |guest, command| guest.exec(command))
     }
 
-    /// Runs `command` on a terminal of `rows` and `cols` (ADR 0036), as [`Session::exec`] runs one
+    /// Runs `command` on a terminal of `rows` and `cols` (ADR 0033), as [`Session::exec`] runs one
     /// without: over the same copy, recorded in the receipt, and an error ends the sandbox session.
     /// `events` carries the input and the new sizes. A command on a terminal gets no
-    /// non-interactive defaults (ADR 0030); its `TERM` is the caller's.
+    /// non-interactive defaults (ADR 0027); its `TERM` is the caller's.
     pub fn terminal(
         &mut self,
         command: GuestCommand,
@@ -368,7 +368,7 @@ impl<'a> Sandbox<'a> {
         Ok(())
     }
 
-    /// Opens a sandbox session (ADR 0027): clones the request's folder, checks and clones the image,
+    /// Opens a sandbox session (ADR 0024): clones the request's folder, checks and clones the image,
     /// opens a relay, and boots and checks a guest. On any failure nothing is left behind.
     pub fn open(&self, request: Request) -> Result<Session, Error> {
         if request
@@ -417,7 +417,7 @@ impl<'a> Sandbox<'a> {
             access: crate::Access::ReadWrite,
         }];
         grants.extend(request.grants.iter().cloned());
-        // Each pack is a read-only grant, which the start checks see like any other (ADR 0033).
+        // Each pack is a read-only grant, which the start checks see like any other (ADR 0030).
         grants.extend(request.toolchains.iter().map(|pack| Grant {
             host: pack.folder.clone(),
             guest: pack.guest_path(),

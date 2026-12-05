@@ -1,4 +1,4 @@
-//! The store of packs (ADR 0033): `<store>/<tree digest>/pack`, fetched the first time a policy
+//! The store of packs (ADR 0030): `<store>/<tree digest>/pack`, fetched the first time a policy
 //! names it, and checked by its stamped digest every time after.
 
 use std::fs;
@@ -65,7 +65,7 @@ fn sha256_of(path: &Path) -> io::Result<String> {
 
 /// Fetches `parts`, each checked against its SHA-256, unpacks them into a folder of its own beside
 /// `dest`, lets `finish` add to the tree, checks the tree against `tree`, and moves it to `dest` in
-/// one rename (ADR 0033, ADR 0035: the same for a pack and for the guest image). On any failure
+/// one rename (ADR 0030, ADR 0032: the same for a pack and for the guest image). On any failure
 /// nothing is kept. A `dest` another run put there first is taken as done.
 pub fn fetch_into(
     parts: &[crate::Part],
@@ -229,7 +229,7 @@ impl Store {
     }
 
     /// Checks `packs` on threads of their own, while the caller goes on (such as booting a guest),
-    /// and returns the check to wait for before any command uses them (ADR 0033).
+    /// and returns the check to wait for before any command uses them (ADR 0030).
     pub fn check_in_background<I>(&self, packs: &[Pack], images: I) -> PackCheck
     where
         I: Images + Clone + Send + 'static,

@@ -2,7 +2,7 @@
 //! guest's plain HTTP requests to the hosts its rules allow, puts the real value of a bound secret in
 //! place of its placeholder on the way out, and answers every other request with `403` and the typed
 //! body `{"code":"egress_denied","host":…,"policy_line":…}`, whose line would allow the host (ADR
-//! 0031). Each connection carries one request, and is closed after its answer. The decisions are the
+//! 0028). Each connection carries one request, and is closed after its answer. The decisions are the
 //! rules' ([`ampoule_sandbox::EgressRules`]); this crate reads and writes the bytes and the sockets.
 //! HTTPS goes through as a tunnel or inspected (ADR 0010, ADR 0020).
 //!

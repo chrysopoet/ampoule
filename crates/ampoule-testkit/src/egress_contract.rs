@@ -106,7 +106,7 @@ pub fn a_host_that_is_not_allowed_is_refused_and_recorded(subject: &dyn Subject)
     assert_eq!(status, 403);
     assert!(body.contains("\"code\":\"egress_denied\""), "{body}");
     assert!(body.contains(REFUSED), "{body}");
-    // The line that would allow it: the policy's hosts, then this one (ADR 0031).
+    // The line that would allow it: the policy's hosts, then this one (ADR 0028).
     // In the JSON body the line's quotes are escaped.
     assert!(body.contains("\"policy_line\":\"hosts = ["), "{body}");
     assert!(body.contains(&format!("\\\"{REFUSED}\\\"]\"")), "{body}");
@@ -149,7 +149,7 @@ pub fn an_egress_that_cannot_listen_fails_with_its_code(subject: &dyn Subject) {
 }
 
 /// A link to a host port carries what is written to its socket to that port on `127.0.0.1`, and
-/// the answer back (ADR 0037).
+/// the answer back (ADR 0034).
 #[cfg(unix)]
 pub fn a_port_link_carries_bytes_to_the_host_port_and_back(subject: &dyn Subject) {
     use std::io::{Read, Write};

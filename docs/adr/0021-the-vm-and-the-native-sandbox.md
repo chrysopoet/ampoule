@@ -1,5 +1,5 @@
 ---
-number: 0022
+number: 0021
 title: "The VM sandbox and the native sandbox: two named ways to confine a program, and the GPU as a grant"
 type: decision
 status: Approved
@@ -7,7 +7,7 @@ date: 2026-12-05
 amends: [0005, 0009, 0017, 0018]
 needs: [0004, 0005, 0009, 0017, 0018]
 ---
-# ADR 0022: The VM sandbox and the native sandbox: two named ways to confine a program, and the GPU as a grant
+# ADR 0021: The VM sandbox and the native sandbox: two named ways to confine a program, and the GPU as a grant
 
 Approved by the owner on 2026-12-05, who chose the names `vm` and `native`, and the GPU as a grant that is off by default.
 
@@ -34,7 +34,7 @@ Checked on 2026-12-05 on this Mac: a program under an App Sandbox helper signed 
 
 ### Names
 
-- **The VM sandbox** is `ampoule vm run` (today `sandbox run`). Its sandbox session form, when built ([ADR 0021](0021-what-ampoule-needs-next.md)), is `ampoule vm sandbox session`.
+- **The VM sandbox** is `ampoule vm run` (today `sandbox run`). Its sandbox session form, when built, is `ampoule vm sandbox session`.
 - **The native sandbox** is `ampoule native run` (today `engine run`).
 - **Neither is "the sandbox".** `ampoule run`, the supervisor alone, is unchanged. The product's name stays for what it is: a sealed vessel with two kinds.
 - **The words are fixed in the glossary** before code uses them: *VM sandbox* and *native sandbox*.

@@ -1,19 +1,19 @@
 ---
-number: 0027
+number: 0024
 title: "The sandbox session: many commands in one world, with live output"
 type: piece
 status: Approved
 date: 2026-12-05
-amends: [0008, 0019, 0021]
+amends: [0008, 0019]
 needs: [0005, 0008, 0009, 0019]
 ---
-# ADR 0027: The sandbox session: many commands in one world, with live output
+# ADR 0024: The sandbox session: many commands in one world, with live output
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
 ## Context
 
-[ADR 0026](0026-one-list-of-what-comes-next.md) item 3 is the sandbox session of [ADR 0021](0021-what-ampoule-needs-next.md) A, as `ampoule vm session`, with live output (ADR 0023 T1, without its terminal) and ignored paths out of the review (R1). R1 changes what a changeset shows and applies, which is a decision of its own, so it gets the next ADR of its own; this ADR is the sandbox session and live output.
+The sandbox session, as `ampoule vm session`, comes with live output (without a terminal) and ignored paths out of the review. Keeping ignored paths out changes what a changeset shows and applies, which is a decision of its own, so it gets the next ADR of its own; this ADR is the sandbox session and live output.
 
 What the code does today (read 2026-12-05):
 
@@ -53,7 +53,7 @@ None gives a local sandbox session over a copy-on-write copy of the whole folder
 ### The command
 
 - **`ampoule vm session --workspace DIR --policy FILE [--init] [--apply]`** reads one command per line of standard input, as JSON (`argv`, and optional `dir`, `env`, `timeout_ms`), and writes one JSON object per line on standard output: `output` events as the command writes (with the command's number, its stream and the text), an `exited` event for each command, a `refused` event for a line that is not a command (the sandbox session goes on), and at the end of input a `finished` event with the changeset, the signed receipt and whether it was applied. Its output is always JSON. `ampoule schema` describes the line and every event.
-- **The policy comes from `--policy` only,** since standard input carries the commands. [ADR 0026](0026-one-list-of-what-comes-next.md) item 4's default policy will make it optional.
+- **The policy comes from `--policy` only,** since standard input carries the commands. A default policy will make it optional.
 - **Ctrl-C** stops the running command, discards the copy, and exits 130, as `vm run` does. `receipt verify` accepts the `finished` event, which holds the receipt and its signature.
 - **`vm run` shows live output:** without `--json`, the command's output is written to ampoule's standard output and standard error as it comes. With `--json` nothing changes: the document holds the output.
 
@@ -79,7 +79,7 @@ None gives a local sandbox session over a copy-on-write copy of the whole folder
 
 Ten commands cost one run and 0.7 ms for each further command, well inside the criterion, and 9× less than ten runs (`compare`: the spreads do not overlap). The first measurement of this piece found 31 ms for each further command: the agent's watch of the connection and the host's watch of the time limit each slept out their poll after a command ended. Both are now woken when the command ends (a pipe in the agent, an unpark on the host), which also took a run from 259 to 231 ms.
 
-**Not verified:** the VM sandbox on Linux (item 2 of ADR 0026) and on Windows. The real-VM tests run on this Mac.
+**Not verified:** the VM sandbox on Linux and on Windows. The real-VM tests run on this Mac.
 
 ## Consequences
 
@@ -95,11 +95,11 @@ Ten commands cost one run and 0.7 ms for each further command, well inside the c
 ## Alternatives considered
 
 - **Keeping what a lost guest left.** Rejected: a guest that ended in the middle of a write leaves files that no command finished, and a review cannot tell them apart.
-- **Output only at the end of each command, in the `exited` event.** Rejected: a build of minutes shows nothing, which is the friction T1 names.
+- **Output only at the end of each command, in the `exited` event.** Rejected: a build of minutes shows nothing, which is the friction live output removes.
 - **Base64 for output in events.** Rejected: a driver reads text; the text is UTF-8 with invalid bytes replaced, as `vm run --json` does, and a character split between two pieces is held back until it is whole.
-- **A daemon that keeps sessions between invocations.** Rejected in [ADR 0021](0021-what-ampoule-needs-next.md), and still: the JSON-lines sandbox session needs none.
+- **A daemon that keeps sessions between invocations.** Rejected: the JSON-lines sandbox session needs none.
 - **The `exit` field kept beside `commands`.** Rejected: one way to read how a run ended.
 
 ## Open questions
 
-- None for this piece. Whether a terminal (the PTY of T1) is given to a command is [ADR 0026](0026-one-list-of-what-comes-next.md) item 11.
+- None for this piece. Whether a terminal (a PTY) is given to a command is decided with the agent in the guest.

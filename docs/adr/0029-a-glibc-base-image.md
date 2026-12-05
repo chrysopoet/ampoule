@@ -1,19 +1,19 @@
 ---
-number: 0032
+number: 0029
 title: "The libc measured: a glibc base image from Wolfi's packages, and the agent as the first process"
 type: decision
 status: Approved
 date: 2026-12-05
-amends: [0006, 0014, 0024]
-needs: [0006, 0011, 0014, 0024]
+amends: [0006, 0014, 0022]
+needs: [0006, 0011, 0014, 0022]
 ---
-# ADR 0032: The libc measured: a glibc base image from Wolfi's packages, and the agent as the first process
+# ADR 0029: The libc measured: a glibc base image from Wolfi's packages, and the agent as the first process
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
 ## Context
 
-[ADR 0026](0026-one-list-of-what-comes-next.md) item 7 measures the libc before an image is published, with the owner's rule: if official Rust or Node builds fail on musl, the base moves to a glibc distribution, and this ADR says which (such as Debian slim or Wolfi). Toolchains are packs of official builds ([ADR 0024](0024-toolchain-packs.md)), so the base's libc decides which official builds can run.
+The libc is measured before an image is published, with the owner's rule: if official Rust or Node builds fail on musl, the base moves to a glibc distribution, and this ADR says which (such as Debian slim or Wolfi). Toolchains are packs of official builds ([ADR 0022](0022-toolchain-packs.md)), so the base's libc decides which official builds can run.
 
 ### The measurement (2026-12-05, this Mac, aarch64)
 
@@ -42,8 +42,8 @@ nodejs.org publishes no official musl build for arm64, so an official Node build
 
 - **The base image is assembled from Wolfi's packages:** `wolfi-baselayout`, `ca-certificates-bundle`, `glibc`, `ld-linux`, `glibc-locale-posix`, `libgcc`, `libatomic`, `libstdc++` and `busybox-full`, with what they need, each pinned in `image/lock` by URL and SHA-256 (`package base ARCH URL SHA256`). Wolfi signs its index, not each package, so the trust is the lock: `image/lock-packages` takes each file through apk, which checks it against the signed index, and the build checks every file against its pinned digest before apk installs them, offline and as given, into an empty tree in the pinned Wolfi container. Alpine's minirootfs goes, and with it the `minirootfs` kind of the lock.
 - **The agent is the guest's first process.** It does what `vinit` did: it mounts `/proc`, `/sys`, `/dev` and `/tmp`, mounts the host folders `AMPOULE_MOUNTS` names, and removes the kernel's `dummy0` interface itself (over netlink), then serves. The image no longer needs `mount` or `ip`, so its first steps depend on no distribution's tools; `vinit` goes. A step that fails leaves the guest refused by the start checks, as before.
-- **The `rust` variant goes.** Languages come as packs ([ADR 0024](0024-toolchain-packs.md), [ADR 0026](0026-one-list-of-what-comes-next.md) item 8), where [ADR 0014](0014-image-variants-and-a-rust-toolchain.md)'s criteria are measured again; until then there is no Rust in the guest. `image/build` builds the one image, and `image/lock-packages PACKAGE...` pins its packages.
-- **Debian slim is rejected** for its size (six times Wolfi's) and a second way of installing packages. Its permanent archive is the one thing it does better; against Wolfi pruning a version, the build keeps every download by digest, and a published image ([ADR 0026](0026-one-list-of-what-comes-next.md) item 9) is fetched, not rebuilt.
+- **The `rust` variant goes.** Languages come as packs ([ADR 0022](0022-toolchain-packs.md)), where [ADR 0014](0014-image-variants-and-a-rust-toolchain.md)'s criteria are measured again; until then there is no Rust in the guest. `image/build` builds the one image, and `image/lock-packages PACKAGE...` pins its packages.
+- **Debian slim is rejected** for its size (six times Wolfi's) and a second way of installing packages. Its permanent archive is the one thing it does better; against Wolfi pruning a version, the build keeps every download by digest, and a published image is fetched, not rebuilt.
 
 ### Criteria
 
@@ -69,17 +69,17 @@ nodejs.org publishes no official musl build for arm64, so an official Node build
 - The guest starts with the agent alone, whatever the distribution.
 
 **Negative**
-- Until item 8, the guest has no Rust, and `cargo build` in a sandbox session needs a pack that does not exist yet.
+- Until packs exist, the guest has no Rust, and `cargo build` in a sandbox session needs a pack that does not exist yet.
 - The image digests change, and a policy that names the old ones fails with `image_mismatch` until it is changed.
 - Wolfi is a rolling distribution: pinning a newer set of packages may change more than one asked for.
 
 ## Alternatives considered
 
 - **Keeping Alpine, with `libgcc` added and the unofficial musl Node build.** Rejected: the owner's rule is about official builds, and Node's arm64 musl build is not one.
-- **A compatibility layer (gcompat) on Alpine.** Rejected by the owner in ADR 0026 among the options weighed.
+- **A compatibility layer (gcompat) on Alpine.** Rejected by the owner among the options weighed.
 - **Debian slim.** Rejected above.
 - **Keeping `vinit` and adding `iproute2` and util-linux to the image.** Rejected: more packages in every image for two system calls the agent can make.
 
 ## Open questions
 
-- None for this piece. Which linker the Rust pack brings (the C compiler pack, or `rust-lld`) is item 8's.
+- None for this piece. Which linker the Rust pack brings (the C compiler pack, or `rust-lld`) is the Rust pack's to decide.

@@ -30,7 +30,7 @@ workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to disc
 - **Change time:** on Unix the file's change time. **On Windows the modification time,** which a program can put back, so a change that restores it is missed there. Windows is built and linted, not run.
 - **A coarse clock:** after each snapshot the adapter waits until a change would get a later time, so a change made at once is found on any file system.
 - **Apply** writes those of the changes it is given that are changes of the copy, each beside its place and renamed in, so a path is never half written.
-- **Ignore files** (ADR 0028): read from the copy right after it is made, which is the project as it was: `.git/info/exclude`, then every `.gitignore` in path order, each with its folder. The core decides with them.
+- **Ignore files** (ADR 0025): read from the copy right after it is made, which is the project as it was: `.git/info/exclude`, then every `.gitignore` in path order, each with its folder. The core decides with them.
 - **`unsafe`** is only in `src/sys.rs` (`clonefile` and `FICLONE`), with a comment on each block.
 
 ## Speed

@@ -251,7 +251,7 @@ impl EgressRules {
         )
     }
 
-    /// The body of the answer to a request that was refused (ADR 0031): its code, the host, and the
+    /// The body of the answer to a request that was refused (ADR 0028): its code, the host, and the
     /// policy line that would allow it, or `null` when the host is allowed and a line cannot help.
     /// Host names need no escaping; the line's quotes are escaped.
     pub fn denied_body(&self, host: &Host) -> String {
@@ -271,7 +271,7 @@ impl EgressRules {
     }
 
     /// The policy's `hosts` line with `adding` added after the hosts it has, each once, as TOML
-    /// (ADR 0031): the line a user puts in place of theirs to allow those hosts.
+    /// (ADR 0028): the line a user puts in place of theirs to allow those hosts.
     pub fn hosts_line(&self, adding: &[Host]) -> String {
         let mut hosts: Vec<&Host> = self.hosts.iter().collect();
         for host in adding {
@@ -379,13 +379,13 @@ pub trait Egress {
     /// Opens a relay that enforces `rules`. Fails with [`Error::EgressFailed`] when it cannot listen.
     fn open(&self, rules: &EgressRules) -> Result<Box<dyn Relay>, Error>;
 
-    /// Opens a link to `port` on the host's `127.0.0.1` (ADR 0037). The core has decided the port
+    /// Opens a link to `port` on the host's `127.0.0.1` (ADR 0034). The core has decided the port
     /// is granted; the adapter only carries. Fails with [`Error::EgressFailed`] when it cannot
     /// listen.
     fn open_port(&self, port: u16) -> Result<Box<dyn PortLink>, Error>;
 }
 
-/// A link to a port of the host's loopback (ADR 0037): a Unix socket whose every connection is
+/// A link to a port of the host's loopback (ADR 0034): a Unix socket whose every connection is
 /// carried to that port. Dropping it closes it.
 pub trait PortLink: Send {
     /// The Unix socket the guest's connections come to.
@@ -394,7 +394,7 @@ pub trait PortLink: Send {
     fn close(self: Box<Self>);
 }
 
-/// The guest's proxy port, which a host port may not be (ADR 0005, ADR 0037).
+/// The guest's proxy port, which a host port may not be (ADR 0005, ADR 0034).
 pub const PROXY_PORT: u16 = 8080;
 
 /// A relay that is open. Dropping it closes it.

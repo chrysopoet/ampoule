@@ -7,7 +7,7 @@ Where ampoule keeps its files ([ADR 0009](../../docs/adr/0009-the-sandbox-comman
 | Question | Answer |
 |---|---|
 | Which workspace is this directory in? | `Locations::workspace_of(dir)`: the one whose main directory is `dir` or above it. Never creates one |
-| Make it on first use, with no question | `locate_or_create_workspace(dir)`: the workspace of `dir`, or workroom's proposal created; says whether it made it ([ADR 0025](../../docs/adr/0025-a-workspace-made-on-first-use.md)) |
+| Make it on first use, with no question | `locate_or_create_workspace(dir)`: the workspace of `dir`, or workroom's proposal created; says whether it made it ([ADR 0023](../../docs/adr/0023-a-workspace-made-on-first-use.md)) |
 | Make it on first use, asking the user | `create_workspace_asking(dir, input, output)`: workroom's questions (the main directory when the repository root is not `dir`, then the name), then the workspace created. The caller asks only on a terminal |
 | Hold the workspace while a run works | `Locations::hold(&workspace)`: `rename` and `delete` are refused while the hold lives |
 | Where are a run's copies? | `copies_dir(&workspace)`: `~/.chrysopoet/workspaces/<name>/ampoule/copies/`, made when first asked for |

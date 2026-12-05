@@ -1,6 +1,6 @@
 # ampoule-landlock
 
-The native sandbox on Linux ([ADR 0018](../../docs/adr/0018-the-engine-sandbox-on-linux.md), [ADR 0022](../../docs/adr/0022-the-vm-and-the-native-sandbox.md)): `Landlock` implements the core's `Confiner` port with the helper `ampoule-confine`, which confines itself with Landlock and seccomp and then becomes the program. It withholds the GPU unless the request grants it. On other systems every start is `sandbox_unsupported`.
+The native sandbox on Linux ([ADR 0018](../../docs/adr/0018-the-engine-sandbox-on-linux.md), [ADR 0021](../../docs/adr/0021-the-vm-and-the-native-sandbox.md)): `Landlock` implements the core's `Confiner` port with the helper `ampoule-confine`, which confines itself with Landlock and seccomp and then becomes the program. It withholds the GPU unless the request grants it. On other systems every start is `sandbox_unsupported`.
 
 Depends on [`ampoule`](../ampoule/README.md) (the helper starts through the `Program` port) and [`ampoule-sandbox`](../ampoule-sandbox/README.md); on Linux also on `landlock`, `seccompiler` and `libc`. It must not depend on another adapter.
 

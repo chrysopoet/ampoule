@@ -18,7 +18,7 @@ use crate::sys;
 const CHUNK: usize = 16 * 1024;
 
 /// Runs the command of `request`, and streams its output and its exit on `to`. When `connection`
-/// ends, or anything arrives on it, the command's group is killed (ADR 0027).
+/// ends, or anything arrives on it, the command's group is killed (ADR 0024).
 pub(crate) fn run<W: Write + Send>(
     request: &RunRequest,
     to: &Mutex<&mut W>,
@@ -37,7 +37,7 @@ pub(crate) fn run<W: Write + Send>(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    // A session of its own: no terminal to wait on, and a group of its own to stop (ADR 0030).
+    // A session of its own: no terminal to wait on, and a group of its own to stop (ADR 0027).
     sys::in_own_session(&mut command);
     if let Some(dir) = &request.dir {
         command.current_dir(PathBuf::from(OsString::from_vec(dir.clone())));
@@ -135,7 +135,7 @@ fn refusal(error: &io::Error) -> Refusal {
     }
 }
 
-/// Runs the command of `request` on a terminal of `rows` and `cols` (ADR 0036): it is in a session
+/// Runs the command of `request` on a terminal of `rows` and `cols` (ADR 0033): it is in a session
 /// of its own with the terminal as its controlling terminal and its three streams. What it writes is
 /// sent as standard output; `Input` from `from` is written to it, and `Resize` applied, until the
 /// connection ends, which stops the command's group.

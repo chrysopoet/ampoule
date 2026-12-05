@@ -1,19 +1,19 @@
 ---
-number: 0028
+number: 0025
 title: "Ignored paths out of the review, and a review list in the policy"
 type: piece
 status: Approved
 date: 2026-12-05
-amends: [0005, 0009, 0019, 0027]
-needs: [0005, 0009, 0019, 0027]
+amends: [0005, 0009, 0019, 0024]
+needs: [0005, 0009, 0019, 0024]
 ---
-# ADR 0028: Ignored paths out of the review, and a review list in the policy
+# ADR 0025: Ignored paths out of the review, and a review list in the policy
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
 ## Context
 
-[ADR 0026](0026-one-list-of-what-comes-next.md) item 3 includes R1 of [ADR 0023](0023-less-friction-for-an-agent-loop.md): what the project's ignore rules cover (`target/`, `node_modules/`) stays in the copy for the sandbox session, but is not in the changeset shown or applied, unless the policy says so with `review = [paths]` (the owner's choice in ADR 0026). Without it, one `cargo build` in a sandbox session puts its whole build output in the review.
+What the project's ignore rules cover (`target/`, `node_modules/`) stays in the copy for the sandbox session, but is not in the changeset shown or applied, unless the policy says so with `review = [paths]` (the owner's choice). Without it, one `cargo build` in a sandbox session puts its whole build output in the review.
 
 What the code does today (2026-12-05): a changeset lists every file the copy changed, exactly ([ADR 0005](0005-the-command-sandbox.md)), and `Workspace::apply` applies all of it.
 
@@ -40,7 +40,7 @@ The field check (2026-12-05): Dagger's container-use and plain git review only w
 
 **Measured** (2026-12-05, this Mac, recorded with ledgerbook as `sandbox-review`): a sandbox session of `cargo build --offline` and one edit to `src/main.rs`, in a new crate whose `.gitignore` is `/target`, on the `rust` image. The review holds 2 paths (`Cargo.lock` added, `src/main.rs` changed); 21 build files are left out and not applied. The test against git agrees on five projects of patterns, among them `!dist/` after `dist/`, `logs/*` with `!logs/.keep`, `a/**/b`, classes, and escaped spaces and `#`.
 
-**Not verified:** Linux and Windows behaviour, as for ADR 0027.
+**Not verified:** Linux and Windows behaviour, as for ADR 0024.
 
 ## Consequences
 
@@ -50,7 +50,7 @@ The field check (2026-12-05): Dagger's container-use and plain git review only w
 
 **Negative**
 - A file that the project ignores and a command changes is neither reviewed nor kept, unless `review` names it.
-- The receipt's form changes again; receipts of the form of ADR 0027 no longer verify.
+- The receipt's form changes again; receipts of the form of ADR 0024 no longer verify.
 - Changes inside `.git` are still reviewed as files (see Open questions).
 
 ## Alternatives considered
@@ -62,4 +62,4 @@ The field check (2026-12-05): Dagger's container-use and plain git review only w
 
 ## Open questions
 
-- **Changes inside `.git`**, as when a command commits in the copy, are reviewed as files. A changeset as a branch ([ADR 0026](0026-one-list-of-what-comes-next.md) item 13) is where they find their form.
+- **Changes inside `.git`**, as when a command commits in the copy, are reviewed as files. A changeset as a branch is where they find their form.

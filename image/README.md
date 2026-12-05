@@ -1,6 +1,6 @@
 # image
 
-The guest image of the sandbox, and the scripts that build it ([ADR 0006](../docs/adr/0006-the-guest-image-is-reproducible.md), [ADR 0032](../docs/adr/0032-a-glibc-base-image.md)). The image is a folder: Wolfi's packages for a small glibc system (glibc, `busybox-full`, `libgcc`, `libatomic`, `libstdc++`, `zlib`, the CA bundle), so official Node, Rust and Go builds run in it, and the [agent](../crates/ampoule-agent/README.md) as `/usr/bin/ampoule-agent` (`/sbin` is a link to `/usr/bin`). The agent is the guest's first process: it mounts `/proc`, `/sys`, `/dev`, `/tmp` and the host folders, and removes the kernel's `dummy0` interface. Each run clones the image and the guest boots the clone, so a command cannot change the image. Languages come as toolchain packs ([ADR 0024](../docs/adr/0024-toolchain-packs.md)), not in the image.
+The guest image of the sandbox, and the scripts that build it ([ADR 0006](../docs/adr/0006-the-guest-image-is-reproducible.md), [ADR 0029](../docs/adr/0029-a-glibc-base-image.md)). The image is a folder: Wolfi's packages for a small glibc system (glibc, `busybox-full`, `libgcc`, `libatomic`, `libstdc++`, `zlib`, the CA bundle), so official Node, Rust and Go builds run in it, and the [agent](../crates/ampoule-agent/README.md) as `/usr/bin/ampoule-agent` (`/sbin` is a link to `/usr/bin`). The agent is the guest's first process: it mounts `/proc`, `/sys`, `/dev`, `/tmp` and the host folders, and removes the kernel's `dummy0` interface. Each run clones the image and the guest boots the clone, so a command cannot change the image. Languages come as toolchain packs ([ADR 0022](../docs/adr/0022-toolchain-packs.md)), not in the image.
 
 | Size | Entries |
 |---|---|
@@ -12,7 +12,7 @@ The guest image of the sandbox, and the scripts that build it ([ADR 0006](../doc
 image/build
 ```
 
-It needs Docker and the network, and prints the path of the folder. Beside the folder it writes `rootfs-ARCH.tar.gz`, the image's archive, the same bytes from every build ([ADR 0035](../docs/adr/0035-the-image-fetched-on-first-use.md)): the lock pins it as `image-asset base ARCH URL SHA256`, and a run on a machine with no image fetches it from that URL, a release asset of this repository, and checks it. The release is made by hand: a release named `image-<first 12 digits of the digest>` with the archive. Every step runs in a container pinned by digest, so the host's tools do not matter. The folder goes to `$AMPOULE_IMAGES/<digest>/rootfs` (default `~/.chrysopoet/ampoule/images`); downloads are kept beside it, by digest.
+It needs Docker and the network, and prints the path of the folder. Beside the folder it writes `rootfs-ARCH.tar.gz`, the image's archive, the same bytes from every build ([ADR 0032](../docs/adr/0032-the-image-fetched-on-first-use.md)): the lock pins it as `image-asset base ARCH URL SHA256`, and a run on a machine with no image fetches it from that URL, a release asset of this repository, and checks it. The release is made by hand: a release named `image-<first 12 digits of the digest>` with the archive. Every step runs in a container pinned by digest, so the host's tools do not matter. The folder goes to `$AMPOULE_IMAGES/<digest>/rootfs` (default `~/.chrysopoet/ampoule/images`); downloads are kept beside it, by digest.
 
 ## What is pinned
 

@@ -1,4 +1,4 @@
-# Toolchain packs (ADR 0033). Written by ampoule-toolchain-catalog; one reviewed change per pack.
+# Toolchain packs (ADR 0030). Written by ampoule-toolchain-catalog; one reviewed change per pack.
 part node 26.14.0 aarch64 top https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-arm64.tar.gz 206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7
 tree node 26.14.0 aarch64 817cb7404381424f119a48ed638266a4b3a61df6f39392792e264fcf46dc939e
 part go 1.27.4 aarch64 top https://dl.google.com/go/go1.27.4.linux-arm64.tar.gz 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92

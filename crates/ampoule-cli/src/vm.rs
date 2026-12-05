@@ -1,4 +1,4 @@
-//! `ampoule vm run` and `ampoule vm session` (ADR 0009, ADR 0022, ADR 0027): run commands in the VM
+//! `ampoule vm run` and `ampoule vm session` (ADR 0009, ADR 0021, ADR 0024): run commands in the VM
 //! sandbox over a copy of a project. The command finds the project's workspace, reads the policy,
 //! and composes the adapters; the rules are in the libraries (`ampoule-sandbox`, `ampoule-policy`,
 //! `ampoule-data`).
@@ -49,7 +49,7 @@ fn read_policy(path: &Path) -> Result<String, CliError> {
     })
 }
 
-/// The default policy (ADR 0029), said on standard error so the user knows what the run was given.
+/// The default policy (ADR 0026), said on standard error so the user knows what the run was given.
 fn default_policy() -> Result<PolicyFile, CliError> {
     let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
     let file = ampoule_policy::default_file(std::env::consts::ARCH, processors)?;
@@ -62,7 +62,7 @@ fn default_policy() -> Result<PolicyFile, CliError> {
 }
 
 /// The policy of `vm run`: the file; with none, standard input; and when standard input is a
-/// terminal, the default policy (ADR 0029).
+/// terminal, the default policy (ADR 0026).
 fn run_policy(path: &Option<PathBuf>) -> Result<PolicyFile, CliError> {
     match path {
         Some(path) => Ok(parse(&read_policy(path)?)?),
@@ -100,7 +100,7 @@ fn interactive() -> bool {
         || (io::stdin().is_terminal() && io::stderr().is_terminal())
 }
 
-/// The workspace of the project (ADR 0025). With `--init`, workroom's proposal is made when there
+/// The workspace of the project (ADR 0023). With `--init`, workroom's proposal is made when there
 /// is none; on a terminal, workroom's questions are asked first; otherwise a folder with none is
 /// refused. What was made is said on standard error.
 fn workspace(
@@ -151,7 +151,7 @@ struct Prepared {
     pack_check: ampoule_toolchain::PackCheck,
 }
 
-/// The catalog's packs for a policy's `toolchains` (ADR 0033), found before anything is made, so a
+/// The catalog's packs for a policy's `toolchains` (ADR 0030), found before anything is made, so a
 /// pack the catalog does not have stops the request at once.
 fn catalog_packs(file: &PolicyFile) -> Result<Vec<ampoule_toolchain::Pack>, CliError> {
     let refs = ampoule_policy::toolchains_of(&file.toolchains)?;
@@ -167,7 +167,7 @@ fn catalog_packs(file: &PolicyFile) -> Result<Vec<ampoule_toolchain::Pack>, CliE
 }
 
 /// Each pack fetched, if this machine does not have it yet; the check of the packs runs beside the
-/// boot, and is waited for before the first command (ADR 0033).
+/// boot, and is waited for before the first command (ADR 0030).
 fn ensure_packs(
     locations: &ampoule_data::Locations,
     packs: &[ampoule_toolchain::Pack],
@@ -200,7 +200,7 @@ fn ensure_packs(
 }
 
 /// Fetches the base image this build pins, when the policy names it and this machine does not have
-/// it (ADR 0035): its archive from the lock's URL, checked against the lock's SHA-256, unpacked, and
+/// it (ADR 0032): its archive from the lock's URL, checked against the lock's SHA-256, unpacked, and
 /// its tree checked against its digest, through the same mechanism as a toolchain pack. Another
 /// image is not fetched: the caller then reports it missing.
 fn fetch_image(image: &Path, digest: &str) -> Result<(), CliError> {
@@ -358,7 +358,7 @@ fn with_sandbox<T>(
     body(&sandbox, request, &key, pack_check)
 }
 
-/// A sink that writes a command's output to ampoule's own streams as it comes (ADR 0027).
+/// A sink that writes a command's output to ampoule's own streams as it comes (ADR 0024).
 fn passthrough() -> OutputSink {
     OutputSink::new(|stream, data| {
         let _ = match stream {
@@ -454,7 +454,7 @@ fn emit(out: &Mutex<io::Stdout>, event: &Json) -> Result<(), CliError> {
 /// How often the sandbox session looks at Ctrl-C while it waits for the next line.
 const LINE_POLL: Duration = Duration::from_millis(50);
 
-/// Runs a sandbox session (ADR 0027): one command per line of standard input, one event per line of
+/// Runs a sandbox session (ADR 0024): one command per line of standard input, one event per line of
 /// standard output, and the run's document at the end of input. Everything is written as it comes;
 /// the answer is empty.
 pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
@@ -567,7 +567,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
 }
 
 /// The policy line that would allow the hosts `decisions` refused, or `None` when they refused
-/// none that a line can allow (ADR 0031).
+/// none that a line can allow (ADR 0028).
 fn policy_line(rules: &ampoule_sandbox::EgressRules, decisions: &[Decision]) -> Option<String> {
     let refused = rules.refused_hosts(decisions);
     (!refused.is_empty()).then(|| rules.hosts_line(&refused))
@@ -591,7 +591,7 @@ fn ended(exit: &GuestExit) -> String {
     }
 }
 
-/// The changes as the report counts them, with those left out of the review (ADR 0028).
+/// The changes as the report counts them, with those left out of the review (ADR 0025).
 fn changes(receipt: &Receipt) -> String {
     let changes = &receipt.changeset;
     let ignored = receipt.ignored;
@@ -636,7 +636,7 @@ fn document(
     Ok(document)
 }
 
-/// What `vm shell` was given (ADR 0036).
+/// What `vm shell` was given (ADR 0033).
 pub struct ShellArgs {
     /// The project folder.
     pub workspace: PathBuf,
@@ -688,7 +688,7 @@ fn window_size() -> (u16, u16) {
 /// How often the window's size is looked at while a shell runs.
 const SIZE_POLL: Duration = Duration::from_millis(200);
 
-/// Runs a program on a terminal in the VM sandbox (ADR 0036), with the user's terminal attached:
+/// Runs a program on a terminal in the VM sandbox (ADR 0033), with the user's terminal attached:
 /// keys and window sizes go to the guest, what it shows comes back. The changes and the receipt are
 /// as for `vm run`.
 pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {

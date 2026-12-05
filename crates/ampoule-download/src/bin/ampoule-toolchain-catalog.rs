@@ -1,4 +1,4 @@
-//! `ampoule-toolchain-catalog TOOL VERSION [ARCH]` (ADR 0033): writes the catalog lines of one pack.
+//! `ampoule-toolchain-catalog TOOL VERSION [ARCH]` (ADR 0030): writes the catalog lines of one pack.
 //! It reads the vendor's published checksums (Node's `SHASUMS256.txt`, Go's release list, Rust's
 //! channel file), downloads each part, checks it, assembles the pack as a run would, and prints the
 //! `part` and `tree` lines to put in `toolchains/catalog`. The tools it knows: node, go, rust.
@@ -139,7 +139,7 @@ fn main() -> ExitCode {
     let download = HttpDownload::new();
     let run = || -> Result<String, String> {
         let parts = parts(&download, &tool, &version, &arch)?;
-        // The C compiler pack's scripts (ADR 0034).
+        // The C compiler pack's scripts (ADR 0031).
         let scripts: Vec<Script> = if tool == "zig" {
             [
                 ("bin/cc", "zig-cc"),

@@ -39,13 +39,13 @@ pub struct PolicyFile {
     /// The secrets, each with the hosts it may be sent to.
     #[serde(default)]
     pub secrets: Vec<SecretEntry>,
-    /// Paths reviewed even when the project's ignore rules cover them, in their syntax (ADR 0028).
+    /// Paths reviewed even when the project's ignore rules cover them, in their syntax (ADR 0025).
     #[serde(default)]
     pub review: Vec<String>,
-    /// The toolchain packs the guest mounts, each `TOOL@VERSION` (ADR 0033).
+    /// The toolchain packs the guest mounts, each `TOOL@VERSION` (ADR 0030).
     #[serde(default)]
     pub toolchains: Vec<String>,
-    /// Ports of the host's loopback the guest may reach, each `127.0.0.1:PORT` (ADR 0037).
+    /// Ports of the host's loopback the guest may reach, each `127.0.0.1:PORT` (ADR 0034).
     #[serde(default)]
     pub ports: Vec<String>,
 }
@@ -103,11 +103,11 @@ pub struct Policy {
     pub grants: Vec<Grant>,
     /// The network rules, with the secrets' values.
     pub rules: EgressRules,
-    /// Paths reviewed even when ignored (ADR 0028).
+    /// Paths reviewed even when ignored (ADR 0025).
     pub review: Vec<String>,
-    /// The toolchain packs, one for each tool (ADR 0033).
+    /// The toolchain packs, one for each tool (ADR 0030).
     pub toolchains: Vec<ToolchainRef>,
-    /// The host ports the guest may reach (ADR 0037).
+    /// The host ports the guest may reach (ADR 0034).
     pub ports: Vec<u16>,
 }
 
@@ -235,7 +235,7 @@ pub fn toolchains_of(list: &[String]) -> Result<Vec<ToolchainRef>, Error> {
 /// the `base` image of each architecture.
 const IMAGE_LOCK: &str = include_str!("../../../image/lock");
 
-/// The memory of the default policy's guest, in MiB (ADR 0029).
+/// The memory of the default policy's guest, in MiB (ADR 0026).
 pub const DEFAULT_MEMORY_MIB: u32 = 2048;
 
 /// The digest of the `base` image that this build's lock pins for `arch` (as Rust names it, such as
@@ -252,7 +252,7 @@ pub fn base_image_digest(arch: &str) -> Option<String> {
     })
 }
 
-/// The archive of a base image that this build's lock pins (ADR 0035): what a run fetches when the
+/// The archive of a base image that this build's lock pins (ADR 0032): what a run fetches when the
 /// machine has no image.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageAsset {
@@ -283,7 +283,7 @@ pub fn base_image_asset(arch: &str) -> Option<ImageAsset> {
     })
 }
 
-/// The default policy (ADR 0029): the workspace alone, no host, no secret, the `base` image this
+/// The default policy (ADR 0026): the workspace alone, no host, no secret, the `base` image this
 /// build pins for `arch`, [`DEFAULT_MEMORY_MIB`] of memory, and half of `processors`, at least 1
 /// and at most 8. An architecture with no pinned base image has no default: `sandbox_unsupported`.
 pub fn default_file(arch: &str, processors: usize) -> Result<PolicyFile, Error> {
@@ -361,7 +361,7 @@ pub fn schema() -> serde_json::Value {
             "ports": {
                 "type": "array",
                 "default": [],
-                "description": "Ports of the host's loopback the guest may reach, at its own 127.0.0.1 and the same port, each 127.0.0.1:PORT, once; not 0 or 8080, the guest's proxy (ADR 0037). Everything that listens there is granted.",
+                "description": "Ports of the host's loopback the guest may reach, at its own 127.0.0.1 and the same port, each 127.0.0.1:PORT, once; not 0 or 8080, the guest's proxy (ADR 0034). Everything that listens there is granted.",
                 "items": {
                     "type": "string",
                     "pattern": "^127\\.0\\.0\\.1:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
@@ -372,13 +372,13 @@ pub fn schema() -> serde_json::Value {
             "toolchains": {
                 "type": "array",
                 "default": [],
-                "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool (ADR 0033). The host fetches a pack the first time.",
+                "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool (ADR 0030). The host fetches a pack the first time.",
                 "items": {"type": "string", "pattern": ampoule_toolchain::REFERENCE_PATTERN}
             },
             "review": {
                 "type": "array",
                 "default": [],
-                "description": "Paths reviewed, and applied, even when the project's ignore files cover them, in the ignore files' syntax, such as dist/ or .env.example (ADR 0028). Without them, an ignored path a command changed is left out of the review and not applied.",
+                "description": "Paths reviewed, and applied, even when the project's ignore files cover them, in the ignore files' syntax, such as dist/ or .env.example (ADR 0025). Without them, an ignored path a command changed is left out of the review and not applied.",
                 "items": {"type": "string", "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$"}
             },
             "secrets": {

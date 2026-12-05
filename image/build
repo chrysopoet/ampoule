@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the guest image reproducibly (ADR 0006, ADR 0011, ADR 0032): `image/build`. It needs Docker
+# Builds the guest image reproducibly (ADR 0006, ADR 0011, ADR 0029): `image/build`. It needs Docker
 # and the network.
 #
 # The image is a folder: Wolfi's packages that the lock pins (glibc, busybox and the libraries the
@@ -105,7 +105,7 @@ pinned=$(lock_entries image-sha256 | awk -v a="$arch" '$1 == "base" && $2 == a {
 [ -n "$pinned" ] || die "$lock pins no digest for $arch; this build is $digest. If it is the image to use, add: image-sha256 base $arch $digest" 3
 [ "$pinned" = "$digest" ] || die "the image for $arch is not the pinned one: built $digest, $lock has $pinned" 3
 
-# 5. The archive a run fetches when this machine has no image (ADR 0035): the tree as a tar with
+# 5. The archive a run fetches when this machine has no image (ADR 0032): the tree as a tar with
 # its names sorted, the lock's epoch as every time and owners 0, gzipped without a name or a time,
 # by the pinned builder, so two builds give the same bytes. Its digest must be the lock's, when the
 # lock pins one.
