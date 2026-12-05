@@ -75,15 +75,16 @@
                 ]
               },
               "guest": {
-                "description": "Where it is mounted in the guest. Not /work, which is the workspace.",
+                "description": "Where it is mounted in the guest: canonical and absolute, with no name `.` or `..`. Not /work, which is the workspace.",
                 "not": {
                   "const": "/work"
                 },
-                "pattern": "^/[A-Za-z0-9._/-]*$",
+                "pattern": "^(/([A-Za-z0-9_-][A-Za-z0-9._-]*|\\.[A-Za-z0-9_-][A-Za-z0-9._-]*|\\.\\.[A-Za-z0-9._-]+))+$",
                 "type": "string"
               },
               "host": {
                 "description": "Absolute, or starting with ~/.",
+                "pattern": "^(/|~/)",
                 "type": "string"
               }
             },
@@ -100,6 +101,8 @@
           "default": [],
           "description": "The hosts the relay allows, and nothing else.",
           "items": {
+            "maxLength": 253,
+            "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
             "type": "string"
           },
           "type": "array"
@@ -111,6 +114,7 @@
         },
         "memory_mib": {
           "description": "The guest's memory, in MiB.",
+          "maximum": 4294967295,
           "minimum": 1,
           "type": "integer"
         },
@@ -122,6 +126,8 @@
             "properties": {
               "hosts": {
                 "items": {
+                  "maxLength": 253,
+                  "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
                   "type": "string"
                 },
                 "type": "array"

@@ -20,4 +20,4 @@ A frame is a length (4 bytes, big-endian, at most `MAX_FRAME`, 1 MiB) and that m
 
 A frame over the limit (before anything is allocated), a payload that ends early, an unknown tag, a flag or enum value out of range, text that is not UTF-8, a list over the limit or longer than the bytes left, and bytes after the message. Each has its own `WireError`; a connection cut inside a frame is an `Io` error, and one that ends between frames is `None`.
 
-Its tests include a round trip of generated messages and a mutation test over random and altered frames that must never panic.
+`tests/wire.rs` has an example of each refusal. `tests/properties.rs` ([ADR 0012](../../docs/adr/0012-property-and-fuzz-tests-of-the-parsers.md)) checks, with a fixed seed: every generated message decodes to itself; a payload that decodes to a message is the one encoding of that message; random and altered frames never make a decoder panic; and a frame over the limit is refused whatever follows.

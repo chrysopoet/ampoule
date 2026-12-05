@@ -61,12 +61,7 @@ impl World {
         let mut seen: Vec<&str> = vec![];
         for grant in &self.grants {
             let path = grant.guest.as_str();
-            let allowed = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
-            if !path.starts_with('/')
-                || path == "/"
-                || !path.chars().all(allowed)
-                || path.split('/').any(|part| part == "..")
-            {
+            if !is_guest_path(path) {
                 return invalid(PolicyProblem::GuestPath(grant.guest.clone()));
             }
             if seen.contains(&path) {
@@ -90,6 +85,23 @@ impl World {
         }
         Ok(())
     }
+}
+
+/// Whether `path` is a guest path a grant may have: canonical and absolute, one or more `/` and a
+/// name, each name of letters, digits, `.`, `_` and `-`, and none of them `.` or `..`. A mount is
+/// reported by the guest in this form, so the start checks can compare it with the grant.
+pub fn is_guest_path(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix('/') else {
+        return false;
+    };
+    rest.split('/').all(|name| {
+        !name.is_empty()
+            && name != "."
+            && name != ".."
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    })
 }
 
 /// A command to run in a guest: started directly, with no shell.
@@ -368,16 +380,22 @@ mod world_tests {
 
     #[test]
     fn a_world_of_existing_folders_and_good_guest_paths_is_valid() {
-        assert!(world(vec![grant("/work"), grant("/a/b-c_d.e")])
-            .validate()
-            .is_ok());
+        assert!(world(vec![
+            grant("/work"),
+            grant("/a/b-c_d.e"),
+            grant("/.cache"),
+            grant("/..x")
+        ])
+        .validate()
+        .is_ok());
         assert!(world(vec![]).validate().is_ok());
     }
 
     #[test]
     fn a_bad_guest_path_is_refused() {
         for path in [
-            "work", "/", "", "/a b", "/a:b", "/a,b", "/../x", "/a/../b", "/é",
+            "work", "/", "", "/a b", "/a:b", "/a,b", "/../x", "/a/../b", "/é", "//x", "/a/",
+            "/./x", "/a/.", "/..",
         ] {
             assert_eq!(
                 problem(&world(vec![grant(path)])),

@@ -187,9 +187,21 @@ fn expand(text: &str, home: &Path) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
+/// A guest path as `ampoule_sandbox::is_guest_path` accepts it, as a regular expression: one or more
+/// `/` and a name of letters, digits, `.`, `_` and `-` that is not `.` or `..`.
+const GUEST_PATH: &str =
+    r"^(/([A-Za-z0-9_-][A-Za-z0-9._-]*|\.[A-Za-z0-9_-][A-Za-z0-9._-]*|\.\.[A-Za-z0-9._-]+))+$";
+
 /// The JSON Schema of the policy file, as `ampoule schema` prints it. Its properties are the keys
 /// [`parse`] reads, and it refuses the keys it does not (`additionalProperties` is false).
 pub fn schema() -> serde_json::Value {
+    // A host name as `Host::new` accepts it: labels of letters, digits and `-`, not starting or
+    // ending with `-`, at most 63 characters each, joined by dots, 253 characters at most.
+    let host = serde_json::json!({
+        "type": "string",
+        "maxLength": 253,
+        "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+    });
     serde_json::json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ampoule sandbox policy (TOML)",
@@ -202,7 +214,7 @@ pub fn schema() -> serde_json::Value {
                 "pattern": "^[0-9a-f]{64}$",
                 "description": "The digest of the guest image, as its build states it."
             },
-            "memory_mib": {"type": "integer", "minimum": 1, "description": "The guest's memory, in MiB."},
+            "memory_mib": {"type": "integer", "minimum": 1, "maximum": 4_294_967_295u64, "description": "The guest's memory, in MiB."},
             "cpus": {"type": "integer", "minimum": 1, "maximum": 255, "description": "The guest's processors."},
             "grants": {
                 "type": "array",
@@ -213,8 +225,8 @@ pub fn schema() -> serde_json::Value {
                     "required": ["host", "guest", "access"],
                     "additionalProperties": false,
                     "properties": {
-                        "host": {"type": "string", "description": "Absolute, or starting with ~/."},
-                        "guest": {"type": "string", "pattern": "^/[A-Za-z0-9._/-]*$", "not": {"const": "/work"}, "description": "Where it is mounted in the guest. Not /work, which is the workspace."},
+                        "host": {"type": "string", "pattern": "^(/|~/)", "description": "Absolute, or starting with ~/."},
+                        "guest": {"type": "string", "pattern": GUEST_PATH, "not": {"const": "/work"}, "description": "Where it is mounted in the guest: canonical and absolute, with no name `.` or `..`. Not /work, which is the workspace."},
                         "access": {"enum": ["ro", "rw"]}
                     }
                 }
@@ -223,7 +235,7 @@ pub fn schema() -> serde_json::Value {
                 "type": "array",
                 "default": [],
                 "description": "The hosts the relay allows, and nothing else.",
-                "items": {"type": "string"}
+                "items": host.clone()
             },
             "secrets": {
                 "type": "array",
@@ -235,7 +247,7 @@ pub fn schema() -> serde_json::Value {
                     "additionalProperties": false,
                     "properties": {
                         "name": {"type": "string", "pattern": "^[A-Za-z0-9_]+$"},
-                        "hosts": {"type": "array", "items": {"type": "string"}}
+                        "hosts": {"type": "array", "items": host}
                     }
                 }
             }
