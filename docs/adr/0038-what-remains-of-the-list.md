@@ -28,7 +28,7 @@ needs: [0027, 0029, 0032, 0033, 0035, 0036, 0037]
 
 The loop stopped before the rest, for the length of the session, not for a reason in the work. The organisation's plan and positioning note were read again (2026-12-05): the plan's facts about ampoule are current; the positioning note's row on ampoule still speaks of the relay as planned, which is the owner's analysis to update.
 
-## Decision (proposed)
+## Decision
 
 ### What needs the owner first
 
