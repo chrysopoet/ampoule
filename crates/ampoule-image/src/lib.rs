@@ -24,13 +24,18 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+mod stamp;
+
+pub use stamp::{fingerprint, stamp_path, StampedImages};
+
 use ampoule_sandbox::{Error, Images};
 use sha2::{Digest, Sha256};
 
 /// The first line of the hashed text, which names the version of the format.
 const HEADER: &[u8] = b"ampoule-tree-digest-1\n";
 
-/// The [`Images`] port on this machine's file system.
+/// The [`Images`] port on this machine's file system, which hashes the whole folder at every call.
+/// [`StampedImages`] hashes it again only when it changed.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TreeImages;
 
@@ -180,6 +185,6 @@ fn name_bytes(_name: &std::ffi::OsStr) -> io::Result<Vec<u8>> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

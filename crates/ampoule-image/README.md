@@ -1,6 +1,6 @@
 # ampoule-image
 
-The adapter of the core's `Images` port ([ADR 0011](../../docs/adr/0011-the-image-of-a-run.md)): the digest of a guest image folder. A run computes it on the clone of the image it is about to boot, and boots nothing when it is not the digest its request names. The [image build](../../image/README.md) runs the same code, so the digest it pins is the one a run checks.
+The adapters of the core's `Images` port ([ADR 0011](../../docs/adr/0011-the-image-of-a-run.md), [ADR 0015](../../docs/adr/0015-the-image-check-with-a-stamp.md)): the digest of a guest image folder. A run asks for it before and after it clones the image, and boots nothing when it is not the digest its request names. The [image build](../../image/README.md) runs the same code, so the digest it pins is the one a run checks.
 
 Depends on [`ampoule-sandbox`](../ampoule-sandbox/README.md) and `sha2`. It must not depend on any other adapter.
 
@@ -10,6 +10,8 @@ Depends on [`ampoule-sandbox`](../ampoule-sandbox/README.md) and `sha2`. It must
 |---|---|
 | `tree_digest(folder)` | The digest of a folder, as 64 lowercase hex digits |
 | `TreeImages` | `Images` on this machine: `digest` is `tree_digest`, and a folder that cannot be read is `sandbox_unavailable` |
+| `StampedImages` | `Images` with a stamp ([ADR 0015](../../docs/adr/0015-the-image-check-with-a-stamp.md)): the digest from the stamp beside the folder (`rootfs.checked`) while the folder's `fingerprint` is the stamp's, and a full hash, then a new stamp, when it is not. The command uses it |
+| `fingerprint(folder)` | The SHA-256 of every entry's path, mode, size, times (change time too), inode and device. Metadata only |
 | `ampoule-image-digest DIR` | A binary that prints the digest, for `image/build` and `image/digest` |
 
 ```rust

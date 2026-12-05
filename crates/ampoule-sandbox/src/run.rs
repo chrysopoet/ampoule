@@ -75,9 +75,11 @@ impl<'a> Sandbox<'a> {
         }
     }
 
-    /// Clones the request's image, and checks that the clone has the request's digest (ADR 0011).
-    /// On any failure nothing is left behind.
+    /// Checks that the request's image has the request's digest, clones it, and checks it again
+    /// (ADR 0011, ADR 0015). The image was the checked one before and after the clone was made, so the
+    /// clone holds what was checked. On any failure nothing is left behind.
     fn clone_image(&self, request: &Request) -> Result<Box<dyn Workspace>, Error> {
+        self.check_image(request)?;
         let image = self
             .cloner
             .clone_workspace(&request.image)
@@ -90,21 +92,23 @@ impl<'a> Sandbox<'a> {
                 }
                 other => other,
             })?;
-        let found = match self.images.digest(image.root()) {
-            Ok(found) => found,
-            Err(error) => {
-                let _ = image.discard();
-                return Err(error);
-            }
-        };
-        if found != request.image_digest {
+        if let Err(error) = self.check_image(request) {
             let _ = image.discard();
+            return Err(error);
+        }
+        Ok(image)
+    }
+
+    /// Refuses an image whose digest is not the request's.
+    fn check_image(&self, request: &Request) -> Result<(), Error> {
+        let found = self.images.digest(&request.image)?;
+        if found != request.image_digest {
             return Err(Error::ImageMismatch {
                 expected: request.image_digest.clone(),
                 found,
             });
         }
-        Ok(image)
+        Ok(())
     }
 
     /// Runs `request`, and returns the run, or the error of the step that failed.

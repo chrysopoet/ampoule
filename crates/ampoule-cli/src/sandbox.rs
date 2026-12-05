@@ -146,7 +146,7 @@ fn execute(
         &cloner,
         &machine,
         &egress,
-        &ampoule_image::TreeImages,
+        &ampoule_image::StampedImages,
         ampoule_agent::BUILD,
     );
     let request = Request {
