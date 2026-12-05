@@ -25,6 +25,7 @@
                 "guest_lost",
                 "egress_failed",
                 "secret_missing",
+                "image_mismatch",
                 "no_workspace",
                 "secret_unreadable",
                 "data"

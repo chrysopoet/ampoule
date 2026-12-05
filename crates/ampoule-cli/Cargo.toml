@@ -26,6 +26,7 @@ ampoule-agent = { path = "../ampoule-agent" }
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-krun = { path = "../ampoule-krun" }
 ampoule-relay = { path = "../ampoule-relay" }
+ampoule-image = { path = "../ampoule-image" }
 
 [dev-dependencies]
 jsonschema = "0.64"

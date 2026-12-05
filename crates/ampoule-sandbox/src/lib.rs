@@ -5,7 +5,8 @@
 //!
 //! The workspace: a [`Cloner`] makes a [`Workspace`], a copy of a caller's folder that a command
 //! writes to. The machine: a [`Machine`] boots a [`Guest`] in a [`World`], and [`boot_checked`] lets
-//! no command run in a guest that failed a start check. The network follows in its own piece. The crate depends on
+//! no command run in a guest that failed a start check. The image: [`Images`] reads the digest of the
+//! folder a guest boots, and a run boots only the image its request names. The crate depends on
 //! nothing, and knows no system.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
@@ -15,6 +16,7 @@ mod changeset;
 mod egress;
 mod error;
 mod guest;
+mod image;
 mod receipt;
 mod run;
 mod workspace;
@@ -29,6 +31,7 @@ pub use guest::{
     boot_checked, verify_start, Access, Grant, Guest, GuestCommand, GuestExit, GuestOutcome,
     GuestReport, Machine, Mount, World, OUTPUT_LIMIT,
 };
+pub use image::Images;
 pub use workspace::{Cloner, Workspace};
 
 pub use receipt::{ChecksRecord, GrantRecord, Receipt};

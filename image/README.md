@@ -1,6 +1,6 @@
 # image
 
-The guest image of the sandbox, and the script that builds it ([ADR 0006](../docs/adr/0006-the-guest-image-is-reproducible.md)). The image is a folder: Alpine's minirootfs, the [agent](../crates/ampoule-agent/README.md) as `/sbin/ampoule-agent`, and `vinit`, the first process, which mounts `/proc`, `/sys`, `/dev` and `/tmp` and becomes the agent. The guest sees it as its root, and each run clones it. `vinit` also mounts the host folders the guest was given, listed in `AMPOULE_MOUNTS`, and removes the kernel's `dummy0` interface, so the start checks find none.
+The guest image of the sandbox, and the script that builds it ([ADR 0006](../docs/adr/0006-the-guest-image-is-reproducible.md)). The image is a folder: Alpine's minirootfs, the [agent](../crates/ampoule-agent/README.md) as `/sbin/ampoule-agent`, and `vinit`, the first process, which mounts `/proc`, `/sys`, `/dev` and `/tmp` and becomes the agent. Each run clones it and the guest boots the clone, so a command cannot change the image. `vinit` also mounts the host folders the guest was given, listed in `AMPOULE_MOUNTS`, and removes the kernel's `dummy0` interface, so the start checks find none.
 
 ## Build
 
@@ -21,12 +21,16 @@ Everything is in [`lock`](lock): the builder and Rust container digests, the min
 
 ## The digest of a folder
 
-`image/digest DIR` prints it: the SHA-256 of a canonical tar of the folder, made by the pinned builder's GNU tar. Paths are in byte order, owner and group 0, every time the epoch, no access or change time. It counts files, links, folders (an empty one too) and modes, and not owners or times.
+`image/digest DIR` prints it, with ampoule's own digest program ([`ampoule-image`](../crates/ampoule-image/README.md), [ADR 0011](../docs/adr/0011-the-image-of-a-run.md)); it needs cargo, not Docker. It counts files, links, folders (an empty one too) and modes, and not owners or times. The build computes the image's digest with the same program, built in the pinned Rust container, and a run checks the same digest on its clone of the image before it boots.
+
+## Where the build looks for workroom
+
+ampoule depends on workroom by path while both are developed side by side, so the build mounts workroom's repository, read-only, from beside this one (`../../workroom/src`). Nothing of it goes into the image.
 
 ## Test
 
 ```sh
-image/test.sh           # the digest and the lock checks, seconds
+image/test.sh           # the digest script and the lock checks, seconds
 image/test.sh --build   # also two builds from nothing, the pinned digest, and a changed input; minutes
 ```
 

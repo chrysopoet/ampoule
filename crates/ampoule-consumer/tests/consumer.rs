@@ -155,13 +155,12 @@ mod sandbox_run {
     use std::path::{Path, PathBuf};
 
     use ampoule_clone::DiskCloner;
+    use ampoule_image::{tree_digest, TreeImages};
     use ampoule_sandbox::{
         Access, Changeset, EgressRules, Error, ErrorCode, GuestCommand, GuestExit, Host, Request,
         Sandbox,
     };
     use ampoule_testkit::{FakeEgress, FakeMachine};
-
-    const DIGEST: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 
     /// A scratch place: the project to work on, an image folder, and the folder the copies go in.
     struct Place {
@@ -179,7 +178,8 @@ mod sandbox_run {
             dir.path().join("copies"),
         );
         fs::create_dir_all(&project).unwrap();
-        fs::create_dir_all(&image).unwrap();
+        fs::create_dir_all(image.join("etc")).unwrap();
+        fs::write(image.join("etc/os-release"), "a test image").unwrap();
         fs::write(project.join("notes.txt"), "before").unwrap();
         Place {
             _dir: dir,
@@ -193,7 +193,7 @@ mod sandbox_run {
         Request {
             source: place.project.clone(),
             image: place.image.clone(),
-            image_digest: DIGEST.to_string(),
+            image_digest: tree_digest(&place.image).unwrap(),
             grants: vec![],
             rules: EgressRules::new(vec![Host::new("allowed.example").unwrap()], vec![], vec![])
                 .unwrap(),
@@ -223,7 +223,13 @@ mod sandbox_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
         let mut run = sandbox
             .run(request(
                 &place,
@@ -238,7 +244,7 @@ mod sandbox_run {
             "the project is not touched yet"
         );
         assert_eq!(run.receipt.changeset.added, [PathBuf::from("made.txt")]);
-        assert_eq!(run.receipt.image_digest, DIGEST);
+        assert_eq!(run.receipt.image_digest, tree_digest(&place.image).unwrap());
         assert_eq!(run.receipt.grants.len(), 1);
         assert_eq!(run.receipt.grants[0].guest, "/work");
         assert_eq!(run.receipt.grants[0].access, Access::ReadWrite);
@@ -262,7 +268,13 @@ mod sandbox_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
         let run = sandbox
             .run(request(&place, &["write", "/work/notes.txt", "changed"]))
             .unwrap();
@@ -283,7 +295,13 @@ mod sandbox_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
         let run = sandbox.run(request(&place, &["no-such-program"])).unwrap();
         assert!(matches!(run.outcome.exit, GuestExit::NotStarted(_)));
         assert!(run.receipt.changeset.is_empty());
@@ -327,7 +345,13 @@ mod sandbox_run {
         for (machine, egress, code) in cases {
             let place = place();
             let cloner = DiskCloner::new(&place.copies);
-            let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+            let sandbox = Sandbox::new(
+                &cloner,
+                &machine,
+                &egress,
+                &TreeImages,
+                ampoule_testkit::FAKE_BUILD,
+            );
             let error: Error = match sandbox.run(request(&place, &["write", "/work/x", "y"])) {
                 Err(error) => error,
                 Ok(_) => panic!("a run that should fail for {code:?} succeeded"),
@@ -353,7 +377,13 @@ mod sandbox_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
         let mut bad = request(&place, &["exit", "0"]);
         bad.grants = vec![ampoule_sandbox::Grant {
             host: place.project.clone(),
@@ -373,7 +403,13 @@ mod sandbox_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
         let mut bound = request(&place, &["exit", "0"]);
         bound.rules = EgressRules::new(
             vec![Host::new("allowed.example").unwrap()],
@@ -397,7 +433,13 @@ mod sandbox_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
         let mut limited = request(&place, &["hang"]);
         limited.timeout = Some(std::time::Duration::from_millis(200));
         let started = std::time::Instant::now();
@@ -417,11 +459,140 @@ mod sandbox_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         let mut interrupted = request(&place, &["hang"]);
         interrupted.interrupted = Some(flag);
         let run = sandbox.run(interrupted).unwrap();
         assert_eq!(run.receipt.exit, GuestExit::Interrupted);
+    }
+
+    /// A machine that records the root it was asked to boot, and boots the fake.
+    #[derive(Default)]
+    struct Recording {
+        roots: std::sync::Mutex<Vec<PathBuf>>,
+        inner: FakeMachine,
+    }
+
+    impl ampoule_sandbox::Machine for Recording {
+        fn boot(
+            &self,
+            world: &ampoule_sandbox::World,
+        ) -> Result<Box<dyn ampoule_sandbox::Guest>, Error> {
+            self.roots.lock().unwrap().push(world.image.clone());
+            self.inner.boot(world)
+        }
+    }
+
+    #[test]
+    fn a_guest_boots_a_clone_of_the_image_which_is_removed_with_the_run() {
+        let place = place();
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            Recording::default(),
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
+        let run = sandbox.run(request(&place, &["exit", "0"])).unwrap();
+        let roots = machine.roots.lock().unwrap().clone();
+        assert_eq!(roots.len(), 1);
+        assert_ne!(roots[0], place.image, "the guest booted the image itself");
+        assert!(
+            roots[0].starts_with(&place.copies),
+            "{}",
+            roots[0].display()
+        );
+        assert!(!roots[0].exists(), "the image's clone outlived the run");
+        run.workspace.discard().unwrap();
+        assert_eq!(entries(&place.copies), 0);
+    }
+
+    #[test]
+    fn an_image_that_is_not_the_one_named_is_refused_and_nothing_boots() {
+        let place = place();
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            Recording::default(),
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
+        let named = tree_digest(&place.image).unwrap();
+        fs::write(place.image.join("etc/os-release"), "a changed image").unwrap();
+        let error = match sandbox.run(request_with_digest(&place, &named)) {
+            Err(error) => error,
+            Ok(_) => panic!("a changed image was booted"),
+        };
+        assert_eq!(error.code(), ErrorCode::ImageMismatch);
+        match error {
+            Error::ImageMismatch { expected, found } => {
+                assert_eq!(expected, named);
+                assert_eq!(found, tree_digest(&place.image).unwrap());
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(
+            machine.roots.lock().unwrap().is_empty(),
+            "a guest was booted"
+        );
+        assert_eq!(entries(&place.copies), 0, "a copy was left behind");
+    }
+
+    #[test]
+    fn an_image_that_cannot_be_read_or_cloned_boots_nothing_and_leaves_nothing() {
+        let place = place();
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            Recording::default(),
+            FakeEgress::default(),
+        );
+        let unreadable = ampoule_testkit::FakeImages::default();
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &unreadable,
+            ampoule_testkit::FAKE_BUILD,
+        );
+        let error = sandbox.run(request(&place, &["exit", "0"])).err().unwrap();
+        assert_eq!(error.code(), ErrorCode::SandboxUnavailable);
+        let mut missing = request(&place, &["exit", "0"]);
+        missing.image = place.image.join("no-such-folder");
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
+        let error = sandbox.run(missing).err().unwrap();
+        assert_eq!(error.code(), ErrorCode::WorkspaceCloneFailed);
+        assert!(error.to_string().contains("the image"), "{error}");
+        assert!(machine.roots.lock().unwrap().is_empty());
+        assert_eq!(entries(&place.copies), 0);
+    }
+
+    fn request_with_digest(place: &Place, digest: &str) -> Request {
+        Request {
+            image_digest: digest.to_string(),
+            ..request(place, &["exit", "0"])
+        }
     }
 }

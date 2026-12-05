@@ -1,6 +1,6 @@
 # ampoule-sandbox
 
-The core of the sandbox ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md), [ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.md)): the types and ports of a command's world, and the rules that decide what a run changed. It depends on nothing and knows no system. The network joins it in its own piece.
+The core of the sandbox ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md), [ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.md)): the types and ports of a command's world, and the rules that decide what a run changed. It depends on nothing and knows no system.
 
 ## Interface
 
@@ -9,18 +9,20 @@ The core of the sandbox ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md),
 | `Cloner` | The port: `clone_workspace` copies a caller's folder into a `Workspace` |
 | `Workspace` | A copy of the folder: `root` (where a command writes), `changes`, `apply`, `discard`. Dropping it discards it |
 | `Machine`, `Guest` | The ports of the machine: `boot` a guest in a `World` (the image and its digest, the `Grant`s, memory, processors, the relay); the guest's `check`, `exec` and `stop`. `exec` takes a `GuestCommand` with an optional time limit and interruption flag: it returns `TimedOut` or `Interrupted` with the output so far |
+| `Images` | The port of the guest image: `digest` reads the digest of a folder ([ADR 0011](../../docs/adr/0011-the-image-of-a-run.md)) |
 | `boot_checked` | Validates the world, boots, checks, and stops a guest that fails. Returns the guest and the report the checks passed |
 | `verify_start` | The start checks: no network interface, mounts equal to the grants with their access, the expected agent build |
-| `Sandbox`, `Request`, `Run` | The one call (ADR 0008): `Sandbox::run` clones the request's folder, opens a relay, boots and checks a guest, runs the command, stops it, and returns the outcome, the `Receipt` and the workspace to apply or discard. Every failure after the clone discards the copy and closes the relay |
+| `Sandbox`, `Request`, `Run` | The one call (ADR 0008, ADR 0011): `Sandbox::run` clones the request's folder and its image, refuses an image clone whose digest is not the request's, opens a relay, boots and checks a guest on the image clone, runs the command, stops it, removes the image clone, and returns the outcome, the `Receipt` and the workspace to apply or discard. Every failure after the clone discards the copies and closes the relay |
 | `Receipt` | What a run did and was allowed to do: the image digest, the grants, the hosts and secret bindings (names only), the relay's decisions, the changeset, the start checks, and the exit. No secret value; not signed (ADR 0004) |
 | `Snapshot`, `Entry`, `Kind`, `Stamp` | A folder's files and links at one moment, each with its kind and change time |
 | `Changeset` | `added`, `changed` and `deleted` paths. `between` finds them from two snapshots; `check_applicable` says whether they may still be applied |
-| `Error`, `ErrorCode` | `WorkspaceCloneFailed`, `WorkspaceChanged`, `WorkspaceFailed`, `PolicyInvalid`, `SandboxUnsupported`, `SandboxUnavailable`, `StartCheckFailed`, `GuestLost`. A caller matches the code, whose text `ErrorCode::as_str` gives; the table of codes is in `error.rs` |
+| `Error`, `ErrorCode` | `WorkspaceCloneFailed`, `WorkspaceChanged`, `WorkspaceFailed`, `PolicyInvalid`, `SandboxUnsupported`, `SandboxUnavailable`, `StartCheckFailed`, `GuestLost`, `EgressFailed`, `SecretMissing`, `ImageMismatch`. A caller matches the code, whose text `ErrorCode::as_str` gives; the table of codes is in `error.rs` |
 
 ## Rules this crate owns
 
 - **A change is found by change time,** which a program cannot set, and by kind. Content and modification time are never compared, so a file whose modification time was put back is still found.
 - **A rename is a delete and an add.** Directories are not tracked: an empty one is not an entry.
+- **A guest boots a clone of its image, never the image,** and only a clone whose digest is the one its request names. What a command wrote outside its grants goes with the clone.
 - **A changeset is applied only if every path it touches is as it was** when the copy was made. Otherwise it is refused with the first such path, before anything is written.
 
-The adapters are [`ampoule-clone`](../ampoule-clone/README.md) for the workspace and [`ampoule-krun`](../ampoule-krun/README.md) for the machine, and their contracts is in [`ampoule-testkit`](../ampoule-testkit/README.md).
+The adapters are [`ampoule-clone`](../ampoule-clone/README.md) for the workspace and [`ampoule-krun`](../ampoule-krun/README.md) for the machine, [`ampoule-relay`](../ampoule-relay/README.md) for the network and [`ampoule-image`](../ampoule-image/README.md) for the image, and their contracts are in [`ampoule-testkit`](../ampoule-testkit/README.md).

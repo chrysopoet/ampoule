@@ -14,5 +14,6 @@ ampoule-process = { path = "../ampoule-process" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-relay = { path = "../ampoule-relay" }
+ampoule-image = { path = "../ampoule-image" }
 tempfile = "3"
 ampoule-testkit = { path = "../ampoule-testkit" }

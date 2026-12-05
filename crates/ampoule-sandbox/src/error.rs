@@ -42,6 +42,7 @@ codes! {
     GuestLost => "guest_lost", Error::GuestLost(io::Error::other("example"));
     EgressFailed => "egress_failed", Error::EgressFailed(io::Error::other("example"));
     SecretMissing => "secret_missing", Error::SecretMissing { name: "TOKEN".into() };
+    ImageMismatch => "image_mismatch", Error::ImageMismatch { expected: "0".repeat(64), found: "1".repeat(64) };
 }
 
 /// What is wrong with a policy, or with a world made from it.
@@ -145,6 +146,14 @@ pub enum Error {
         /// The secret's name.
         name: String,
     },
+    /// The image is not the one the request names: its digest is another (ADR 0011). Nothing was
+    /// booted.
+    ImageMismatch {
+        /// The digest the request names.
+        expected: String,
+        /// The digest of the image.
+        found: String,
+    },
 }
 
 impl Error {
@@ -161,6 +170,7 @@ impl Error {
             Error::GuestLost(_) => ErrorCode::GuestLost,
             Error::EgressFailed(_) => ErrorCode::EgressFailed,
             Error::SecretMissing { .. } => ErrorCode::SecretMissing,
+            Error::ImageMismatch { .. } => ErrorCode::ImageMismatch,
         }
     }
 }
@@ -195,6 +205,10 @@ impl fmt::Display for Error {
             Error::GuestLost(source) => write!(f, "the guest was lost ({source})"),
             Error::EgressFailed(source) => write!(f, "the relay could not listen ({source})"),
             Error::SecretMissing { name } => write!(f, "the secret {name} has no value"),
+            Error::ImageMismatch { expected, found } => write!(
+                f,
+                "the image is not the one the policy names: its digest is {found}, not {expected}"
+            ),
         }
     }
 }
@@ -211,7 +225,8 @@ impl std::error::Error for Error {
             | Error::PolicyInvalid(_)
             | Error::SandboxUnsupported { .. }
             | Error::StartCheckFailed(_)
-            | Error::SecretMissing { .. } => None,
+            | Error::SecretMissing { .. }
+            | Error::ImageMismatch { .. } => None,
         }
     }
 }

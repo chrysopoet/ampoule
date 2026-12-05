@@ -9,9 +9,11 @@ pub mod egress;
 pub mod machine_contract;
 pub mod workspace_contract;
 
+mod images;
 mod machine;
 
 pub use egress::FakeEgress;
+pub use images::FakeImages;
 pub use machine::{FakeMachine, FAKE_BUILD};
 
 use std::ffi::OsStr;

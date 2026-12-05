@@ -1,6 +1,6 @@
 #!/bin/sh
-# Tests of the image scripts. Needs Docker. By default it tests the digest and the lock checks, which
-# take seconds. With `--build` it also builds the image twice and checks the pinned digest, and that a
+# Tests of the image scripts. Needs Docker and cargo. By default it tests the digest script and the
+# lock checks, which take seconds. With `--build` it also builds the image twice and checks the pinned digest, and that a
 # changed input stops the build, which takes minutes and the network (the local 30-minute group).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,38 +20,23 @@ differ() { [ "$1" != "$2" ]; }
 
 digest() { "$here/digest" "$1"; }
 
-# ---- the digest of a folder
+# ---- the digest of a folder: its rules are tested in Rust (crates/ampoule-image); here, that the
+# script runs it.
 
-a=$scratch/a; b=$scratch/b
-mkdir -p "$a/dir" "$b/dir"
+a=$scratch/a
+mkdir -p "$a/dir"
 printf one > "$a/one"; printf two > "$a/dir/two"
-printf two > "$b/dir/two"; printf one > "$b/one"                  # another creation order
-touch -t 200001010000 "$b/one" "$b/dir/two" "$b/dir"              # other modification times
-da=$(digest "$a"); db=$(digest "$b")
+da=$(digest "$a")
 check "the digest is 64 hex digits" sh -c "printf %s $da | grep -Eq '^[0-9a-f]{64}$'"
 check "the digest of a folder that is not there is refused" sh -c "! $here/digest $scratch/none"
-check "the same files give one digest in any order, at any time" same "$da" "$db"
 
-printf ONE > "$b/one"
-check "one changed byte changes the digest" differ "$da" "$(digest "$b")"
-printf one > "$b/one"; mv "$b/dir/two" "$b/dir/too"
-check "a renamed file changes the digest" differ "$da" "$(digest "$b")"
-mv "$b/dir/too" "$b/dir/two"; chmod 755 "$b/one"
-check "a changed mode changes the digest" differ "$da" "$(digest "$b")"
-chmod 644 "$b/one"; mkdir "$b/empty"
-check "an empty folder changes the digest" differ "$da" "$(digest "$b")"
-rmdir "$b/empty"; ln -s one "$b/link"
-check "a link changes the digest" differ "$da" "$(digest "$b")"
-rm "$b/link"
-check "undoing every change gives the first digest again" same "$da" "$(digest "$b")"
-
-# ---- the lock checks
+# ---- the lock checks, which the build makes before it fetches or builds anything
 
 printf 'builder-image x\nsurprise 1\n' > "$scratch/lock"
-check "a lock entry of an unknown kind is refused" sh -c "! AMPOULE_IMAGE_LOCK=$scratch/lock $here/digest $a"
-check "a missing lock is refused" sh -c "! AMPOULE_IMAGE_LOCK=$scratch/none $here/digest $a"
+check "a lock entry of an unknown kind is refused" sh -c "! AMPOULE_IMAGE_LOCK=$scratch/lock $here/build"
+check "a missing lock is refused" sh -c "! AMPOULE_IMAGE_LOCK=$scratch/none $here/build"
 sed '/^epoch/d' "$here/lock" > "$scratch/lock"
-check "a lock with no epoch is refused" sh -c "! AMPOULE_IMAGE_LOCK=$scratch/lock $here/digest $a"
+check "a lock with no epoch is refused" sh -c "! AMPOULE_IMAGES=$scratch/no-epoch AMPOULE_IMAGE_LOCK=$scratch/lock $here/build"
 
 # ---- the build
 
