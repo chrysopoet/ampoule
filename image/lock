@@ -8,6 +8,8 @@
 #   package        base ARCH URL SHA256  a package of the image
 #   epoch          SECONDS               SOURCE_DATE_EPOCH of the build
 #   image-sha256   base ARCH DIGEST      the tree digest of the finished image (ADR 0011), for one architecture
+#   image-asset    base ARCH URL SHA256  the image's archive, which a run fetches when the machine has no image
+#                                        (ADR 0035); image/build makes the same bytes
 
 builder-image  debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 resolver-image cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd
@@ -28,3 +30,5 @@ package        base aarch64 https://apk.cgr.dev/chainguard/aarch64/libstdc++-16.
 package        base aarch64 https://apk.cgr.dev/chainguard/aarch64/libxcrypt-4.5.2-r8.apk 151d977d13e73b693f85fb2918ede335206d32f8267f066b674d2a7758cee3bb
 package        base aarch64 https://apk.cgr.dev/chainguard/aarch64/wolfi-baselayout-20230201-r31.apk c0952e61400170d6e9925d70be7d3c5161b266ac942818a992f71d94078c8571
 package        base aarch64 https://apk.cgr.dev/chainguard/aarch64/zlib-1.4-r0.apk cad25b56bcebf6cf589bef9d1149d8f29a72ebc9f23f7fe3b86f195c83d7d95e
+
+image-asset    base aarch64 https://github.com/chrysopoet/ampoule/releases/download/image-c5441fb90711/rootfs-aarch64.tar.gz 7db03d745031e54083ac7fd267079b3cb768df102f298029a002fad8f4fd49bb

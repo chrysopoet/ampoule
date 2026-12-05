@@ -63,6 +63,87 @@ fn sha256_of(path: &Path) -> io::Result<String> {
         .collect())
 }
 
+/// Fetches `parts`, each checked against its SHA-256, unpacks them into a folder of its own beside
+/// `dest`, lets `finish` add to the tree, checks the tree against `tree`, and moves it to `dest` in
+/// one rename (ADR 0033, ADR 0035: the same for a pack and for the guest image). On any failure
+/// nothing is kept. A `dest` another run put there first is taken as done.
+pub fn fetch_into(
+    parts: &[crate::Part],
+    tree: &str,
+    dest: &Path,
+    download: &dyn Download,
+    finish: &dyn Fn(&Path) -> Result<(), ToolchainError>,
+    progress: Progress<'_>,
+) -> Result<(), ToolchainError> {
+    let parent = dest.parent().expect("a destination has a parent");
+    let made_parent = !parent.exists();
+    fs::create_dir_all(parent).map_err(ToolchainError::StoreFailed)?;
+    let result = assemble_beside(parts, tree, dest, parent, download, finish, progress);
+    if result.is_err() && made_parent {
+        // The folder this fetch made for the destination goes too, when nothing else is in it.
+        let _ = fs::remove_dir(parent);
+    }
+    result
+}
+
+/// The body of [`fetch_into`], in a work folder in `parent` that is removed when it returns.
+fn assemble_beside(
+    parts: &[crate::Part],
+    tree: &str,
+    dest: &Path,
+    parent: &Path,
+    download: &dyn Download,
+    finish: &dyn Fn(&Path) -> Result<(), ToolchainError>,
+    progress: Progress<'_>,
+) -> Result<(), ToolchainError> {
+    let store = ToolchainError::StoreFailed;
+    let work = tempfile::Builder::new()
+        .prefix(".fetch-")
+        .tempdir_in(parent)
+        .map_err(store)?;
+    let assembled = work.path().join("tree");
+    fs::create_dir_all(&assembled).map_err(store)?;
+    for (index, part) in parts.iter().enumerate() {
+        progress(&format!(
+            "part {} of {}: {}",
+            index + 1,
+            parts.len(),
+            part.url
+        ));
+        let file = work.path().join(format!("part-{index}"));
+        download
+            .fetch(&part.url, &file)
+            .map_err(|source| ToolchainError::FetchFailed {
+                url: part.url.clone(),
+                source,
+            })?;
+        let found = sha256_of(&file).map_err(store)?;
+        if found != part.sha256 {
+            return Err(ToolchainError::Mismatch {
+                what: part.url.clone(),
+                expected: part.sha256.clone(),
+                found,
+            });
+        }
+        unpack(&file, part.layout, &assembled)?;
+        fs::remove_file(&file).map_err(store)?;
+    }
+    finish(&assembled)?;
+    let found = ampoule_image::tree_digest(&assembled).map_err(store)?;
+    if found != tree {
+        return Err(ToolchainError::Mismatch {
+            what: format!("the tree assembled for {}", dest.display()),
+            expected: tree.to_string(),
+            found,
+        });
+    }
+    match fs::rename(&assembled, dest) {
+        Ok(()) => Ok(()),
+        Err(_) if dest.is_dir() => Ok(()),
+        Err(error) => Err(store(error)),
+    }
+}
+
 /// Writes the pack's scripts into its tree, executable, naming the folder it is mounted at.
 fn write_scripts(pack: &Pack, tree: &Path) -> Result<(), ToolchainError> {
     let guest = format!("/toolchains/{}", pack.tool);
@@ -171,58 +252,15 @@ impl Store {
         download: &dyn Download,
         progress: Progress<'_>,
     ) -> Result<(), ToolchainError> {
-        let store = ToolchainError::StoreFailed;
-        fs::create_dir_all(&self.root).map_err(store)?;
-        let work = tempfile::Builder::new()
-            .prefix(".fetch-")
-            .tempdir_in(&self.root)
-            .map_err(store)?;
-        let tree = work.path().join("tree");
-        fs::create_dir_all(&tree).map_err(store)?;
-        for (index, part) in pack.parts.iter().enumerate() {
-            progress(&format!(
-                "fetching {}@{} for the guest, part {} of {}: {}",
-                pack.tool,
-                pack.version,
-                index + 1,
-                pack.parts.len(),
-                part.url
-            ));
-            let file = work.path().join(format!("part-{index}"));
-            download
-                .fetch(&part.url, &file)
-                .map_err(|source| ToolchainError::FetchFailed {
-                    url: part.url.clone(),
-                    source,
-                })?;
-            let found = sha256_of(&file).map_err(store)?;
-            if found != part.sha256 {
-                return Err(ToolchainError::Mismatch {
-                    what: part.url.clone(),
-                    expected: part.sha256.clone(),
-                    found,
-                });
-            }
-            unpack(&file, part.layout, &tree)?;
-            fs::remove_file(&file).map_err(store)?;
-        }
-        write_scripts(pack, &tree)?;
-        let found = ampoule_image::tree_digest(&tree).map_err(store)?;
-        if found != pack.tree {
-            return Err(ToolchainError::Mismatch {
-                what: format!("the tree of {}@{}", pack.tool, pack.version),
-                expected: pack.tree.clone(),
-                found,
-            });
-        }
-        let dest = self.folder(pack);
-        fs::create_dir_all(dest.parent().expect("a pack folder has a parent")).map_err(store)?;
-        match fs::rename(&tree, &dest) {
-            Ok(()) => Ok(()),
-            // Another run put it there first: it is checked like any pack that is there.
-            Err(_) if dest.is_dir() => Ok(()),
-            Err(error) => Err(store(error)),
-        }
+        let label = format!("{}@{}", pack.tool, pack.version);
+        fetch_into(
+            &pack.parts,
+            &pack.tree,
+            &self.folder(pack),
+            download,
+            &|tree| write_scripts(pack, tree),
+            &|line| progress(&format!("fetching {label} for the guest, {line}")),
+        )
     }
 
     /// Assembles `pack` from its parts into `into`, which must not exist, without checking the tree:

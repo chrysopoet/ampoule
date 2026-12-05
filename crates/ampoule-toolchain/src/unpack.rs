@@ -122,6 +122,12 @@ fn open_tar(archive: &Path) -> Result<Box<dyn Read>, ToolchainError> {
 /// Unpacks the tar `archive` (gzip or xz) into `into`, without its one top folder: every entry must
 /// be in the same top folder, which is not kept.
 pub(crate) fn unpack_top(archive: &Path, into: &Path) -> Result<(), ToolchainError> {
+    unpack_tar(archive, into, true)
+}
+
+/// Unpacks `archive` into `into`; with `strip_top`, without its one top folder, and with links only
+/// inside the pack; without it, as a whole root, whose links may be absolute (ADR 0035).
+fn unpack_tar(archive: &Path, into: &Path, strip_top: bool) -> Result<(), ToolchainError> {
     let mut tar = tar::Archive::new(open_tar(archive)?);
     let mut top: Option<String> = None;
     fs::create_dir_all(into).map_err(store)?;
@@ -136,6 +142,12 @@ pub(crate) fn unpack_top(archive: &Path, into: &Path) -> Result<(), ToolchainErr
             .into_owned();
         let names =
             plain(&path).ok_or_else(|| invalid(format!("{} leaves the pack", path.display())))?;
+        if !strip_top {
+            if !names.is_empty() {
+                write_entry(&mut entry, into, &names, true)?;
+            }
+            continue;
+        }
         let Some((first, rest)) = names.split_first() else {
             continue;
         };
@@ -152,7 +164,7 @@ pub(crate) fn unpack_top(archive: &Path, into: &Path) -> Result<(), ToolchainErr
         if rest.is_empty() {
             continue;
         }
-        write_entry(&mut entry, into, rest)?;
+        write_entry(&mut entry, into, rest, false)?;
     }
     Ok(())
 }
@@ -162,6 +174,7 @@ fn write_entry<R: Read>(
     entry: &mut tar::Entry<'_, R>,
     root: &Path,
     names: &[String],
+    absolute_links: bool,
 ) -> Result<(), ToolchainError> {
     no_link_above(root, names)?;
     let target: PathBuf = names.iter().collect();
@@ -181,7 +194,7 @@ fn write_entry<R: Read>(
             .map_err(|e| invalid(format!("a link cannot be read ({e})")))?
             .ok_or_else(|| invalid(format!("{} is a link to nothing", target.display())))?
             .into_owned();
-        if !link_stays_inside(names, &link) {
+        if !(absolute_links && link.is_absolute()) && !link_stays_inside(names, &link) {
             return Err(invalid(format!(
                 "{} links to {}, outside the pack",
                 target.display(),
@@ -220,6 +233,7 @@ fn write_entry<R: Read>(
 pub(crate) fn unpack(archive: &Path, layout: Layout, into: &Path) -> Result<(), ToolchainError> {
     match layout {
         Layout::Top => unpack_top(archive, into),
+        Layout::Root => unpack_tar(archive, into, false),
         Layout::Rust => {
             let staging = tempfile::tempdir_in(into.parent().unwrap_or(into)).map_err(store)?;
             unpack_top(archive, staging.path())?;
@@ -386,6 +400,41 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, 0o755);
         }
+    }
+
+    #[test]
+    fn a_root_keeps_its_absolute_links_and_has_no_top_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = archive(
+            dir.path(),
+            &[
+                ("./usr/bin/busybox", 'f', "bb"),
+                ("./usr/bin/ls", 'l', "/usr/bin/busybox"),
+                ("./bin", 'l', "usr/bin"),
+            ],
+        );
+        let into = dir.path().join("root");
+        fs::create_dir_all(&into).unwrap();
+        unpack(&a, Layout::Root, &into).unwrap();
+        assert_eq!(
+            fs::read_link(into.join("usr/bin/ls")).unwrap(),
+            Path::new("/usr/bin/busybox")
+        );
+        assert_eq!(
+            fs::read_to_string(into.join("usr/bin/busybox")).unwrap(),
+            "bb"
+        );
+        // A root's entries still may not leave it, or write through a link.
+        let b = archive(
+            dir.path(),
+            &[("./bin", 'l', "/usr/bin"), ("./bin/x", 'f', "1")],
+        );
+        let other = dir.path().join("other");
+        fs::create_dir_all(&other).unwrap();
+        assert_eq!(
+            unpack(&b, Layout::Root, &other).unwrap_err().code(),
+            "toolchain_invalid"
+        );
     }
 
     #[test]

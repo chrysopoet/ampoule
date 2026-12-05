@@ -237,6 +237,37 @@ pub fn base_image_digest(arch: &str) -> Option<String> {
     })
 }
 
+/// The archive of a base image that this build's lock pins (ADR 0035): what a run fetches when the
+/// machine has no image.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageAsset {
+    /// The image's tree digest, which the fetched tree must have.
+    pub digest: String,
+    /// Where the archive is fetched from.
+    pub url: String,
+    /// The archive's SHA-256.
+    pub sha256: String,
+}
+
+/// The archive of the `base` image this build's lock pins for `arch`, with the image's digest, or
+/// `None` when it pins none.
+pub fn base_image_asset(arch: &str) -> Option<ImageAsset> {
+    let digest = base_image_digest(arch)?;
+    IMAGE_LOCK.lines().find_map(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        match fields.as_slice() {
+            ["image-asset", "base", lock_arch, url, sha] if *lock_arch == arch => {
+                Some(ImageAsset {
+                    digest: digest.clone(),
+                    url: url.to_string(),
+                    sha256: sha.to_string(),
+                })
+            }
+            _ => None,
+        }
+    })
+}
+
 /// The default policy (ADR 0029): the workspace alone, no host, no secret, the `base` image this
 /// build pins for `arch`, [`DEFAULT_MEMORY_MIB`] of memory, and half of `processors`, at least 1
 /// and at most 8. An architecture with no pinned base image has no default: `sandbox_unsupported`.

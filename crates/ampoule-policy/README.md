@@ -33,6 +33,7 @@ hosts = ["crates.io"]   # must be allowed hosts
 | `Context` | `home` (for `~/`) and `secret`, a function that gives a secret's value. The crate reads neither the environment nor a file |
 | `default_file(arch, processors)` | The default policy ([ADR 0029](../../docs/adr/0029-the-default-policy.md)): the workspace alone, no host, no secret, the `base` image this build's `image/lock` pins for `arch`, 2048 MiB and half the processors (1 to 8). An architecture with no pinned base is `sandbox_unsupported` |
 | `base_image_digest(arch)` | The digest of the `base` image the lock pins for `arch` |
+| `base_image_asset(arch)` | The archive of that image the lock pins (URL and SHA-256), which a run fetches when the machine has no image ([ADR 0035](../../docs/adr/0035-the-image-fetched-on-first-use.md)) |
 | `schema()` | The JSON Schema of the file. Its properties are the keys `parse` reads, and it refuses the others |
 
 ## Tests

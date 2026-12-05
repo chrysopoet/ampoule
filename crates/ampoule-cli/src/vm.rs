@@ -199,6 +199,47 @@ fn ensure_packs(
     Ok((mounts, check))
 }
 
+/// Fetches the base image this build pins, when the policy names it and this machine does not have
+/// it (ADR 0035): its archive from the lock's URL, checked against the lock's SHA-256, unpacked, and
+/// its tree checked against its digest, through the same mechanism as a toolchain pack. Another
+/// image is not fetched: the caller then reports it missing.
+fn fetch_image(image: &Path, digest: &str) -> Result<(), CliError> {
+    let Some(asset) = ampoule_policy::base_image_asset(std::env::consts::ARCH) else {
+        return Ok(());
+    };
+    if asset.digest != digest {
+        return Ok(());
+    }
+    let say = |line: &str| {
+        let _ = writeln!(io::stderr(), "ampoule: fetching the guest image, {line}");
+    };
+    let part = ampoule_toolchain::Part {
+        layout: ampoule_toolchain::Layout::Root,
+        url: asset.url.clone(),
+        sha256: asset.sha256.clone(),
+    };
+    ampoule_toolchain::fetch_into(
+        &[part],
+        digest,
+        image,
+        &ampoule_download::HttpDownload::new(),
+        &|_| Ok(()),
+        &say,
+    )
+    .map_err(|error| match error {
+        ampoule_toolchain::ToolchainError::Mismatch {
+            expected, found, ..
+        } => CliError::Sandbox(SandboxError::ImageMismatch { expected, found }),
+        other => CliError::Sandbox(SandboxError::SandboxUnavailable {
+            missing: format!(
+                "the guest image {}: it could not be fetched ({other}); build it with image/build",
+                image.display()
+            ),
+            source: io::Error::other(other.code()),
+        }),
+    })
+}
+
 /// Finds the project, checks the policy `file`, finds or makes the workspace, and checks that the
 /// image and the runner are there. The policy is read before this, so a request that fails at once
 /// makes no workspace.
@@ -221,6 +262,9 @@ fn prepare(dir: &Path, init: bool, file: PolicyFile) -> Result<Prepared, CliErro
         },
     )?;
     let image = locations.image_dir(&policy.image_digest)?;
+    if !image.is_dir() {
+        fetch_image(&image, &policy.image_digest)?;
+    }
     if !image.is_dir() {
         return Err(SandboxError::SandboxUnavailable {
             missing: format!("the guest image {} (run image/build)", image.display()),

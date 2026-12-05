@@ -174,6 +174,7 @@ fn main() -> ExitCode {
             let layout = match part.layout {
                 Layout::Top => "top",
                 Layout::Rust => "rust",
+                Layout::Root => "root",
             };
             lines.push_str(&format!(
                 "part {tool} {version} {arch} {layout} {} {}\n",

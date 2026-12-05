@@ -10,6 +10,7 @@ Toolchain packs ([ADR 0024](../../docs/adr/0024-toolchain-packs.md), [ADR 0033](
 | `Pack`, `Part`, `Layout`, `Script` | One tool, version and architecture: its downloads (each with its URL, SHA-256 and layout: `Top` or `Rust`), the scripts written after them ([ADR 0034](../../docs/adr/0034-the-c-compiler-pack.md)), and the digest of its tree |
 | `ToolchainRef`, `REFERENCE_PATTERN` | A pack as a policy names it, `TOOL@VERSION`, and the pattern of one for a schema |
 | `Store` | The packs on this machine, `<store>/<tree digest>/pack`: `ensure` fetches, checks, unpacks and moves a pack into place the first time, and checks it by its stamped digest every time; `assemble` builds one without a known digest, for the catalog's maintainer |
+| `fetch_into` | The one fetch for a pack and for the guest image ([ADR 0035](../../docs/adr/0035-the-image-fetched-on-first-use.md)): parts downloaded and checked, unpacked beside the destination, the tree checked, one rename; nothing kept from a failure |
 | `Download` | The port that fetches a URL into a file; [`ampoule-download`](../ampoule-download/README.md) is the adapter |
 | `ToolchainError` | `toolchain_unknown`, `toolchain_fetch_failed`, `toolchain_mismatch`, `toolchain_invalid`, `toolchain_store_failed`, `toolchain_catalog_invalid`, from `code()`; `CODES` lists them |
 
@@ -21,6 +22,7 @@ Toolchain packs ([ADR 0024](../../docs/adr/0024-toolchain-packs.md), [ADR 0033](
 |---|---|
 | `top` | the content of the archive's one top folder (Node, Go) |
 | `rust` | the files a Rust component installer's `manifest.in` lists, where its `install.sh` would put them; the script is never run |
+| `root` | a whole root, as the guest image's archive: no top folder, and links may be absolute (they are resolved in the guest) |
 
 ## The scripts
 

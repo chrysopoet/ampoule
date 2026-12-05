@@ -11,6 +11,9 @@ pub enum Layout {
     /// A Rust component installer: the files its `manifest.in` lists go where its `install.sh`
     /// would put them. The script is never run.
     Rust,
+    /// A whole root, as the guest image is (ADR 0035): no top folder, and links may be absolute,
+    /// since they are resolved in the guest; unpacking never follows a link either way.
+    Root,
 }
 
 /// One download of a pack.
@@ -123,7 +126,8 @@ impl Catalog {
                     let layout = match rest[3] {
                         "top" => Layout::Top,
                         "rust" => Layout::Rust,
-                        _ => return Err(bad("not a layout: top or rust")),
+                        "root" => Layout::Root,
+                        _ => return Err(bad("not a layout: top, rust or root")),
                     };
                     if !rest[4].starts_with("https://") {
                         return Err(bad("a URL that is not https"));
