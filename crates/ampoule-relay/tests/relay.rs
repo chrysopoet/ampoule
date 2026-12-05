@@ -127,6 +127,7 @@ fn an_allowed_request_reaches_the_host_with_the_real_value_and_its_answer_comes_
         decisions,
         vec![Decision {
             host: "stand-in.test".into(),
+            port: 80,
             path: "/v1/items".into(),
             allowed: true,
             substitutions: 1,
@@ -273,4 +274,136 @@ fn a_proxied_request_in_absolute_form_reaches_the_host_in_origin_form() {
         seen[0]
     );
     assert_eq!(relay.close().unwrap()[0].path, "/v1");
+}
+
+/// A stand-in host for tunnels: it answers every connection by echoing what it is sent.
+fn echo() -> SocketAddr {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            thread::spawn(move || {
+                let mut buffer = [0u8; 1024];
+                while let Ok(read) = stream.read(&mut buffer) {
+                    if read == 0 || stream.write_all(&buffer[..read]).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    address
+}
+
+/// A relay whose name lookup sends every name to `address`, for tunnels.
+fn open_to(
+    address: SocketAddr,
+    rules: &EgressRules,
+) -> (tempfile::TempDir, Box<dyn ampoule_sandbox::Relay>) {
+    let folder = tempfile::tempdir().unwrap();
+    let egress = RelayEgress::with_resolver(folder.path(), move |_: &str| Ok(address));
+    let relay = egress.open(rules).unwrap();
+    (folder, relay)
+}
+
+/// The rules of the tunnel tests: `open.test` is allowed; `api.test` is allowed and has a secret.
+fn tunnel_rules() -> EgressRules {
+    EgressRules::new(
+        vec![host("open.test"), host("api.test")],
+        vec![SecretBinding {
+            name: "TOKEN".into(),
+            hosts: vec![host("api.test")],
+        }],
+        vec![Secret::new("TOKEN", "real-secret-value").unwrap()],
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_tunnel_to_an_allowed_host_on_443_carries_bytes_both_ways() {
+    let (_folder, relay) = open_to(echo(), &tunnel_rules());
+    let mut stream = UnixStream::connect(relay.address()).unwrap();
+    stream
+        .write_all(b"CONNECT open.test:443 HTTP/1.1\r\nHost: open.test:443\r\n\r\nhello")
+        .unwrap();
+    let mut answer = Vec::new();
+    let mut buffer = [0u8; 64];
+    while !answer.ends_with(b"hello") {
+        let read = stream.read(&mut buffer).unwrap();
+        assert!(
+            read > 0,
+            "the tunnel closed: {:?}",
+            String::from_utf8_lossy(&answer)
+        );
+        answer.extend_from_slice(&buffer[..read]);
+    }
+    let text = String::from_utf8_lossy(&answer).into_owned();
+    assert!(
+        text.starts_with("HTTP/1.1 200 Connection Established\r\n\r\n"),
+        "{text}"
+    );
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    let decisions = relay.close().unwrap();
+    assert_eq!(
+        decisions,
+        vec![Decision {
+            host: "open.test".into(),
+            port: 443,
+            path: String::new(),
+            allowed: true,
+            substitutions: 0,
+        }]
+    );
+}
+
+#[test]
+fn a_tunnel_to_a_host_that_is_not_allowed_is_refused_and_never_connected() {
+    let stand = echo();
+    let (_folder, relay) = open_to(stand, &tunnel_rules());
+    let answer = ask(relay.address(), "CONNECT evil.test:443 HTTP/1.1\r\n\r\n");
+    assert!(answer.starts_with("HTTP/1.1 403 Forbidden"), "{answer}");
+    assert!(
+        answer.ends_with("{\"code\":\"egress_denied\",\"host\":\"evil.test\"}"),
+        "{answer}"
+    );
+    let decisions = relay.close().unwrap();
+    assert_eq!(decisions.len(), 1);
+    assert!(!decisions[0].allowed);
+}
+
+#[test]
+fn a_tunnel_to_another_port_is_refused_and_the_answer_names_the_port() {
+    let (_folder, relay) = open_to(echo(), &tunnel_rules());
+    let answer = ask(relay.address(), "CONNECT open.test:8443 HTTP/1.1\r\n\r\n");
+    assert!(answer.starts_with("HTTP/1.1 403 Forbidden"), "{answer}");
+    assert!(
+        answer.ends_with("{\"code\":\"egress_denied\",\"host\":\"open.test\",\"port\":8443}"),
+        "{answer}"
+    );
+    assert_eq!(relay.close().unwrap()[0].port, 8443);
+}
+
+#[test]
+fn a_tunnel_to_a_host_with_a_secret_is_refused_as_needing_inspection() {
+    let (_folder, relay) = open_to(echo(), &tunnel_rules());
+    let answer = ask(
+        relay.address(),
+        "CONNECT api.test:443 HTTP/1.1\r\n\r\nTOKEN-IN-THE-TUNNEL",
+    );
+    assert!(answer.starts_with("HTTP/1.1 403 Forbidden"), "{answer}");
+    assert!(
+        answer.ends_with("{\"code\":\"inspection_required\",\"host\":\"api.test\"}"),
+        "{answer}"
+    );
+    let decisions = relay.close().unwrap();
+    assert!(!decisions[0].allowed, "the refusal is recorded");
+}
+
+#[test]
+fn a_tunnel_whose_host_cannot_be_reached_is_a_bad_gateway() {
+    let folder = tempfile::tempdir().unwrap();
+    let egress = RelayEgress::with_resolver(folder.path(), |_: &str| Err(io::Error::other("none")));
+    let relay = egress.open(&tunnel_rules()).unwrap();
+    let answer = ask(relay.address(), "CONNECT open.test:443 HTTP/1.1\r\n\r\n");
+    assert!(answer.starts_with("HTTP/1.1 502 Bad Gateway"), "{answer}");
 }

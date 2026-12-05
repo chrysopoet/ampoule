@@ -132,7 +132,9 @@ pub struct SecretBinding {
 pub struct Decision {
     /// The host the request was for.
     pub host: String,
-    /// The path of the request, without its query.
+    /// The port: the `Host` header's, or 80 for plain HTTP; the port of a tunnel (ADR 0010).
+    pub port: u16,
+    /// The path of the request, without its query. Empty for a tunnel, which has no path.
     pub path: String,
     /// Whether the host is allowed.
     pub allowed: bool,
@@ -188,15 +190,65 @@ impl EgressRules {
         &self.bindings
     }
 
-    /// The decision for a request to `host` for `path` (the query is not kept). The substitutions are
-    /// counted by [`EgressRules::substitute`], which the adapter calls on the request it forwards.
-    pub fn decide(&self, host: &Host, path: &str) -> Decision {
+    /// The decision for a request to `host`, port `port`, for `path` (the query is not kept). The
+    /// substitutions are counted by [`EgressRules::substitute`], which the adapter calls on the
+    /// request it forwards.
+    pub fn decide(&self, host: &Host, port: u16, path: &str) -> Decision {
         Decision {
             host: host.as_str().to_string(),
+            port,
             path: path.split('?').next().unwrap_or("").to_string(),
             allowed: self.hosts.contains(host),
             substitutions: 0,
         }
+    }
+
+    /// The verdict on a tunnel (`CONNECT`) to `host` and `port` (ADR 0010). The first refusal that
+    /// applies is the answer: a host not allowed, a port other than 443, or a host with a secret bound,
+    /// which needs inspection that a tunnel does not have.
+    pub fn tunnel(&self, host: &Host, port: u16) -> Tunnel {
+        if !self.hosts.contains(host) {
+            return Tunnel::NotAllowed;
+        }
+        if port != TUNNEL_PORT {
+            return Tunnel::PortRefused;
+        }
+        if self
+            .bindings
+            .iter()
+            .any(|binding| binding.hosts.contains(host))
+        {
+            return Tunnel::NeedsInspection;
+        }
+        Tunnel::Open
+    }
+
+    /// The decision for a tunnel: allowed exactly when [`EgressRules::tunnel`] says so. A tunnel has
+    /// no path.
+    pub fn tunnel_decision(&self, host: &Host, port: u16) -> Decision {
+        Decision {
+            host: host.as_str().to_string(),
+            port,
+            path: String::new(),
+            allowed: self.tunnel(host, port) == Tunnel::Open,
+            substitutions: 0,
+        }
+    }
+
+    /// The body of the answer to a tunnel to a port other than 443.
+    pub fn port_refused_body(host: &Host, port: u16) -> String {
+        format!(
+            "{{\"code\":\"egress_denied\",\"host\":\"{}\",\"port\":{port}}}",
+            host.as_str()
+        )
+    }
+
+    /// The body of the answer to a tunnel to a host that has a secret bound to it.
+    pub fn inspection_body(host: &Host) -> String {
+        format!(
+            "{{\"code\":\"inspection_required\",\"host\":\"{}\"}}",
+            host.as_str()
+        )
     }
 
     /// The body of the answer to a request that was refused. The host is a valid name, so it needs
@@ -262,6 +314,22 @@ fn replace_all(text: &[u8], from: &[u8], to: &[u8]) -> (Vec<u8>, usize) {
         }
     }
     (out, count)
+}
+
+/// The port of a tunnel (`CONNECT`) that is allowed: HTTPS.
+pub const TUNNEL_PORT: u16 = 443;
+
+/// The verdict on a tunnel (ADR 0010).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tunnel {
+    /// The tunnel may be opened.
+    Open,
+    /// The host is not allowed.
+    NotAllowed,
+    /// The port is not 443.
+    PortRefused,
+    /// A secret is bound to the host, and only inspection could send it: a tunnel cannot.
+    NeedsInspection,
 }
 
 /// The port that carries a guest's requests. An adapter opens a relay for a world's rules; the guest
@@ -390,10 +458,10 @@ mod tests {
     #[test]
     fn a_host_is_allowed_only_if_listed_and_the_query_is_not_kept() {
         let rules = token(&["api.example"]);
-        let allowed = rules.decide(&host("API.example"), "/v1/items?key=secret");
+        let allowed = rules.decide(&host("API.example"), 80, "/v1/items?key=secret");
         assert_eq!(allowed.path, "/v1/items");
         assert!(allowed.allowed);
-        assert!(!rules.decide(&host("evil.example"), "/").allowed);
+        assert!(!rules.decide(&host("evil.example"), 80, "/").allowed);
     }
 
     #[test]
@@ -431,6 +499,57 @@ mod tests {
         assert_eq!(
             EgressRules::denied_body(&host("evil.example")),
             "{\"code\":\"egress_denied\",\"host\":\"evil.example\"}"
+        );
+    }
+
+    #[test]
+    fn a_tunnel_is_open_only_to_an_allowed_host_on_443_without_a_secret() {
+        let rules = token(&["api.example", "open.example"]);
+        assert_eq!(rules.tunnel(&host("open.example"), 443), Tunnel::Open);
+        assert_eq!(rules.tunnel(&host("evil.example"), 443), Tunnel::NotAllowed);
+        assert_eq!(
+            rules.tunnel(&host("open.example"), 8443),
+            Tunnel::PortRefused
+        );
+        // api.example has the secret bound to it, so it needs inspection, which a tunnel lacks.
+        assert_eq!(
+            rules.tunnel(&host("api.example"), 443),
+            Tunnel::NeedsInspection
+        );
+    }
+
+    #[test]
+    fn the_first_refusal_that_applies_is_the_answer() {
+        let rules = token(&["api.example"]);
+        assert_eq!(
+            rules.tunnel(&host("evil.example"), 8443),
+            Tunnel::NotAllowed
+        );
+        assert_eq!(
+            rules.tunnel(&host("api.example"), 8443),
+            Tunnel::PortRefused
+        );
+    }
+
+    #[test]
+    fn a_tunnel_decision_has_its_port_and_no_path() {
+        let rules = token(&["api.example", "open.example"]);
+        let decision = rules.tunnel_decision(&host("open.example"), 443);
+        assert_eq!(decision.port, 443);
+        assert_eq!(decision.path, "");
+        assert!(decision.allowed);
+        assert!(!rules.tunnel_decision(&host("open.example"), 80).allowed);
+    }
+
+    #[test]
+    fn the_refusals_of_a_tunnel_say_what_they_are() {
+        assert_eq!(
+            EgressRules::port_refused_body(&host("open.example"), 8443),
+            "{\"code\":\"egress_denied\",\"host\":\"open.example\",\"port\":8443}"
+        );
+        assert_eq!(
+            EgressRules::inspection_body(&host("api.example")),
+            "{\"code\":\"inspection_required\",\"host\":\"api.example\"}"
         );
     }
 }

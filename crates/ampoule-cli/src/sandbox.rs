@@ -271,6 +271,7 @@ fn document(outcome: &ampoule_sandbox::GuestOutcome, receipt: &Receipt, applied:
             })).collect::<Vec<_>>(),
             "decisions": receipt.decisions.iter().map(|decision| json!({
                 "host": decision.host,
+                "port": decision.port,
                 "path": decision.path,
                 "allowed": decision.allowed,
                 "substitutions": decision.substitutions,

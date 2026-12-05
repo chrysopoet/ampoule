@@ -2,7 +2,7 @@
 number: 0010
 title: "HTTPS through the relay: a tunnel for hosts without secrets, and no secret over a connection the relay cannot read"
 type: decision
-status: Proposed
+status: Approved
 date: 2026-12-05
 amends: [0004]
 needs: [0004, 0005, 0007]

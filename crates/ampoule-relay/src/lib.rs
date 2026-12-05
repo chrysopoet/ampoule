@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use ampoule_sandbox::{Decision, Egress, EgressRules, Error, Host, Relay};
+use ampoule_sandbox::{Decision, Egress, EgressRules, Error, Host, Relay, Tunnel};
 use tempfile::TempDir;
 
 /// How a host name becomes an address to connect to, given as `host:port`.
@@ -206,13 +206,17 @@ fn exchange(client: &mut UnixStream, shared: &Shared) -> io::Result<()> {
     let Some((head, rest)) = read_head(client)? else {
         return reply(client, "400 Bad Request", BAD_REQUEST);
     };
+    if let Some((authority, port)) = parse_connect(&head) {
+        return tunnel(client, shared, &authority, port, &rest);
+    }
     let Some(parsed) = parse(&head) else {
         return reply(client, "400 Bad Request", BAD_REQUEST);
     };
     let Some(host) = Host::from_header(&parsed.host) else {
         return reply(client, "400 Bad Request", BAD_REQUEST);
     };
-    let mut decision = shared.rules.decide(&host, &parsed.path);
+    let port = port_of(&parsed.host);
+    let mut decision = shared.rules.decide(&host, port, &parsed.path);
     if !decision.allowed {
         shared.record(decision);
         return reply(client, "403 Forbidden", &EgressRules::denied_body(&host));
@@ -222,24 +226,86 @@ fn exchange(client: &mut UnixStream, shared: &Shared) -> io::Result<()> {
     decision.substitutions = substitutions;
     shared.record(decision);
 
-    let address = if parsed.host.contains(':') {
-        parsed.host.clone()
-    } else {
-        format!("{}:80", parsed.host)
+    let address = format!("{}:{port}", host.as_str());
+    let Some(mut upstream) = connect_upstream(client, shared, &address)? else {
+        return Ok(());
     };
-    let upstream_address = match (shared.resolve)(&address) {
-        Ok(address) => address,
-        Err(_) => return reply(client, "502 Bad Gateway", UNREACHABLE),
-    };
-    let mut upstream = match TcpStream::connect_timeout(&upstream_address, CONNECT_TIMEOUT) {
-        Ok(stream) => stream,
-        Err(_) => return reply(client, "502 Bad Gateway", UNREACHABLE),
-    };
-    upstream.set_read_timeout(Some(IO_TIMEOUT))?;
-    upstream.set_write_timeout(Some(IO_TIMEOUT))?;
     upstream.write_all(&forwardable(&head))?;
-    upstream.write_all(&rest)?;
+    carry(client, upstream, &rest)
+}
 
+/// Opens a tunnel (`CONNECT`, ADR 0010). The relay checks the host and the port, connects, answers
+/// `200`, and copies bytes both ways without reading them. A refusal is answered as the rules say
+/// and recorded.
+fn tunnel(
+    client: &mut UnixStream,
+    shared: &Shared,
+    authority: &str,
+    port: u16,
+    rest: &[u8],
+) -> io::Result<()> {
+    let Some(host) = Host::from_header(authority) else {
+        return reply(client, "400 Bad Request", BAD_REQUEST);
+    };
+    shared.record(shared.rules.tunnel_decision(&host, port));
+    match shared.rules.tunnel(&host, port) {
+        Tunnel::Open => {}
+        Tunnel::NotAllowed => {
+            return reply(client, "403 Forbidden", &EgressRules::denied_body(&host));
+        }
+        Tunnel::PortRefused => {
+            return reply(
+                client,
+                "403 Forbidden",
+                &EgressRules::port_refused_body(&host, port),
+            );
+        }
+        Tunnel::NeedsInspection => {
+            return reply(
+                client,
+                "403 Forbidden",
+                &EgressRules::inspection_body(&host),
+            );
+        }
+    }
+    let address = format!("{}:{port}", host.as_str());
+    let Some(upstream) = connect_upstream(client, shared, &address)? else {
+        return Ok(());
+    };
+    client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
+    carry(client, upstream, rest)
+}
+
+/// Connects to `address` through the resolver, with its time limit. Answers `502` and returns `None`
+/// when that cannot be done.
+fn connect_upstream(
+    client: &mut UnixStream,
+    shared: &Shared,
+    address: &str,
+) -> io::Result<Option<TcpStream>> {
+    let upstream_address = match (shared.resolve)(address) {
+        Ok(address) => address,
+        Err(_) => {
+            reply(client, "502 Bad Gateway", UNREACHABLE)?;
+            return Ok(None);
+        }
+    };
+    match TcpStream::connect_timeout(&upstream_address, CONNECT_TIMEOUT) {
+        Ok(stream) => {
+            stream.set_read_timeout(Some(IO_TIMEOUT))?;
+            stream.set_write_timeout(Some(IO_TIMEOUT))?;
+            Ok(Some(stream))
+        }
+        Err(_) => {
+            reply(client, "502 Bad Gateway", UNREACHABLE)?;
+            Ok(None)
+        }
+    }
+}
+
+/// Sends `initial` to the host, then copies bytes both ways until either side ends.
+fn carry(client: &mut UnixStream, mut upstream: TcpStream, initial: &[u8]) -> io::Result<()> {
+    upstream.write_all(initial)?;
     // Whatever the client sends after its head goes on to the host, until either side ends.
     let mut from_client = client.try_clone()?;
     let mut to_host = upstream.try_clone()?;
@@ -251,6 +317,27 @@ fn exchange(client: &mut UnixStream, shared: &Shared) -> io::Result<()> {
     let _ = client.shutdown(Shutdown::Both);
     let _ = sending.join();
     answered.map(|_| ())
+}
+
+/// The port of a `Host` header value: the one it names, or 80.
+fn port_of(host_header: &str) -> u16 {
+    match host_header.trim().rsplit_once(':') {
+        Some((_, port)) => port.parse().unwrap_or(80),
+        None => 80,
+    }
+}
+
+/// The authority and port of a `CONNECT` request, or `None` for any other request, or one whose
+/// target is not `host:port`.
+fn parse_connect(head: &[u8]) -> Option<(String, u16)> {
+    let text = std::str::from_utf8(head).ok()?;
+    let mut parts = text.split("\r\n").next()?.split(' ');
+    let (method, target, version) = (parts.next()?, parts.next()?, parts.next()?);
+    if method != "CONNECT" || parts.next().is_some() || !version.starts_with("HTTP/1.") {
+        return None;
+    }
+    let (host, port) = target.rsplit_once(':')?;
+    Some((host.to_string(), port.parse().ok()?))
 }
 
 const BAD_REQUEST: &str = "{\"code\":\"bad_request\"}";
@@ -399,6 +486,16 @@ mod tests {
         assert!(parse(b"GET / HTTP/1.1\r\n\r\n").is_none());
         assert!(parse(b"GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n").is_none());
         assert!(parse(b"GARBAGE\r\n\r\n").is_none());
+    }
+
+    #[test]
+    fn a_connect_request_names_its_host_and_port() {
+        assert_eq!(
+            parse_connect(b"CONNECT x.example:443 HTTP/1.1\r\nHost: x.example:443\r\n\r\n"),
+            Some(("x.example".to_string(), 443))
+        );
+        assert_eq!(parse_connect(b"CONNECT x.example HTTP/1.1\r\n\r\n"), None);
+        assert_eq!(parse_connect(b"GET / HTTP/1.1\r\n\r\n"), None);
     }
 
     #[test]
