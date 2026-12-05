@@ -30,6 +30,8 @@ hosts = ["crates.io"]   # must be allowed hosts
 | `parse(text)` | Reads the TOML. A syntax error, an unknown key or a wrong kind of value is `policy_invalid`, with the place |
 | `Policy::from_file(file, &Context)` | Checks the file and gives the grants, the network rules, the sizes and the `review` patterns. A secret with no value is `secret_missing`; an empty `review` pattern, or one of more than one line, is `policy_invalid` |
 | `Context` | `home` (for `~/`) and `secret`, a function that gives a secret's value. The crate reads neither the environment nor a file |
+| `default_file(arch, processors)` | The default policy ([ADR 0029](../../docs/adr/0029-the-default-policy.md)): the workspace alone, no host, no secret, the `base` image this build's `image/lock` pins for `arch`, 2048 MiB and half the processors (1 to 8). An architecture with no pinned base is `sandbox_unsupported` |
+| `base_image_digest(arch)` | The digest of the `base` image the lock pins for `arch` |
 | `schema()` | The JSON Schema of the file. Its properties are the keys `parse` reads, and it refuses the others |
 
 ## Tests

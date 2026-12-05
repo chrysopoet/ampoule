@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ampoule_data::Workspace;
-use ampoule_policy::{parse, Context, Policy};
+use ampoule_policy::{parse, Context, Policy, PolicyFile};
 use ampoule_sandbox::{
     Error as SandboxError, GuestCommand, GuestExit, OutputSink, Receipt, Request, Stream,
 };
@@ -39,30 +39,55 @@ pub struct Args {
     pub argv: Vec<OsString>,
 }
 
-/// The policy's text: the file, or standard input. Standard input is never read from a terminal:
-/// that is a request without its policy, which is a usage error.
-fn policy_text(path: &Option<PathBuf>) -> Result<String, CliError> {
+/// The text of the policy file at `path`.
+fn read_policy(path: &Path) -> Result<String, CliError> {
+    fs::read_to_string(path).map_err(|error| {
+        CliError::Usage(format!(
+            "the policy {} cannot be read ({error})",
+            path.display()
+        ))
+    })
+}
+
+/// The default policy (ADR 0029), said on standard error so the user knows what the run was given.
+fn default_policy() -> Result<PolicyFile, CliError> {
+    let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let file = ampoule_policy::default_file(std::env::consts::ARCH, processors)?;
+    let _ = writeln!(
+        io::stderr(),
+        "ampoule: no policy given: the default, the workspace alone with no host, on the base image {}",
+        &file.image_digest[..12]
+    );
+    Ok(file)
+}
+
+/// The policy of `vm run`: the file; with none, standard input; and when standard input is a
+/// terminal, the default policy (ADR 0029).
+fn run_policy(path: &Option<PathBuf>) -> Result<PolicyFile, CliError> {
     match path {
-        Some(path) => fs::read_to_string(path).map_err(|error| {
-            CliError::Usage(format!(
-                "the policy {} cannot be read ({error})",
-                path.display()
-            ))
-        }),
+        Some(path) => Ok(parse(&read_policy(path)?)?),
+        None if stdin_is_terminal() => default_policy(),
         None => {
-            if io::stdin().is_terminal() {
-                return Err(CliError::Usage(
-                    "no policy: give --policy FILE, or write the policy to standard input"
-                        .to_string(),
-                ));
-            }
             let mut text = String::new();
             io::stdin().read_to_string(&mut text).map_err(|error| {
                 CliError::Usage(format!("standard input cannot be read ({error})"))
             })?;
-            Ok(text)
+            Ok(parse(&text)?)
         }
     }
+}
+
+/// The policy of `vm session`: the file, or the default policy; standard input carries the commands.
+fn session_policy(path: &Option<PathBuf>) -> Result<PolicyFile, CliError> {
+    match path {
+        Some(path) => Ok(parse(&read_policy(path)?)?),
+        None => default_policy(),
+    }
+}
+
+/// Whether standard input is a terminal, or stands in for one in a test (see [`ASSUME_TERMINAL`]).
+fn stdin_is_terminal() -> bool {
+    std::env::var_os(ASSUME_TERMINAL).is_some_and(|value| value == "1") || io::stdin().is_terminal()
 }
 
 /// When set to `1`, the session is treated as a terminal, so tests can answer workroom's questions
@@ -124,13 +149,12 @@ struct Prepared {
     workspace: Workspace,
 }
 
-/// Finds the project, reads the policy from `text`, finds or makes the workspace, and checks that
-/// the image and the runner are there.
-fn prepare(dir: &Path, init: bool, text: &str) -> Result<Prepared, CliError> {
+/// Finds the project, checks the policy `file`, finds or makes the workspace, and checks that the
+/// image and the runner are there. The policy is read before this, so a request that fails at once
+/// makes no workspace.
+fn prepare(dir: &Path, init: bool, file: PolicyFile) -> Result<Prepared, CliError> {
     let source = fs::canonicalize(dir)
         .map_err(|error| CliError::Usage(format!("{} cannot be used ({error})", dir.display())))?;
-    // The policy is parsed first, so a request that fails at once makes no workspace.
-    let file = parse(text)?;
     let locations = ampoule_data::Locations::here()?;
     let workspace = workspace(&locations, &source, init)?;
     let secret = |name: &str| {
@@ -245,8 +269,8 @@ fn passthrough() -> OutputSink {
 
 /// Runs the command. `interrupted` is the flag Ctrl-C sets.
 pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<Answer, CliError> {
-    let text = policy_text(&args.policy)?;
-    let prepared = prepare(&args.workspace, args.init, &text)?;
+    let file = run_policy(&args.policy)?;
+    let prepared = prepare(&args.workspace, args.init, file)?;
     let command = GuestCommand {
         argv: args.argv,
         timeout: args.timeout,
@@ -294,8 +318,8 @@ pub struct SessionArgs {
     pub workspace: PathBuf,
     /// Whether to make the workspace of the folder when it has none.
     pub init: bool,
-    /// The policy file.
-    pub policy: PathBuf,
+    /// The policy file, or `None` for the default policy.
+    pub policy: Option<PathBuf>,
     /// Whether to apply the changes at the end.
     pub apply: bool,
 }
@@ -315,8 +339,8 @@ const LINE_POLL: Duration = Duration::from_millis(50);
 /// standard output, and the run's document at the end of input. Everything is written as it comes;
 /// the answer is empty.
 pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
-    let text = policy_text(&Some(args.policy.clone()))?;
-    let prepared = prepare(&args.workspace, args.init, &text)?;
+    let file = session_policy(&args.policy)?;
+    let prepared = prepare(&args.workspace, args.init, file)?;
     let out = Arc::new(Mutex::new(io::stdout()));
     // Lines are read on a thread of their own, so Ctrl-C is seen while the session waits for one.
     let (lines, incoming) = std::sync::mpsc::channel::<io::Result<String>>();

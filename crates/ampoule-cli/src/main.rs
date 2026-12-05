@@ -40,9 +40,10 @@ reports how it ended, how long it took and its peak memory.
 
 It also confines a program, in one of two sandboxes:
 
-  ampoule vm run --workspace . --policy policy.toml -- make test
+  ampoule vm run --workspace . -- sh -c ls
       the VM sandbox: a Linux microVM over a copy of the project: the strongest isolation, the
-      changes as a diff, the network only to named hosts; no GPU
+      changes as a diff, the network only to named hosts; no GPU. With no policy on a terminal,
+      the default: the workspace alone, no host, the base image
   ampoule native run --folder tools --gpu -- convert
       the native sandbox: the system's own sandbox: the machine's own programs and the GPU, files
       read in place, no network out
@@ -156,7 +157,8 @@ enum NativeCommand {
 enum VmCommand {
     /// Run a command in the VM sandbox over a copy of the project in DIR. DIR is in a workspace: on a
     /// terminal, one is asked about and made when it has none; with no terminal, --init makes it. The
-    /// policy is read from --policy, or from standard input.
+    /// policy is read from --policy, or from standard input; on a terminal, with no --policy, the
+    /// default policy is used.
     Run {
         /// The project folder: the run copies it, and changes it only with --apply.
         #[arg(long, value_name = "DIR")]
@@ -165,7 +167,9 @@ enum VmCommand {
         /// no terminal to ask on.
         #[arg(long)]
         init: bool,
-        /// The policy file, in TOML. Without it, the policy is read from standard input.
+        /// The policy file, in TOML. Without it, the policy is read from standard input; when
+        /// standard input is a terminal, the default policy is used: the workspace alone, no host,
+        /// the base image.
         #[arg(long, value_name = "FILE")]
         policy: Option<PathBuf>,
         /// Stop the command, and everything in the guest, after this long: a number with ms, s, m or
@@ -193,9 +197,10 @@ enum VmCommand {
         /// Make the workspace of DIR, as workroom proposes it, when it has none.
         #[arg(long)]
         init: bool,
-        /// The policy file, in TOML. Standard input carries the commands.
+        /// The policy file, in TOML. Without it, the default policy: the workspace alone, no host,
+        /// the base image. Standard input carries the commands.
         #[arg(long, value_name = "FILE")]
-        policy: PathBuf,
+        policy: Option<PathBuf>,
         /// Apply the changes of every command to the project at the end of input. Refused, changing
         /// nothing, if a file they touched has changed meanwhile.
         #[arg(long)]

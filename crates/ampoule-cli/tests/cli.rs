@@ -225,6 +225,69 @@ mod vm {
         }
     }
 
+    /// With no policy, `vm session`, and `vm run` on a terminal, take the default policy (ADR
+    /// 0029): standard error says so, and the run looks for the base image this build pins.
+    #[test]
+    fn with_no_policy_the_default_names_the_base_image() {
+        let place = first_use();
+        let lock = include_str!("../../../image/lock");
+        let base = lock
+            .lines()
+            .find(|line| {
+                line.starts_with("image-sha256")
+                    && line.contains(&format!(" base {} ", std::env::consts::ARCH))
+            })
+            .and_then(|line| line.split_whitespace().last());
+        let Some(base) = base else {
+            // No base image for this architecture: the default is refused, which another test
+            // of ampoule-policy checks.
+            return;
+        };
+        let project = place.project.to_str().unwrap();
+        let cases: [(&[&str], bool); 2] = [
+            (
+                &["--json", "vm", "session", "--init", "--workspace", project],
+                false,
+            ),
+            (
+                &[
+                    "--json",
+                    "vm",
+                    "run",
+                    "--init",
+                    "--workspace",
+                    project,
+                    "--",
+                    "true",
+                ],
+                true,
+            ),
+        ];
+        for (args, terminal) in cases {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_ampoule"));
+            command
+                .args(args)
+                .env("HOME", &place.home)
+                .env_remove("AMPOULE_ASSUME_TERMINAL")
+                .stdin(Stdio::null());
+            if terminal {
+                command.env("AMPOULE_ASSUME_TERMINAL", "1");
+            }
+            let output = command.output().unwrap();
+            let err = stderr(&output);
+            assert!(
+                err.contains("no policy given: the default"),
+                "{args:?}: {err}"
+            );
+            let error: Json = serde_json::from_str(err.lines().last().unwrap()).unwrap();
+            assert_eq!(error["error"]["code"], "sandbox_unavailable", "{args:?}");
+            assert!(
+                error["error"]["message"].as_str().unwrap().contains(base),
+                "{args:?}: {err}"
+            );
+        }
+    }
+
     impl FirstUse {
         /// `vm run` from `dir`, with the test's home; `answers` makes it a terminal fed by a pipe.
         fn run(&self, dir: &Path, extra: &[&str], answers: Option<&str>) -> Output {
@@ -642,6 +705,59 @@ mod vm {
                 .unwrap();
         }
         assert_eq!(verify.wait_with_output().unwrap().status.code(), Some(0));
+    }
+
+    /// A sandbox session with no policy runs on the base image this build pins (ADR 0029). The test
+    /// image must be that image.
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn a_real_sandbox_session_with_no_policy_uses_the_base_image() {
+        let real = real();
+        let base = real
+            .image()
+            .parent()
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let pinned = include_str!("../../../image/lock").lines().any(|line| {
+            line.starts_with("image-sha256") && line.contains(" base ") && line.ends_with(&base)
+        });
+        assert!(
+            pinned,
+            "AMPOULE_TEST_IMAGE must be the base image image/lock pins"
+        );
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args([
+                "vm",
+                "session",
+                "--workspace",
+                real.project.to_str().unwrap(),
+            ])
+            .env("HOME", &real.home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            writeln!(child.stdin.take().unwrap(), r#"{{"argv":["true"]}}"#).unwrap();
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let last: Json = serde_json::from_str(
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .last()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(last["event"], "finished");
+        assert_eq!(last["receipt"]["image_digest"], base.as_str());
+        assert_eq!(last["receipt"]["hosts"], serde_json::json!([]));
     }
 
     /// Without --json, `vm run` writes the command's output as it comes, to ampoule's own streams

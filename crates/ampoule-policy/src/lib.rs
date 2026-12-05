@@ -191,6 +191,45 @@ impl Policy {
     }
 }
 
+/// The lock of the guest images this build was made with (ADR 0006): its `image-sha256` lines name
+/// the `base` image of each architecture.
+const IMAGE_LOCK: &str = include_str!("../../../image/lock");
+
+/// The memory of the default policy's guest, in MiB (ADR 0029).
+pub const DEFAULT_MEMORY_MIB: u32 = 2048;
+
+/// The digest of the `base` image that this build's lock pins for `arch` (as Rust names it, such as
+/// `aarch64`), or `None` when it pins none.
+pub fn base_image_digest(arch: &str) -> Option<String> {
+    IMAGE_LOCK.lines().find_map(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        match fields.as_slice() {
+            ["image-sha256", "base", lock_arch, digest] if *lock_arch == arch => {
+                Some(digest.to_string())
+            }
+            _ => None,
+        }
+    })
+}
+
+/// The default policy (ADR 0029): the workspace alone, no host, no secret, the `base` image this
+/// build pins for `arch`, [`DEFAULT_MEMORY_MIB`] of memory, and half of `processors`, at least 1
+/// and at most 8. An architecture with no pinned base image has no default: `sandbox_unsupported`.
+pub fn default_file(arch: &str, processors: usize) -> Result<PolicyFile, Error> {
+    let image_digest = base_image_digest(arch).ok_or(Error::SandboxUnsupported {
+        reason: "no base image is pinned for this architecture, so there is no default policy",
+    })?;
+    Ok(PolicyFile {
+        image_digest,
+        memory_mib: DEFAULT_MEMORY_MIB,
+        cpus: (processors / 2).clamp(1, 8) as u8,
+        grants: vec![],
+        hosts: vec![],
+        secrets: vec![],
+        review: vec![],
+    })
+}
+
 /// A folder as the policy means it: absolute, or `~/` followed by a path under the home directory.
 /// `None` for anything else, including a relative path, which depends on where the command runs.
 fn expand(text: &str, home: &Path) -> Option<PathBuf> {
