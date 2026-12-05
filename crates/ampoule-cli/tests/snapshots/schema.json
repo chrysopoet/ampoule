@@ -158,7 +158,7 @@
   "outputs": {
     "engine_run": {
       "additionalProperties": false,
-      "description": "How an engine run by `engine run` ended (ADR 0017).",
+      "description": "How an engine run by `engine run` ended (ADR 0017, ADR 0018).",
       "properties": {
         "exit_code": {
           "description": "The engine's exit code; null when a signal ended it.",

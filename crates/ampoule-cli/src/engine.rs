@@ -1,4 +1,4 @@
-//! `ampoule engine run` (ADR 0017): runs an engine confined, in the foreground, until it exits or
+//! `ampoule engine run` (ADR 0017, ADR 0018): runs an engine confined, in the foreground, until it exits or
 //! Ctrl-C, and reports how it ended and the memory of its group. The rules of a request are the
 //! core's; this module only reads the command line and prints.
 
@@ -56,12 +56,23 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
     let locations = ampoule_data::Locations::here()?;
     let exe = std::env::current_exe()
         .map_err(|error| CliError::Ampoule(ampoule::Error::Machine(error)))?;
-    let confiner = ampoule_appsandbox::AppSandbox::new(
-        Box::new(System::new(interrupted.clone())),
-        ampoule_data::cell_beside(&exe),
-        locations.cells_dir(),
-        locations.home(),
-    );
+    let program = Box::new(System::new(interrupted.clone()));
+    // Each system's own sandbox: Landlock on Linux (ADR 0018), the App Sandbox elsewhere, which
+    // refuses every system but macOS (ADR 0017).
+    let confiner: Box<dyn Confiner> = if cfg!(target_os = "linux") {
+        Box::new(ampoule_landlock::Landlock::new(
+            program,
+            ampoule_data::confine_beside(&exe),
+            locations.engine_runs_dir(),
+        ))
+    } else {
+        Box::new(ampoule_appsandbox::AppSandbox::new(
+            program,
+            ampoule_data::cell_beside(&exe),
+            locations.cells_dir(),
+            locations.home(),
+        ))
+    };
     let mut service = confiner.start(&request)?;
     let code = loop {
         if interrupted.load(Ordering::SeqCst) {

@@ -33,7 +33,7 @@ pub fn document() -> Json {
                 } },
             "sandbox_run": sandbox_run_output(),
             "engine_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail"], "additionalProperties": false,
-                "description": "How an engine run by `engine run` ended (ADR 0017).",
+                "description": "How an engine run by `engine run` ended (ADR 0017, ADR 0018).",
                 "properties": {
                     "exit_code": { "type": ["integer", "null"], "description": "The engine's exit code; null when a signal ended it." },
                     "peak_memory_bytes": { "type": "integer", "minimum": 0, "description": "The largest resident memory of the engine's own process, in bytes: the helper becomes the engine." },

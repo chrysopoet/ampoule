@@ -1,0 +1,21 @@
+[package]
+name = "ampoule-landlock"
+description = "The engine sandbox of ampoule on Linux: Landlock for files, TCP and scopes, and seccomp for the sockets Landlock does not cover."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ampoule = { path = "../ampoule" }
+ampoule-sandbox = { path = "../ampoule-sandbox" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+seccompiler = "0.5"
+libc = "0.2"
+
+[dev-dependencies]
+ampoule-process = { path = "../ampoule-process" }
+ampoule-testkit = { path = "../ampoule-testkit" }
+tempfile = "3"
