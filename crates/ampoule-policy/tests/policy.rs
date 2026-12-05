@@ -231,3 +231,30 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
         serde_json::json!(["image_digest", "memory_mib", "cpus"])
     );
 }
+
+/// The default policy (ADR 0029): the lock's base image, the workspace alone, and sizes from the
+/// machine.
+#[test]
+fn the_default_policy_is_the_locks_base_image_and_nothing_else() {
+    let lock = include_str!("../../../image/lock");
+    let pinned = lock
+        .lines()
+        .find(|line| line.starts_with("image-sha256") && line.contains(" base aarch64 "))
+        .and_then(|line| line.split_whitespace().last())
+        .unwrap();
+    let file = ampoule_policy::default_file("aarch64", 16).unwrap();
+    assert_eq!(file.image_digest, pinned);
+    assert_eq!(file.cpus, 8);
+    assert!(file.grants.is_empty() && file.hosts.is_empty() && file.secrets.is_empty());
+    assert_eq!(ampoule_policy::default_file("aarch64", 1).unwrap().cpus, 1);
+    assert_eq!(ampoule_policy::default_file("aarch64", 6).unwrap().cpus, 3);
+    let home = std::env::temp_dir();
+    let policy = Policy::from_file(file, &context(&home, &value)).unwrap();
+    assert!(policy.rules.hosts().is_empty());
+}
+
+#[test]
+fn an_architecture_with_no_pinned_base_image_has_no_default() {
+    let error = ampoule_policy::default_file("riscv64", 4).unwrap_err();
+    assert_eq!(error.code(), ampoule_sandbox::ErrorCode::SandboxUnsupported);
+}
