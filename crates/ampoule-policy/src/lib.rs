@@ -12,6 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ampoule_sandbox::GUEST_PATH_PATTERN as GUEST_PATH;
 use ampoule_sandbox::{
     Access, EgressRules, Error, Grant, Host, PolicyProblem, Secret, SecretBinding,
 };
@@ -186,11 +187,6 @@ fn expand(text: &str, home: &Path) -> Option<PathBuf> {
     let path = PathBuf::from(text);
     path.is_absolute().then_some(path)
 }
-
-/// A guest path as `ampoule_sandbox::is_guest_path` accepts it, as a regular expression: one or more
-/// `/` and a name of letters, digits, `.`, `_` and `-` that is not `.` or `..`.
-const GUEST_PATH: &str =
-    r"^(/([A-Za-z0-9_-][A-Za-z0-9._-]*|\.[A-Za-z0-9_-][A-Za-z0-9._-]*|\.\.[A-Za-z0-9._-]+))+$";
 
 /// The JSON Schema of the policy file, as `ampoule schema` prints it. Its properties are the keys
 /// [`parse`] reads, and it refuses the keys it does not (`additionalProperties` is false).

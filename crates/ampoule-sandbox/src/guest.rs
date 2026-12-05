@@ -91,6 +91,11 @@ impl World {
     }
 }
 
+/// A guest path as [`is_guest_path`] accepts it, as a regular expression for a schema: one or more
+/// `/` and a name of letters, digits, `.`, `_` and `-` that is not `.` or `..`.
+pub const GUEST_PATH_PATTERN: &str =
+    r"^(/([A-Za-z0-9_-][A-Za-z0-9._-]*|\.[A-Za-z0-9_-][A-Za-z0-9._-]*|\.\.[A-Za-z0-9._-]+))+$";
+
 /// Whether `path` is a guest path a grant may have: canonical and absolute, one or more `/` and a
 /// name, each name of letters, digits, `.`, `_` and `-`, and none of them `.` or `..`. A mount is
 /// reported by the guest in this form, so the start checks can compare it with the grant.
@@ -108,8 +113,44 @@ pub fn is_guest_path(path: &str) -> bool {
     })
 }
 
+/// A stream of a command's output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stream {
+    /// Standard output.
+    Stdout,
+    /// Standard error.
+    Stderr,
+}
+
+/// Where a command's output goes as it comes (ADR 0027): called with each piece, with its stream, in
+/// the order the command wrote it on that stream. It gets all the output, also past
+/// [`OUTPUT_LIMIT`].
+#[derive(Clone)]
+pub struct OutputSink(Arc<Write>);
+
+/// What an [`OutputSink`] calls.
+type Write = dyn Fn(Stream, &[u8]) + Send + Sync;
+
+impl OutputSink {
+    /// A sink that calls `write` with each piece.
+    pub fn new(write: impl Fn(Stream, &[u8]) + Send + Sync + 'static) -> OutputSink {
+        OutputSink(Arc::new(write))
+    }
+
+    /// Gives `data`, a piece of `stream`, to the sink.
+    pub fn write(&self, stream: Stream, data: &[u8]) {
+        (self.0)(stream, data)
+    }
+}
+
+impl std::fmt::Debug for OutputSink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OutputSink")
+    }
+}
+
 /// A command to run in a guest: started directly, with no shell.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct GuestCommand {
     /// The program and its arguments.
     pub argv: Vec<OsString>,
@@ -123,6 +164,19 @@ pub struct GuestCommand {
     /// Set by the caller when it is interrupted (as on Ctrl-C). A set flag stops the command, and
     /// `exec` returns [`GuestExit::Interrupted`] (ADR 0009).
     pub interrupted: Option<Arc<AtomicBool>>,
+    /// Where the output goes as it comes, besides the outcome (ADR 0027). `None` keeps it only in the
+    /// outcome.
+    pub output: Option<OutputSink>,
+}
+
+impl GuestCommand {
+    /// A command of these arguments, with nothing else set.
+    pub fn new<S: Into<OsString>>(argv: impl IntoIterator<Item = S>) -> GuestCommand {
+        GuestCommand {
+            argv: argv.into_iter().map(Into::into).collect(),
+            ..GuestCommand::default()
+        }
+    }
 }
 
 /// How a command in a guest ended.

@@ -1,6 +1,7 @@
 //! Answering requests on one connection.
 
 use std::io::{Read, Write};
+use std::os::fd::AsFd;
 use std::sync::Mutex;
 
 use ampoule_wire::{read_request, write_response, Request, Response, WireError};
@@ -13,7 +14,11 @@ pub const BUILD: &str = concat!("ampoule-agent ", env!("CARGO_PKG_VERSION"));
 /// Serves requests from `from` until the connection ends cleanly, answering on `to`. Requests are
 /// answered one at a time, in order. A request that cannot be read ends the connection with its
 /// error, since nothing after it can be trusted to be a frame.
-pub fn serve(from: &mut impl Read, to: &mut (impl Write + Send)) -> Result<(), WireError> {
+///
+/// While a command runs the host sends nothing on its connection, so the agent watches `from`: when
+/// the connection ends, as at a time limit or an interruption, or anything arrives, the command's
+/// process group is killed (ADR 0027).
+pub fn serve(from: &mut (impl Read + AsFd), to: &mut (impl Write + Send)) -> Result<(), WireError> {
     let to = Mutex::new(to);
     while let Some(request) = read_request(from)? {
         match request {
@@ -22,7 +27,7 @@ pub fn serve(from: &mut impl Read, to: &mut (impl Write + Send)) -> Result<(), W
                 let checks = check::read(BUILD).map_err(WireError::Io)?;
                 write_response(&mut **lock(&to), &Response::Checked(checks))?
             }
-            Request::Run(request) => run::run(&request, &to)?,
+            Request::Run(request) => run::run(&request, &to, from.as_fd())?,
         }
     }
     Ok(())

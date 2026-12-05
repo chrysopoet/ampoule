@@ -30,11 +30,12 @@ pub use egress::{
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{
     boot_checked, is_guest_path, verify_start, Access, Grant, Guest, GuestCommand, GuestExit,
-    GuestOutcome, GuestReport, Machine, Mount, World, OUTPUT_LIMIT,
+    GuestOutcome, GuestReport, Machine, Mount, OutputSink, Stream, World, GUEST_PATH_PATTERN,
+    OUTPUT_LIMIT,
 };
 pub use image::Images;
 pub use native::{Confiner, GpuGrant, NativeFile, NativeRequest, FILES_PLACEHOLDER};
 pub use workspace::{Cloner, Workspace};
 
-pub use receipt::{ChecksRecord, GrantRecord, Receipt};
-pub use run::{Request, Run, Sandbox, WORKSPACE_GUEST_PATH};
+pub use receipt::{ChecksRecord, CommandRecord, GrantRecord, Receipt};
+pub use run::{Request, Run, Sandbox, Session, WORKSPACE_GUEST_PATH};

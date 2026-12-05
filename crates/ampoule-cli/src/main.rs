@@ -7,6 +7,7 @@ mod native;
 mod output;
 mod receipt;
 mod schema;
+mod session;
 #[cfg(unix)]
 mod vm;
 
@@ -179,6 +180,27 @@ enum VmCommand {
         #[arg(required = true, last = true, value_name = "PROGRAM")]
         argv: Vec<OsString>,
     },
+    /// Run many commands in one VM sandbox over one copy of the project in DIR, a sandbox session:
+    /// each command sees what the ones before it wrote. Standard input has one command per line, as
+    /// JSON ({"argv": ["make", "test"]}, with optional dir, env and timeout_ms); standard output has
+    /// one JSON event per line: each command's output as it comes, its exit, and at the end of input
+    /// the changes and the signed receipt of every command. Always JSON; `ampoule schema` describes
+    /// the line (vm_session_command) and the events (vm_session_event).
+    Session {
+        /// The project folder: the sandbox session copies it, and changes it only with --apply.
+        #[arg(long, value_name = "DIR")]
+        workspace: PathBuf,
+        /// Make the workspace of DIR, as workroom proposes it, when it has none.
+        #[arg(long)]
+        init: bool,
+        /// The policy file, in TOML. Standard input carries the commands.
+        #[arg(long, value_name = "FILE")]
+        policy: PathBuf,
+        /// Apply the changes of every command to the project at the end of input. Refused, changing
+        /// nothing, if a file they touched has changed meanwhile.
+        #[arg(long)]
+        apply: bool,
+    },
 }
 
 /// A duration as `--timeout` takes it: a whole number and a unit, `ms`, `s`, `m` or `h`.
@@ -214,6 +236,10 @@ fn main() -> ExitCode {
             if let Some(report) = &answer.report {
                 // Without --json the report is for people, beside the program's own output.
                 let _ = io::stderr().write_all(report.as_bytes());
+            }
+            if answer.json.is_null() {
+                // The command wrote its own output as it came (`vm session`).
+                return ExitCode::SUCCESS;
             }
             write_out(&if as_json {
                 output::json_text(&answer.json)
@@ -335,11 +361,43 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                         argv,
                     },
                     interrupt_flag(),
+                    as_json,
                 )
             }
             #[cfg(not(unix))]
             {
                 let _ = (workspace, init, policy, timeout, apply, argv);
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
+                    },
+                ))
+            }
+        }
+        Command::Vm {
+            command:
+                VmCommand::Session {
+                    workspace,
+                    init,
+                    policy,
+                    apply,
+                },
+        } => {
+            #[cfg(unix)]
+            {
+                vm::session(
+                    vm::SessionArgs {
+                        workspace,
+                        init,
+                        policy,
+                        apply,
+                    },
+                    interrupt_flag(),
+                )
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (workspace, init, policy, apply);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR 0005)",

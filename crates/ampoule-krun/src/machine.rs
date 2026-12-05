@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use ampoule::{NotStarted, Program, Service, ServiceState, Start, Stderr};
 use ampoule_sandbox::{
-    Error, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, World,
-    OUTPUT_LIMIT,
+    Error, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink,
+    World, OUTPUT_LIMIT,
 };
 use ampoule_wire::{
     read_response, write_request, Exit, Refusal, Request, Response, RunRequest, Stream, WireError,
@@ -241,7 +241,13 @@ impl Guest for KrunGuest {
         let watch = Watch::start(&stream, command.timeout, command.interrupted.clone())
             .map_err(|e| self.lost(e))?;
         let (mut stdout, mut stderr, mut truncated) = (vec![], vec![], false);
-        let answer = read_answer(&mut stream, &mut stdout, &mut stderr, &mut truncated);
+        let answer = read_answer(
+            &mut stream,
+            command.output.as_ref(),
+            &mut stdout,
+            &mut stderr,
+            &mut truncated,
+        );
         let fired = watch.finish();
         let exit = match (answer, fired) {
             // The command's own answer came first, so it is the outcome.
@@ -282,9 +288,11 @@ enum Answer {
 }
 
 /// Reads the output of a command into the buffers, up to [`OUTPUT_LIMIT`] per stream, until its
-/// answer. `None` when the connection ended cleanly before an answer.
+/// answer, and gives each piece to the sink as it comes (ADR 0027). `None` when the connection ended
+/// cleanly before an answer.
 fn read_answer(
     stream: &mut UnixStream,
+    sink: Option<&OutputSink>,
     stdout: &mut Vec<u8>,
     stderr: &mut Vec<u8>,
     truncated: &mut bool,
@@ -292,6 +300,13 @@ fn read_answer(
     loop {
         match read_response(stream)? {
             Some(Response::Output { stream, data }) => {
+                if let Some(sink) = sink {
+                    let which = match stream {
+                        Stream::Stdout => ampoule_sandbox::Stream::Stdout,
+                        Stream::Stderr => ampoule_sandbox::Stream::Stderr,
+                    };
+                    sink.write(which, &data);
+                }
                 let into = if stream == Stream::Stdout {
                     &mut *stdout
                 } else {
@@ -348,7 +363,8 @@ impl Watch {
                     let _ = connection.shutdown(Shutdown::Both);
                     return;
                 }
-                thread::sleep(WATCH_POLL);
+                // Woken at once by `finish`, so a command that ends costs no wait here.
+                thread::park_timeout(WATCH_POLL);
             }
         });
         Ok(Watch {
@@ -362,6 +378,7 @@ impl Watch {
     fn finish(mut self) -> Option<GuestExit> {
         self.done.store(true, Ordering::SeqCst);
         if let Some(handle) = self.handle.take() {
+            handle.thread().unpark();
             let _ = handle.join();
         }
         self.fired.lock().unwrap_or_else(|p| p.into_inner()).take()

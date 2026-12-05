@@ -10,10 +10,10 @@ Depends on [`ampoule`](../ampoule/README.md), [`ampoule-sandbox`](../ampoule-san
 |---|---|
 | `receipt_json(&Receipt)` | The receipt as JSON, in the shape `ampoule schema` describes under `vm_run`. No secret value |
 | `canonical(&Json)` | Its canonical bytes: no spaces, every object's keys in byte order, strings escaped as JSON does, integers only |
-| `signed_bytes(&Json)` | `ampoule-receipt-1`, a newline, then the canonical bytes: what a signature is over |
+| `signed_bytes(&Json)` | `ampoule-receipt-2`, a newline, then the canonical bytes: what a signature is over |
 | `ReceiptKey::load_or_create(path)` | The user's ed25519 key, made from the system's random source the first time, in a file of mode 0600 in a folder of mode 0700. A file others can read is refused |
 | `ReceiptKey::sign(&receipt)` | `{"algorithm": "ed25519", "public_key": HEX, "value": HEX}` |
-| `verify(&document)` | Checks a run's document's `signature` over its `receipt`; returns the signer's public key |
+| `verify(&document)` | Checks a document's `signature` over its `receipt` (a run's document, or a sandbox session's `finished` event); returns the signer's public key |
 | `Error` | `receipt_invalid`, `receipt_malformed`, `receipt_key`, from `Error::code` |
 
 ```rust

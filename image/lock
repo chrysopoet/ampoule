@@ -17,8 +17,8 @@ epoch          1700000000
 minirootfs     aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64/alpine-minirootfs-3.23.8-aarch64.tar.gz 3f1bd6811370264cc363bb991ff15ac67621b239ea6e25ff2eb22af3d0641473
 minirootfs     x86_64  https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/x86_64/alpine-minirootfs-3.23.8-x86_64.tar.gz 56e2810205c17a5dff78cdd7b2c2af4ccdef16f18d765d5bb0f527438b136676
 
-image-sha256   base aarch64 5900da95511b521bad13c03d76569b7235e15b4223abc073df6fccd2dd7ed3b9
-image-sha256   rust aarch64 3b4bef3645ee05de638494a2734d67fda1d1c664434dcf4c4f4981ea076a6eaa
+image-sha256   base aarch64 042781cf62dc98b55f48f339a4f67b65f0b6a2b68ad4bbbf390d8ce10766d710
+image-sha256   rust aarch64 ee6f27c567d7d3deb42698d846fd9d087fb60907d1fbe99ace7f988cfa0aa630
 
 package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/binutils-2.45.1-r0.apk 8fe163aa9736136f9d78de191cb336e20bed741871511c5e83da1429d6a7e53a
 package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/brotli-libs-1.2.1-r0.apk bec9ee522095e9fd01113d8732119847944e3152f228034246a33e2ab82e4195

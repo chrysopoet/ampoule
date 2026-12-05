@@ -1,5 +1,6 @@
 //! The receipt of a run (ADR 0005, ADR 0008): what a run was allowed to do, what it did, and what was
-//! checked before its command ran. It holds no secret value and is not signed (ADR 0004).
+//! checked before its commands ran. It holds no secret value; its signature is `ampoule-receipt`'s
+//! (ADR 0019).
 
 use std::path::PathBuf;
 
@@ -27,7 +28,16 @@ pub struct ChecksRecord {
     pub mounts: Vec<(String, bool)>,
 }
 
-/// The record of one run.
+/// A command of a run, and how it ended (ADR 0027).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandRecord {
+    /// Its arguments, as UTF-8 with invalid bytes replaced.
+    pub argv: Vec<String>,
+    /// How it ended.
+    pub exit: GuestExit,
+}
+
+/// The record of one run: one command, or every command of a sandbox session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Receipt {
     /// The digest of the image the guest booted, as its build states it.
@@ -44,8 +54,8 @@ pub struct Receipt {
     pub changeset: Changeset,
     /// What the start checks found.
     pub checks: ChecksRecord,
-    /// How the command ended.
-    pub exit: GuestExit,
+    /// The commands, in the order they ran, each with how it ended.
+    pub commands: Vec<CommandRecord>,
 }
 
 impl Receipt {
@@ -57,7 +67,7 @@ impl Receipt {
         decisions: Vec<Decision>,
         changeset: Changeset,
         report: &GuestReport,
-        exit: GuestExit,
+        commands: Vec<CommandRecord>,
     ) -> Receipt {
         Receipt {
             image_digest,
@@ -82,7 +92,7 @@ impl Receipt {
                     .map(|mount| (mount.path.clone(), mount.read_only))
                     .collect(),
             },
-            exit,
+            commands,
         }
     }
 }

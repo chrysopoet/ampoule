@@ -1,12 +1,13 @@
-//! The one call that runs a command in a sandbox (ADR 0005, ADR 0008, ADR 0011): clone the workspace
-//! and the image, check the image, relay, boot, check, run, stop, record. Every failure after the
-//! clone discards the copies and closes the relay.
+//! Running commands in a sandbox (ADR 0005, ADR 0008, ADR 0011, ADR 0027): clone the workspace and
+//! the image, check the image, relay, boot, check; then run commands in a sandbox session, one after
+//! another; then stop, record. Every failure after the clone discards the copies and closes the
+//! relay.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::{
-    boot_checked, Cloner, Decision, Egress, EgressRules, Error, Grant, GuestCommand, GuestOutcome,
-    Images, Machine, Receipt, Workspace, World,
+    boot_checked, Cloner, CommandRecord, Decision, Egress, EgressRules, Error, Grant, Guest,
+    GuestCommand, GuestOutcome, GuestReport, Images, Machine, Receipt, Relay, Workspace, World,
 };
 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
@@ -21,7 +22,8 @@ pub struct Sandbox<'a> {
     expected_build: String,
 }
 
-/// What one run is asked to do.
+/// What a run, or a sandbox session, is asked to work in: the folder, the image, the grants and
+/// the network. The commands are given to [`Sandbox::run`] or [`Session::exec`].
 #[derive(Debug, Clone)]
 pub struct Request {
     /// The folder to copy: the run works on a copy, never on this.
@@ -38,23 +40,148 @@ pub struct Request {
     pub memory_mib: u32,
     /// The guest's processors.
     pub cpus: u8,
-    /// The command. A run starts it in `/work` unless it names another folder.
-    pub command: GuestCommand,
-    /// The command's time limit, if any (see [`GuestCommand::timeout`]).
-    pub timeout: Option<std::time::Duration>,
-    /// The caller's interruption flag, if any (see [`GuestCommand::interrupted`]).
-    pub interrupted: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
-/// What a run produced. The workspace holds the command's changes until it is applied or discarded;
-/// dropping the run discards them.
+/// What a run, or a sandbox session, produced. The workspace holds the commands' changes until it
+/// is applied or discarded; dropping the run discards them.
 pub struct Run {
-    /// How the command ended, and what it wrote.
-    pub outcome: GuestOutcome,
     /// The record of the run.
     pub receipt: Receipt,
-    /// The copy the command ran in.
+    /// The copy the commands ran in.
     pub workspace: Box<dyn Workspace>,
+}
+
+/// A sandbox session (ADR 0027): one guest over one copy, that runs commands one after another until
+/// it is finished. Each command sees what the ones before it wrote. Dropping it discards it: the
+/// guest is stopped, the relay closed, and both copies removed.
+pub struct Session {
+    open: Option<Open>,
+    request: Request,
+    grants: Vec<Grant>,
+    report: GuestReport,
+    commands: Vec<CommandRecord>,
+}
+
+/// What a sandbox session holds while it is open.
+struct Open {
+    guest: Box<dyn Guest>,
+    relay: Box<dyn Relay>,
+    image: Box<dyn Workspace>,
+    workspace: Box<dyn Workspace>,
+}
+
+impl Open {
+    /// Stops the guest, closes the relay and removes the image's clone. Returns the relay's
+    /// decisions and the workspace, or the first error, with the workspace discarded.
+    fn close(self) -> Result<(Vec<Decision>, Box<dyn Workspace>), Error> {
+        let Open {
+            guest,
+            relay,
+            image,
+            workspace,
+        } = self;
+        let stopped = guest.stop();
+        let decisions = relay.close();
+        // What a command wrote outside its grants goes with the image's clone, whatever happened.
+        let removed = image.discard();
+        match (stopped, decisions, removed) {
+            (Ok(()), Ok(decisions), Ok(())) => Ok((decisions, workspace)),
+            (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => {
+                let _ = workspace.discard();
+                Err(error)
+            }
+        }
+    }
+
+    /// Ends everything and removes both copies. Errors are dropped: this is the path of a failure
+    /// that is already being reported, or of a sandbox session nobody finished.
+    fn discard(self) {
+        if let Ok((_, workspace)) = self.close() {
+            let _ = workspace.discard();
+        }
+    }
+}
+
+/// The error of a sandbox session that has ended on a failure: nothing of it is left to use.
+fn ended() -> Error {
+    Error::GuestLost(std::io::Error::other(
+        "the sandbox session ended on an earlier failure",
+    ))
+}
+
+impl Session {
+    /// Runs `command` in the guest, over the copy the commands before it wrote to, and returns how it
+    /// ended. A command starts in `/work` unless it names another folder. Its exit, its time limit
+    /// and its interruption are outcomes, and the sandbox session goes on. An error ends the sandbox
+    /// session: both copies are discarded, and every later call fails with
+    /// [`Error::GuestLost`].
+    pub fn exec(&mut self, command: GuestCommand) -> Result<GuestOutcome, Error> {
+        let open = self.open.as_mut().ok_or_else(ended)?;
+        let mut command = command;
+        if command.dir.is_none() {
+            command.dir = Some(WORKSPACE_GUEST_PATH.to_string());
+        }
+        match open.guest.exec(&command) {
+            Ok(outcome) => {
+                self.commands.push(CommandRecord {
+                    argv: command
+                        .argv
+                        .iter()
+                        .map(|arg| arg.to_string_lossy().into_owned())
+                        .collect(),
+                    exit: outcome.exit,
+                });
+                Ok(outcome)
+            }
+            Err(error) => {
+                if let Some(open) = self.open.take() {
+                    open.discard();
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// The relay's decisions so far, in order.
+    pub fn decisions(&self) -> Vec<Decision> {
+        self.open
+            .as_ref()
+            .map(|open| open.relay.decisions())
+            .unwrap_or_default()
+    }
+
+    /// Ends the sandbox session: stops the guest, closes the relay, removes the image's clone, and
+    /// returns one receipt for every command and the workspace to apply or discard.
+    pub fn finish(mut self) -> Result<Run, Error> {
+        let open = self.open.take().ok_or_else(ended)?;
+        let (decisions, workspace) = open.close()?;
+        let changeset = match workspace.changes() {
+            Ok(changes) => changes,
+            Err(error) => {
+                let _ = workspace.discard();
+                return Err(error);
+            }
+        };
+        let request = &self.request;
+        let receipt = Receipt::new(
+            request.image_digest.clone(),
+            &self.grants,
+            &request.rules,
+            decisions,
+            changeset,
+            &self.report,
+            std::mem::take(&mut self.commands),
+        );
+        Ok(Run { receipt, workspace })
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(open) = self.open.take() {
+            open.discard();
+        }
+    }
 }
 
 impl<'a> Sandbox<'a> {
@@ -111,8 +238,9 @@ impl<'a> Sandbox<'a> {
         Ok(())
     }
 
-    /// Runs `request`, and returns the run, or the error of the step that failed.
-    pub fn run(&self, request: Request) -> Result<Run, Error> {
+    /// Opens a sandbox session (ADR 0027): clones the request's folder, checks and clones the image,
+    /// opens a relay, and boots and checks a guest. On any failure nothing is left behind.
+    pub fn open(&self, request: Request) -> Result<Session, Error> {
         if request
             .grants
             .iter()
@@ -138,88 +266,53 @@ impl<'a> Sandbox<'a> {
                 return Err(error);
             }
         };
-        let attempt = self.execute(
-            &request,
-            workspace.root(),
-            image.root(),
-            relay.address(),
-            relay.trust_anchor(),
-        );
-        let decisions = relay.close();
-        // What the command wrote outside its grants goes with the image's clone, whatever happened.
-        if let Err(error) = image.discard() {
-            let _ = workspace.discard();
-            return Err(error);
-        }
-
-        let fail = |workspace: Box<dyn Workspace>, error: Error| {
-            let _ = workspace.discard();
-            Err(error)
-        };
-        let (outcome, report, grants) = match attempt {
-            Ok(done) => done,
-            Err(error) => return fail(workspace, error),
-        };
-        let decisions: Vec<Decision> = match decisions {
-            Ok(decisions) => decisions,
-            Err(error) => return fail(workspace, error),
-        };
-        let changeset = match workspace.changes() {
-            Ok(changes) => changes,
-            Err(error) => return fail(workspace, error),
-        };
-        let receipt = Receipt::new(
-            request.image_digest,
-            &grants,
-            &request.rules,
-            decisions,
-            changeset,
-            &report,
-            outcome.exit,
-        );
-        Ok(Run {
-            outcome,
-            receipt,
-            workspace,
-        })
-    }
-
-    /// Boots the guest, runs the command, and stops the guest. Returns what the run needs for its
-    /// receipt, with the grants the guest was given.
-    fn execute(
-        &self,
-        request: &Request,
-        workspace: &Path,
-        image: &Path,
-        relay: &Path,
-        trust: Option<String>,
-    ) -> Result<(GuestOutcome, crate::GuestReport, Vec<Grant>), Error> {
         let mut grants = vec![Grant {
-            host: workspace.to_path_buf(),
+            host: workspace.root().to_path_buf(),
             guest: WORKSPACE_GUEST_PATH.to_string(),
             access: crate::Access::ReadWrite,
         }];
         grants.extend(request.grants.iter().cloned());
         let world = World {
-            image: image.to_path_buf(),
+            image: image.root().to_path_buf(),
             image_digest: request.image_digest.clone(),
             grants: grants.clone(),
             memory_mib: request.memory_mib,
             cpus: request.cpus,
-            relay: Some(relay.to_path_buf()),
-            trust,
+            relay: Some(relay.address().to_path_buf()),
+            trust: relay.trust_anchor(),
         };
-        let (mut guest, report) = boot_checked(self.machine, &world, &self.expected_build)?;
-        let mut command = request.command.clone();
-        if command.dir.is_none() {
-            command.dir = Some(WORKSPACE_GUEST_PATH.to_string());
+        match boot_checked(self.machine, &world, &self.expected_build) {
+            Ok((guest, report)) => Ok(Session {
+                open: Some(Open {
+                    guest,
+                    relay,
+                    image,
+                    workspace,
+                }),
+                request,
+                grants,
+                report,
+                commands: vec![],
+            }),
+            Err(error) => {
+                let _ = relay.close();
+                let _ = image.discard();
+                let _ = workspace.discard();
+                Err(error)
+            }
         }
-        command.timeout = request.timeout;
-        command.interrupted = request.interrupted.clone();
-        let outcome = guest.exec(&command);
-        let stopped = guest.stop();
-        let outcome = outcome?;
-        stopped?;
-        Ok((outcome, report, grants))
+    }
+
+    /// Runs one command: [`Sandbox::open`], one [`Session::exec`], [`Session::finish`]. Returns how
+    /// the command ended and the run, or the error of the step that failed, with nothing left behind.
+    pub fn run(
+        &self,
+        request: Request,
+        command: GuestCommand,
+    ) -> Result<(GuestOutcome, Run), Error> {
+        let mut session = self.open(request)?;
+        let outcome = session.exec(command)?;
+        let run = session.finish()?;
+        Ok((outcome, run))
     }
 }

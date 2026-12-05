@@ -6,7 +6,7 @@ use std::io;
 use ampoule::NotStarted;
 use ampoule_sandbox::{
     Access, Error, Grant, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine,
-    Mount, World, OUTPUT_LIMIT,
+    Mount, Stream, World, OUTPUT_LIMIT,
 };
 
 /// The build the fake's agent reports.
@@ -21,6 +21,8 @@ pub const FAKE_BUILD: &str = "fake-agent 1";
 /// | `cat` | path | writes the file's content, and exits 0 |
 /// | `flood` | bytes | writes that many `x` to standard output, cut at the limit |
 /// | `hang` | | runs until its time limit or its interruption |
+/// | `speak` | | writes `first` and a newline to the sink, then runs as `hang` |
+/// | `late` | path, milliseconds | runs as `hang` for that long, then writes `late` to the file |
 /// | anything else | | is not found |
 #[derive(Debug, Clone, Default)]
 pub struct FakeMachine {
@@ -106,6 +108,13 @@ impl Guest for FakeGuest {
             return Err(Error::GuestLost(io::Error::other("the guest ended")));
         }
         let done = |exit, stdout: Vec<u8>, stderr: Vec<u8>, truncated| {
+            if let Some(sink) = &command.output {
+                for (stream, data) in [(Stream::Stdout, &stdout), (Stream::Stderr, &stderr)] {
+                    if !data.is_empty() {
+                        sink.write(stream, data);
+                    }
+                }
+            }
             Ok(GuestOutcome {
                 exit,
                 stdout,
@@ -144,10 +153,30 @@ impl Guest for FakeGuest {
                 Some(Ok(bytes)) => done(GuestExit::Code(0), bytes, vec![], false),
                 _ => done(GuestExit::Code(1), vec![], b"no such file".to_vec(), false),
             },
-            "hang" => {
+            program @ ("hang" | "speak" | "late") => {
                 // Runs until its time limit or its interruption, as a real command would.
+                if program == "speak" {
+                    if let Some(sink) = &command.output {
+                        sink.write(Stream::Stdout, b"first\n");
+                    }
+                }
+                let late = (program == "late").then(|| {
+                    let ms: u64 = arg(command, 2).parse().unwrap_or(0);
+                    (arg(command, 1), std::time::Duration::from_millis(ms))
+                });
                 let started = std::time::Instant::now();
                 loop {
+                    if let Some((path, delay)) = &late {
+                        if started.elapsed() >= *delay {
+                            return match self.resolve(path) {
+                                Some((file, grant)) if grant.access == Access::ReadWrite => {
+                                    let _ = fs::write(file, "late");
+                                    done(GuestExit::Code(0), vec![], vec![], false)
+                                }
+                                _ => done(GuestExit::Code(1), vec![], vec![], false),
+                            };
+                        }
+                    }
                     if command
                         .interrupted
                         .as_ref()
@@ -235,6 +264,12 @@ mod tests {
         }
         fn hangs(&self) -> GuestCommand {
             command(&["hang"])
+        }
+        fn writes_late(&self, path: &str, delay_ms: u64) -> GuestCommand {
+            command(&["late", path, &delay_ms.to_string()])
+        }
+        fn speaks_then_hangs(&self) -> GuestCommand {
+            command(&["speak"])
         }
     }
 

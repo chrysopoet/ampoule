@@ -1,23 +1,27 @@
-//! `ampoule vm run` (ADR 0009, ADR 0022): runs a command in the VM sandbox over a copy of a project. The
-//! command finds the project's workspace, reads the policy, and composes the adapters; the rules are
-//! in the libraries (`ampoule-sandbox`, `ampoule-policy`, `ampoule-data`).
+//! `ampoule vm run` and `ampoule vm session` (ADR 0009, ADR 0022, ADR 0027): run commands in the VM
+//! sandbox over a copy of a project. The command finds the project's workspace, reads the policy,
+//! and composes the adapters; the rules are in the libraries (`ampoule-sandbox`, `ampoule-policy`,
+//! `ampoule-data`).
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ampoule_data::Workspace;
 use ampoule_policy::{parse, Context, Policy};
-use ampoule_sandbox::{Changeset, Error as SandboxError, GuestExit, Receipt};
+use ampoule_sandbox::{
+    Changeset, Error as SandboxError, GuestCommand, GuestExit, OutputSink, Receipt, Request, Stream,
+};
 use serde_json::{json, Value as Json};
 
 use crate::error::CliError;
 use crate::output::Answer;
+use crate::session::{output_event, parse_line, refused_event, Utf8Pieces};
 
 /// What the command was given.
 pub struct Args {
@@ -109,19 +113,26 @@ fn say_created(workspace: &Workspace) {
     );
 }
 
-/// Runs the command. `interrupted` is the flag Ctrl-C sets.
-pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
-    let source = fs::canonicalize(&args.workspace).map_err(|error| {
-        CliError::Usage(format!(
-            "{} cannot be used ({error})",
-            args.workspace.display()
-        ))
-    })?;
-    // The policy is read and parsed first, so a request that fails at once makes no workspace.
-    let text = policy_text(&args.policy)?;
-    let file = parse(&text)?;
+/// What a run and a sandbox session both start from: the project, its policy and workspace, and
+/// the image and runner the policy needs.
+struct Prepared {
+    source: PathBuf,
+    policy: Policy,
+    image: PathBuf,
+    runner: PathBuf,
+    locations: ampoule_data::Locations,
+    workspace: Workspace,
+}
+
+/// Finds the project, reads the policy from `text`, finds or makes the workspace, and checks that
+/// the image and the runner are there.
+fn prepare(dir: &Path, init: bool, text: &str) -> Result<Prepared, CliError> {
+    let source = fs::canonicalize(dir)
+        .map_err(|error| CliError::Usage(format!("{} cannot be used ({error})", dir.display())))?;
+    // The policy is parsed first, so a request that fails at once makes no workspace.
+    let file = parse(text)?;
     let locations = ampoule_data::Locations::here()?;
-    let workspace = workspace(&locations, &source, args.init)?;
+    let workspace = workspace(&locations, &source, init)?;
     let secret = |name: &str| {
         locations
             .read_secret(&workspace, name)
@@ -158,42 +169,49 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
         }
         .into());
     }
-    execute(
-        args,
+    Ok(Prepared {
         source,
         policy,
         image,
         runner,
-        &locations,
-        &workspace,
-        interrupted,
-    )
+        locations,
+        workspace,
+    })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn execute(
-    args: Args,
-    source: PathBuf,
-    policy: Policy,
-    image: PathBuf,
-    runner: PathBuf,
-    locations: &ampoule_data::Locations,
-    workspace: &Workspace,
+/// Composes the adapters, holds the workspace, reads the receipt key, and calls `body` with the
+/// sandbox, the request and the key. The key is read, or made, first, so a key that cannot be used
+/// costs no run.
+fn with_sandbox<T>(
+    prepared: Prepared,
     interrupted: Arc<AtomicBool>,
-) -> Result<Answer, CliError> {
+    body: impl FnOnce(
+        &ampoule_sandbox::Sandbox,
+        Request,
+        &ampoule_receipt::ReceiptKey,
+    ) -> Result<T, CliError>,
+) -> Result<T, CliError> {
     use ampoule_clone::DiskCloner;
     use ampoule_krun::KrunMachine;
     use ampoule_process::System;
     use ampoule_relay::RelayEgress;
-    use ampoule_sandbox::{GuestCommand, Request, Sandbox};
+    use ampoule_sandbox::Sandbox;
 
+    let Prepared {
+        source,
+        policy,
+        image,
+        runner,
+        locations,
+        workspace,
+    } = prepared;
     // The run holds the workspace until it ends, so rename and delete are refused meanwhile.
-    let _hold = locations.hold(workspace)?;
-    let cloner = DiskCloner::new(locations.copies_dir(workspace)?);
+    let _hold = locations.hold(&workspace)?;
+    let cloner = DiskCloner::new(locations.copies_dir(&workspace)?);
     let folder = std::env::temp_dir();
     let egress = RelayEgress::new(folder.join("ampoule-relays"));
-    let machine = KrunMachine::new(Box::new(System::new(interrupted.clone())), runner)
-        .with_socket_folder(folder);
+    let machine =
+        KrunMachine::new(Box::new(System::new(interrupted)), runner).with_socket_folder(folder);
     let sandbox = Sandbox::new(
         &cloner,
         &machine,
@@ -204,54 +222,200 @@ fn execute(
     let request = Request {
         source,
         image,
-        image_digest: policy.image_digest.clone(),
+        image_digest: policy.image_digest,
         grants: policy.grants,
         rules: policy.rules,
         memory_mib: policy.memory_mib,
         cpus: policy.cpus,
-        command: GuestCommand {
-            argv: args.argv,
-            dir: None,
-            env: vec![],
-            timeout: None,
-            interrupted: None,
-        },
-        timeout: args.timeout,
-        interrupted: Some(interrupted),
     };
-    // The key is read, or made, before the run, so a key that cannot be used costs no run.
     let key = ampoule_receipt::ReceiptKey::load_or_create(&locations.receipt_key_file())?;
-    let mut run = sandbox.run(request)?;
-    if matches!(run.outcome.exit, GuestExit::Interrupted) {
-        // Ctrl-C: the copy is discarded when the run is dropped, and the command ends as ampoule's
-        // interruption (exit 130), as `ampoule run` does.
-        return Err(CliError::Ampoule(ampoule::Error::Interrupted));
-    }
-    let applied = if args.apply {
-        run.workspace.apply()?;
-        true
-    } else {
-        false
-    };
-    // Without --apply the copy is dropped here, which discards it.
-    let receipt = &run.receipt;
-    let outcome = &run.outcome;
-    let text = String::from_utf8_lossy(&outcome.stdout).into_owned();
-    let report = format!(
-        "ampoule: {}; changes: {}; {}\n",
-        ended(&outcome.exit),
-        changes(&receipt.changeset),
-        if applied {
-            "applied to the project"
-        } else {
-            "not applied"
-        }
-    );
-    Ok(Answer {
-        text,
-        report: Some(report),
-        json: document(&run.outcome, &run.receipt, applied, &key)?,
+    body(&sandbox, request, &key)
+}
+
+/// A sink that writes a command's output to ampoule's own streams as it comes (ADR 0027).
+fn passthrough() -> OutputSink {
+    OutputSink::new(|stream, data| {
+        let _ = match stream {
+            Stream::Stdout => io::stdout().lock().write_all(data),
+            Stream::Stderr => io::stderr().lock().write_all(data),
+        };
     })
+}
+
+/// Runs the command. `interrupted` is the flag Ctrl-C sets.
+pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<Answer, CliError> {
+    let text = policy_text(&args.policy)?;
+    let prepared = prepare(&args.workspace, args.init, &text)?;
+    let command = GuestCommand {
+        argv: args.argv,
+        timeout: args.timeout,
+        interrupted: Some(interrupted.clone()),
+        // Without --json, the command's output is ours, as it comes; with it, the document holds it.
+        output: (!as_json).then(passthrough),
+        ..GuestCommand::default()
+    };
+    with_sandbox(prepared, interrupted, |sandbox, request, key| {
+        let (outcome, mut run) = sandbox.run(request, command)?;
+        if matches!(outcome.exit, GuestExit::Interrupted) {
+            // Ctrl-C: the copy is discarded when the run is dropped, and the command ends as
+            // ampoule's interruption (exit 130), as `ampoule run` does.
+            return Err(CliError::Ampoule(ampoule::Error::Interrupted));
+        }
+        let applied = if args.apply {
+            run.workspace.apply()?;
+            true
+        } else {
+            false
+        };
+        // Without --apply the copy is dropped at the end, which discards it.
+        let report = format!(
+            "ampoule: {}; changes: {}; {}\n",
+            ended(&outcome.exit),
+            changes(&run.receipt.changeset),
+            if applied {
+                "applied to the project"
+            } else {
+                "not applied"
+            }
+        );
+        Ok(Answer {
+            // The output was written as it came.
+            text: String::new(),
+            report: Some(report),
+            json: document(Some(&outcome), &run.receipt, applied, key)?,
+        })
+    })
+}
+
+/// What `vm session` was given.
+pub struct SessionArgs {
+    /// The project folder.
+    pub workspace: PathBuf,
+    /// Whether to make the workspace of the folder when it has none.
+    pub init: bool,
+    /// The policy file.
+    pub policy: PathBuf,
+    /// Whether to apply the changes at the end.
+    pub apply: bool,
+}
+
+/// Writes one event as one line of standard output.
+fn emit(out: &Mutex<io::Stdout>, event: &Json) -> Result<(), CliError> {
+    let mut out = out.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    writeln!(out, "{event}")
+        .and_then(|()| out.flush())
+        .map_err(|error| CliError::Data(ampoule_data::DataError::Io(error)))
+}
+
+/// How often the sandbox session looks at Ctrl-C while it waits for the next line.
+const LINE_POLL: Duration = Duration::from_millis(50);
+
+/// Runs a sandbox session (ADR 0027): one command per line of standard input, one event per line of
+/// standard output, and the run's document at the end of input. Everything is written as it comes;
+/// the answer is empty.
+pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
+    let text = policy_text(&Some(args.policy.clone()))?;
+    let prepared = prepare(&args.workspace, args.init, &text)?;
+    let out = Arc::new(Mutex::new(io::stdout()));
+    // Lines are read on a thread of their own, so Ctrl-C is seen while the session waits for one.
+    let (lines, incoming) = std::sync::mpsc::channel::<io::Result<String>>();
+    std::thread::spawn(move || {
+        for line in io::stdin().lock().lines() {
+            if lines.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let flag = interrupted.clone();
+    with_sandbox(prepared, interrupted, move |sandbox, request, key| {
+        let mut session = sandbox.open(request)?;
+        let mut number = 0usize;
+        let mut line_number = 0usize;
+        loop {
+            if flag.load(Ordering::SeqCst) {
+                // The session is dropped, which discards it.
+                return Err(CliError::Ampoule(ampoule::Error::Interrupted));
+            }
+            let line = match incoming.recv_timeout(LINE_POLL) {
+                Ok(line) => line.map_err(|error| {
+                    CliError::Usage(format!("standard input cannot be read ({error})"))
+                })?,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            };
+            line_number += 1;
+            if line.trim().is_empty() {
+                continue;
+            }
+            let line = match parse_line(&line) {
+                Ok(line) => line,
+                Err(message) => {
+                    emit(&out, &refused_event(line_number, &message))?;
+                    continue;
+                }
+            };
+            let pieces = Arc::new(Mutex::new([Utf8Pieces::default(), Utf8Pieces::default()]));
+            let (sink_out, sink_pieces) = (out.clone(), pieces.clone());
+            let command = GuestCommand {
+                argv: line.argv,
+                dir: line.dir,
+                env: line.env,
+                timeout: line.timeout,
+                interrupted: Some(flag.clone()),
+                output: Some(OutputSink::new(move |stream, data| {
+                    let text = sink_pieces.lock().unwrap_or_else(|p| p.into_inner())
+                        [stream_index(stream)]
+                    .push(data);
+                    if !text.is_empty() {
+                        let _ = emit(&sink_out, &output_event(number, stream, &text));
+                    }
+                })),
+            };
+            let outcome = session.exec(command)?;
+            if matches!(outcome.exit, GuestExit::Interrupted) {
+                return Err(CliError::Ampoule(ampoule::Error::Interrupted));
+            }
+            for stream in [Stream::Stdout, Stream::Stderr] {
+                let rest =
+                    pieces.lock().unwrap_or_else(|p| p.into_inner())[stream_index(stream)].finish();
+                if !rest.is_empty() {
+                    emit(&out, &output_event(number, stream, &rest))?;
+                }
+            }
+            emit(
+                &out,
+                &json!({
+                    "event": "exited",
+                    "command": number,
+                    "exit": ampoule_receipt::exit_json(&outcome.exit),
+                    "truncated": outcome.truncated,
+                }),
+            )?;
+            number += 1;
+        }
+        let mut run = session.finish()?;
+        let applied = if args.apply {
+            run.workspace.apply()?;
+            true
+        } else {
+            false
+        };
+        let mut finished = document(None, &run.receipt, applied, key)?;
+        finished["event"] = json!("finished");
+        emit(&out, &finished)?;
+        Ok(Answer {
+            text: String::new(),
+            report: None,
+            json: Json::Null,
+        })
+    })
+}
+
+fn stream_index(stream: Stream) -> usize {
+    match stream {
+        Stream::Stdout => 0,
+        Stream::Stderr => 1,
+    }
 }
 
 /// How a command ended, for people.
@@ -278,23 +442,26 @@ fn changes(changes: &Changeset) -> String {
 /// The `--json` document of a run, as `ampoule schema` describes it: the receipt in the receipt
 /// crate's form, and its signature with the user's key (ADR 0019).
 fn document(
-    outcome: &ampoule_sandbox::GuestOutcome,
+    outcome: Option<&ampoule_sandbox::GuestOutcome>,
     receipt: &Receipt,
     applied: bool,
     key: &ampoule_receipt::ReceiptKey,
 ) -> Result<Json, CliError> {
     let receipt = ampoule_receipt::receipt_json(receipt);
     let signature = key.sign(&receipt)?;
-    Ok(json!({
-        "outcome": {
-            "exit": ampoule_receipt::exit_json(&outcome.exit),
-            "stdout": String::from_utf8_lossy(&outcome.stdout),
-            "stderr": String::from_utf8_lossy(&outcome.stderr),
-            "truncated": outcome.truncated,
-        },
+    let mut document = json!({
         "changeset": receipt["changeset"].clone(),
         "receipt": receipt,
         "signature": signature,
         "applied": applied,
-    }))
+    });
+    if let Some(outcome) = outcome {
+        document["outcome"] = json!({
+            "exit": ampoule_receipt::exit_json(&outcome.exit),
+            "stdout": String::from_utf8_lossy(&outcome.stdout),
+            "stderr": String::from_utf8_lossy(&outcome.stderr),
+            "truncated": outcome.truncated,
+        });
+    }
+    Ok(document)
 }
