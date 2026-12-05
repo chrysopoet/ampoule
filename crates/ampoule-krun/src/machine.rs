@@ -202,47 +202,19 @@ impl KrunGuest {
     fn broken(&mut self, error: WireError) -> Error {
         self.lost(error)
     }
-}
 
-impl Guest for KrunGuest {
-    fn check(&mut self) -> Result<GuestReport, Error> {
-        let mut stream = self.connect()?;
-        write_request(&mut stream, &Request::Check).map_err(|e| self.broken(e))?;
-        match read_response(&mut stream).map_err(|e| self.broken(e))? {
-            Some(Response::Checked(checks)) => Ok(GuestReport {
-                build: checks.build,
-                interfaces: checks.interfaces,
-                mounts: checks
-                    .mounts
-                    .into_iter()
-                    .map(|m| Mount {
-                        path: m.path,
-                        read_only: m.read_only,
-                    })
-                    .collect(),
-            }),
-            other => Err(self.lost(format!("the agent answered a check with {other:?}"))),
-        }
-    }
-
-    fn exec(&mut self, command: &GuestCommand) -> Result<GuestOutcome, Error> {
-        let bytes = |s: &OsString| s.clone().into_vec();
-        let request = Request::Run(RunRequest {
-            argv: command.argv.iter().map(bytes).collect(),
-            dir: command.dir.as_ref().map(|d| d.as_bytes().to_vec()),
-            env: command
-                .env
-                .iter()
-                .map(|(k, v)| (bytes(k), bytes(v)))
-                .collect(),
-        });
-        let mut stream = self.connect()?;
-        write_request(&mut stream, &request).map_err(|e| self.broken(e))?;
-        let watch = Watch::start(&stream, command.timeout, command.interrupted.clone())
+    /// Reads a command's answer on `stream`, with its output into the outcome and the command's sink,
+    /// while its time limit and interruption are watched.
+    fn answer(
+        &mut self,
+        stream: &mut UnixStream,
+        command: &GuestCommand,
+    ) -> Result<GuestOutcome, Error> {
+        let watch = Watch::start(stream, command.timeout, command.interrupted.clone())
             .map_err(|e| self.lost(e))?;
         let (mut stdout, mut stderr, mut truncated) = (vec![], vec![], false);
         let answer = read_answer(
-            &mut stream,
+            stream,
             command.output.as_ref(),
             &mut stdout,
             &mut stderr,
@@ -271,6 +243,90 @@ impl Guest for KrunGuest {
             stderr,
             truncated,
         })
+    }
+}
+
+/// The wire's form of a command.
+fn run_request(command: &GuestCommand) -> RunRequest {
+    let bytes = |s: &OsString| s.clone().into_vec();
+    RunRequest {
+        argv: command.argv.iter().map(bytes).collect(),
+        dir: command.dir.as_ref().map(|d| d.as_bytes().to_vec()),
+        env: command
+            .env
+            .iter()
+            .map(|(k, v)| (bytes(k), bytes(v)))
+            .collect(),
+    }
+}
+
+impl Guest for KrunGuest {
+    fn check(&mut self) -> Result<GuestReport, Error> {
+        let mut stream = self.connect()?;
+        write_request(&mut stream, &Request::Check).map_err(|e| self.broken(e))?;
+        match read_response(&mut stream).map_err(|e| self.broken(e))? {
+            Some(Response::Checked(checks)) => Ok(GuestReport {
+                build: checks.build,
+                interfaces: checks.interfaces,
+                mounts: checks
+                    .mounts
+                    .into_iter()
+                    .map(|m| Mount {
+                        path: m.path,
+                        read_only: m.read_only,
+                    })
+                    .collect(),
+            }),
+            other => Err(self.lost(format!("the agent answered a check with {other:?}"))),
+        }
+    }
+
+    fn exec(&mut self, command: &GuestCommand) -> Result<GuestOutcome, Error> {
+        let mut stream = self.connect()?;
+        write_request(&mut stream, &Request::Run(run_request(command)))
+            .map_err(|e| self.broken(e))?;
+        self.answer(&mut stream, command)
+    }
+
+    fn terminal(
+        &mut self,
+        command: &GuestCommand,
+        rows: u16,
+        cols: u16,
+        events: std::sync::mpsc::Receiver<ampoule_sandbox::TerminalEvent>,
+    ) -> Result<GuestOutcome, Error> {
+        use ampoule_sandbox::TerminalEvent;
+        let mut stream = self.connect()?;
+        let request = Request::Terminal {
+            run: run_request(command),
+            rows,
+            cols,
+        };
+        write_request(&mut stream, &request).map_err(|e| self.broken(e))?;
+        // The caller's keys and sizes go to the agent on the same connection, until the command
+        // ends (ADR 0036).
+        let mut forward = stream.try_clone().map_err(|e| self.lost(e))?;
+        let done = Arc::new(AtomicBool::new(false));
+        let stop = done.clone();
+        let forwarder = thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                let request = match events.recv_timeout(WATCH_POLL) {
+                    Ok(TerminalEvent::Input(data)) => Request::Input(data),
+                    Ok(TerminalEvent::Resize { rows, cols }) => Request::Resize { rows, cols },
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                };
+                if write_request(&mut forward, &request).is_err() {
+                    return;
+                }
+            }
+        });
+        let outcome = self.answer(&mut stream, command);
+        done.store(true, Ordering::SeqCst);
+        // Closing the connection ends the agent's reader of keys.
+        let _ = stream.shutdown(Shutdown::Both);
+        let _ = forwarder.join();
+        outcome
     }
 
     fn stop(mut self: Box<Self>) -> Result<(), Error> {

@@ -179,6 +179,20 @@ impl GuestCommand {
     }
 }
 
+/// What the caller of a terminal run sends while it runs (ADR 0036).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TerminalEvent {
+    /// Bytes typed into the terminal.
+    Input(Vec<u8>),
+    /// The terminal has a new size.
+    Resize {
+        /// Rows.
+        rows: u16,
+        /// Columns.
+        cols: u16,
+    },
+}
+
 /// How a command in a guest ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuestExit {
@@ -242,6 +256,17 @@ pub trait Guest {
     /// Runs `command` in the guest to its end, and returns what it produced. A guest that ends first
     /// is [`Error::GuestLost`].
     fn exec(&mut self, command: &GuestCommand) -> Result<GuestOutcome, Error>;
+
+    /// Runs `command` on a terminal of `rows` and `cols` in the guest (ADR 0036): `events` carries the
+    /// input and the new sizes until the command ends; what the terminal shows goes to the command's
+    /// sink, as standard output. The outcome is as for [`Guest::exec`].
+    fn terminal(
+        &mut self,
+        command: &GuestCommand,
+        rows: u16,
+        cols: u16,
+        events: std::sync::mpsc::Receiver<TerminalEvent>,
+    ) -> Result<GuestOutcome, Error>;
 
     /// Ends the guest, and with it everything that runs in it.
     fn stop(self: Box<Self>) -> Result<(), Error>;

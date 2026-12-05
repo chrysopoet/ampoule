@@ -185,6 +185,32 @@ fn a_command_whose_connection_ends_is_stopped() {
     );
 }
 
+/// A command on a terminal (ADR 0036): it has the size it was given and a terminal of its own, the
+/// input sent reaches it, and what it writes comes back as standard output.
+#[test]
+fn a_command_on_a_terminal_reads_input_and_has_its_size() {
+    let mut client = connect();
+    client.send(&Request::Terminal {
+        run: sh("stty size; read line; echo got:$line; tty"),
+        rows: 33,
+        cols: 77,
+    });
+    client.send(&Request::Input(b"hi\n".to_vec()));
+    let mut out = Vec::new();
+    let last = loop {
+        match client.next() {
+            Response::Output { data, .. } => out.extend(data),
+            last => break last,
+        }
+    };
+    assert_eq!(last, Response::Exited(Exit::Code(0)));
+    let text = String::from_utf8_lossy(&out);
+    assert!(text.contains("33 77"), "{text}");
+    assert!(text.contains("got:hi"), "{text}");
+    assert!(text.contains("/dev/"), "it has a terminal: {text}");
+    assert!(client.finish().is_ok());
+}
+
 #[test]
 fn commands_run_one_after_another_on_one_connection() {
     let mut client = connect();

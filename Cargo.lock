@@ -84,6 +84,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "jsonschema",
+ "rustix",
  "serde_json",
  "tempfile",
  "workroom",

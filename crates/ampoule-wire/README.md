@@ -9,6 +9,7 @@ The messages between the host and the agent in a guest, and their encoding ([ADR
 | `Ping` | `Pong` |
 | `Check` | `Checked`: the agent's build identity, the network interfaces (a guest has none) and the mounts, for the start checks |
 | `Run` | `Output` (any number, in order, each with its stream), then one `Exited` (`Code` or `Signal`); or one `Refused` (`NoProgram`, `NotFound`, `NotAllowed`, `Other`) when nothing started |
+| `Terminal` | A `Run` on a terminal of the given rows and columns ([ADR 0036](../../docs/adr/0036-a-terminal-in-the-guest.md)): answered as a `Run`, the terminal's bytes as standard output. Until it ends the host may send `Input` and `Resize` on the same connection; it is the last request of its connection |
 
 A `Run` is a program and its arguments, started with no shell, with an optional folder and variables. While it runs, the host sends nothing more on its connection; closing the connection stops the command ([ADR 0027](../../docs/adr/0027-the-sandbox-session.md)).
 

@@ -18,7 +18,10 @@ pub const BUILD: &str = concat!("ampoule-agent ", env!("CARGO_PKG_VERSION"));
 /// While a command runs the host sends nothing on its connection, so the agent watches `from`: when
 /// the connection ends, as at a time limit or an interruption, or anything arrives, the command's
 /// process group is killed (ADR 0027).
-pub fn serve(from: &mut (impl Read + AsFd), to: &mut (impl Write + Send)) -> Result<(), WireError> {
+pub fn serve(
+    from: &mut (impl Read + AsFd + Send),
+    to: &mut (impl Write + Send),
+) -> Result<(), WireError> {
     let to = Mutex::new(to);
     while let Some(request) = read_request(from)? {
         match request {
@@ -28,6 +31,12 @@ pub fn serve(from: &mut (impl Read + AsFd), to: &mut (impl Write + Send)) -> Res
                 write_response(&mut **lock(&to), &Response::Checked(checks))?
             }
             Request::Run(request) => run::run(&request, &to, from.as_fd())?,
+            Request::Terminal { run, rows, cols } => {
+                // A terminal run is the last request of its connection (ADR 0036).
+                return run::terminal(&run, rows, cols, &to, from);
+            }
+            // Input and sizes belong to a terminal run, and come only while one runs.
+            Request::Input(_) | Request::Resize { .. } => return Err(WireError::Malformed),
         }
     }
     Ok(())

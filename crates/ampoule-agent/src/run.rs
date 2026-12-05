@@ -134,3 +134,111 @@ fn refusal(error: &io::Error) -> Refusal {
         _ => Refusal::Other,
     }
 }
+
+/// Runs the command of `request` on a terminal of `rows` and `cols` (ADR 0036): it is in a session
+/// of its own with the terminal as its controlling terminal and its three streams. What it writes is
+/// sent as standard output; `Input` from `from` is written to it, and `Resize` applied, until the
+/// connection ends, which stops the command's group.
+pub(crate) fn terminal<W: Write + Send, R: Read + AsFd + Send>(
+    request: &RunRequest,
+    rows: u16,
+    cols: u16,
+    to: &Mutex<&mut W>,
+    from: &mut R,
+) -> Result<(), WireError> {
+    let send = |response: &Response| {
+        let mut to = to.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        write_response(&mut **to, response)
+    };
+    let Some((program, arguments)) = request.argv.split_first() else {
+        return send(&Response::Refused(Refusal::NoProgram));
+    };
+    let (controlling, terminal) = sys::open_terminal(rows, cols).map_err(WireError::Io)?;
+    let stream = || terminal.try_clone().map(Stdio::from).map_err(WireError::Io);
+    let mut command = Command::new(OsString::from_vec(program.clone()));
+    command
+        .args(arguments.iter().map(|arg| OsString::from_vec(arg.clone())))
+        .stdin(stream()?)
+        .stdout(stream()?)
+        .stderr(stream()?);
+    sys::in_own_session_with_terminal(&mut command);
+    if let Some(dir) = &request.dir {
+        command.current_dir(PathBuf::from(OsString::from_vec(dir.clone())));
+    }
+    for (key, value) in &request.env {
+        command.env(
+            OsString::from_vec(key.clone()),
+            OsString::from_vec(value.clone()),
+        );
+    }
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => return send(&Response::Refused(refusal(&error))),
+    };
+    // Only the command holds the terminal end now, so its output ends when it and what it started
+    // have closed it.
+    drop(command);
+    drop(terminal);
+    let group = child.id() as i32;
+    let mut output = std::fs::File::from(controlling.try_clone().map_err(WireError::Io)?);
+    let mut input = std::fs::File::from(controlling.try_clone().map_err(WireError::Io)?);
+    let mut failure = None;
+    let status = thread::scope(|scope| {
+        let pump = scope.spawn(|| -> Result<(), WireError> {
+            let mut buffer = vec![0u8; CHUNK];
+            loop {
+                match output.read(&mut buffer) {
+                    // A terminal whose other end has closed reads as an error (EIO) on Linux.
+                    Ok(0) | Err(_) => return Ok(()),
+                    Ok(n) => send(&Response::Output {
+                        stream: Stream::Stdout,
+                        data: buffer[..n].to_vec(),
+                    })?,
+                }
+            }
+        });
+        let keys = scope.spawn(|| loop {
+            match ampoule_wire::read_request(from) {
+                Ok(Some(ampoule_wire::Request::Input(data))) => {
+                    if io::Write::write_all(&mut input, &data).is_err() {
+                        return;
+                    }
+                }
+                Ok(Some(ampoule_wire::Request::Resize { rows, cols })) => {
+                    sys::set_terminal_size(controlling.as_fd(), rows, cols)
+                }
+                // The end of the connection, or anything else on it, stops the command.
+                _ => {
+                    sys::kill_group(group);
+                    return;
+                }
+            }
+        });
+        let status = child.wait();
+        sys::kill_group(group);
+        sys::reap_group(group);
+        if let Err(error) = pump.join().unwrap_or(Err(WireError::Truncated)) {
+            failure.get_or_insert(error);
+        }
+        let exit = match &status {
+            Ok(status) => match (status.code(), status.signal()) {
+                (Some(code), _) => Exit::Code(code),
+                (None, Some(signal)) => Exit::Signal(signal),
+                (None, None) => Exit::Code(-1),
+            },
+            Err(_) => Exit::Code(-1),
+        };
+        if failure.is_none() {
+            if let Err(error) = send(&Response::Exited(exit)) {
+                failure = Some(error);
+            }
+        }
+        // The host closes the connection when it has the exit, which ends the reader.
+        let _ = keys.join();
+        status
+    });
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    status.map(|_| ()).map_err(WireError::Io)
+}

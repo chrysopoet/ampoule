@@ -168,12 +168,34 @@ impl Session {
     /// session: both copies are discarded, and every later call fails with
     /// [`Error::GuestLost`].
     pub fn exec(&mut self, command: GuestCommand) -> Result<GuestOutcome, Error> {
-        let open = self.open.as_mut().ok_or_else(ended)?;
-        let mut command = command;
+        let command = self.prepare(command, true);
+        self.record(command, |guest, command| guest.exec(command))
+    }
+
+    /// Runs `command` on a terminal of `rows` and `cols` (ADR 0036), as [`Session::exec`] runs one
+    /// without: over the same copy, recorded in the receipt, and an error ends the sandbox session.
+    /// `events` carries the input and the new sizes. A command on a terminal gets no
+    /// non-interactive defaults (ADR 0030); its `TERM` is the caller's.
+    pub fn terminal(
+        &mut self,
+        command: GuestCommand,
+        rows: u16,
+        cols: u16,
+        events: std::sync::mpsc::Receiver<crate::TerminalEvent>,
+    ) -> Result<GuestOutcome, Error> {
+        let command = self.prepare(command, false);
+        self.record(command, move |guest, command| {
+            guest.terminal(command, rows, cols, events)
+        })
+    }
+
+    /// The command as the guest runs it: in `/work` unless it names another folder, with the packs'
+    /// `bin` folders on `PATH`, and the non-interactive defaults when `non_interactive`. The
+    /// command's own variables come last, so they win.
+    fn prepare(&self, mut command: GuestCommand, non_interactive: bool) -> GuestCommand {
         if command.dir.is_none() {
             command.dir = Some(WORKSPACE_GUEST_PATH.to_string());
         }
-        // The defaults come first, so the command's own variables, set after them, win.
         let own = std::mem::take(&mut command.env);
         let path: Vec<String> = self
             .request
@@ -182,13 +204,29 @@ impl Session {
             .map(|pack| format!("{}/bin", pack.guest_path()))
             .chain([DEFAULT_PATH.to_string()])
             .collect();
-        command.env = NON_INTERACTIVE
+        let defaults: &[(&str, &str)] = if non_interactive {
+            NON_INTERACTIVE
+        } else {
+            &[]
+        };
+        command.env = defaults
             .iter()
             .map(|(name, value)| ((*name).into(), (*value).into()))
             .chain([("PATH".into(), path.join(":").into())])
             .chain(own)
             .collect();
-        match open.guest.exec(&command) {
+        command
+    }
+
+    /// Runs `command` with `run` on the open guest, records how it ended, and ends the sandbox
+    /// session on an error.
+    fn record(
+        &mut self,
+        command: GuestCommand,
+        run: impl FnOnce(&mut dyn Guest, &GuestCommand) -> Result<GuestOutcome, Error>,
+    ) -> Result<GuestOutcome, Error> {
+        let open = self.open.as_mut().ok_or_else(ended)?;
+        match run(&mut *open.guest, &command) {
             Ok(outcome) => {
                 self.commands.push(CommandRecord {
                     argv: command

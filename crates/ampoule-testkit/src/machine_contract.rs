@@ -46,6 +46,9 @@ pub trait Subject {
     /// A command that writes `first` and a newline to standard output, then runs like
     /// [`Subject::hangs`].
     fn speaks_then_hangs(&self) -> GuestCommand;
+    /// A command, for a terminal, that reads a line and writes `got:LINE`, then the terminal's rows
+    /// and columns as `stty size` gives them (ADR 0036).
+    fn terminal_echo(&self) -> GuestCommand;
 }
 
 /// A command from words, for adapters whose guest runs real programs.
@@ -81,6 +84,7 @@ macro_rules! machine_contract {
                 the_sink_gets_the_output_the_outcome_holds
                 output_reaches_the_sink_before_the_command_ends
                 a_command_stopped_at_its_limit_does_not_go_on_running
+                a_command_on_a_terminal_gets_its_input_and_its_size
             );
         }
     };
@@ -387,4 +391,38 @@ pub fn a_command_stopped_at_its_limit_does_not_go_on_running(subject: &dyn Subje
         !folders.rw.join("late.txt").exists(),
         "the command went on after its limit"
     );
+}
+
+/// A command on a terminal gets what is typed, and the size it is given and then changed to; what it
+/// writes reaches the sink (ADR 0036).
+pub fn a_command_on_a_terminal_gets_its_input_and_its_size(subject: &dyn Subject) {
+    use ampoule_sandbox::TerminalEvent;
+    let (_folders, grants) = folders();
+    let world = subject.world(grants);
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let (sink, received) = recording_sink();
+    let mut command = subject.terminal_echo();
+    command.output = Some(sink);
+    command.timeout = Some(Duration::from_secs(20));
+    let (events, receiver) = std::sync::mpsc::channel();
+    events
+        .send(TerminalEvent::Resize {
+            rows: 40,
+            cols: 100,
+        })
+        .unwrap();
+    events.send(TerminalEvent::Input(b"hi\n".to_vec())).unwrap();
+    let outcome = guest.terminal(&command, 24, 80, receiver).unwrap();
+    assert_eq!(
+        outcome.exit,
+        GuestExit::Code(0),
+        "{}",
+        text(&outcome.stdout)
+    );
+    let shown = text(&joined(&received, Stream::Stdout));
+    assert!(shown.contains("got:hi"), "{shown}");
+    assert!(shown.contains("40 100"), "{shown}");
+    drop(events);
+    guest.stop().unwrap();
 }
