@@ -1,0 +1,10 @@
+[package]
+name = "ampoule-sandbox"
+description = "The core of the ampoule sandbox: the types and ports of a command's world, and the rules that decide what a run changed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ampoule = { path = "../ampoule" }

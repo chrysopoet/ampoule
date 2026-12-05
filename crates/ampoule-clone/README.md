@@ -1,0 +1,33 @@
+# ampoule-clone
+
+The workspace adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on this machine ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md)). It depends on `ampoule-sandbox` and must not depend on any other adapter. It holds no rule: what changed and whether it may be applied are decided by the core.
+
+## Interface
+
+`DiskCloner::new(base)` is a `Cloner` that puts each copy in a folder of its own under `base`; `with_strategy` picks `Strategy::Clone` or `Strategy::Copy`. It makes `DiskWorkspace`s.
+
+```rust
+use ampoule_clone::DiskCloner;
+use ampoule_sandbox::Cloner;
+
+let mut workspace = DiskCloner::new("/data/copies").clone_workspace("/work/project".as_ref())?;
+// a command runs with workspace.root() as its folder ...
+let changes = workspace.changes()?;
+workspace.apply()?; // or drop it, to discard
+# Ok::<(), ampoule_sandbox::Error>(())
+```
+
+## How it copies
+
+| System | `Strategy::Clone` | Where it cannot |
+|---|---|---|
+| macOS | `clonefile` of the whole folder (APFS) | copies each file |
+| Linux | `FICLONE` for each file (a file system with reflinks) | copies it |
+| Windows | copies; block cloning is not used yet | |
+
+- **Put `base` on the folder's file system,** or every file is copied.
+- **Links** are copied as links on Unix, and not copied on Windows.
+- **Change time:** on Unix the file's change time. **On Windows the modification time,** which a program can put back, so a change that restores it is missed there. Windows is built and linted, not run.
+- **A coarse clock:** after each snapshot the adapter waits until a change would get a later time, so a change made at once is found on any file system.
+- **Apply** writes each file beside its place and renames it in, so a path is never half written.
+- **`unsafe`** is only in `src/sys.rs` (`clonefile` and `FICLONE`), with a comment on each block.

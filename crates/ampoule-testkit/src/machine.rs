@@ -1,0 +1,258 @@
+//! A fake machine: guests that run nothing real and fail on demand.
+
+use std::fs;
+use std::io;
+
+use ampoule::NotStarted;
+use ampoule_sandbox::{
+    Access, Error, Grant, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine,
+    Mount, World, OUTPUT_LIMIT,
+};
+
+/// The build the fake's agent reports.
+pub const FAKE_BUILD: &str = "fake-agent 1";
+
+/// A [`Machine`] whose guests run a few made-up programs, and can be made to fail:
+///
+/// | Program | Arguments | Does |
+/// |---|---|---|
+/// | `exit` | code, then optionally standard output and standard error | exits with the code |
+/// | `write` | path, text | writes the file, in a read-write grant, and exits 0; exits 1 in a read-only one |
+/// | `cat` | path | writes the file's content, and exits 0 |
+/// | `flood` | bytes | writes that many `x` to standard output, cut at the limit |
+/// | anything else | | is not found |
+#[derive(Debug, Clone, Default)]
+pub struct FakeMachine {
+    /// A network interface that the guest claims to have.
+    pub interface: Option<String>,
+    /// A mount that no grant allows, which the guest claims to have.
+    pub extra_mount: Option<String>,
+    /// The build the guest reports, instead of [`FAKE_BUILD`].
+    pub build: Option<String>,
+    /// The machine cannot boot a guest.
+    pub cannot_boot: bool,
+    /// The guest is lost at its first command.
+    pub loses_guest: bool,
+}
+
+impl Machine for FakeMachine {
+    fn boot(&self, world: &World) -> Result<Box<dyn Guest>, Error> {
+        if self.cannot_boot {
+            return Err(Error::SandboxUnavailable {
+                missing: "a hypervisor".to_string(),
+                source: io::Error::other("cannot boot"),
+            });
+        }
+        Ok(Box::new(FakeGuest {
+            machine: self.clone(),
+            grants: world.grants.clone(),
+        }))
+    }
+}
+
+struct FakeGuest {
+    machine: FakeMachine,
+    grants: Vec<Grant>,
+}
+
+impl FakeGuest {
+    /// The host path of a guest path inside a grant, and the grant.
+    fn resolve(&self, path: &str) -> Option<(std::path::PathBuf, &Grant)> {
+        self.grants.iter().find_map(|grant| {
+            let rest = path.strip_prefix(&grant.guest)?.strip_prefix('/')?;
+            Some((grant.host.join(rest), grant))
+        })
+    }
+}
+
+fn arg(command: &GuestCommand, index: usize) -> String {
+    command
+        .argv
+        .get(index)
+        .map(|a| a.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+impl Guest for FakeGuest {
+    fn check(&mut self) -> Result<GuestReport, Error> {
+        let mut mounts: Vec<Mount> = self
+            .grants
+            .iter()
+            .map(|grant| Mount {
+                path: grant.guest.clone(),
+                read_only: grant.access == Access::ReadOnly,
+            })
+            .collect();
+        if let Some(path) = &self.machine.extra_mount {
+            mounts.push(Mount {
+                path: path.clone(),
+                read_only: false,
+            });
+        }
+        Ok(GuestReport {
+            build: self
+                .machine
+                .build
+                .clone()
+                .unwrap_or_else(|| FAKE_BUILD.to_string()),
+            interfaces: self.machine.interface.iter().cloned().collect(),
+            mounts,
+        })
+    }
+
+    fn exec(&mut self, command: &GuestCommand) -> Result<GuestOutcome, Error> {
+        if self.machine.loses_guest {
+            return Err(Error::GuestLost(io::Error::other("the guest ended")));
+        }
+        let done = |exit, stdout: Vec<u8>, stderr: Vec<u8>, truncated| {
+            Ok(GuestOutcome {
+                exit,
+                stdout,
+                stderr,
+                truncated,
+            })
+        };
+        match arg(command, 0).as_str() {
+            "exit" => {
+                let code = arg(command, 1).parse().unwrap_or(0);
+                done(
+                    GuestExit::Code(code),
+                    arg(command, 2).into_bytes(),
+                    arg(command, 3).into_bytes(),
+                    false,
+                )
+            }
+            "write" => match self.resolve(&arg(command, 1)) {
+                Some((path, grant)) if grant.access == Access::ReadWrite => {
+                    match fs::write(path, arg(command, 2)) {
+                        Ok(()) => done(GuestExit::Code(0), vec![], vec![], false),
+                        Err(e) => done(
+                            GuestExit::Code(1),
+                            vec![],
+                            e.to_string().into_bytes(),
+                            false,
+                        ),
+                    }
+                }
+                _ => done(GuestExit::Code(1), vec![], b"read-only".to_vec(), false),
+            },
+            "cat" => match self
+                .resolve(&arg(command, 1))
+                .map(|(path, _)| fs::read(path))
+            {
+                Some(Ok(bytes)) => done(GuestExit::Code(0), bytes, vec![], false),
+                _ => done(GuestExit::Code(1), vec![], b"no such file".to_vec(), false),
+            },
+            "flood" => {
+                let wanted: usize = arg(command, 1).parse().unwrap_or(0);
+                let kept = wanted.min(OUTPUT_LIMIT);
+                done(
+                    GuestExit::Code(0),
+                    vec![b'x'; kept],
+                    vec![],
+                    wanted > OUTPUT_LIMIT,
+                )
+            }
+            _ => done(
+                GuestExit::NotStarted(NotStarted::NotFound),
+                vec![],
+                vec![],
+                false,
+            ),
+        }
+    }
+
+    fn stop(self: Box<Self>) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::machine_contract::{command, Subject};
+
+    /// The fake, described for the contract.
+    struct FakeSubject;
+
+    impl Subject for FakeSubject {
+        fn machine(&self) -> Box<dyn Machine> {
+            Box::new(FakeMachine::default())
+        }
+        fn expected_build(&self) -> String {
+            FAKE_BUILD.to_string()
+        }
+        fn world(&self, grants: Vec<Grant>) -> World {
+            World {
+                image: std::env::temp_dir(),
+                grants,
+                memory_mib: 512,
+                cpus: 1,
+                relay: None,
+            }
+        }
+        fn exits(&self, code: i32, stdout: &str, stderr: &str) -> GuestCommand {
+            command(&["exit", &code.to_string(), stdout, stderr])
+        }
+        fn missing(&self) -> GuestCommand {
+            command(&["missing"])
+        }
+        fn writes(&self, path: &str, text: &str) -> GuestCommand {
+            command(&["write", path, text])
+        }
+        fn reads(&self, path: &str) -> GuestCommand {
+            command(&["cat", path])
+        }
+        fn floods(&self, bytes: usize) -> GuestCommand {
+            command(&["flood", &bytes.to_string()])
+        }
+    }
+
+    crate::machine_contract!(FakeSubject);
+
+    fn world() -> World {
+        FakeSubject.world(vec![])
+    }
+
+    #[test]
+    fn it_fails_on_demand_and_the_start_checks_catch_each_failure() {
+        use ampoule_sandbox::{boot_checked, ErrorCode};
+        let code = |machine: FakeMachine| {
+            boot_checked(&machine, &world(), FAKE_BUILD)
+                .err()
+                .map(|e| e.code())
+        };
+        assert_eq!(code(FakeMachine::default()), None);
+        let networked = FakeMachine {
+            interface: Some("eth0".into()),
+            ..Default::default()
+        };
+        assert_eq!(code(networked), Some(ErrorCode::StartCheckFailed));
+        let mounted = FakeMachine {
+            extra_mount: Some("/home".into()),
+            ..Default::default()
+        };
+        assert_eq!(code(mounted), Some(ErrorCode::StartCheckFailed));
+        let other = FakeMachine {
+            build: Some("other".into()),
+            ..Default::default()
+        };
+        assert_eq!(code(other), Some(ErrorCode::StartCheckFailed));
+        let broken = FakeMachine {
+            cannot_boot: true,
+            ..Default::default()
+        };
+        assert_eq!(code(broken), Some(ErrorCode::SandboxUnavailable));
+    }
+
+    #[test]
+    fn a_lost_guest_is_reported_as_lost() {
+        let machine = FakeMachine {
+            loses_guest: true,
+            ..Default::default()
+        };
+        let mut guest = machine.boot(&world()).unwrap();
+        let error = guest.exec(&command(&["exit", "0"])).unwrap_err();
+        assert_eq!(error.code(), ampoule_sandbox::ErrorCode::GuestLost);
+    }
+}

@@ -6,10 +6,12 @@ members = [
     "crates/ampoule-testkit",
     "crates/ampoule-consumer",
     "crates/ampoule-cli",
-    
-    
-    
-    
+    "crates/ampoule-sandbox",
+    "crates/ampoule-clone",
+    "crates/ampoule-wire",
+    "crates/ampoule-agent",
+    "crates/ampoule-krun",
+    "crates/ampoule-relay",
 ]
 
 [workspace.package]

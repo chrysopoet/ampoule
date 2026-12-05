@@ -1,0 +1,12 @@
+#!/bin/sh
+# Prints the digest of a folder, as the image's digest is computed: `image/digest DIR`.
+set -eu
+. "$(dirname "$0")/lib.sh"
+[ $# -eq 1 ] && [ -d "$1" ] || die "usage: image/digest DIR" 2
+lock_check
+need_docker
+dir=$(cd "$1" && pwd)
+builder=$(lock_one builder-image)
+epoch=$(lock_one epoch)
+docker run --rm --network none -v "$dir:/img:ro" -v "$here/canonical-digest:/canonical-digest:ro" \
+    "$builder" bash /canonical-digest /img "$epoch"

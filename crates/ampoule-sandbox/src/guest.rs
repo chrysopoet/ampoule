@@ -1,0 +1,384 @@
+//! The machine: a guest that commands run in, and the checks that decide whether it may be used.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use ampoule::NotStarted;
+
+use crate::{Error, PolicyProblem, StartCheckFailure};
+
+/// The most output of each stream that a guest returns for one command, in bytes. More is dropped
+/// and [`GuestOutcome::truncated`] says so.
+pub const OUTPUT_LIMIT: usize = 16 << 20;
+
+/// What a guest may do with a host folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// Read only.
+    ReadOnly,
+    /// Read and write.
+    ReadWrite,
+}
+
+/// A host folder that a guest may see, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grant {
+    /// The folder on the host.
+    pub host: PathBuf,
+    /// Where it is mounted in the guest: an absolute path of letters, digits, `/`, `.`, `_` and `-`.
+    pub guest: String,
+    /// What the guest may do with it.
+    pub access: Access,
+}
+
+/// What a guest is made of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct World {
+    /// The folder that is the guest's root.
+    pub image: PathBuf,
+    /// The host folders the guest sees. It sees no other, and has no network device.
+    pub grants: Vec<Grant>,
+    /// The guest's memory, in MiB.
+    pub memory_mib: u32,
+    /// The guest's processors.
+    pub cpus: u8,
+    /// The Unix socket of the relay that carries the guest's requests (ADR 0005), reached by the guest
+    /// at vsock port 6000. `None` gives the guest no way out at all.
+    pub relay: Option<PathBuf>,
+}
+
+impl World {
+    /// Checks that the world can be made: every guest path is valid and used once, and every folder
+    /// (the image and each grant's) exists. An adapter may rely on this having passed.
+    pub fn validate(&self) -> Result<(), Error> {
+        let invalid = |problem| Err(Error::PolicyInvalid(problem));
+        let mut seen: Vec<&str> = vec![];
+        for grant in &self.grants {
+            let path = grant.guest.as_str();
+            let allowed = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
+            if !path.starts_with('/')
+                || path == "/"
+                || !path.chars().all(allowed)
+                || path.split('/').any(|part| part == "..")
+            {
+                return invalid(PolicyProblem::GuestPath(grant.guest.clone()));
+            }
+            if seen.contains(&path) {
+                return invalid(PolicyProblem::DuplicateGuestPath(grant.guest.clone()));
+            }
+            seen.push(path);
+            if !grant.host.is_dir() {
+                return invalid(PolicyProblem::FolderMissing(grant.host.clone()));
+            }
+        }
+        if !self.image.is_dir() {
+            return invalid(PolicyProblem::FolderMissing(self.image.clone()));
+        }
+        Ok(())
+    }
+}
+
+/// A command to run in a guest: started directly, with no shell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestCommand {
+    /// The program and its arguments.
+    pub argv: Vec<OsString>,
+    /// The folder to run in, in the guest.
+    pub dir: Option<String>,
+    /// Variables to set, on top of the guest's.
+    pub env: Vec<(OsString, OsString)>,
+}
+
+/// How a command in a guest ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuestExit {
+    /// It exited with this code.
+    Code(i32),
+    /// This signal ended it.
+    Signal(i32),
+    /// It was not started, and nothing ran.
+    NotStarted(NotStarted),
+}
+
+/// What a command in a guest produced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestOutcome {
+    /// How it ended.
+    pub exit: GuestExit,
+    /// Its standard output, up to [`OUTPUT_LIMIT`].
+    pub stdout: Vec<u8>,
+    /// Its standard error, up to [`OUTPUT_LIMIT`].
+    pub stderr: Vec<u8>,
+    /// Whether either stream was cut at the limit.
+    pub truncated: bool,
+}
+
+/// A host folder mounted in a guest, as the guest reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mount {
+    /// Where it is mounted in the guest.
+    pub path: String,
+    /// Whether the guest may not write to it.
+    pub read_only: bool,
+}
+
+/// What a guest reports about itself, for the start checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestReport {
+    /// The identity of the agent's build.
+    pub build: String,
+    /// Its network interfaces, without the loopback one.
+    pub interfaces: Vec<String>,
+    /// Its host folders.
+    pub mounts: Vec<Mount>,
+}
+
+/// Boots guests. An adapter drives a virtual machine monitor; it decides nothing about access.
+pub trait Machine {
+    /// Boots a guest that is made of `world` and answers its agent. The guest is not checked yet:
+    /// call [`boot_checked`], never this, to get one that may be used.
+    fn boot(&self, world: &World) -> Result<Box<dyn Guest>, Error>;
+}
+
+/// A booted guest.
+pub trait Guest {
+    /// Asks the agent what the guest looks like.
+    fn check(&mut self) -> Result<GuestReport, Error>;
+
+    /// Runs `command` in the guest to its end, and returns what it produced. A guest that ends first
+    /// is [`Error::GuestLost`].
+    fn exec(&mut self, command: &GuestCommand) -> Result<GuestOutcome, Error>;
+
+    /// Ends the guest, and with it everything that runs in it.
+    fn stop(self: Box<Self>) -> Result<(), Error>;
+}
+
+/// Decides whether a guest's report is what the policy allows: no network interface, mounts that are
+/// exactly the grants with their access, and the agent build that was expected. The first thing
+/// found wrong is the error.
+pub fn verify_start(
+    report: &GuestReport,
+    grants: &[Grant],
+    expected_build: &str,
+) -> Result<(), StartCheckFailure> {
+    if let Some(name) = report.interfaces.first() {
+        return Err(StartCheckFailure::NetworkInterface(name.clone()));
+    }
+    for mount in &report.mounts {
+        match grants.iter().find(|grant| grant.guest == mount.path) {
+            None => return Err(StartCheckFailure::UnexpectedMount(mount.path.clone())),
+            Some(grant) if (grant.access == Access::ReadOnly) != mount.read_only => {
+                return Err(StartCheckFailure::WrongAccess(mount.path.clone()))
+            }
+            Some(_) => {}
+        }
+    }
+    for grant in grants {
+        if !report.mounts.iter().any(|mount| mount.path == grant.guest) {
+            return Err(StartCheckFailure::MissingMount(grant.guest.clone()));
+        }
+    }
+    if report.build != expected_build {
+        return Err(StartCheckFailure::AgentBuild {
+            found: report.build.clone(),
+        });
+    }
+    Ok(())
+}
+
+/// Validates the world, boots a guest and checks it: the only way to get a guest that may run a command. A guest that
+/// fails a check is stopped before this returns, and the error is
+/// [`Error::StartCheckFailed`].
+pub fn boot_checked(
+    machine: &dyn Machine,
+    world: &World,
+    expected_build: &str,
+) -> Result<Box<dyn Guest>, Error> {
+    world.validate()?;
+    let mut guest = machine.boot(world)?;
+    let verdict = guest.check().and_then(|report| {
+        verify_start(&report, &world.grants, expected_build).map_err(Error::StartCheckFailed)
+    });
+    match verdict {
+        Ok(()) => Ok(guest),
+        Err(error) => {
+            // The check's own error is what matters; a failed stop adds nothing to it.
+            let _ = guest.stop();
+            Err(error)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn grant(guest: &str, access: Access) -> Grant {
+        Grant {
+            host: PathBuf::from("/host"),
+            guest: guest.to_string(),
+            access,
+        }
+    }
+
+    fn report(mounts: &[(&str, bool)]) -> GuestReport {
+        GuestReport {
+            build: "agent 1".to_string(),
+            interfaces: vec![],
+            mounts: mounts
+                .iter()
+                .map(|(path, read_only)| Mount {
+                    path: path.to_string(),
+                    read_only: *read_only,
+                })
+                .collect(),
+        }
+    }
+
+    fn grants() -> Vec<Grant> {
+        vec![
+            grant("/work", Access::ReadWrite),
+            grant("/vendor", Access::ReadOnly),
+        ]
+    }
+
+    #[test]
+    fn a_guest_with_exactly_the_grants_passes() {
+        let good = report(&[("/vendor", true), ("/work", false)]);
+        assert_eq!(verify_start(&good, &grants(), "agent 1"), Ok(()));
+        assert_eq!(verify_start(&report(&[]), &[], "agent 1"), Ok(()));
+    }
+
+    #[test]
+    fn each_thing_that_is_wrong_has_its_own_failure() {
+        let good = report(&[("/vendor", true), ("/work", false)]);
+        let fails = |report: &GuestReport| verify_start(report, &grants(), "agent 1").unwrap_err();
+
+        let mut networked = good.clone();
+        networked.interfaces = vec!["eth0".into()];
+        assert_eq!(
+            fails(&networked),
+            StartCheckFailure::NetworkInterface("eth0".into())
+        );
+
+        let mut extra = good.clone();
+        extra.mounts.push(Mount {
+            path: "/home".into(),
+            read_only: false,
+        });
+        assert_eq!(
+            fails(&extra),
+            StartCheckFailure::UnexpectedMount("/home".into())
+        );
+
+        assert_eq!(
+            fails(&report(&[("/work", false)])),
+            StartCheckFailure::MissingMount("/vendor".into())
+        );
+
+        let writable = report(&[("/vendor", false), ("/work", false)]);
+        assert_eq!(
+            fails(&writable),
+            StartCheckFailure::WrongAccess("/vendor".into())
+        );
+        let locked = report(&[("/vendor", true), ("/work", true)]);
+        assert_eq!(
+            fails(&locked),
+            StartCheckFailure::WrongAccess("/work".into())
+        );
+
+        let mut other = good;
+        other.build = "agent 2".into();
+        assert_eq!(
+            fails(&other),
+            StartCheckFailure::AgentBuild {
+                found: "agent 2".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_guest_with_a_network_interface_is_refused_before_its_mounts_are_read() {
+        let mut bad = report(&[("/nowhere", false)]);
+        bad.interfaces = vec!["eth0".into()];
+        assert!(matches!(
+            verify_start(&bad, &[], "agent 1"),
+            Err(StartCheckFailure::NetworkInterface(_))
+        ));
+    }
+}
+
+#[cfg(test)]
+mod world_tests {
+    use super::*;
+
+    fn world(grants: Vec<Grant>) -> World {
+        World {
+            image: std::env::temp_dir(),
+            grants,
+            memory_mib: 256,
+            cpus: 1,
+            relay: None,
+        }
+    }
+
+    fn grant(guest: &str) -> Grant {
+        Grant {
+            host: std::env::temp_dir(),
+            guest: guest.to_string(),
+            access: Access::ReadWrite,
+        }
+    }
+
+    fn problem(world: &World) -> PolicyProblem {
+        match world.validate() {
+            Err(Error::PolicyInvalid(problem)) => problem,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_world_of_existing_folders_and_good_guest_paths_is_valid() {
+        assert!(world(vec![grant("/work"), grant("/a/b-c_d.e")])
+            .validate()
+            .is_ok());
+        assert!(world(vec![]).validate().is_ok());
+    }
+
+    #[test]
+    fn a_bad_guest_path_is_refused() {
+        for path in [
+            "work", "/", "", "/a b", "/a:b", "/a,b", "/../x", "/a/../b", "/é",
+        ] {
+            assert_eq!(
+                problem(&world(vec![grant(path)])),
+                PolicyProblem::GuestPath(path.to_string()),
+                "{path:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_guest_path_is_used_once() {
+        assert_eq!(
+            problem(&world(vec![grant("/work"), grant("/work")])),
+            PolicyProblem::DuplicateGuestPath("/work".to_string())
+        );
+    }
+
+    #[test]
+    fn a_missing_folder_is_refused() {
+        let mut missing = grant("/work");
+        missing.host = "/nonexistent/folder".into();
+        assert_eq!(
+            problem(&world(vec![missing])),
+            PolicyProblem::FolderMissing("/nonexistent/folder".into())
+        );
+        let mut no_image = world(vec![]);
+        no_image.image = "/nonexistent/image".into();
+        assert_eq!(
+            problem(&no_image),
+            PolicyProblem::FolderMissing("/nonexistent/image".into())
+        );
+    }
+}

@@ -1,0 +1,18 @@
+# ampoule-agent
+
+The first process of an ampoule guest ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md)). It listens on vsock, answers the host's requests and runs the commands it is sent. It depends on [`ampoule-wire`](../ampoule-wire/README.md) and must not depend on any other ampoule crate: it is built static for Linux, and the image carries it ([`image/`](../../image/README.md)).
+
+## What it does
+
+| Request | The agent |
+|---|---|
+| `Ping` | answers `Pong` |
+| `Check` | reports its build (`BUILD`), the network interfaces except `lo`, and the `virtiofs` mounts with their read-only flag, read from `/sys/class/net` and `/proc/mounts` |
+| `Run` | starts the program directly, with no shell, in a process group of its own, with empty standard input; streams its output as it comes; then answers `Exited` with the code or the signal. A program that cannot start is `Refused`, with the reason |
+
+- **What a command leaves running ends with it:** when the command ends, its group is killed and reaped. A process that starts its own session is outside the group, and is left to end with the guest.
+- **Time limits are the host's.** The agent has none: the host ends the guest.
+- **Requests on one connection are answered one at a time, in order.** A request that cannot be decoded ends the connection with its error.
+- **The relay's guest side** (`forward`): with `AMPOULE_RELAY` set, the binary listens on `127.0.0.1:8080` (`ampoule_wire::PROXY_PORT`) and carries each connection to the host's vsock port 6000 (`RELAY_PORT`), byte for byte. A connection the host refuses is closed for the client.
+- **`serve`** is the logic, over any reader and writer. The binary listens on vsock port `ampoule_wire::PORT` and serves each connection on a thread. The binary runs on Linux only; the logic and its tests run on any Unix.
+- **`unsafe`** is only in `src/sys.rs` (signals, reaping and the vsock socket), with a comment on each block.

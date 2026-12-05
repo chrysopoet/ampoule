@@ -36,6 +36,14 @@ name = "ampoule"
 version = "0.1.0"
 
 [[package]]
+name = "ampoule-agent"
+version = "0.1.0"
+dependencies = [
+ "ampoule-wire",
+ "libc",
+]
+
+[[package]]
 name = "ampoule-cli"
 version = "0.1.0"
 dependencies = [
@@ -48,11 +56,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "ampoule-clone"
+version = "0.1.0"
+dependencies = [
+ "ampoule-sandbox",
+ "ampoule-testkit",
+ "libc",
+ "tempfile",
+]
+
+[[package]]
 name = "ampoule-consumer"
 version = "0.1.0"
 dependencies = [
  "ampoule",
+ "ampoule-clone",
  "ampoule-process",
+ "ampoule-relay",
+ "ampoule-sandbox",
+ "tempfile",
+]
+
+[[package]]
+name = "ampoule-krun"
+version = "0.1.0"
+dependencies = [
+ "ampoule",
+ "ampoule-process",
+ "ampoule-relay",
+ "ampoule-sandbox",
+ "ampoule-testkit",
+ "ampoule-wire",
+ "libc",
+ "tempfile",
 ]
 
 [[package]]
@@ -67,11 +103,32 @@ dependencies = [
 ]
 
 [[package]]
-name = "ampoule-testkit"
+name = "ampoule-relay"
+version = "0.1.0"
+dependencies = [
+ "ampoule-sandbox",
+ "tempfile",
+]
+
+[[package]]
+name = "ampoule-sandbox"
 version = "0.1.0"
 dependencies = [
  "ampoule",
 ]
+
+[[package]]
+name = "ampoule-testkit"
+version = "0.1.0"
+dependencies = [
+ "ampoule",
+ "ampoule-sandbox",
+ "tempfile",
+]
+
+[[package]]
+name = "ampoule-wire"
+version = "0.1.0"
 
 [[package]]
 name = "anstream"

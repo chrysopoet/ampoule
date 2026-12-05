@@ -1,0 +1,11 @@
+[package]
+name = "ampoule-relay"
+description = "The relay of ampoule's sandbox: carries a guest's plain HTTP requests to the hosts its rules allow, and refuses the others."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+ampoule-sandbox = { path = "../ampoule-sandbox" }
+tempfile = "3"

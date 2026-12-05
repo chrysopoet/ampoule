@@ -1,0 +1,22 @@
+[package]
+name = "ampoule-krun"
+description = "The machine adapter of ampoule on libkrun: boots a microVM in a runner process and drives its agent over vsock."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ampoule = { path = "../ampoule" }
+ampoule-sandbox = { path = "../ampoule-sandbox" }
+
+[target.'cfg(unix)'.dependencies]
+ampoule-wire = { path = "../ampoule-wire" }
+libc = "0.2"
+tempfile = "3"
+
+[dev-dependencies]
+ampoule-process = { path = "../ampoule-process" }
+ampoule-relay = { path = "../ampoule-relay" }
+ampoule-testkit = { path = "../ampoule-testkit" }
+tempfile = "3"

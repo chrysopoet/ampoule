@@ -1,6 +1,6 @@
 # ampoule-testkit
 
-Test support for the [`ampoule`](../ampoule/README.md) `Program` port. It depends on `ampoule` only.
+Test support for the [`ampoule`](../ampoule/README.md) `Program` port. It depends on `ampoule` and `ampoule-sandbox`.
 
 ## `Fake`
 
@@ -25,3 +25,15 @@ ampoule_testkit::contract!(MySubject);
 ```
 
 Every implementation passes the same cases, the fake and [`ampoule-process`](../ampoule-process/README.md) alike: exit code and output, the tail of standard error, a program that is not found, a time limit, a service's state, memory and stop, a service that exits, waiting until ready, and interruption.
+
+## The workspace contract
+
+`workspace_contract::Subject` says how to make a `Cloner` for one adapter, and `workspace_contract!(subject)` writes one test for each case: a copy has the source's files and leaves the source alone; added, changed, deleted, renamed and empty files are found; a change with its modification time put back is found; the changes match a model of generated edits; apply makes the source equal the copy and is refused, writing nothing, when the source changed meanwhile; a discarded or dropped copy is gone; a source that is not a folder is refused.
+
+`FailingCloner` cannot clone: every call fails with `workspace_clone_failed`.
+
+## The machine contract
+
+`machine_contract::Subject` says how to make a `Machine`, a world and each kind of command for one adapter, and `machine_contract!(subject)` writes one test for each case (it takes `#[ignore = "..."]` as a second argument for adapters that need a real machine): a booted guest passes the start checks; exit code and output; a command that does not exist is not started; several commands in one guest; a read-write grant is written on the host, a read-only one cannot be, and a host file is read; output over the limit is cut and says so; a guest that expects another build is refused.
+
+`FakeMachine` passes it, and fails on demand: a network interface, an extra mount, another build, a machine that cannot boot, a guest lost at its first command. Its programs are `exit`, `write`, `cat` and `flood`.

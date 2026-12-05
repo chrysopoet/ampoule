@@ -1,0 +1,17 @@
+[package]
+name = "ampoule-clone"
+description = "The workspace adapter of ampoule: copies a folder, cloning on a file system that can, and reads what changed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ampoule-sandbox = { path = "../ampoule-sandbox" }
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+ampoule-testkit = { path = "../ampoule-testkit" }

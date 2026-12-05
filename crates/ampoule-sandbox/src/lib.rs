@@ -1,0 +1,30 @@
+//! The core of the ampoule sandbox (ADR 0004, ADR 0005). It holds the types and ports of a command's
+//! world and the rules that decide, so that every adapter gives the same answer: what a run changed
+//! ([`Changeset::between`]) and whether a changeset may still be applied
+//! ([`Changeset::check_applicable`]).
+//!
+//! The workspace: a [`Cloner`] makes a [`Workspace`], a copy of a caller's folder that a command
+//! writes to. The machine: a [`Machine`] boots a [`Guest`] in a [`World`], and [`boot_checked`] lets
+//! no command run in a guest that failed a start check. The network follows in its own piece. The crate depends on
+//! nothing, and knows no system.
+
+// Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
+#![warn(missing_docs)]
+
+mod changeset;
+mod egress;
+mod error;
+mod guest;
+mod workspace;
+
+pub use changeset::{Changeset, Entry, Kind, Snapshot, Stamp};
+pub use egress::{
+    egress_failed, placeholder_for, Decision, Egress, EgressRules, Host, Relay, Secret,
+    SecretBinding,
+};
+pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
+pub use guest::{
+    boot_checked, verify_start, Access, Grant, Guest, GuestCommand, GuestExit, GuestOutcome,
+    GuestReport, Machine, Mount, World, OUTPUT_LIMIT,
+};
+pub use workspace::{Cloner, Workspace};

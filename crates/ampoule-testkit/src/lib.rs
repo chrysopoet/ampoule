@@ -5,6 +5,12 @@
 #![warn(missing_docs)]
 
 pub mod contract;
+pub mod machine_contract;
+pub mod workspace_contract;
+
+mod machine;
+
+pub use machine::FakeMachine;
 
 use std::ffi::OsStr;
 use std::io;
@@ -234,5 +240,35 @@ mod tests {
     fn a_stubborn_service_fails_to_stop() {
         let mut service = Fake::default().start(&Start::new("stubborn")).unwrap();
         assert!(matches!(service.stop(), Err(Error::Machine(_))));
+    }
+}
+
+/// A [`Cloner`] that cannot clone, for the code that has to survive it: every call fails with
+/// [`ampoule_sandbox::Error::WorkspaceCloneFailed`].
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FailingCloner;
+
+impl ampoule_sandbox::Cloner for FailingCloner {
+    fn clone_workspace(
+        &self,
+        _source: &std::path::Path,
+    ) -> Result<Box<dyn ampoule_sandbox::Workspace>, ampoule_sandbox::Error> {
+        Err(ampoule_sandbox::Error::WorkspaceCloneFailed(
+            io::Error::other("cannot clone"),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod failing_cloner_tests {
+    use ampoule_sandbox::{Cloner, ErrorCode};
+
+    #[test]
+    fn it_fails_every_time_with_the_clone_code() {
+        let error = match super::FailingCloner.clone_workspace(std::path::Path::new(".")) {
+            Err(error) => error,
+            Ok(_) => panic!("cloned"),
+        };
+        assert_eq!(error.code(), ErrorCode::WorkspaceCloneFailed);
     }
 }

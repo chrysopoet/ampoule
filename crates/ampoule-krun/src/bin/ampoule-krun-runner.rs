@@ -1,0 +1,79 @@
+//! The runner: starts one libkrun microVM and does not return while it runs. It is started by
+//! `ampoule-krun` as a service, and its command line is `RunnerArgs` of that crate. It needs the
+//! hypervisor entitlement on macOS.
+
+#[cfg(unix)]
+fn main() {
+    use ampoule_krun::runner::{RunnerArgs, EXIT_KRUN_FAILED, EXIT_NO_LIBKRUN, EXIT_USAGE};
+    use ampoule_krun::sys::Krun;
+
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let args = RunnerArgs::parse(&words).unwrap_or_else(|message| {
+        eprintln!("ampoule-krun-runner: {message}");
+        std::process::exit(EXIT_USAGE)
+    });
+    let krun = Krun::load().unwrap_or_else(|error| {
+        eprintln!("ampoule-krun-runner: libkrun cannot be loaded ({error})");
+        std::process::exit(EXIT_NO_LIBKRUN)
+    });
+    let fail = |step: &str, code: i32| -> ! {
+        eprintln!("ampoule-krun-runner: {step} failed ({code})");
+        std::process::exit(EXIT_KRUN_FAILED)
+    };
+    let check = |step: &str, result: i32| {
+        if result < 0 {
+            fail(step, result)
+        }
+    };
+
+    check("set_log_level", krun.set_log_level(0));
+    let ctx = krun.create_ctx();
+    check("create_ctx", ctx);
+    let ctx = ctx as u32;
+    check(
+        "set_vm_config",
+        krun.set_vm_config(ctx, args.cpus, args.memory_mib),
+    );
+    check("set_root", krun.set_root(ctx, &args.image));
+    for share in &args.shares {
+        check(
+            "add_virtiofs",
+            krun.add_virtiofs(ctx, &share.tag, &share.host, share.read_only),
+        );
+    }
+    // No network device: the implicit vsock device passes the guest's sockets to the host.
+    check("disable_implicit_vsock", krun.disable_implicit_vsock(ctx));
+    check("add_vsock", krun.add_vsock(ctx));
+    if let Some(relay) = &args.relay {
+        check(
+            "add_vsock_connector",
+            krun.add_vsock_connector(ctx, ampoule_wire::RELAY_PORT, relay),
+        );
+    }
+    check(
+        "add_vsock_listener",
+        krun.add_vsock_listener(ctx, ampoule_wire::PORT, &args.socket),
+    );
+    let env = vec![
+        "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin".to_string(),
+        "HOME=/root".to_string(),
+        format!("AMPOULE_MOUNTS={}", args.mounts_variable()),
+    ];
+    // With a relay, the agent serves the proxy port and commands use it for HTTP (ADR 0005).
+    let mut env = env;
+    if args.relay.is_some() {
+        let proxy = format!("http://127.0.0.1:{}", ampoule_wire::PROXY_PORT);
+        env.push("AMPOULE_RELAY=1".to_string());
+        env.push(format!("HTTP_PROXY={proxy}"));
+        env.push(format!("http_proxy={proxy}"));
+    }
+    check("set_exec", krun.set_exec(ctx, "/sbin/vinit", &env));
+    let result = krun.start_enter(ctx);
+    fail("start_enter", result)
+}
+
+#[cfg(not(unix))]
+fn main() {
+    eprintln!("ampoule-krun-runner: this system has no libkrun backend yet");
+    std::process::exit(2);
+}

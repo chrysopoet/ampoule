@@ -11,3 +11,7 @@ publish.workspace = true
 [dev-dependencies]
 ampoule = { path = "../ampoule" }
 ampoule-process = { path = "../ampoule-process" }
+ampoule-sandbox = { path = "../ampoule-sandbox" }
+ampoule-clone = { path = "../ampoule-clone" }
+ampoule-relay = { path = "../ampoule-relay" }
+tempfile = "3"

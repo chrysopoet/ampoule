@@ -1,0 +1,233 @@
+//! The contract of the [`Machine`] and [`Guest`] ports: the cases every adapter passes. An adapter
+//! describes how to make a machine, a world and each kind of command with a [`Subject`], and
+//! [`crate::machine_contract!`] turns every case into a test.
+
+use std::ffi::OsString;
+use std::fs;
+use std::path::Path;
+
+use ampoule::NotStarted;
+use ampoule_sandbox::{
+    boot_checked, Access, Grant, GuestCommand, GuestExit, Machine, World, OUTPUT_LIMIT,
+};
+use tempfile::TempDir;
+
+/// How to make, for one adapter, the machine and the commands the cases need. A command is given as
+/// the program and its arguments; the adapter's guest has to run them.
+pub trait Subject {
+    /// The machine under test.
+    fn machine(&self) -> Box<dyn Machine>;
+    /// The build the agent reports, which the start checks expect.
+    fn expected_build(&self) -> String;
+    /// A world with these grants.
+    fn world(&self, grants: Vec<Grant>) -> World;
+    /// A command that writes `stdout` and `stderr` (plain words) and exits with `code`.
+    fn exits(&self, code: i32, stdout: &str, stderr: &str) -> GuestCommand;
+    /// A command that does not exist.
+    fn missing(&self) -> GuestCommand;
+    /// A command that writes `text` to the file `path` of the guest, and exits 0 if it could.
+    fn writes(&self, path: &str, text: &str) -> GuestCommand;
+    /// A command that writes the content of the file `path` of the guest, and exits 0 if it could.
+    fn reads(&self, path: &str) -> GuestCommand;
+    /// A command that writes `bytes` bytes of `x` to standard output and exits 0.
+    fn floods(&self, bytes: usize) -> GuestCommand;
+}
+
+/// A command from words, for adapters whose guest runs real programs.
+pub fn command(words: &[&str]) -> GuestCommand {
+    GuestCommand {
+        argv: words.iter().map(OsString::from).collect(),
+        dir: None,
+        env: vec![],
+    }
+}
+
+/// Writes one `#[test]` for each case of the contract, in a module `machine_contract`, for the
+/// subject that the expression makes. The expression is evaluated in the calling module.
+#[macro_export]
+macro_rules! machine_contract {
+    ($subject:expr $(, #[$meta:meta])*) => {
+        mod machine_contract {
+            #[allow(unused_imports)]
+            use super::*;
+
+            fn subject() -> impl $crate::machine_contract::Subject {
+                $subject
+            }
+
+            $crate::machine_contract!(@cases ($(#[$meta])*)
+                a_booted_guest_passes_the_start_checks
+                a_command_reports_its_exit_code_and_its_output
+                a_command_that_does_not_exist_is_not_started
+                commands_run_one_after_another_in_one_guest
+                a_read_write_grant_is_written_on_the_host
+                a_read_only_grant_cannot_be_written
+                a_file_of_the_host_is_read_in_the_guest
+                output_over_the_limit_is_cut_and_says_so
+                a_guest_that_expects_another_build_is_refused
+            );
+        }
+    };
+    (@cases ($($attrs:tt)*)) => {};
+    (@cases ($($attrs:tt)*) $first:ident $($rest:ident)*) => {
+        $($attrs)*
+        #[test]
+        fn $first() {
+            $crate::machine_contract::$first(&subject());
+        }
+        $crate::machine_contract!(@cases ($($attrs)*) $($rest)*);
+    };
+}
+
+struct Folders {
+    _dir: TempDir,
+    rw: std::path::PathBuf,
+    ro: std::path::PathBuf,
+}
+
+fn folders() -> (Folders, Vec<Grant>) {
+    let dir = tempfile::tempdir().expect("a scratch folder");
+    let (rw, ro) = (dir.path().join("rw"), dir.path().join("ro"));
+    fs::create_dir(&rw).unwrap();
+    fs::create_dir(&ro).unwrap();
+    // The folders are given by their real paths, as an adapter that resolves links would see them.
+    let (rw, ro) = (
+        fs::canonicalize(&rw).unwrap(),
+        fs::canonicalize(&ro).unwrap(),
+    );
+    let grants = vec![
+        Grant {
+            host: rw.clone(),
+            guest: "/work".to_string(),
+            access: Access::ReadWrite,
+        },
+        Grant {
+            host: ro.clone(),
+            guest: "/vendor".to_string(),
+            access: Access::ReadOnly,
+        },
+    ];
+    (Folders { _dir: dir, rw, ro }, grants)
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// A guest that has exactly the grants and the expected build passes the start checks.
+pub fn a_booted_guest_passes_the_start_checks(subject: &dyn Subject) {
+    let (_folders, grants) = folders();
+    let world = subject.world(grants);
+    let guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    guest.stop().unwrap();
+}
+
+/// A command's exit code and both streams come back.
+pub fn a_command_reports_its_exit_code_and_its_output(subject: &dyn Subject) {
+    let (_folders, grants) = folders();
+    let world = subject.world(grants);
+    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let outcome = guest.exec(&subject.exits(3, "out", "err")).unwrap();
+    assert_eq!(outcome.exit, GuestExit::Code(3));
+    assert_eq!(
+        (text(&outcome.stdout).trim(), text(&outcome.stderr).trim()),
+        ("out", "err")
+    );
+    assert!(!outcome.truncated);
+    guest.stop().unwrap();
+}
+
+/// A command that does not exist is reported as not started, not as an error of the guest.
+pub fn a_command_that_does_not_exist_is_not_started(subject: &dyn Subject) {
+    let (_folders, grants) = folders();
+    let world = subject.world(grants);
+    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let outcome = guest.exec(&subject.missing()).unwrap();
+    assert_eq!(outcome.exit, GuestExit::NotStarted(NotStarted::NotFound));
+    // The guest is still usable.
+    assert_eq!(
+        guest.exec(&subject.exits(0, "", "")).unwrap().exit,
+        GuestExit::Code(0)
+    );
+    guest.stop().unwrap();
+}
+
+/// One guest runs several commands, each with its own result.
+pub fn commands_run_one_after_another_in_one_guest(subject: &dyn Subject) {
+    let (_folders, grants) = folders();
+    let world = subject.world(grants);
+    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    for code in [0, 1, 2] {
+        let outcome = guest.exec(&subject.exits(code, "n", "")).unwrap();
+        assert_eq!(outcome.exit, GuestExit::Code(code));
+    }
+    guest.stop().unwrap();
+}
+
+/// What a guest writes to a read-write grant is on the host.
+pub fn a_read_write_grant_is_written_on_the_host(subject: &dyn Subject) {
+    let (folders, grants) = folders();
+    let world = subject.world(grants);
+    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let outcome = guest
+        .exec(&subject.writes("/work/made.txt", "from the guest"))
+        .unwrap();
+    assert_eq!(
+        outcome.exit,
+        GuestExit::Code(0),
+        "{}",
+        text(&outcome.stderr)
+    );
+    guest.stop().unwrap();
+    assert_eq!(
+        fs::read_to_string(folders.rw.join("made.txt")).unwrap(),
+        "from the guest"
+    );
+}
+
+/// A guest cannot write to a read-only grant: the command fails and the host is unchanged.
+pub fn a_read_only_grant_cannot_be_written(subject: &dyn Subject) {
+    let (folders, grants) = folders();
+    let world = subject.world(grants);
+    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let outcome = guest
+        .exec(&subject.writes("/vendor/made.txt", "no"))
+        .unwrap();
+    assert_ne!(outcome.exit, GuestExit::Code(0));
+    guest.stop().unwrap();
+    assert!(!Path::new(&folders.ro.join("made.txt")).exists());
+}
+
+/// A file on the host, in a grant, is read in the guest.
+pub fn a_file_of_the_host_is_read_in_the_guest(subject: &dyn Subject) {
+    let (folders, grants) = folders();
+    fs::write(folders.ro.join("given.txt"), "from the host").unwrap();
+    let world = subject.world(grants);
+    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let outcome = guest.exec(&subject.reads("/vendor/given.txt")).unwrap();
+    assert_eq!(outcome.exit, GuestExit::Code(0));
+    assert_eq!(text(&outcome.stdout), "from the host");
+    guest.stop().unwrap();
+}
+
+/// Output over the limit is cut at the limit, and the outcome says so.
+pub fn output_over_the_limit_is_cut_and_says_so(subject: &dyn Subject) {
+    let (_folders, grants) = folders();
+    let world = subject.world(grants);
+    let mut guest = boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let outcome = guest.exec(&subject.floods(OUTPUT_LIMIT + 1024)).unwrap();
+    assert_eq!(outcome.exit, GuestExit::Code(0));
+    assert_eq!(outcome.stdout.len(), OUTPUT_LIMIT);
+    assert!(outcome.truncated);
+    guest.stop().unwrap();
+}
+
+/// A guest whose agent is not the expected build is refused, and the error says it is a start check.
+pub fn a_guest_that_expects_another_build_is_refused(subject: &dyn Subject) {
+    let (_folders, grants) = folders();
+    let world = subject.world(grants);
+    match boot_checked(&*subject.machine(), &world, "another build") {
+        Err(error) => assert_eq!(error.code(), ampoule_sandbox::ErrorCode::StartCheckFailed),
+        Ok(_) => panic!("a guest of another build was accepted"),
+    }
+}

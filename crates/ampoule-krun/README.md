@@ -1,0 +1,46 @@
+# ampoule-krun
+
+The machine adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on libkrun ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.md), [ADR 0005](../../docs/adr/0005-the-command-sandbox.md)). It depends on `ampoule`, `ampoule-sandbox` and `ampoule-wire`, and must not depend on any other adapter: the program that starts the runner is given by the caller.
+
+## What it does
+
+`KrunMachine::new(program, runner)` is a `Machine`. `boot` starts the runner with the caller's `Program`, as a service, and waits until the agent in the guest answers a ping. The guest is its own process group: stopping the service ends the VM, and its memory is the VM's. Use `boot_checked` of the core to get a guest that may run a command.
+
+| Item | Is |
+|---|---|
+| `KrunMachine` | The `Machine`. `with_socket_folder` and `with_boot_timeout` change where the sockets go (keep the path short: 104 bytes on macOS) and how long a boot may take |
+| `ampoule-krun-runner` | The binary that starts one VM and does not return while it runs. Its command line is `runner::RunnerArgs`; its exit codes are `runner::EXIT_*` |
+| `runner` | `RunnerArgs`, the command line the host builds and the runner parses |
+| `sys` | The calls into libkrun, loaded with `dlopen` when the runner starts, so the crate builds without it |
+
+## What the guest gets
+
+- **The image folder as its root,** shared over virtio-fs. The guest writes to its root, so a caller passes a clone of the image, never the image.
+- **Each grant as a virtio-fs share,** read-only enforced by the host as well as the guest.
+- **No network device.** The implicit vsock device that passes the guest's sockets to the host is off. The vsock ports are the agent's (5000, reached at a Unix socket the runner makes) and, with a relay, the relay's (6000, which the guest connects to and libkrun passes to the relay's Unix socket).
+- **With a relay,** the runner sets `AMPOULE_RELAY=1` and `HTTP_PROXY`/`http_proxy` for the agent and its commands, so their HTTP clients go through the agent's loopback port to the relay.
+
+## Errors
+
+| Code | When |
+|---|---|
+| `sandbox_unavailable` | The runner is not there, or it ended because libkrun cannot be loaded. The detail says which |
+| `guest_lost` | The runner ended, or the agent did not answer, or the connection broke under a command |
+| `start_check_failed` | From `boot_checked`, not from here: the guest has an interface, a mount no grant allows, or another agent build |
+| `policy_invalid` | From `boot_checked`, not from here: the world is not valid |
+| `sandbox_unsupported` | This system has no libkrun backend (Windows): `boot` always says so |
+
+## Setting up
+
+- **libkrun** is looked for at the file `AMPOULE_LIBKRUN` names, then in the usual places (`/opt/homebrew/lib`, `/usr/local/lib`). On macOS the runner is also told to look for libkrunfw in `/opt/homebrew/lib`. Where the libraries are found for a distributed build is decided with the distribution.
+- **On macOS the runner must be signed** with `hypervisor.entitlements`, or the system refuses the hypervisor: `codesign -s - -f --entitlements crates/ampoule-krun/hypervisor.entitlements PATH`. The tests do it on a copy. Signing for distribution is not decided.
+
+## Tests
+
+The machine contract of [`ampoule-testkit`](../ampoule-testkit/README.md) runs against real microVMs, with a few cases of its own (no network device, a guest lost under a command, a working directory). They are ignored by default, because they need libkrun, the image of [`image/`](../../image/README.md) and the entitlement:
+
+```sh
+AMPOULE_TEST_IMAGE=PATH/rootfs cargo test -p ampoule-krun --test machine -- --ignored
+```
+
+The end-to-end test in that file boots a guest with a relay, sends an allowed request with a placeholder (the stand-in sees the real value) and a refused one (the stand-in is never contacted). The tests that need none of those (the runner's command line, a missing runner, a missing libkrun, an invalid world) run always.
