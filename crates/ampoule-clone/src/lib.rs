@@ -7,6 +7,7 @@
 #![warn(missing_docs)]
 
 mod copy;
+mod parallel;
 mod snapshot;
 mod sys;
 

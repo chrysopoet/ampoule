@@ -9,36 +9,39 @@ use std::time::{Duration, Instant};
 use ampoule_sandbox::{Entry, Kind, Snapshot, Stamp};
 
 /// Every file and link under `root`, by path relative to it. Directories are walked, not recorded.
-/// Anything else (a socket, a pipe) is left out.
+/// Anything else (a socket, a pipe) is left out. The tree is read by several threads (ADR 0016).
 pub(crate) fn take(root: &Path) -> io::Result<Snapshot> {
-    let mut snapshot = Snapshot::new();
-    walk(root, Path::new(""), &mut snapshot)?;
-    Ok(snapshot)
-}
-
-fn walk(root: &Path, relative: &Path, snapshot: &mut Snapshot) -> io::Result<()> {
-    for entry in fs::read_dir(root.join(relative))? {
-        let path = relative.join(entry?.file_name());
-        let meta = fs::symlink_metadata(root.join(&path))?;
-        let kind = if meta.is_dir() {
-            walk(root, &path, snapshot)?;
-            continue;
-        } else if meta.is_symlink() {
+    let entries = std::sync::Mutex::new(Vec::new());
+    let first_error = std::sync::Mutex::new(None);
+    crate::parallel::walk(root, &|path, meta| {
+        let kind = if meta.is_symlink() {
             Kind::Symlink
         } else if meta.is_file() {
             Kind::File
         } else {
-            continue;
+            return;
         };
-        snapshot.insert(
-            path,
-            Entry {
-                kind,
-                changed: stamp(&meta)?,
-            },
-        );
+        match stamp(&meta) {
+            Ok(changed) => entries
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .push((path, Entry { kind, changed })),
+            Err(error) => {
+                first_error
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .get_or_insert(error);
+            }
+        }
+    })?;
+    if let Some(error) = first_error.into_inner().unwrap_or_else(|p| p.into_inner()) {
+        return Err(error);
     }
-    Ok(())
+    let mut snapshot = Snapshot::new();
+    for (path, entry) in entries.into_inner().unwrap_or_else(|p| p.into_inner()) {
+        snapshot.insert(path, entry);
+    }
+    Ok(snapshot)
 }
 
 /// The change time. Where the system gives none (Windows, in this version), the modification time,
