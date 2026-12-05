@@ -1,6 +1,7 @@
 //! The JSON Schema of every `--json` output, as `ampoule schema` prints them. They are written here,
-//! next to the printers in `output.rs`, and the tests check real output against them. No command
-//! reads input, so the document's input part is empty.
+//! next to the printers in `output.rs`, and the tests check real output against them. The input
+//! part holds what commands read: the policy file, the document `receipt verify` checks, and the
+//! lines of `vm session`.
 
 use serde_json::{json, Value as Json};
 
@@ -11,10 +12,11 @@ pub fn document() -> Json {
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ampoule JSON interface",
-        "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `vm run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `native run` starts the program given after --, a path inside --folder, in the native sandbox. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
+        "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `vm run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `vm session` reads its policy from --policy, and one command per line of standard input (input.vm_session_command); it writes one event per line (outputs.vm_session_event), always as JSON. `native run` starts the program given after --, a path inside --folder, in the native sandbox. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
         "input": {
             "vm_run_policy": ampoule_policy::schema(),
-            "receipt_verify_document": { "$ref": "#/outputs/vm_run", "description": "What `receipt verify` reads: a run's document, as `vm run --json` prints it." },
+            "receipt_verify_document": { "$ref": "#/outputs/vm_run", "description": "What `receipt verify` reads: a run's document, as `vm run --json` prints it, or the finished event of `vm session`." },
+            "vm_session_command": crate::session::line_schema(),
         },
         "$defs": {
             "error": { "type": "object", "required": ["error"], "additionalProperties": false,
@@ -33,6 +35,7 @@ pub fn document() -> Json {
                     "peak_memory_bytes": { "type": "integer", "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes. A process it started is not counted." },
                 } },
             "vm_run": vm_run_output(),
+            "vm_session_event": crate::session::events_schema(vm_run_output()),
             "receipt_verify": { "type": "object", "required": ["valid", "public_key", "this_users_key"], "additionalProperties": false,
                 "description": "A receipt that verified (ADR 0019). One that does not is an error, receipt_invalid, exit 3.",
                 "properties": {
@@ -89,7 +92,10 @@ fn vm_run_output() -> Json {
                 "decisions": {"type": "array"},
                 "changeset": {"type": "object"},
                 "checks": {"type": "object"},
-                "exit": {"type": "object"}
+                "commands": {"type": "array", "description": "Every command, in order (ADR 0027).", "items": {"type": "object", "required": ["argv", "exit"], "additionalProperties": false, "properties": {
+                    "argv": {"type": "array", "items": {"type": "string"}},
+                    "exit": {"description": "How it ended: {code}, {signal}, {timed_out: true}, {interrupted: true}, {not_started: reason}."}
+                }}}
             }},
             "signature": {"type": "object", "required": ["algorithm", "public_key", "value"], "additionalProperties": false,
                 "description": "The ed25519 signature of the receipt's canonical bytes with the user's key (ADR 0019); `receipt verify` checks it.",

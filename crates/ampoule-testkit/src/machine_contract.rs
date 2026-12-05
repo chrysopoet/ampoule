@@ -10,8 +10,12 @@ use std::sync::Arc;
 use std::thread;
 
 use ampoule::NotStarted;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use ampoule_sandbox::{
-    boot_checked, Access, Grant, GuestCommand, GuestExit, Machine, World, OUTPUT_LIMIT,
+    boot_checked, Access, Grant, GuestCommand, GuestExit, Machine, OutputSink, Stream, World,
+    OUTPUT_LIMIT,
 };
 use tempfile::TempDir;
 
@@ -36,17 +40,17 @@ pub trait Subject {
     fn floods(&self, bytes: usize) -> GuestCommand;
     /// A command that runs for a long time (half a minute at least), until it is stopped.
     fn hangs(&self) -> GuestCommand;
+    /// A command that waits `delay_ms` milliseconds, then writes `late` to the file `path` of the
+    /// guest.
+    fn writes_late(&self, path: &str, delay_ms: u64) -> GuestCommand;
+    /// A command that writes `first` and a newline to standard output, then runs like
+    /// [`Subject::hangs`].
+    fn speaks_then_hangs(&self) -> GuestCommand;
 }
 
 /// A command from words, for adapters whose guest runs real programs.
 pub fn command(words: &[&str]) -> GuestCommand {
-    GuestCommand {
-        argv: words.iter().map(OsString::from).collect(),
-        dir: None,
-        env: vec![],
-        timeout: None,
-        interrupted: None,
-    }
+    GuestCommand::new(words.iter().map(OsString::from))
 }
 
 /// Writes one `#[test]` for each case of the contract, in a module `machine_contract`, for the
@@ -74,6 +78,9 @@ macro_rules! machine_contract {
                 a_guest_that_expects_another_build_is_refused
                 a_command_past_its_time_limit_is_stopped_and_says_so
                 an_interrupted_command_is_stopped_and_says_so
+                the_sink_gets_the_output_the_outcome_holds
+                output_reaches_the_sink_before_the_command_ends
+                a_command_stopped_at_its_limit_does_not_go_on_running
             );
         }
     };
@@ -289,4 +296,95 @@ pub fn an_interrupted_command_is_stopped_and_says_so(subject: &dyn Subject) {
         "the interruption was not seen"
     );
     guest.stop().unwrap();
+}
+
+/// What a sink received: each piece with its stream and when it came.
+type Received = Arc<Mutex<Vec<(Stream, Vec<u8>, Instant)>>>;
+
+fn recording_sink() -> (OutputSink, Received) {
+    let received: Received = Arc::default();
+    let into = received.clone();
+    let sink = OutputSink::new(move |stream, data| {
+        into.lock()
+            .unwrap()
+            .push((stream, data.to_vec(), Instant::now()));
+    });
+    (sink, received)
+}
+
+fn joined(received: &Received, stream: Stream) -> Vec<u8> {
+    received
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(s, _, _)| *s == stream)
+        .flat_map(|(_, data, _)| data.clone())
+        .collect()
+}
+
+/// A command's output sink receives, stream by stream and in order, what the outcome holds (ADR
+/// 0027).
+pub fn the_sink_gets_the_output_the_outcome_holds(subject: &dyn Subject) {
+    let (_folders, grants) = folders();
+    let world = subject.world(grants);
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let (sink, received) = recording_sink();
+    let mut command = subject.exits(3, "out", "err");
+    command.output = Some(sink);
+    let outcome = guest.exec(&command).unwrap();
+    assert_eq!(outcome.exit, GuestExit::Code(3));
+    assert_eq!(joined(&received, Stream::Stdout), outcome.stdout);
+    assert_eq!(joined(&received, Stream::Stderr), outcome.stderr);
+    guest.stop().unwrap();
+}
+
+/// Output reaches the sink while the command still runs, not when it ends (ADR 0027).
+pub fn output_reaches_the_sink_before_the_command_ends(subject: &dyn Subject) {
+    let (_folders, grants) = folders();
+    let world = subject.world(grants);
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let (sink, received) = recording_sink();
+    let mut command = subject.speaks_then_hangs();
+    command.output = Some(sink);
+    command.timeout = Some(Duration::from_secs(2));
+    let outcome = guest.exec(&command).unwrap();
+    let ended = Instant::now();
+    assert_eq!(outcome.exit, GuestExit::TimedOut);
+    let first = received
+        .lock()
+        .unwrap()
+        .first()
+        .map(|(_, data, at)| (data.clone(), *at));
+    let (data, at) = first.expect("no output reached the sink");
+    assert!(data.starts_with(b"first"), "{}", text(&data));
+    assert!(
+        ended.duration_since(at) >= Duration::from_secs(1),
+        "the output came only at the end"
+    );
+    guest.stop().unwrap();
+}
+
+/// A command stopped at its time limit is stopped in the guest too: what it would have done after
+/// does not happen, while the guest goes on (ADR 0027).
+pub fn a_command_stopped_at_its_limit_does_not_go_on_running(subject: &dyn Subject) {
+    let (folders, grants) = folders();
+    let world = subject.world(grants);
+    let (mut guest, _) =
+        boot_checked(&*subject.machine(), &world, &subject.expected_build()).unwrap();
+    let mut command = subject.writes_late("/work/late.txt", 1000);
+    command.timeout = Some(Duration::from_millis(300));
+    assert_eq!(guest.exec(&command).unwrap().exit, GuestExit::TimedOut);
+    thread::sleep(Duration::from_millis(1500));
+    // The guest is still usable, and the stopped command wrote nothing.
+    assert_eq!(
+        guest.exec(&subject.exits(0, "", "")).unwrap().exit,
+        GuestExit::Code(0)
+    );
+    guest.stop().unwrap();
+    assert!(
+        !folders.rw.join("late.txt").exists(),
+        "the command went on after its limit"
+    );
 }

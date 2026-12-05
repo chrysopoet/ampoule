@@ -8,10 +8,11 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 |---|---|
 | `ampoule run [--timeout D] -- PROGRAM [ARGS...]` | Runs the program under supervision, and reports its exit code, time and peak memory |
 | `ampoule vm run --workspace DIR [--init] [--policy FILE] [--timeout D] [--apply] [--json] -- PROGRAM [ARGS...]` | The VM sandbox: runs a command in a Linux microVM over a copy of the project in `DIR`, with only what the TOML policy grants. The copy is discarded unless `--apply`. No GPU. Unix only. See [ADR 0009](../../docs/adr/0009-the-sandbox-command.md) and [ADR 0022](../../docs/adr/0022-the-vm-and-the-native-sandbox.md) |
+| `ampoule vm session --workspace DIR --policy FILE [--init] [--apply]` | A sandbox session: many commands, one per line of standard input as JSON, in one VM sandbox over one copy of the project; one JSON event per line on standard output. See [ADR 0027](../../docs/adr/0027-the-sandbox-session.md) and below |
 | `ampoule native run --folder DIR [--file NAME=PATH]... [--read-only DIR]... [--listen] [--gpu] [--json] -- PROGRAM [ARGS...]` | The native sandbox: runs a program (a path inside `DIR`) under the system's own sandbox (the App Sandbox on macOS, Landlock on Linux) until it exits or Ctrl-C, and reports how it ended, its peak memory, its standard error's tail and its GPU grant. `{files}` in an argument is the folder of the `--file` files. macOS and Linux. See [ADR 0017](../../docs/adr/0017-the-engine-sandbox-on-macos.md), [ADR 0018](../../docs/adr/0018-the-engine-sandbox-on-linux.md) and [ADR 0022](../../docs/adr/0022-the-vm-and-the-native-sandbox.md) |
-| `ampoule receipt verify [--file FILE] [--json]` | Checks the signature of a run's receipt, from the document `vm run --json` printed. A receipt that does not verify exits 3. See [ADR 0019](../../docs/adr/0019-signed-receipts.md) |
+| `ampoule receipt verify [--file FILE] [--json]` | Checks the signature of a run's receipt, from the document `vm run --json` printed or the `finished` event of `vm session`. A receipt that does not verify exits 3. See [ADR 0019](../../docs/adr/0019-signed-receipts.md) |
 | `ampoule receipt key [--json]` | Prints this user's public receipt key |
-| `ampoule schema` | Prints the JSON Schema of every `--json` output, of the VM sandbox's policy (`input`), and every error code |
+| `ampoule schema` | Prints the JSON Schema of every `--json` output, of what commands read (`input`: the VM sandbox's policy, `vm session`'s line), of `vm session`'s events, and every error code |
 
 ## `vm run`
 
@@ -22,8 +23,20 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 | The image and the runner | The image is `~/.chrysopoet/ampoule/images/<digest>/rootfs`; the runner is `ampoule-krun-runner` beside the binary. No environment variable names either |
 | The receipt key | `~/.chrysopoet/ampoule/keys/receipt.key`, mode 0600 |
 | The copies | `~/.chrysopoet/workspaces/<name>/ampoule/copies/`, removed when the run ends |
-| Output | Without `--json`: the command's output on standard output, a report on standard error. With `--json`: one document, `outcome`, `changeset`, `receipt`, `applied` |
+| Output | Without `--json`: the command's output on standard output and standard error as it comes, then a report on standard error. With `--json`: one document, `outcome`, `changeset`, `receipt`, `applied` |
 | Interrupted (Ctrl-C) | The copy is discarded, and the command exits 130 with an `interrupted` error |
+
+## `vm session`
+
+| | |
+|---|---|
+| The workspace, the image, the runner, the key, the copies | As for `vm run` |
+| The policy | `--policy FILE` only: standard input carries the commands |
+| Input | One command per line, as JSON: `argv`, and optional `dir`, `env`, `timeout_ms` (`vm_session_command` under `input` in `ampoule schema`). Blank lines are skipped |
+| Output | One JSON object per line, always (`vm_session_event`): `output` as a command writes (its number, its stream, the text), `exited` when it ends, `refused` for a line that is not a command (nothing ran; the session goes on), and at the end of input `finished`: the changeset, the signed receipt of every command, and whether it was applied |
+| A command's time limit | Stops it in the guest; the session goes on |
+| A failure | Ends the session, discards the copy, and is the command's error, as for `vm run` |
+| Interrupted (Ctrl-C) | The running command is stopped, the copy discarded, and the command exits 130 |
 
 ## `native run`
 

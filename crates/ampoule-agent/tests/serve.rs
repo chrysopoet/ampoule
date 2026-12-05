@@ -166,6 +166,26 @@ fn what_a_command_leaves_running_ends_with_it() {
 }
 
 #[test]
+fn a_command_whose_connection_ends_is_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let late = dir.path().join("late.txt");
+    let mut client = connect();
+    client.send(&Request::Run(sh(&format!(
+        "sleep 1; echo late > '{}'",
+        late.display()
+    ))));
+    // The host closes the connection at a time limit, before the command ends.
+    thread::sleep(Duration::from_millis(200));
+    client.stream.shutdown(std::net::Shutdown::Both).unwrap();
+    let _ = client.server.take().unwrap().join().unwrap();
+    thread::sleep(Duration::from_millis(1500));
+    assert!(
+        !late.exists(),
+        "the command went on after its connection ended"
+    );
+}
+
+#[test]
 fn commands_run_one_after_another_on_one_connection() {
     let mut client = connect();
     for n in 0..3 {

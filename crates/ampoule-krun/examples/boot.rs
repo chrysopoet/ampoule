@@ -54,13 +54,7 @@ fn measure(runner: PathBuf, image: PathBuf) -> Result<String, Box<dyn std::error
     let booted = Instant::now();
     guest.check()?;
     let checked = Instant::now();
-    let outcome = guest.exec(&GuestCommand {
-        argv: vec!["true".into()],
-        dir: None,
-        env: vec![],
-        timeout: None,
-        interrupted: None,
-    })?;
+    let outcome = guest.exec(&GuestCommand::new(["true"]))?;
     let ran = Instant::now();
     guest.stop()?;
     let stopped = Instant::now();

@@ -102,6 +102,13 @@ impl Subject for Real {
     fn hangs(&self) -> GuestCommand {
         sh("sleep 30", &[])
     }
+    fn writes_late(&self, path: &str, delay_ms: u64) -> GuestCommand {
+        let seconds = format!("{}.{:03}", delay_ms / 1000, delay_ms % 1000);
+        sh("sleep \"$1\"; echo late > \"$2\"", &[&seconds, path])
+    }
+    fn speaks_then_hangs(&self) -> GuestCommand {
+        sh("echo first; sleep 30", &[])
+    }
     fn floods(&self, bytes: usize) -> GuestCommand {
         sh(
             r#"head -c "$1" /dev/zero | tr '\0' x"#,
@@ -388,19 +395,19 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
         "wget -q -O /work/answer.txt --header 'Authorization: Bearer ampoule-placeholder-TOKEN' http://stand-in.test/data; ",
         "wget -q -O /dev/null http://evil.test/"
     );
-    let run = sandbox
-        .run(Request {
-            source: project.clone(),
-            image: image(),
-            image_digest: digest,
-            grants: vec![],
-            rules,
-            memory_mib: 512,
-            cpus: 2,
-            command: sh(script, &[]),
-            timeout: None,
-            interrupted: None,
-        })
+    let (_outcome, run) = sandbox
+        .run(
+            Request {
+                source: project.clone(),
+                image: image(),
+                image_digest: digest,
+                grants: vec![],
+                rules,
+                memory_mib: 512,
+                cpus: 2,
+            },
+            sh(script, &[]),
+        )
         .unwrap();
     let mut run = run;
 
@@ -624,8 +631,9 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
         &ampoule_image::TreeImages,
         ampoule_agent_build(),
     );
-    let run = sandbox
-        .run(Request {
+    let (outcome, run) = sandbox
+        .run(
+            Request {
             source: project.clone(),
             image: image(),
             image_digest: ampoule_image::tree_digest(&image()).unwrap(),
@@ -633,19 +641,18 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
             rules,
             memory_mib: 512,
             cpus: 2,
-            command: sh(
+            },
+            sh(
                 "wget -q -O /work/answer.txt --header 'Authorization: Bearer ampoule-placeholder-TOKEN' https://bound.test/data",
                 &[],
             ),
-            timeout: None,
-            interrupted: None,
-        })
+        )
         .unwrap();
     assert_eq!(
-        run.outcome.exit,
+        outcome.exit,
         GuestExit::Code(0),
         "{}",
-        String::from_utf8_lossy(&run.outcome.stderr)
+        String::from_utf8_lossy(&outcome.stderr)
     );
     let seen = seen.lock().unwrap().clone();
     assert_eq!(seen.len(), 1, "{seen:?}");

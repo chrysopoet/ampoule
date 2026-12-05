@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
@@ -16,9 +17,12 @@ use crate::sys;
 /// How much output goes in one frame.
 const CHUNK: usize = 16 * 1024;
 
+/// Runs the command of `request`, and streams its output and its exit on `to`. When `connection`
+/// ends, or anything arrives on it, the command's group is killed (ADR 0027).
 pub(crate) fn run<W: Write + Send>(
     request: &RunRequest,
     to: &Mutex<&mut W>,
+    connection: BorrowedFd<'_>,
 ) -> Result<(), WireError> {
     let send = |response: &Response| {
         let mut to = to.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -51,6 +55,11 @@ pub(crate) fn run<W: Write + Send>(
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
 
     let mut failure = None;
+    // Without a pipe the command still runs; only its stop at a hang-up is lost.
+    let (wake_read, mut wake_write) = match sys::wake_pipe() {
+        Ok((read, write)) => (Some(read), Some(write)),
+        Err(_) => (None, None),
+    };
     let status = thread::scope(|scope| {
         let pump = |stream, from: Option<Box<dyn Read + Send>>| {
             scope.spawn(move || -> Result<(), WireError> {
@@ -78,7 +87,20 @@ pub(crate) fn run<W: Write + Send>(
             Stream::Stderr,
             stderr.map(|p| Box::new(p) as Box<dyn Read + Send>),
         );
+        let watch = wake_read.as_ref().map(|read| {
+            let read = read.as_fd();
+            scope.spawn(move || {
+                if sys::wait_hangup(connection, read) {
+                    sys::kill_group(group);
+                }
+            })
+        });
         let status = child.wait();
+        // Closing the pipe's write end wakes the watch at once.
+        drop(wake_write.take());
+        if let Some(watch) = watch {
+            let _ = watch.join();
+        }
         // What the command left running ends with it, which also closes the pipes that the two
         // readers are waiting on.
         sys::kill_group(group);

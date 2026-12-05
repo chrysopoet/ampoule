@@ -541,6 +541,133 @@ mod vm {
         assert!(real.project.join("added.txt").exists());
     }
 
+    /// A real sandbox session through the command (ADR 0027): the second command sees the first's
+    /// file, a line that is not a command is refused and the session goes on, every event matches
+    /// its schema, and the finished event's receipt lists every command and verifies.
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn a_real_sandbox_session_runs_commands_over_one_copy() {
+        let real = real();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args([
+                "vm",
+                "session",
+                "--workspace",
+                real.project.to_str().unwrap(),
+                "--policy",
+                real.policy.to_str().unwrap(),
+            ])
+            .env("HOME", &real.home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            let mut input = child.stdin.take().unwrap();
+            for line in [
+                r#"{"argv":["sh","-c","echo one > /work/made.txt"]}"#,
+                r#"{"argv": "not a list"}"#,
+                r#"{"argv":["cat","/work/made.txt"]}"#,
+                r#"{"argv":["sleep","30"],"timeout_ms":300}"#,
+                r#"{"argv":["sh","-c","echo two >&2; exit 4"]}"#,
+            ] {
+                writeln!(input, "{line}").unwrap();
+            }
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let events: Vec<Json> = String::from_utf8(output.stdout.clone())
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("one JSON object per line"))
+            .collect();
+        for event in &events {
+            assert_matches("vm_session_event", event);
+        }
+        let of =
+            |kind: &str| -> Vec<&Json> { events.iter().filter(|e| e["event"] == kind).collect() };
+        assert_eq!(of("refused").len(), 1);
+        assert_eq!(of("refused")[0]["line"], 2);
+        let output_of = |command: u64| -> String {
+            of("output")
+                .iter()
+                .filter(|e| e["command"] == command)
+                .map(|e| e["text"].as_str().unwrap())
+                .collect()
+        };
+        assert_eq!(
+            output_of(1),
+            "one\n",
+            "the second command saw the first's file"
+        );
+        assert_eq!(output_of(3), "two\n");
+        let exits: Vec<Json> = of("exited").iter().map(|e| e["exit"].clone()).collect();
+        assert_eq!(
+            exits,
+            [
+                serde_json::json!({"code": 0}),
+                serde_json::json!({"code": 0}),
+                serde_json::json!({"timed_out": true}),
+                serde_json::json!({"code": 4}),
+            ]
+        );
+        let finished = events.last().unwrap();
+        assert_eq!(finished["event"], "finished");
+        assert_eq!(
+            finished["changeset"]["added"],
+            serde_json::json!(["made.txt"])
+        );
+        assert_eq!(finished["receipt"]["commands"].as_array().unwrap().len(), 4);
+        assert!(
+            !real.project.join("made.txt").exists(),
+            "applied without --apply"
+        );
+        let mut verify = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args(["--json", "receipt", "verify"])
+            .env("HOME", &real.home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            verify
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(finished.to_string().as_bytes())
+                .unwrap();
+        }
+        assert_eq!(verify.wait_with_output().unwrap().status.code(), Some(0));
+    }
+
+    /// Without --json, `vm run` writes the command's output as it comes, to ampoule's own streams
+    /// (ADR 0027).
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn a_real_run_without_json_shows_the_output_on_ampoules_streams() {
+        let real = real();
+        let command = real.command(&[], &["sh", "-c", "echo out; echo err >&2"]);
+        let args: Vec<_> = command
+            .get_args()
+            .filter(|arg| *arg != "--json")
+            .map(|arg| arg.to_os_string())
+            .collect();
+        let mut plain = Command::new(command.get_program());
+        plain
+            .args(args)
+            .env("HOME", &real.home)
+            .stdin(Stdio::null());
+        let output = plain.output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "out\n");
+        assert!(stderr(&output).starts_with("err\n"), "{}", stderr(&output));
+    }
+
     /// A command cannot change the image: what it writes outside its grants is lost with the run,
     /// and the next run starts from the same image (ADR 0004, ADR 0011).
     #[test]
@@ -644,6 +771,72 @@ mod vm {
         assert_eq!(
             fs::read_to_string(real.project.join("notes.txt")).unwrap(),
             "before"
+        );
+    }
+
+    /// Ctrl-C during a sandbox session stops its command, discards its copy, applies nothing and
+    /// exits 130 (ADR 0027).
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn ctrl_c_during_a_sandbox_session_discards_it_and_exits_130() {
+        use std::io::{BufRead, BufReader, Write};
+        let real = real();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args([
+                "vm",
+                "session",
+                "--apply",
+                "--workspace",
+                real.project.to_str().unwrap(),
+                "--policy",
+                real.policy.to_str().unwrap(),
+            ])
+            .env("HOME", &real.home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Standard input stays open: the session waits in its command, not at the end of input.
+        let mut input = child.stdin.take().unwrap();
+        writeln!(
+            input,
+            r#"{{"argv":["sh","-c","echo x > /work/notes.txt; echo started; sleep 60"]}}"#
+        )
+        .unwrap();
+        let mut events = BufReader::new(child.stdout.take().unwrap());
+        let mut first = String::new();
+        events.read_line(&mut first).unwrap();
+        assert!(first.contains("started"), "{first}");
+        let signalled = Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(signalled.success());
+        let started = std::time::Instant::now();
+        let status = child.wait().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(20));
+        assert_eq!(status.code(), Some(130));
+        drop(input);
+        assert_eq!(
+            fs::read_to_string(real.project.join("notes.txt")).unwrap(),
+            "before"
+        );
+        let folders: Vec<PathBuf> = fs::read_dir(real.home.join(".chrysopoet/workspaces"))
+            .unwrap()
+            .map(|workspace| workspace.unwrap().path().join("ampoule/copies"))
+            .filter(|folder| folder.is_dir())
+            .collect();
+        assert_eq!(
+            folders.len(),
+            1,
+            "the session's copies folder is not where it is looked for"
+        );
+        assert_eq!(
+            fs::read_dir(&folders[0]).unwrap().count(),
+            0,
+            "a copy outlived the interrupted session"
         );
     }
 }
@@ -813,7 +1006,7 @@ mod receipt {
             "image_digest": "a".repeat(64), "grants": [], "hosts": [], "bindings": [], "decisions": [],
             "changeset": {"added": [], "changed": [], "deleted": []},
             "checks": {"build": "ampoule-agent 0.1.0", "interfaces": [], "mounts": []},
-            "exit": {"code": 0},
+            "commands": [{"argv": ["true"], "exit": {"code": 0}}],
         });
         serde_json::json!({
             "outcome": {"exit": {"code": 0}, "stdout": "", "stderr": "", "truncated": false},
@@ -822,6 +1015,22 @@ mod receipt {
             "receipt": receipt,
             "applied": false,
         })
+    }
+
+    /// The finished event of a sandbox session is in its schema, and verifies (ADR 0027).
+    #[test]
+    fn a_sandbox_sessions_finished_event_verifies() {
+        let home = tempfile::tempdir().unwrap();
+        let mut finished = signed_document(home.path());
+        finished.as_object_mut().unwrap().remove("outcome");
+        finished["event"] = serde_json::json!("finished");
+        assert_matches("vm_session_event", &finished);
+        let output = with_home(
+            home.path(),
+            &["--json", "receipt", "verify"],
+            Some(&finished.to_string()),
+        );
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     }
 
     #[test]
@@ -849,7 +1058,7 @@ mod receipt {
         assert_eq!(value["this_users_key"], true);
 
         let mut changed = document.clone();
-        changed["receipt"]["exit"] = serde_json::json!({"code": 1});
+        changed["receipt"]["commands"][0]["exit"] = serde_json::json!({"code": 1});
         let file = home.path().join("run.json");
         fs::write(&file, changed.to_string()).unwrap();
         let output = with_home(

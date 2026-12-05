@@ -147,8 +147,8 @@ fn a_product_opens_a_relay_and_a_request_to_an_unlisted_host_is_refused() {
     assert_eq!(decisions[0].path, "/data");
 }
 
-/// What a product does to run a command in a sandbox: one call, then read the receipt, then apply or
-/// discard. The copy and the relay are the real adapters; the machine is the fake, which runs a few
+/// What a product does to run a command in a sandbox: one call, or a sandbox session of several
+/// commands, then read the receipt, then apply or discard. The copy and the relay are the real adapters; the machine is the fake, which runs a few
 /// made-up programs and writes into the granted folders.
 mod vm_run {
     use std::fs;
@@ -189,7 +189,29 @@ mod vm_run {
         }
     }
 
-    fn request(place: &Place, command: &[&str]) -> Request {
+    /// A request and its one command, as a test asks for a run.
+    struct Ask {
+        request: Request,
+        command: GuestCommand,
+    }
+
+    /// What one run gave: how its command ended, its receipt and its copy.
+    struct Ran {
+        outcome: ampoule_sandbox::GuestOutcome,
+        receipt: ampoule_sandbox::Receipt,
+        workspace: Box<dyn ampoule_sandbox::Workspace>,
+    }
+
+    fn run(sandbox: &Sandbox, ask: Ask) -> Result<Ran, Error> {
+        let (outcome, run) = sandbox.run(ask.request, ask.command)?;
+        Ok(Ran {
+            outcome,
+            receipt: run.receipt,
+            workspace: run.workspace,
+        })
+    }
+
+    fn world(place: &Place) -> Request {
         Request {
             source: place.project.clone(),
             image: place.image.clone(),
@@ -199,15 +221,13 @@ mod vm_run {
                 .unwrap(),
             memory_mib: 256,
             cpus: 1,
-            command: GuestCommand {
-                argv: command.iter().map(Into::into).collect(),
-                dir: None,
-                env: vec![],
-                timeout: None,
-                interrupted: None,
-            },
-            timeout: None,
-            interrupted: None,
+        }
+    }
+
+    fn request(place: &Place, command: &[&str]) -> Ask {
+        Ask {
+            request: world(place),
+            command: GuestCommand::new(command.iter().copied()),
         }
     }
 
@@ -230,12 +250,11 @@ mod vm_run {
             &TreeImages,
             ampoule_testkit::FAKE_BUILD,
         );
-        let mut run = sandbox
-            .run(request(
-                &place,
-                &["write", "/work/made.txt", "from the run"],
-            ))
-            .unwrap();
+        let mut run = run(
+            &sandbox,
+            request(&place, &["write", "/work/made.txt", "from the run"]),
+        )
+        .unwrap();
 
         assert_eq!(run.outcome.exit, GuestExit::Code(0));
         assert_eq!(
@@ -275,9 +294,11 @@ mod vm_run {
             &TreeImages,
             ampoule_testkit::FAKE_BUILD,
         );
-        let run = sandbox
-            .run(request(&place, &["write", "/work/notes.txt", "changed"]))
-            .unwrap();
+        let run = run(
+            &sandbox,
+            request(&place, &["write", "/work/notes.txt", "changed"]),
+        )
+        .unwrap();
         assert_eq!(run.receipt.changeset.changed, [PathBuf::from("notes.txt")]);
         run.workspace.discard().unwrap();
         assert_eq!(
@@ -302,7 +323,7 @@ mod vm_run {
             &TreeImages,
             ampoule_testkit::FAKE_BUILD,
         );
-        let run = sandbox.run(request(&place, &["no-such-program"])).unwrap();
+        let run = run(&sandbox, request(&place, &["no-such-program"])).unwrap();
         assert!(matches!(run.outcome.exit, GuestExit::NotStarted(_)));
         assert!(run.receipt.changeset.is_empty());
     }
@@ -352,7 +373,7 @@ mod vm_run {
                 &TreeImages,
                 ampoule_testkit::FAKE_BUILD,
             );
-            let error: Error = match sandbox.run(request(&place, &["write", "/work/x", "y"])) {
+            let error: Error = match run(&sandbox, request(&place, &["write", "/work/x", "y"])) {
                 Err(error) => error,
                 Ok(_) => panic!("a run that should fail for {code:?} succeeded"),
             };
@@ -385,12 +406,12 @@ mod vm_run {
             ampoule_testkit::FAKE_BUILD,
         );
         let mut bad = request(&place, &["exit", "0"]);
-        bad.grants = vec![ampoule_sandbox::Grant {
+        bad.request.grants = vec![ampoule_sandbox::Grant {
             host: place.project.clone(),
             guest: "/work".into(),
             access: Access::ReadOnly,
         }];
-        assert!(sandbox.run(bad).is_err());
+        assert!(run(&sandbox, bad).is_err());
         assert_eq!(entries(&place.copies), 0);
     }
 
@@ -411,7 +432,7 @@ mod vm_run {
             ampoule_testkit::FAKE_BUILD,
         );
         let mut bound = request(&place, &["exit", "0"]);
-        bound.rules = EgressRules::new(
+        bound.request.rules = EgressRules::new(
             vec![Host::new("allowed.example").unwrap()],
             vec![SecretBinding {
                 name: "TOKEN".into(),
@@ -420,7 +441,7 @@ mod vm_run {
             vec![Secret::new("TOKEN", "value-that-must-not-appear").unwrap()],
         )
         .unwrap();
-        let run = sandbox.run(bound).unwrap();
+        let run = run(&sandbox, bound).unwrap();
         assert_eq!(run.receipt.bindings[0].name, "TOKEN");
         assert!(!format!("{:?}", run.receipt).contains("value-that-must-not-appear"));
     }
@@ -441,11 +462,11 @@ mod vm_run {
             ampoule_testkit::FAKE_BUILD,
         );
         let mut limited = request(&place, &["hang"]);
-        limited.timeout = Some(std::time::Duration::from_millis(200));
+        limited.command.timeout = Some(std::time::Duration::from_millis(200));
         let started = std::time::Instant::now();
-        let run = sandbox.run(limited).unwrap();
+        let run = run(&sandbox, limited).unwrap();
         assert_eq!(run.outcome.exit, GuestExit::TimedOut);
-        assert_eq!(run.receipt.exit, GuestExit::TimedOut);
+        assert_eq!(run.receipt.commands[0].exit, GuestExit::TimedOut);
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
         run.workspace.discard().unwrap();
         assert_eq!(entries(&place.copies), 0);
@@ -468,9 +489,9 @@ mod vm_run {
         );
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         let mut interrupted = request(&place, &["hang"]);
-        interrupted.interrupted = Some(flag);
-        let run = sandbox.run(interrupted).unwrap();
-        assert_eq!(run.receipt.exit, GuestExit::Interrupted);
+        interrupted.command.interrupted = Some(flag);
+        let run = run(&sandbox, interrupted).unwrap();
+        assert_eq!(run.receipt.commands[0].exit, GuestExit::Interrupted);
     }
 
     /// A machine that records the root it was asked to boot, and boots the fake.
@@ -505,7 +526,7 @@ mod vm_run {
             &TreeImages,
             ampoule_testkit::FAKE_BUILD,
         );
-        let run = sandbox.run(request(&place, &["exit", "0"])).unwrap();
+        let run = run(&sandbox, request(&place, &["exit", "0"])).unwrap();
         let roots = machine.roots.lock().unwrap().clone();
         assert_eq!(roots.len(), 1);
         assert_ne!(roots[0], place.image, "the guest booted the image itself");
@@ -536,7 +557,7 @@ mod vm_run {
         );
         let named = tree_digest(&place.image).unwrap();
         fs::write(place.image.join("etc/os-release"), "a changed image").unwrap();
-        let error = match sandbox.run(request_with_digest(&place, &named)) {
+        let error = match run(&sandbox, request_with_digest(&place, &named)) {
             Err(error) => error,
             Ok(_) => panic!("a changed image was booted"),
         };
@@ -571,10 +592,12 @@ mod vm_run {
             &unreadable,
             ampoule_testkit::FAKE_BUILD,
         );
-        let error = sandbox.run(request(&place, &["exit", "0"])).err().unwrap();
+        let error = run(&sandbox, request(&place, &["exit", "0"]))
+            .err()
+            .unwrap();
         assert_eq!(error.code(), ErrorCode::SandboxUnavailable);
         let mut missing = request(&place, &["exit", "0"]);
-        missing.image = place.image.join("no-such-folder");
+        missing.request.image = place.image.join("no-such-folder");
         let sandbox = Sandbox::new(
             &cloner,
             &machine,
@@ -582,7 +605,7 @@ mod vm_run {
             &TreeImages,
             ampoule_testkit::FAKE_BUILD,
         );
-        let error = sandbox.run(missing).err().unwrap();
+        let error = run(&sandbox, missing).err().unwrap();
         assert_eq!(error.code(), ErrorCode::SandboxUnavailable);
         assert!(machine.roots.lock().unwrap().is_empty());
         assert_eq!(entries(&place.copies), 0);
@@ -625,7 +648,9 @@ mod vm_run {
             &images,
             ampoule_testkit::FAKE_BUILD,
         );
-        let error = sandbox.run(request(&place, &["exit", "0"])).err().unwrap();
+        let error = run(&sandbox, request(&place, &["exit", "0"]))
+            .err()
+            .unwrap();
         assert_eq!(error.code(), ErrorCode::ImageMismatch);
         assert_eq!(
             images.calls.load(std::sync::atomic::Ordering::SeqCst),
@@ -655,21 +680,158 @@ mod vm_run {
             ampoule_testkit::FAKE_BUILD,
         );
         for _ in 0..2 {
-            let run = sandbox.run(request(&place, &["exit", "0"])).unwrap();
+            let run = run(&sandbox, request(&place, &["exit", "0"])).unwrap();
             run.workspace.discard().unwrap();
         }
         fs::write(place.image.join("etc/os-release"), "changed").unwrap();
         // The stamp was for the image before the change: the adapter sees the change, hashes again,
         // and a request that names the new digest runs.
-        let run = sandbox.run(request(&place, &["exit", "0"]));
+        let run = run(&sandbox, request(&place, &["exit", "0"]));
         assert!(run.is_ok(), "a stale stamp answered for a changed image");
     }
 
-    fn request_with_digest(place: &Place, digest: &str) -> Request {
-        Request {
-            image_digest: digest.to_string(),
-            ..request(place, &["exit", "0"])
-        }
+    /// A sandbox over the real copy and relay, and the fake machine.
+    fn with_sandbox<T>(place: &Place, machine: FakeMachine, body: impl FnOnce(&Sandbox) -> T) -> T {
+        let (cloner, egress) = (DiskCloner::new(&place.copies), FakeEgress::default());
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
+        body(&sandbox)
+    }
+
+    /// A product runs several commands in one sandbox session (ADR 0027): each sees what the one
+    /// before it wrote, and one receipt and one changeset hold them all.
+    #[test]
+    fn a_sandbox_session_runs_commands_over_one_copy_with_one_receipt() {
+        let place = place();
+        let mut run = with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let wrote = session
+                .exec(GuestCommand::new(["write", "/work/made.txt", "first"]))
+                .unwrap();
+            assert_eq!(wrote.exit, GuestExit::Code(0));
+            let read = session
+                .exec(GuestCommand::new(["cat", "/work/made.txt"]))
+                .unwrap();
+            assert_eq!(
+                read.stdout, b"first",
+                "the second command saw the first's file"
+            );
+            session
+                .exec(GuestCommand::new(["write", "/work/notes.txt", "after"]))
+                .unwrap();
+            session.finish().unwrap()
+        });
+        assert_eq!(run.receipt.changeset.added, [PathBuf::from("made.txt")]);
+        assert_eq!(run.receipt.changeset.changed, [PathBuf::from("notes.txt")]);
+        let commands: Vec<(String, GuestExit)> = run
+            .receipt
+            .commands
+            .iter()
+            .map(|c| (c.argv[0].clone(), c.exit))
+            .collect();
+        assert_eq!(
+            commands,
+            [
+                ("write".to_string(), GuestExit::Code(0)),
+                ("cat".to_string(), GuestExit::Code(0)),
+                ("write".to_string(), GuestExit::Code(0)),
+            ]
+        );
+        run.workspace.apply().unwrap();
+        assert_eq!(
+            fs::read_to_string(place.project.join("notes.txt")).unwrap(),
+            "after"
+        );
+    }
+
+    /// A command's time limit is its outcome: the sandbox session goes on, and its receipt says how
+    /// each command ended.
+    #[test]
+    fn a_command_at_its_limit_does_not_end_the_sandbox_session() {
+        let place = place();
+        let run = with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let mut hang = GuestCommand::new(["hang"]);
+            hang.timeout = Some(std::time::Duration::from_millis(100));
+            assert_eq!(session.exec(hang).unwrap().exit, GuestExit::TimedOut);
+            assert_eq!(
+                session.exec(GuestCommand::new(["exit", "0"])).unwrap().exit,
+                GuestExit::Code(0)
+            );
+            session.finish().unwrap()
+        });
+        let exits: Vec<GuestExit> = run.receipt.commands.iter().map(|c| c.exit).collect();
+        assert_eq!(exits, [GuestExit::TimedOut, GuestExit::Code(0)]);
+    }
+
+    /// A failure ends the sandbox session: the copies are gone, and every later call says so.
+    #[test]
+    fn a_lost_guest_ends_the_sandbox_session_and_leaves_nothing() {
+        let place = place();
+        let lost = FakeMachine {
+            loses_guest: true,
+            ..Default::default()
+        };
+        with_sandbox(&place, lost, |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let first = session.exec(GuestCommand::new(["exit", "0"])).unwrap_err();
+            assert_eq!(first.code(), ErrorCode::GuestLost);
+            assert_eq!(entries(&place.copies), 0, "a copy outlived the failure");
+            let again = session.exec(GuestCommand::new(["exit", "0"])).unwrap_err();
+            assert_eq!(again.code(), ErrorCode::GuestLost);
+            let finished = session.finish().err().map(|e| e.code());
+            assert_eq!(finished, Some(ErrorCode::GuestLost));
+        });
+    }
+
+    /// A sandbox session nobody finishes is discarded when it is dropped.
+    #[test]
+    fn dropping_a_sandbox_session_discards_it() {
+        let place = place();
+        with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            session
+                .exec(GuestCommand::new(["write", "/work/notes.txt", "changed"]))
+                .unwrap();
+            assert!(entries(&place.copies) > 0);
+            drop(session);
+        });
+        assert_eq!(entries(&place.copies), 0);
+        assert_eq!(
+            fs::read_to_string(place.project.join("notes.txt")).unwrap(),
+            "before"
+        );
+    }
+
+    /// A product reads a command's output as it comes, through a sink (ADR 0027).
+    #[test]
+    fn a_product_reads_a_commands_output_as_it_comes() {
+        use std::sync::{Arc, Mutex};
+        let place = place();
+        let seen: Arc<Mutex<Vec<u8>>> = Arc::default();
+        let into = seen.clone();
+        let (outcome, _run) = with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut command = GuestCommand::new(["exit", "0", "hello"]);
+            command.output = Some(ampoule_sandbox::OutputSink::new(move |stream, data| {
+                if stream == ampoule_sandbox::Stream::Stdout {
+                    into.lock().unwrap().extend_from_slice(data);
+                }
+            }));
+            sandbox.run(world(&place), command).unwrap()
+        });
+        assert_eq!(outcome.stdout, b"hello");
+        assert_eq!(*seen.lock().unwrap(), b"hello");
+    }
+
+    fn request_with_digest(place: &Place, digest: &str) -> Ask {
+        let mut ask = request(place, &["exit", "0"]);
+        ask.request.image_digest = digest.to_string();
+        ask
     }
 }
 

@@ -24,6 +24,58 @@ pub fn reap_group(group: i32) {
     }
 }
 
+/// A pipe: its read end and its write end. Closing the write end wakes a [`wait_hangup`] on the read
+/// end.
+pub fn wake_pipe() -> std::io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    let mut fds = [0; 2];
+    // SAFETY: `fds` is an array of two integers that lives through the call, as `pipe` needs.
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `pipe` succeeded, so both are open descriptors that nothing else owns.
+    Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
+}
+
+/// Waits until the connection `connection` ends or has something to read, and returns true; or
+/// until the pipe whose read end is `wake` is closed, and returns false. An error of the call counts
+/// as ended, so a command is never left running on a connection that cannot be watched.
+pub fn wait_hangup(
+    connection: std::os::fd::BorrowedFd<'_>,
+    wake: std::os::fd::BorrowedFd<'_>,
+) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut watched = [
+        libc::pollfd {
+            fd: connection.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: wake.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        },
+    ];
+    loop {
+        // SAFETY: `watched` is an array of two valid `pollfd`s that lives through the call, and the
+        // count says two.
+        let result = unsafe { libc::poll(watched.as_mut_ptr(), 2, -1) };
+        if result < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return true;
+        }
+        if watched[0].revents != 0 {
+            return true;
+        }
+        if watched[1].revents != 0 {
+            return false;
+        }
+    }
+}
+
 /// Listens for connections on vsock `port`, from any host, and returns the listening descriptor.
 #[cfg(target_os = "linux")]
 pub fn listen_vsock(port: u32) -> std::io::Result<std::os::fd::OwnedFd> {

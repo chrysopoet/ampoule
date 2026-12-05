@@ -19,7 +19,7 @@ use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde_json::{json, Value as Json};
 
 /// The line the signed bytes start with, which names the version of their form.
-pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-1\n";
+pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-2\n";
 
 /// The algorithm a signature names.
 pub const ALGORITHM: &str = "ed25519";
@@ -131,7 +131,10 @@ pub fn receipt_json(receipt: &Receipt) -> Json {
                 "read_only": read_only,
             })).collect::<Vec<_>>(),
         },
-        "exit": exit_json(&receipt.exit),
+        "commands": receipt.commands.iter().map(|command| json!({
+            "argv": command.argv,
+            "exit": exit_json(&command.exit),
+        })).collect::<Vec<_>>(),
     })
 }
 

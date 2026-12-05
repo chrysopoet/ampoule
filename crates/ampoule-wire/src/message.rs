@@ -9,7 +9,8 @@ pub enum Request {
     /// [`Response::Checked`].
     Check,
     /// Run a command. Answered with any number of [`Response::Output`], then one
-    /// [`Response::Exited`], or with one [`Response::Refused`] when it could not be started.
+    /// [`Response::Exited`], or with one [`Response::Refused`] when it could not be started. While it
+    /// runs the host sends nothing more on the connection, and closing the connection stops it.
     Run(RunRequest),
 }
 
