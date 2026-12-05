@@ -1,19 +1,19 @@
 ---
-number: 0030
+number: 0027
 title: "A command never waits for input: no terminal, and non-interactive defaults"
 type: piece
 status: Approved
 date: 2026-12-05
-amends: [0005, 0027]
-needs: [0005, 0027]
+amends: [0005, 0024]
+needs: [0005, 0024]
 ---
-# ADR 0030: A command never waits for input: no terminal, and non-interactive defaults
+# ADR 0027: A command never waits for input: no terminal, and non-interactive defaults
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
 ## Context
 
-[ADR 0026](0026-one-list-of-what-comes-next.md) item 5 is [ADR 0023](0023-less-friction-for-an-agent-loop.md) T2: the guest sets non-interactive defaults (`CI=1`, `GIT_PAGER=cat`, `PAGER=cat`, `EDITOR=true`, `GIT_TERMINAL_PROMPT=0`) and closes standard input, so a command in a sandbox session never waits for input until its time limit.
+The guest sets non-interactive defaults (`CI=1`, `GIT_PAGER=cat`, `PAGER=cat`, `EDITOR=true`, `GIT_TERMINAL_PROMPT=0`) and closes standard input, so a command in a sandbox session never waits for input until its time limit.
 
 What a real guest does today (checked 2026-12-05 with `vm session` on the `rust` image):
 
@@ -23,10 +23,10 @@ What a real guest does today (checked 2026-12-05 with `vm session` on the `rust`
 
 ## Decision
 
-- **Each command starts in a session of its own** (`setsid`), so it has no controlling terminal: opening `/dev/tty` fails at once (`ENXIO`), and a program that would ask there fails with its own error. The session is also the command's process group, so stopping the group at its end, a time limit or a hang-up is unchanged ([ADR 0027](0027-the-sandbox-session.md)). This changes the agent, and the image digests are pinned again.
+- **Each command starts in a session of its own** (`setsid`), so it has no controlling terminal: opening `/dev/tty` fails at once (`ENXIO`), and a program that would ask there fails with its own error. The session is also the command's process group, so stopping the group at its end, a time limit or a hang-up is unchanged ([ADR 0024](0024-the-sandbox-session.md)). This changes the agent, and the image digests are pinned again.
 - **The core gives every command the non-interactive defaults,** under the command's own variables, which win: `CI=1`, `GIT_PAGER=cat`, `PAGER=cat`, `EDITOR=true`, `GIT_TERMINAL_PROMPT=0`, and `TERM=dumb`, since there is no terminal. They are one table in `ampoule-sandbox` (`NON_INTERACTIVE`), so every machine adapter gets the same.
 - **A command that still wants input ends with its own exit**, at once, and that exit is its outcome. No outcome of its own is added: the agent cannot tell a program that failed for want of input from one that failed otherwise, and a guess would be wrong (the coding style principles: an adapter does not guess a cause the program did not state).
-- A terminal for an interactive tool is the PTY of [ADR 0026](0026-one-list-of-what-comes-next.md) item 11; a command given one is outside this rule.
+- A terminal for an interactive tool is a PTY, decided with the agent in the guest; a command given one is outside this rule.
 
 ### Criteria
 
@@ -35,7 +35,7 @@ What a real guest does today (checked 2026-12-05 with `vm session` on the `rust`
 | `cat /dev/tty` and `read` end at once, not at their limit | A real-VM test on the base image. Neither image holds git yet, so git's pager, editor and prompt are covered by the variables, not run |
 | Every command has the defaults, and its own variables win | A consumer test with the fake, and a real-VM test |
 
-**Not verified:** Linux and Windows behaviour, as for ADR 0027.
+**Not verified:** Linux and Windows behaviour, as for ADR 0024.
 
 ## Consequences
 

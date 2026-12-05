@@ -1,4 +1,4 @@
-//! The catalog of packs (ADR 0033): `part TOOL VERSION ARCH LAYOUT URL SHA256` lines, and one
+//! The catalog of packs (ADR 0030): `part TOOL VERSION ARCH LAYOUT URL SHA256` lines, and one
 //! `tree TOOL VERSION ARCH DIGEST` line for each pack.
 
 use crate::{ToolchainError, ToolchainRef};
@@ -11,7 +11,7 @@ pub enum Layout {
     /// A Rust component installer: the files its `manifest.in` lists go where its `install.sh`
     /// would put them. The script is never run.
     Rust,
-    /// A whole root, as the guest image is (ADR 0035): no top folder, and links may be absolute,
+    /// A whole root, as the guest image is (ADR 0032): no top folder, and links may be absolute,
     /// since they are resolved in the guest; unpacking never follows a link either way.
     Root,
 }
@@ -27,7 +27,7 @@ pub struct Part {
     pub sha256: String,
 }
 
-/// A script the store writes into a pack after its parts (ADR 0034).
+/// A script the store writes into a pack after its parts (ADR 0031).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Script {
     /// Where in the pack, such as `bin/cc`.

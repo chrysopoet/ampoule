@@ -304,7 +304,7 @@ impl Guest for KrunGuest {
         };
         write_request(&mut stream, &request).map_err(|e| self.broken(e))?;
         // The caller's keys and sizes go to the agent on the same connection, until the command
-        // ends (ADR 0036).
+        // ends (ADR 0033).
         let mut forward = stream.try_clone().map_err(|e| self.lost(e))?;
         let done = Arc::new(AtomicBool::new(false));
         let stop = done.clone();
@@ -344,7 +344,7 @@ enum Answer {
 }
 
 /// Reads the output of a command into the buffers, up to [`OUTPUT_LIMIT`] per stream, until its
-/// answer, and gives each piece to the sink as it comes (ADR 0027). `None` when the connection ended
+/// answer, and gives each piece to the sink as it comes (ADR 0024). `None` when the connection ended
 /// cleanly before an answer.
 fn read_answer(
     stream: &mut UnixStream,

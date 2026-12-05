@@ -1,19 +1,19 @@
 ---
-number: 0035
+number: 0032
 title: "The image fetched on first use, from a release asset, through the packs' mechanism"
 type: piece
 status: Approved
 date: 2026-12-05
-amends: [0006, 0033]
-needs: [0006, 0011, 0032, 0033]
+amends: [0006, 0030]
+needs: [0006, 0011, 0029, 0030]
 ---
-# ADR 0035: The image fetched on first use, from a release asset, through the packs' mechanism
+# ADR 0032: The image fetched on first use, from a release asset, through the packs' mechanism
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
 ## Context
 
-[ADR 0026](0026-one-list-of-what-comes-next.md) item 9 is [ADR 0023](0023-less-friction-for-an-agent-loop.md) I1: `vm run` fetches the image this build pins, on first use, so the golden path needs nothing but ampoule. The owner chose the place: this repository's release assets, trusted by the digest in `image/lock`; and one download-and-check mechanism for the image and the packs ([ADR 0033](0033-toolchain-packs-as-built.md)).
+`vm run` fetches the image this build pins, on first use, so the golden path needs nothing but ampoule. The owner chose the place: this repository's release assets, trusted by the digest in `image/lock`; and one download-and-check mechanism for the image and the packs ([ADR 0030](0030-toolchain-packs-as-built.md)).
 
 Facts (2026-12-05): the repository is private and has no release, so an asset cannot be fetched without signing in to GitHub until it is public or published elsewhere. The image is 12 MB in 377 entries; 230 of its 248 links are absolute (busybox's applets point at `/usr/bin/busybox`).
 
@@ -48,10 +48,10 @@ Facts (2026-12-05): the repository is private and has no release, so an asset ca
 
 ## Alternatives considered
 
-- **A separate store for images, or a fetch step of its own.** Rejected by the owner (ADR 0026: release assets, trusted by the digest).
+- **A separate store for images, or a fetch step of its own.** Rejected by the owner (release assets, trusted by the digest).
 - **Fetching through the GitHub API with the user's token.** Rejected for now: a token for a private repository is a secret ampoule would need to hold, for a state that ends when the repository is public.
 - **Keeping only relative links in the image.** Rejected: busybox's applets are absolute links, and rewriting them would change the image's digest for no gain on the host, where links are never followed.
 
 ## Open questions
 
-- None for this piece. The main README's golden path moves to the one line once the release exists ([ADR 0029](0029-the-default-policy.md)).
+- None for this piece. The main README's golden path moves to the one line once the release exists ([ADR 0026](0026-the-default-policy.md)).

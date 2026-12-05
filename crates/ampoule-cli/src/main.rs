@@ -186,7 +186,7 @@ enum VmCommand {
     },
     /// Run a program on a terminal in the VM sandbox over a copy of the project in DIR, with this
     /// terminal attached: keys and the window's size go to the guest, what the program shows comes
-    /// back (ADR 0036). For an interactive program, such as a shell or an agent. Needs a terminal;
+    /// back (ADR 0033). For an interactive program, such as a shell or an agent. Needs a terminal;
     /// for a script, use vm session. The changes are discarded unless --apply, and standard error
     /// says what the run did when the program ends.
     Shell {
@@ -534,7 +534,7 @@ mod tests {
     }
 
     /// The start-here text names both sandboxes, each with what it gives and what it gives up
-    /// (ADR 0022).
+    /// (ADR 0021).
     #[test]
     fn the_start_here_text_names_both_sandboxes_with_their_trade_off() {
         let vm = START_HERE.find("the VM sandbox:").expect("the VM sandbox");

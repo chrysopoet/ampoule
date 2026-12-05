@@ -151,7 +151,7 @@ fn a_guest_killed_under_a_command_is_lost() {
     let (mut guest, _) =
         ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
     // The guest powers itself off in the middle of a command, through the kernel: the image has
-    // no poweroff (ADR 0032).
+    // no poweroff (ADR 0029).
     let outcome = guest.exec(&command(&[
         "sh",
         "-c",
@@ -682,7 +682,7 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
 }
 
 /// A command has no terminal to wait on, and empty standard input, so neither `cat /dev/tty` nor
-/// `read` waits for its limit; and it has the non-interactive defaults (ADR 0030).
+/// `read` waits for its limit; and it has the non-interactive defaults (ADR 0027).
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_command_in_a_sandbox_session_never_waits_for_input() {
@@ -740,7 +740,7 @@ fn a_command_in_a_sandbox_session_never_waits_for_input() {
 }
 
 /// A granted host port is reached at the guest's own 127.0.0.1 and the same port, and a port not
-/// granted is not reachable (ADR 0037).
+/// granted is not reachable (ADR 0034).
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_granted_host_port_is_reached_at_the_guests_loopback() {

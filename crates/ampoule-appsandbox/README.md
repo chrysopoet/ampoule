@@ -1,6 +1,6 @@
 # ampoule-appsandbox
 
-The native sandbox on macOS ([ADR 0017](../../docs/adr/0017-the-engine-sandbox-on-macos.md), [ADR 0022](../../docs/adr/0022-the-vm-and-the-native-sandbox.md)): `AppSandbox` implements the core's `Confiner` port with a pool of App Sandbox helpers that it makes, signs ad hoc and reuses. It cannot withhold the GPU: the App Sandbox gives a program Metal whatever it is signed with, so `can_withhold_gpu` is false and `gpu` changes no entitlement. On Linux and Windows every start is `sandbox_unsupported`.
+The native sandbox on macOS ([ADR 0017](../../docs/adr/0017-the-engine-sandbox-on-macos.md), [ADR 0021](../../docs/adr/0021-the-vm-and-the-native-sandbox.md)): `AppSandbox` implements the core's `Confiner` port with a pool of App Sandbox helpers that it makes, signs ad hoc and reuses. It cannot withhold the GPU: the App Sandbox gives a program Metal whatever it is signed with, so `can_withhold_gpu` is false and `gpu` changes no entitlement. On Linux and Windows every start is `sandbox_unsupported`.
 
 Depends on [`ampoule`](../ampoule/README.md) (it starts `codesign`, `cp` and the helper through the `Program` port) and [`ampoule-sandbox`](../ampoule-sandbox/README.md). It must not depend on another adapter.
 

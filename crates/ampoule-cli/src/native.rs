@@ -1,4 +1,4 @@
-//! `ampoule native run` (ADR 0017, ADR 0018, ADR 0022): runs a program in the native sandbox, in the
+//! `ampoule native run` (ADR 0017, ADR 0018, ADR 0021): runs a program in the native sandbox, in the
 //! foreground, until it exits or Ctrl-C, and reports how it ended, the memory of its group and its
 //! GPU grant. The rules of a request and of the grant are the core's; this module only reads the
 //! command line and prints.

@@ -40,7 +40,7 @@ pub struct RunnerArgs {
     pub shares: Vec<Share>,
     /// The relay's Unix socket, which the guest reaches at vsock port 6000.
     pub relay: Option<PathBuf>,
-    /// The host ports the guest may reach, each with its link's Unix socket (ADR 0037).
+    /// The host ports the guest may reach, each with its link's Unix socket (ADR 0034).
     pub ports: Vec<(u16, PathBuf)>,
 }
 

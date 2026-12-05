@@ -1,4 +1,4 @@
-//! Unpacking a part (ADR 0033). An archive is untrusted input: an entry may only be a file, a folder
+//! Unpacking a part (ADR 0030). An archive is untrusted input: an entry may only be a file, a folder
 //! or a link, under a relative path of plain names; a link may not point outside the pack; and
 //! nothing is written through a link, so whatever an archive holds, unpacking writes only inside the
 //! folder it is given. Modes are kept, without set-id bits; owners and times are not.
@@ -126,7 +126,7 @@ pub(crate) fn unpack_top(archive: &Path, into: &Path) -> Result<(), ToolchainErr
 }
 
 /// Unpacks `archive` into `into`; with `strip_top`, without its one top folder, and with links only
-/// inside the pack; without it, as a whole root, whose links may be absolute (ADR 0035).
+/// inside the pack; without it, as a whole root, whose links may be absolute (ADR 0032).
 fn unpack_tar(archive: &Path, into: &Path, strip_top: bool) -> Result<(), ToolchainError> {
     let mut tar = tar::Archive::new(open_tar(archive)?);
     let mut top: Option<String> = None;

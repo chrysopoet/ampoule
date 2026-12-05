@@ -87,7 +87,7 @@ fn make(cloner: &DiskCloner, source: &Path) -> Result<DiskWorkspace, Error> {
     })
 }
 
-/// The project's ignore files in the copy just made, which is the project as it was (ADR 0028):
+/// The project's ignore files in the copy just made, which is the project as it was (ADR 0025):
 /// `.git/info/exclude` first, then every `.gitignore` found in `snapshot`, in path order.
 fn ignore_files(root: &Path, snapshot: &Snapshot) -> io::Result<Vec<IgnoreFile>> {
     let read = |path: &Path| -> io::Result<String> {

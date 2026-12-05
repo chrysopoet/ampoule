@@ -1,4 +1,4 @@
-//! The native sandbox of ampoule on Linux (ADR 0018, ADR 0022): [`Landlock`] implements the core's
+//! The native sandbox of ampoule on Linux (ADR 0018, ADR 0021): [`Landlock`] implements the core's
 //! [`Confiner`] with the helper `ampoule-confine`, which confines itself with Landlock and seccomp
 //! and becomes the program. Nothing is copied: the program runs from its folder and reads its files
 //! in place. A run has a folder of its own, removed when the program stops. The GPU's devices are

@@ -185,11 +185,11 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .unwrap()
         .len();
     // Six of the command's own, then the sandbox's eleven (ADR 0011 adds `image_mismatch`), the
-    // locations' three (ADR 0009), the receipt's three (ADR 0019) and the toolchains' six (ADR 0033).
+    // locations' three (ADR 0009), the receipt's three (ADR 0019) and the toolchains' six (ADR 0030).
     assert_eq!(codes, 29);
 }
 
-/// `ampoule vm run` (ADR 0009, ADR 0022). The refusals need no machine; the real run is opt-in below.
+/// `ampoule vm run` (ADR 0009, ADR 0021). The refusals need no machine; the real run is opt-in below.
 mod vm {
     use super::*;
 
@@ -226,7 +226,7 @@ mod vm {
     }
 
     /// With no policy, `vm session`, and `vm run` on a terminal, take the default policy (ADR
-    /// 0029): standard error says so, and the run looks for the base image this build pins.
+    /// 0026): standard error says so, and the run looks for the base image this build pins.
     #[test]
     fn with_no_policy_the_default_names_the_base_image() {
         let place = first_use();
@@ -288,7 +288,7 @@ mod vm {
         }
     }
 
-    /// `vm shell` needs a terminal; with none it refuses, and names `vm session` (ADR 0036).
+    /// `vm shell` needs a terminal; with none it refuses, and names `vm session` (ADR 0033).
     #[test]
     fn a_shell_with_no_terminal_is_refused_and_names_vm_session() {
         let place = first_use();
@@ -624,7 +624,7 @@ mod vm {
         assert!(real.project.join("added.txt").exists());
     }
 
-    /// A real sandbox session through the command (ADR 0027): the second command sees the first's
+    /// A real sandbox session through the command (ADR 0024): the second command sees the first's
     /// file, a line that is not a command is refused and the session goes on, every event matches
     /// its schema, and the finished event's receipt lists every command and verifies.
     #[test]
@@ -727,7 +727,7 @@ mod vm {
         assert_eq!(verify.wait_with_output().unwrap().status.code(), Some(0));
     }
 
-    /// A sandbox session with no policy runs on the base image this build pins (ADR 0029). The test
+    /// A sandbox session with no policy runs on the base image this build pins (ADR 0026). The test
     /// image must be that image.
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
@@ -782,7 +782,7 @@ mod vm {
 
     /// A request to a host the policy does not allow is refused with the line that allows it, in
     /// the guest and in the command's events; with that line in the policy, the next session
-    /// reaches the host's relay (ADR 0031).
+    /// reaches the host's relay (ADR 0028).
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
@@ -850,7 +850,7 @@ mod vm {
             .all(|d| d["allowed"] == true));
     }
 
-    /// Node, Go and Rust from their packs start in a guest (ADR 0033): the policy names them, the
+    /// Node, Go and Rust from their packs start in a guest (ADR 0030): the policy names them, the
     /// host fetches them (or clones them from this user's store, when it has them, to spare the
     /// network), and the receipt names each pack. Needs the network when the store does not have them.
     #[test]
@@ -957,7 +957,7 @@ mod vm {
         assert_eq!(tools, ["node", "go", "rust"]);
     }
 
-    /// The C compiler pack (ADR 0034): with Zig's pack, C builds and runs, Rust links a crate whose
+    /// The C compiler pack (ADR 0031): with Zig's pack, C builds and runs, Rust links a crate whose
     /// build script compiles C with `cc` and `ar` from PATH, and cgo builds; no variable is set. Needs
     /// the network when this user's store does not have the packs.
     #[test]
@@ -1091,7 +1091,7 @@ mod vm {
             .collect()
     }
 
-    /// `vm shell` on a terminal (ADR 0036), driven through `script`, which gives it one: the program
+    /// `vm shell` on a terminal (ADR 0033), driven through `script`, which gives it one: the program
     /// in the guest has a terminal of its own and the caller's TERM, and the report follows.
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
@@ -1130,7 +1130,7 @@ mod vm {
     }
 
     /// Without --json, `vm run` writes the command's output as it comes, to ampoule's own streams
-    /// (ADR 0027).
+    /// (ADR 0024).
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
@@ -1260,7 +1260,7 @@ mod vm {
     }
 
     /// Ctrl-C during a sandbox session stops its command, discards its copy, applies nothing and
-    /// exits 130 (ADR 0027).
+    /// exits 130 (ADR 0024).
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
@@ -1326,7 +1326,7 @@ mod vm {
     }
 }
 
-/// `ampoule native run` (ADR 0017, ADR 0022).
+/// `ampoule native run` (ADR 0017, ADR 0021).
 mod native {
     use super::*;
 
@@ -1423,7 +1423,7 @@ mod native {
     }
 
     /// A real native run on this Mac, without --gpu: the report says plainly that the GPU could not
-    /// be withheld, and the JSON says `enforced: false` (ADR 0022). It needs the helper beside the binary (`cargo build
+    /// be withheld, and the JSON says `enforced: false` (ADR 0021). It needs the helper beside the binary (`cargo build
     /// --workspace`), and makes a helper whose container stays.
     #[cfg(target_os = "macos")]
     #[test]
@@ -1506,7 +1506,7 @@ mod receipt {
         })
     }
 
-    /// The finished event of a sandbox session is in its schema, and verifies (ADR 0027).
+    /// The finished event of a sandbox session is in its schema, and verifies (ADR 0024).
     #[test]
     fn a_sandbox_sessions_finished_event_verifies() {
         let home = tempfile::tempdir().unwrap();

@@ -62,7 +62,7 @@ pub fn fingerprint(root: &Path) -> io::Result<String> {
             format!("{} is not a folder", root.display()),
         ));
     }
-    // The tree is read by one thread per processor (ADR 0033): a pack of tens of thousands of files
+    // The tree is read by one thread per processor (ADR 0030): a pack of tens of thousands of files
     // is checked on every run that mounts it.
     let found: std::sync::Mutex<Vec<(Vec<u8>, fs::Metadata)>> =
         std::sync::Mutex::new(vec![(Vec::new(), meta)]);

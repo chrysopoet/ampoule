@@ -133,7 +133,7 @@
         },
         "ports": {
           "default": [],
-          "description": "Ports of the host's loopback the guest may reach, at its own 127.0.0.1 and the same port, each 127.0.0.1:PORT, once; not 0 or 8080, the guest's proxy (ADR 0037). Everything that listens there is granted.",
+          "description": "Ports of the host's loopback the guest may reach, at its own 127.0.0.1 and the same port, each 127.0.0.1:PORT, once; not 0 or 8080, the guest's proxy (ADR 0034). Everything that listens there is granted.",
           "items": {
             "not": {
               "const": "127.0.0.1:8080"
@@ -146,7 +146,7 @@
         },
         "review": {
           "default": [],
-          "description": "Paths reviewed, and applied, even when the project's ignore files cover them, in the ignore files' syntax, such as dist/ or .env.example (ADR 0028). Without them, an ignored path a command changed is left out of the review and not applied.",
+          "description": "Paths reviewed, and applied, even when the project's ignore files cover them, in the ignore files' syntax, such as dist/ or .env.example (ADR 0025). Without them, an ignored path a command changed is left out of the review and not applied.",
           "items": {
             "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$",
             "type": "string"
@@ -182,7 +182,7 @@
         },
         "toolchains": {
           "default": [],
-          "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool (ADR 0033). The host fetches a pack the first time.",
+          "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool (ADR 0030). The host fetches a pack the first time.",
           "items": {
             "pattern": "^[a-z0-9-]+@[A-Za-z0-9.+-]+$",
             "type": "string"
@@ -243,7 +243,7 @@
     },
     "native_run": {
       "additionalProperties": false,
-      "description": "How a program run by `native run` ended (ADR 0017, ADR 0018, ADR 0022).",
+      "description": "How a program run by `native run` ended (ADR 0017, ADR 0018, ADR 0021).",
       "properties": {
         "exit_code": {
           "description": "The program's exit code; null when a signal ended it.",
@@ -254,7 +254,7 @@
         },
         "gpu": {
           "additionalProperties": false,
-          "description": "The GPU grant (ADR 0022): a grant, and whether it is a guarantee.",
+          "description": "The GPU grant (ADR 0021): a grant, and whether it is a guarantee.",
           "properties": {
             "enforced": {
               "description": "Whether the system can withhold the GPU, so the grant holds: true on Linux, false on macOS, whose App Sandbox gives every program the GPU.",
@@ -447,7 +447,7 @@
           "type": "object"
         },
         "policy_line": {
-          "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0031).",
+          "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0028).",
           "type": [
             "string",
             "null"
@@ -466,7 +466,7 @@
               "type": "object"
             },
             "commands": {
-              "description": "Every command, in order (ADR 0027).",
+              "description": "Every command, in order (ADR 0024).",
               "items": {
                 "additionalProperties": false,
                 "properties": {
@@ -502,7 +502,7 @@
             },
             "ignored": {
               "additionalProperties": false,
-              "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0028).",
+              "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0025).",
               "properties": {
                 "added": {
                   "minimum": 0,
@@ -528,7 +528,7 @@
               "type": "string"
             },
             "ports": {
-              "description": "The host ports the guest could reach (ADR 0037).",
+              "description": "The host ports the guest could reach (ADR 0034).",
               "items": {
                 "maximum": 65535,
                 "minimum": 1,
@@ -537,7 +537,7 @@
               "type": "array"
             },
             "toolchains": {
-              "description": "The toolchain packs the guest mounted (ADR 0033).",
+              "description": "The toolchain packs the guest mounted (ADR 0030).",
               "items": {
                 "additionalProperties": false,
                 "properties": {
@@ -646,7 +646,7 @@
               "description": "How it ended: {code}, {signal}, {timed_out: true}, {not_started: reason}."
             },
             "policy_line": {
-              "description": "The policy's hosts line with every host this command refused added; null when it refused none a line can allow (ADR 0031).",
+              "description": "The policy's hosts line with every host this command refused added; null when it refused none a line can allow (ADR 0028).",
               "type": [
                 "string",
                 "null"
@@ -742,7 +742,7 @@
               "const": "finished"
             },
             "policy_line": {
-              "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0031).",
+              "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0028).",
               "type": [
                 "string",
                 "null"
@@ -761,7 +761,7 @@
                   "type": "object"
                 },
                 "commands": {
-                  "description": "Every command, in order (ADR 0027).",
+                  "description": "Every command, in order (ADR 0024).",
                   "items": {
                     "additionalProperties": false,
                     "properties": {
@@ -797,7 +797,7 @@
                 },
                 "ignored": {
                   "additionalProperties": false,
-                  "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0028).",
+                  "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0025).",
                   "properties": {
                     "added": {
                       "minimum": 0,
@@ -823,7 +823,7 @@
                   "type": "string"
                 },
                 "ports": {
-                  "description": "The host ports the guest could reach (ADR 0037).",
+                  "description": "The host ports the guest could reach (ADR 0034).",
                   "items": {
                     "maximum": 65535,
                     "minimum": 1,
@@ -832,7 +832,7 @@
                   "type": "array"
                 },
                 "toolchains": {
-                  "description": "The toolchain packs the guest mounted (ADR 0033).",
+                  "description": "The toolchain packs the guest mounted (ADR 0030).",
                   "items": {
                     "additionalProperties": false,
                     "properties": {

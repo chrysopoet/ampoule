@@ -25,10 +25,10 @@ pub trait Workspace {
     /// Writes to the caller's folder those of `changes` that are changes of the copy, and returns
     /// them; a path that is not a change of the copy is left alone. It first checks
     /// [`Changeset::check_applicable`] and refuses with [`Error::WorkspaceChanged`] before writing
-    /// anything. A caller passes the changes it reviewed (ADR 0028), or all of [`Workspace::changes`].
+    /// anything. A caller passes the changes it reviewed (ADR 0025), or all of [`Workspace::changes`].
     fn apply(&mut self, changes: &Changeset) -> Result<Changeset, Error>;
 
-    /// The project's ignore files as they were when the copy was made (ADR 0028): every
+    /// The project's ignore files as they were when the copy was made (ADR 0025): every
     /// `.gitignore`, and `.git/info/exclude` first. A command's later change to them does not change
     /// this.
     fn ignore_files(&self) -> &[IgnoreFile];

@@ -46,7 +46,7 @@ pub fn document() -> Json {
             "receipt_key": { "type": "object", "required": ["public_key"], "additionalProperties": false,
                 "properties": { "public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "This user's ed25519 public key, in hex." } } },
             "native_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail", "gpu"], "additionalProperties": false,
-                "description": "How a program run by `native run` ended (ADR 0017, ADR 0018, ADR 0022).",
+                "description": "How a program run by `native run` ended (ADR 0017, ADR 0018, ADR 0021).",
                 "properties": {
                     "exit_code": { "type": ["integer", "null"], "description": "The program's exit code; null when a signal ended it." },
                     "peak_memory_bytes": { "type": "integer", "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes: the helper becomes the program." },
@@ -55,7 +55,7 @@ pub fn document() -> Json {
                     "group_peak_memory_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "Linux and Windows: the sum of the lifetime peak resident memory of the group's processes at its stop. Null on macOS." },
                     "stderr_tail": { "type": "string", "description": "The last 64 KiB at most of the program's standard error, as UTF-8 with invalid bytes replaced." },
                     "gpu": { "type": "object", "required": ["granted", "enforced"], "additionalProperties": false,
-                        "description": "The GPU grant (ADR 0022): a grant, and whether it is a guarantee.",
+                        "description": "The GPU grant (ADR 0021): a grant, and whether it is a guarantee.",
                         "properties": {
                             "granted": { "type": "boolean", "description": "Whether the caller granted the GPU, with --gpu." },
                             "enforced": { "type": "boolean", "description": "Whether the system can withhold the GPU, so the grant holds: true on Linux, false on macOS, whose App Sandbox gives every program the GPU." },
@@ -66,7 +66,7 @@ pub fn document() -> Json {
     })
 }
 
-/// The `--json` output of `vm run` (ADR 0009, ADR 0022): the outcome, the changes, the receipt (ADR 0008),
+/// The `--json` output of `vm run` (ADR 0009, ADR 0021): the outcome, the changes, the receipt (ADR 0008),
 /// and whether they were applied. The receipt holds no secret value.
 fn vm_run_output() -> Json {
     let list = json!({"type": "array", "items": {"type": "string"}});
@@ -92,20 +92,20 @@ fn vm_run_output() -> Json {
                 "decisions": {"type": "array"},
                 "changeset": {"type": "object"},
                 "checks": {"type": "object"},
-                "ports": {"type": "array", "description": "The host ports the guest could reach (ADR 0037).", "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
-                "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted (ADR 0033).", "items": {"type": "object", "required": ["tool", "version", "digest"], "additionalProperties": false, "properties": {
+                "ports": {"type": "array", "description": "The host ports the guest could reach (ADR 0034).", "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
+                "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted (ADR 0030).", "items": {"type": "object", "required": ["tool", "version", "digest"], "additionalProperties": false, "properties": {
                     "tool": {"type": "string"},
                     "version": {"type": "string"},
                     "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
                 }}},
                 "ignored": {"type": "object", "required": ["added", "changed", "deleted"], "additionalProperties": false,
-                    "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0028).",
+                    "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0025).",
                     "properties": {
                         "added": {"type": "integer", "minimum": 0},
                         "changed": {"type": "integer", "minimum": 0},
                         "deleted": {"type": "integer", "minimum": 0}
                     }},
-                "commands": {"type": "array", "description": "Every command, in order (ADR 0027).", "items": {"type": "object", "required": ["argv", "exit"], "additionalProperties": false, "properties": {
+                "commands": {"type": "array", "description": "Every command, in order (ADR 0024).", "items": {"type": "object", "required": ["argv", "exit"], "additionalProperties": false, "properties": {
                     "argv": {"type": "array", "items": {"type": "string"}},
                     "exit": {"description": "How it ended: {code}, {signal}, {timed_out: true}, {interrupted: true}, {not_started: reason}."}
                 }}}
@@ -118,7 +118,7 @@ fn vm_run_output() -> Json {
                     "value": {"type": "string", "pattern": "^[0-9a-f]{128}$"},
                 }},
             "applied": {"type": "boolean"},
-            "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0031)."}
+            "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0028)."}
         }
     })
 }

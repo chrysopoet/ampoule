@@ -9,9 +9,9 @@ image_digest = "b14e0c6c54a8a55afc71ace0c189e55ab8916737ab1f09e567131814e0963a00
 memory_mib = 512
 cpus = 2
 hosts = ["crates.io", "static.crates.io"]   # top-level keys come before the tables
-review = ["dist/"]      # reviewed and applied even though .gitignore covers it (ADR 0028)
-toolchains = ["node@26.14.0", "go@1.27.4"]   # packs from the catalog, mounted read-only (ADR 0033)
-ports = ["127.0.0.1:11434"]   # a host loopback port the guest reaches at its own 127.0.0.1 (ADR 0037)
+review = ["dist/"]      # reviewed and applied even though .gitignore covers it (ADR 0025)
+toolchains = ["node@26.14.0", "go@1.27.4"]   # packs from the catalog, mounted read-only (ADR 0030)
+ports = ["127.0.0.1:11434"]   # a host loopback port the guest reaches at its own 127.0.0.1 (ADR 0034)
 
 [[grants]]
 host = "~/vendor"       # absolute, or starting with ~/
@@ -32,9 +32,9 @@ hosts = ["crates.io"]   # must be allowed hosts
 | `parse(text)` | Reads the TOML. A syntax error, an unknown key or a wrong kind of value is `policy_invalid`, with the place |
 | `Policy::from_file(file, &Context)` | Checks the file and gives the grants, the network rules, the sizes and the `review` patterns. A secret with no value is `secret_missing`; an empty `review` pattern, or one of more than one line, is `policy_invalid` |
 | `Context` | `home` (for `~/`) and `secret`, a function that gives a secret's value. The crate reads neither the environment nor a file |
-| `default_file(arch, processors)` | The default policy ([ADR 0029](../../docs/adr/0029-the-default-policy.md)): the workspace alone, no host, no secret, the `base` image this build's `image/lock` pins for `arch`, 2048 MiB and half the processors (1 to 8). An architecture with no pinned base is `sandbox_unsupported` |
+| `default_file(arch, processors)` | The default policy ([ADR 0026](../../docs/adr/0026-the-default-policy.md)): the workspace alone, no host, no secret, the `base` image this build's `image/lock` pins for `arch`, 2048 MiB and half the processors (1 to 8). An architecture with no pinned base is `sandbox_unsupported` |
 | `base_image_digest(arch)` | The digest of the `base` image the lock pins for `arch` |
-| `base_image_asset(arch)` | The archive of that image the lock pins (URL and SHA-256), which a run fetches when the machine has no image ([ADR 0035](../../docs/adr/0035-the-image-fetched-on-first-use.md)) |
+| `base_image_asset(arch)` | The archive of that image the lock pins (URL and SHA-256), which a run fetches when the machine has no image ([ADR 0032](../../docs/adr/0032-the-image-fetched-on-first-use.md)) |
 | `schema()` | The JSON Schema of the file. Its properties are the keys `parse` reads, and it refuses the others |
 
 ## Tests

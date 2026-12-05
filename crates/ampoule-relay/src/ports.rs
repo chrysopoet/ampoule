@@ -1,4 +1,4 @@
-//! Links to the host's loopback ports (ADR 0037): a Unix socket whose every connection is carried,
+//! Links to the host's loopback ports (ADR 0034): a Unix socket whose every connection is carried,
 //! byte for byte, to one port on `127.0.0.1`. The core decided the port is granted; this only
 //! carries.
 

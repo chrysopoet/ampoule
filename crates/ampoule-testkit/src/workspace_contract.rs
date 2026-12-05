@@ -283,7 +283,7 @@ pub fn apply_makes_the_source_equal_the_copy(subject: &dyn Subject) {
     assert_eq!(files(&scratch.source), files(&root));
 }
 
-/// Apply writes the changes it is given and leaves the others out (ADR 0028); a path that is not a
+/// Apply writes the changes it is given and leaves the others out (ADR 0025); a path that is not a
 /// change of the copy is not written.
 pub fn apply_writes_only_the_changes_it_is_given(subject: &dyn Subject) {
     let scratch = scratch(subject);
@@ -305,7 +305,7 @@ pub fn apply_writes_only_the_changes_it_is_given(subject: &dyn Subject) {
 }
 
 /// The ignore files are read as the copy was made: `.git/info/exclude` first, then each
-/// `.gitignore` with its folder; a later change in the copy does not change them (ADR 0028).
+/// `.gitignore` with its folder; a later change in the copy does not change them (ADR 0025).
 pub fn the_ignore_files_are_those_of_the_copy_as_it_was_made(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);

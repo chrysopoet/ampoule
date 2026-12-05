@@ -47,7 +47,7 @@ pub trait Subject {
     /// [`Subject::hangs`].
     fn speaks_then_hangs(&self) -> GuestCommand;
     /// A command, for a terminal, that reads a line and writes `got:LINE`, then the terminal's rows
-    /// and columns as `stty size` gives them (ADR 0036).
+    /// and columns as `stty size` gives them (ADR 0033).
     fn terminal_echo(&self) -> GuestCommand;
 }
 
@@ -327,7 +327,7 @@ fn joined(received: &Received, stream: Stream) -> Vec<u8> {
 }
 
 /// A command's output sink receives, stream by stream and in order, what the outcome holds (ADR
-/// 0027).
+/// 0024).
 pub fn the_sink_gets_the_output_the_outcome_holds(subject: &dyn Subject) {
     let (_folders, grants) = folders();
     let world = subject.world(grants);
@@ -343,7 +343,7 @@ pub fn the_sink_gets_the_output_the_outcome_holds(subject: &dyn Subject) {
     guest.stop().unwrap();
 }
 
-/// Output reaches the sink while the command still runs, not when it ends (ADR 0027).
+/// Output reaches the sink while the command still runs, not when it ends (ADR 0024).
 pub fn output_reaches_the_sink_before_the_command_ends(subject: &dyn Subject) {
     let (_folders, grants) = folders();
     let world = subject.world(grants);
@@ -371,7 +371,7 @@ pub fn output_reaches_the_sink_before_the_command_ends(subject: &dyn Subject) {
 }
 
 /// A command stopped at its time limit is stopped in the guest too: what it would have done after
-/// does not happen, while the guest goes on (ADR 0027).
+/// does not happen, while the guest goes on (ADR 0024).
 pub fn a_command_stopped_at_its_limit_does_not_go_on_running(subject: &dyn Subject) {
     let (folders, grants) = folders();
     let world = subject.world(grants);
@@ -394,7 +394,7 @@ pub fn a_command_stopped_at_its_limit_does_not_go_on_running(subject: &dyn Subje
 }
 
 /// A command on a terminal gets what is typed, and the size it is given and then changed to; what it
-/// writes reaches the sink (ADR 0036).
+/// writes reaches the sink (ADR 0033).
 pub fn a_command_on_a_terminal_gets_its_input_and_its_size(subject: &dyn Subject) {
     use ampoule_sandbox::TerminalEvent;
     let (_folders, grants) = folders();

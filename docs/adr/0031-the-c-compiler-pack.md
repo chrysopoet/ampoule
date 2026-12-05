@@ -1,19 +1,19 @@
 ---
-number: 0034
+number: 0031
 title: "The C compiler pack: Zig's official build, with cc, c++, ar and ranlib"
 type: piece
 status: Approved
 date: 2026-12-05
-amends: [0014, 0033]
-needs: [0014, 0033]
+amends: [0014, 0030]
+needs: [0014, 0030]
 ---
-# ADR 0034: The C compiler pack: Zig's official build, with cc, c++, ar and ranlib
+# ADR 0031: The C compiler pack: Zig's official build, with cc, c++, ar and ranlib
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
 ## Context
 
-[ADR 0026](0026-one-list-of-what-comes-next.md) item 8's first catalog has a C compiler pack, for crates with C code and cgo. It is also what Rust needs to link at all: on a gnu target, rustc links through `cc`, with glibc's start files and `libc_nonshared.a`, which the base image ([ADR 0032](0032-a-glibc-base-image.md)) does not hold. [ADR 0014](0014-image-variants-and-a-rust-toolchain.md)'s criteria, measured on the old `rust` variant, are to be measured again on a pack ([ADR 0024](0024-toolchain-packs.md)).
+The first catalog has a C compiler pack, for crates with C code and cgo. It is also what Rust needs to link at all: on a gnu target, rustc links through `cc`, with glibc's start files and `libc_nonshared.a`, which the base image ([ADR 0029](0029-a-glibc-base-image.md)) does not hold. [ADR 0014](0014-image-variants-and-a-rust-toolchain.md)'s criteria, measured on the old `rust` variant, are to be measured again on a pack ([ADR 0022](0022-toolchain-packs.md)).
 
 Two candidates, tried on a real guest on 2026-12-05:
 
@@ -26,7 +26,7 @@ Two candidates, tried on a real guest on 2026-12-05:
 
 ## Decision
 
-- **The C compiler pack is Zig's official build,** a catalog row like the others ([ADR 0033](0033-toolchain-packs-as-built.md)): `zig@0.17.1`, mounted at `/toolchains/zig`.
+- **The C compiler pack is Zig's official build,** a catalog row like the others ([ADR 0030](0030-toolchain-packs-as-built.md)): `zig@0.17.1`, mounted at `/toolchains/zig`.
 - **Its `bin` folder holds small scripts,** written by the store into the pack after its parts are unpacked, and covered by its tree digest: `cc` and `c++` (`zig cc` and `zig c++`, dropping a target name of rustc's form, `--target=aarch64-unknown-linux-gnu`, which `cc-rs` passes and zig refuses, and `-Wl,--fix-cortex-a53-843419`, and taking `-lgcc_s` as `-lunwind`), `ar`, `ranlib` and `zig`. With the pack, `cc` on `PATH` is Zig's, so cargo links with no variable set, and `CC=cc` serves cgo and the `cc` crate. The scripts are in `ampoule-toolchain`; the catalog names them with a `script TOOL VERSION ARCH PATH SCRIPT` line.
 - **`.tar.xz` archives** are read too (Zig publishes no `.tar.gz`), with a pure-Rust decoder (`lzma-rs`), so the build needs no C library.
 - **`ampoule-toolchain-catalog zig VERSION`** writes the row from Zig's `index.json`, with its script lines.

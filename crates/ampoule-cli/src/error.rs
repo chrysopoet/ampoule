@@ -46,7 +46,7 @@ pub enum CliError {
     Data(DataError),
     /// A receipt or its key. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
-    /// A toolchain pack (ADR 0033). Its code is the toolchain crate's.
+    /// A toolchain pack (ADR 0030). Its code is the toolchain crate's.
     Toolchain(ampoule_toolchain::ToolchainError),
 }
 

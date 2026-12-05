@@ -50,7 +50,7 @@ fn main() {
             krun.add_vsock_connector(ctx, ampoule_wire::RELAY_PORT, relay),
         );
     }
-    // Each host port the guest may reach: its vsock port carried to the port's link (ADR 0037).
+    // Each host port the guest may reach: its vsock port carried to the port's link (ADR 0034).
     for (port, socket) in &args.ports {
         check(
             "add_vsock_connector",

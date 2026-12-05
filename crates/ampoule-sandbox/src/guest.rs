@@ -55,7 +55,7 @@ pub struct World {
     /// this run (ADR 0020). The adapter adds it to the trust bundle of the guest's root, which is the
     /// run's own clone of the image. `None` adds nothing.
     pub trust: Option<String>,
-    /// The host ports the guest may reach (ADR 0037), each with the Unix socket of its link on the
+    /// The host ports the guest may reach (ADR 0034), each with the Unix socket of its link on the
     /// host; the guest reaches each at its own `127.0.0.1` and the same port.
     pub ports: Vec<(u16, PathBuf)>,
 }
@@ -101,7 +101,7 @@ impl World {
     }
 }
 
-/// Whether a host port may be granted (ADR 0037): any but 0, and 8080, the guest's own proxy port.
+/// Whether a host port may be granted (ADR 0034): any but 0, and 8080, the guest's own proxy port.
 pub fn host_port_allowed(port: u16) -> bool {
     port != 0 && port != crate::PROXY_PORT
 }
@@ -137,7 +137,7 @@ pub enum Stream {
     Stderr,
 }
 
-/// Where a command's output goes as it comes (ADR 0027): called with each piece, with its stream, in
+/// Where a command's output goes as it comes (ADR 0024): called with each piece, with its stream, in
 /// the order the command wrote it on that stream. It gets all the output, also past
 /// [`OUTPUT_LIMIT`].
 #[derive(Clone)]
@@ -179,7 +179,7 @@ pub struct GuestCommand {
     /// Set by the caller when it is interrupted (as on Ctrl-C). A set flag stops the command, and
     /// `exec` returns [`GuestExit::Interrupted`] (ADR 0009).
     pub interrupted: Option<Arc<AtomicBool>>,
-    /// Where the output goes as it comes, besides the outcome (ADR 0027). `None` keeps it only in the
+    /// Where the output goes as it comes, besides the outcome (ADR 0024). `None` keeps it only in the
     /// outcome.
     pub output: Option<OutputSink>,
 }
@@ -194,7 +194,7 @@ impl GuestCommand {
     }
 }
 
-/// What the caller of a terminal run sends while it runs (ADR 0036).
+/// What the caller of a terminal run sends while it runs (ADR 0033).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalEvent {
     /// Bytes typed into the terminal.
@@ -272,7 +272,7 @@ pub trait Guest {
     /// is [`Error::GuestLost`].
     fn exec(&mut self, command: &GuestCommand) -> Result<GuestOutcome, Error>;
 
-    /// Runs `command` on a terminal of `rows` and `cols` in the guest (ADR 0036): `events` carries the
+    /// Runs `command` on a terminal of `rows` and `cols` in the guest (ADR 0033): `events` carries the
     /// input and the new sizes until the command ends; what the terminal shows goes to the command's
     /// sink, as standard output. The outcome is as for [`Guest::exec`].
     fn terminal(
