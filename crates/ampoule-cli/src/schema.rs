@@ -92,6 +92,13 @@ fn vm_run_output() -> Json {
                 "decisions": {"type": "array"},
                 "changeset": {"type": "object"},
                 "checks": {"type": "object"},
+                "ignored": {"type": "object", "required": ["added", "changed", "deleted"], "additionalProperties": false,
+                    "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0028).",
+                    "properties": {
+                        "added": {"type": "integer", "minimum": 0},
+                        "changed": {"type": "integer", "minimum": 0},
+                        "deleted": {"type": "integer", "minimum": 0}
+                    }},
                 "commands": {"type": "array", "description": "Every command, in order (ADR 0027).", "items": {"type": "object", "required": ["argv", "exit"], "additionalProperties": false, "properties": {
                     "argv": {"type": "array", "items": {"type": "string"}},
                     "exit": {"description": "How it ended: {code}, {signal}, {timed_out: true}, {interrupted: true}, {not_started: reason}."}

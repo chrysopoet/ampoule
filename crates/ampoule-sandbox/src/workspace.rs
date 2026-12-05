@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::{Changeset, Error};
+use crate::{Changeset, Error, IgnoreFile};
 
 /// Makes a [`Workspace`]. An adapter clones where the file system can, and copies where it cannot.
 pub trait Cloner {
@@ -22,10 +22,16 @@ pub trait Workspace {
     /// [`Workspace::apply`].
     fn changes(&self) -> Result<Changeset, Error>;
 
-    /// Makes the caller's folder equal the copy's changes, and returns them. It first checks
+    /// Writes to the caller's folder those of `changes` that are changes of the copy, and returns
+    /// them; a path that is not a change of the copy is left alone. It first checks
     /// [`Changeset::check_applicable`] and refuses with [`Error::WorkspaceChanged`] before writing
-    /// anything.
-    fn apply(&mut self) -> Result<Changeset, Error>;
+    /// anything. A caller passes the changes it reviewed (ADR 0028), or all of [`Workspace::changes`].
+    fn apply(&mut self, changes: &Changeset) -> Result<Changeset, Error>;
+
+    /// The project's ignore files as they were when the copy was made (ADR 0028): every
+    /// `.gitignore`, and `.git/info/exclude` first. A command's later change to them does not change
+    /// this.
+    fn ignore_files(&self) -> &[IgnoreFile];
 
     /// Removes the copy. The caller's folder is as it was.
     fn discard(self: Box<Self>) -> Result<(), Error>;

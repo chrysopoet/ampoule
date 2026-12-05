@@ -9,6 +9,7 @@ image_digest = "042781cf62dc98b55f48f339a4f67b65f0b6a2b68ad4bbbf390d8ce10766d710
 memory_mib = 512
 cpus = 2
 hosts = ["crates.io", "static.crates.io"]   # top-level keys come before the tables
+review = ["dist/"]      # reviewed and applied even though .gitignore covers it (ADR 0028)
 
 [[grants]]
 host = "~/vendor"       # absolute, or starting with ~/
@@ -27,7 +28,7 @@ hosts = ["crates.io"]   # must be allowed hosts
 | Item | Is |
 |---|---|
 | `parse(text)` | Reads the TOML. A syntax error, an unknown key or a wrong kind of value is `policy_invalid`, with the place |
-| `Policy::from_file(file, &Context)` | Checks the file and gives the grants, the network rules and the sizes. A secret with no value is `secret_missing` |
+| `Policy::from_file(file, &Context)` | Checks the file and gives the grants, the network rules, the sizes and the `review` patterns. A secret with no value is `secret_missing`; an empty `review` pattern, or one of more than one line, is `policy_invalid` |
 | `Context` | `home` (for `~/`) and `secret`, a function that gives a secret's value. The crate reads neither the environment nor a file |
 | `schema()` | The JSON Schema of the file. Its properties are the keys `parse` reads, and it refuses the others |
 

@@ -29,7 +29,7 @@ Every implementation passes the same cases, the fake and [`ampoule-process`](../
 
 ## The workspace contract
 
-`workspace_contract::Subject` says how to make a `Cloner` for one adapter, and `workspace_contract!(subject)` writes one test for each case: a copy has the source's files and leaves the source alone; added, changed, deleted, renamed and empty files are found; a change with its modification time put back is found; the changes match a model of generated edits; apply makes the source equal the copy and is refused, writing nothing, when the source changed meanwhile; a discarded or dropped copy is gone; a source that is not a folder is refused.
+`workspace_contract::Subject` says how to make a `Cloner` for one adapter, and `workspace_contract!(subject)` writes one test for each case: a copy has the source's files and leaves the source alone; added, changed, deleted, renamed and empty files are found; a change with its modification time put back is found; the changes match a model of generated edits; apply makes the source equal the copy and is refused, writing nothing, when the source changed meanwhile; a discarded or dropped copy is gone; a source that is not a folder is refused; apply writes only the changes it is given; the ignore files are those of the copy as it was made (ADR 0028).
 
 `FailingCloner` cannot clone: every call fails with `workspace_clone_failed`.
 

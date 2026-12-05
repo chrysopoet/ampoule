@@ -15,7 +15,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use ampoule_sandbox::{Changeset, Cloner, Error, Snapshot, Workspace};
+use ampoule_sandbox::{Changeset, Cloner, Error, IgnoreFile, Kind, Snapshot, Workspace};
 use tempfile::TempDir;
 
 /// How a folder is copied.
@@ -77,13 +77,43 @@ fn make(cloner: &DiskCloner, source: &Path) -> Result<DiskWorkspace, Error> {
     // A change after this point gets a later change time than every file recorded above, on a file
     // system whose clock is coarse too.
     snapshot::wait_for_next_tick(dir.path()).map_err(failed)?;
+    let ignore_files = ignore_files(&root, &copy_before).map_err(failed)?;
     Ok(DiskWorkspace {
         dir,
         root,
         source: source.to_path_buf(),
         source_before,
         copy_before,
+        ignore_files,
     })
+}
+
+/// The project's ignore files in the copy just made, which is the project as it was (ADR 0028):
+/// `.git/info/exclude` first, then every `.gitignore` found in `snapshot`, in path order.
+fn ignore_files(root: &Path, snapshot: &Snapshot) -> io::Result<Vec<IgnoreFile>> {
+    let read = |path: &Path| -> io::Result<String> {
+        Ok(String::from_utf8_lossy(&fs::read(root.join(path))?).into_owned())
+    };
+    let mut files = vec![];
+    let exclude = Path::new(".git/info/exclude");
+    if snapshot
+        .get(exclude)
+        .is_some_and(|entry| entry.kind == Kind::File)
+    {
+        files.push(IgnoreFile {
+            dir: PathBuf::new(),
+            text: read(exclude)?,
+        });
+    }
+    for (path, entry) in snapshot.iter() {
+        if entry.kind == Kind::File && path.file_name() == Some(".gitignore".as_ref()) {
+            files.push(IgnoreFile {
+                dir: path.parent().map(Path::to_path_buf).unwrap_or_default(),
+                text: read(path)?,
+            });
+        }
+    }
+    Ok(files)
 }
 
 /// A copy of a folder, made by [`DiskCloner`]. Dropping it removes the copy.
@@ -96,6 +126,8 @@ pub struct DiskWorkspace {
     source_before: Snapshot,
     /// The copy when it was made, or at the last apply.
     copy_before: Snapshot,
+    /// The ignore files when the copy was made.
+    ignore_files: Vec<IgnoreFile>,
 }
 
 impl Workspace for DiskWorkspace {
@@ -108,8 +140,8 @@ impl Workspace for DiskWorkspace {
         Ok(Changeset::between(&self.copy_before, &now))
     }
 
-    fn apply(&mut self) -> Result<Changeset, Error> {
-        let changes = self.changes()?;
+    fn apply(&mut self, wanted: &Changeset) -> Result<Changeset, Error> {
+        let changes = self.changes()?.only(wanted);
         let current = snapshot::take(&self.source).map_err(Error::WorkspaceFailed)?;
         changes.check_applicable(&self.source_before, &current)?;
         copy::apply(&changes, &self.root, &self.source).map_err(Error::WorkspaceFailed)?;
@@ -117,6 +149,10 @@ impl Workspace for DiskWorkspace {
         self.copy_before = snapshot::take(&self.root).map_err(Error::WorkspaceFailed)?;
         snapshot::wait_for_next_tick(self.dir.path()).map_err(Error::WorkspaceFailed)?;
         Ok(changes)
+    }
+
+    fn ignore_files(&self) -> &[IgnoreFile] {
+        &self.ignore_files
     }
 
     fn discard(self: Box<Self>) -> Result<(), Error> {

@@ -16,6 +16,7 @@ mod changeset;
 mod egress;
 mod error;
 mod guest;
+mod ignore;
 mod image;
 mod native;
 mod receipt;
@@ -33,9 +34,10 @@ pub use guest::{
     GuestOutcome, GuestReport, Machine, Mount, OutputSink, Stream, World, GUEST_PATH_PATTERN,
     OUTPUT_LIMIT,
 };
+pub use ignore::{IgnoreFile, IgnoreRules};
 pub use image::Images;
 pub use native::{Confiner, GpuGrant, NativeFile, NativeRequest, FILES_PLACEHOLDER};
 pub use workspace::{Cloner, Workspace};
 
-pub use receipt::{ChecksRecord, CommandRecord, GrantRecord, Receipt};
+pub use receipt::{ChecksRecord, CommandRecord, GrantRecord, IgnoredCount, Receipt};
 pub use run::{Request, Run, Sandbox, Session, WORKSPACE_GUEST_PATH};

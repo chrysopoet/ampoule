@@ -38,6 +38,9 @@ pub struct PolicyFile {
     /// The secrets, each with the hosts it may be sent to.
     #[serde(default)]
     pub secrets: Vec<SecretEntry>,
+    /// Paths reviewed even when the project's ignore rules cover them, in their syntax (ADR 0028).
+    #[serde(default)]
+    pub review: Vec<String>,
 }
 
 /// A folder of the host the guest sees.
@@ -93,6 +96,8 @@ pub struct Policy {
     pub grants: Vec<Grant>,
     /// The network rules, with the secrets' values.
     pub rules: EgressRules,
+    /// Paths reviewed even when ignored (ADR 0028).
+    pub review: Vec<String>,
 }
 
 /// The value of a secret by its name: `Ok(None)` when it has none, and `Err` with the reason when it
@@ -168,7 +173,15 @@ impl Policy {
             });
         }
         let rules = EgressRules::new(hosts, bindings, secrets)?;
+        if let Some(bad) = file
+            .review
+            .iter()
+            .find(|pattern| pattern.trim().is_empty() || pattern.contains(['\n', '\r']))
+        {
+            return invalid(PolicyProblem::BadReviewPattern(bad.clone()));
+        }
         Ok(Policy {
+            review: file.review,
             image_digest: file.image_digest,
             memory_mib: file.memory_mib,
             cpus: file.cpus,
@@ -232,6 +245,12 @@ pub fn schema() -> serde_json::Value {
                 "default": [],
                 "description": "The hosts the relay allows, and nothing else.",
                 "items": host.clone()
+            },
+            "review": {
+                "type": "array",
+                "default": [],
+                "description": "Paths reviewed, and applied, even when the project's ignore files cover them, in the ignore files' syntax, such as dist/ or .env.example (ADR 0028). Without them, an ignored path a command changed is left out of the review and not applied.",
+                "items": {"type": "string", "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$"}
             },
             "secrets": {
                 "type": "array",

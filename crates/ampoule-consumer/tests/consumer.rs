@@ -107,7 +107,8 @@ fn a_command_runs_in_a_copy_and_what_it_changed_is_read_and_applied() {
         "before"
     );
 
-    workspace.apply().unwrap();
+    let changes = workspace.changes().unwrap();
+    workspace.apply(&changes).unwrap();
     assert_eq!(
         std::fs::read_to_string(source.join("notes.txt")).unwrap(),
         "after\n"
@@ -221,6 +222,7 @@ mod vm_run {
                 .unwrap(),
             memory_mib: 256,
             cpus: 1,
+            review: vec![],
         }
     }
 
@@ -271,7 +273,7 @@ mod vm_run {
         assert!(run.receipt.decisions.is_empty());
         assert_eq!(run.receipt.checks.interfaces, Vec::<String>::new());
 
-        run.workspace.apply().unwrap();
+        run.workspace.apply(&run.receipt.changeset).unwrap();
         assert_eq!(
             fs::read_to_string(place.project.join("made.txt")).unwrap(),
             "from the run"
@@ -742,7 +744,7 @@ mod vm_run {
                 ("write".to_string(), GuestExit::Code(0)),
             ]
         );
-        run.workspace.apply().unwrap();
+        run.apply().unwrap();
         assert_eq!(
             fs::read_to_string(place.project.join("notes.txt")).unwrap(),
             "after"
@@ -806,6 +808,79 @@ mod vm_run {
             fs::read_to_string(place.project.join("notes.txt")).unwrap(),
             "before"
         );
+    }
+
+    /// What the project ignores stays out of the review and is not applied (ADR 0028): a build's
+    /// output is in the copy for the next command, not in the changeset.
+    #[test]
+    fn ignored_paths_stay_out_of_the_review_and_are_not_applied() {
+        let place = place();
+        fs::write(place.project.join(".gitignore"), "target/\n").unwrap();
+        fs::create_dir_all(place.project.join("target")).unwrap();
+        let mut run = with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            for command in [
+                ["write", "/work/target/app", "built"],
+                ["write", "/work/src.rs", "code"],
+            ] {
+                session.exec(GuestCommand::new(command)).unwrap();
+            }
+            let seen = session
+                .exec(GuestCommand::new(["cat", "/work/target/app"]))
+                .unwrap();
+            assert_eq!(seen.stdout, b"built", "the next command sees the build");
+            session.finish().unwrap()
+        });
+        assert_eq!(run.receipt.changeset.added, [PathBuf::from("src.rs")]);
+        assert_eq!(run.ignored.added, [PathBuf::from("target/app")]);
+        assert_eq!(run.receipt.ignored.added, 1);
+        run.apply().unwrap();
+        assert!(place.project.join("src.rs").exists());
+        assert!(
+            !place.project.join("target/app").exists(),
+            "an ignored file was applied"
+        );
+    }
+
+    /// The rules are the project's as the copy was made: a command that rewrites `.gitignore`
+    /// hides nothing, and its change to `.gitignore` is reviewed (ADR 0028).
+    #[test]
+    fn a_command_cannot_hide_its_changes_by_rewriting_gitignore() {
+        let place = place();
+        fs::write(place.project.join(".gitignore"), "target/\n").unwrap();
+        let run = with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            session
+                .exec(GuestCommand::new(["write", "/work/.gitignore", "*\n"]))
+                .unwrap();
+            session
+                .exec(GuestCommand::new(["write", "/work/secret.rs", "hidden?"]))
+                .unwrap();
+            session.finish().unwrap()
+        });
+        assert_eq!(run.receipt.changeset.added, [PathBuf::from("secret.rs")]);
+        assert_eq!(run.receipt.changeset.changed, [PathBuf::from(".gitignore")]);
+        assert!(run.ignored.is_empty());
+    }
+
+    /// A `review` pattern brings an ignored path back into the review, and into what is applied.
+    #[test]
+    fn a_review_pattern_brings_an_ignored_path_back() {
+        let place = place();
+        fs::write(place.project.join(".gitignore"), "dist/\n").unwrap();
+        fs::create_dir_all(place.project.join("dist")).unwrap();
+        let mut request = world(&place);
+        request.review = vec!["dist/".to_string()];
+        let mut run = with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut session = sandbox.open(request).unwrap();
+            session
+                .exec(GuestCommand::new(["write", "/work/dist/app.js", "bundle"]))
+                .unwrap();
+            session.finish().unwrap()
+        });
+        assert_eq!(run.receipt.changeset.added, [PathBuf::from("dist/app.js")]);
+        run.apply().unwrap();
+        assert!(place.project.join("dist/app.js").exists());
     }
 
     /// A product reads a command's output as it comes, through a sink (ADR 0027).

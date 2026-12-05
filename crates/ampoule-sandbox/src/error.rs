@@ -63,6 +63,8 @@ pub enum PolicyProblem {
     Syntax(String),
     /// A grant's folder is not absolute and not under `~/`.
     BadGrantPath(String),
+    /// A `review` pattern that is empty or more than one line (ADR 0028).
+    BadReviewPattern(String),
     /// The guest has no memory.
     NoMemory,
     /// The guest has no processor.

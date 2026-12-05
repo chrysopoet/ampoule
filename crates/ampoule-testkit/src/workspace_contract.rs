@@ -39,6 +39,8 @@ macro_rules! workspace_contract {
                 the_changes_match_a_model_of_generated_edits
                 apply_makes_the_source_equal_the_copy
                 apply_is_refused_when_the_source_changed_meanwhile
+                apply_writes_only_the_changes_it_is_given
+                the_ignore_files_are_those_of_the_copy_as_it_was_made
                 a_discarded_or_dropped_copy_is_gone
                 a_source_that_is_not_a_folder_is_refused
             );
@@ -270,13 +272,61 @@ pub fn apply_makes_the_source_equal_the_copy(subject: &dyn Subject) {
     write(&root, "docs/new.md", "new");
     write(&root, "README.md", "edited");
     fs::remove_file(root.join("src/main.rs")).unwrap();
-    let applied = workspace.apply().unwrap();
+    let all = workspace.changes().unwrap();
+    let applied = workspace.apply(&all).unwrap();
     assert_eq!(names(&applied.added), ["docs/new.md"]);
     assert_eq!(files(&scratch.source), files(&root));
     assert!(workspace.changes().unwrap().is_empty());
     write(&root, "again.txt", "more");
-    workspace.apply().unwrap();
+    let all = workspace.changes().unwrap();
+    workspace.apply(&all).unwrap();
     assert_eq!(files(&scratch.source), files(&root));
+}
+
+/// Apply writes the changes it is given and leaves the others out (ADR 0028); a path that is not a
+/// change of the copy is not written.
+pub fn apply_writes_only_the_changes_it_is_given(subject: &dyn Subject) {
+    let scratch = scratch(subject);
+    project(&scratch);
+    let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
+    let root = workspace.root().to_path_buf();
+    write(&root, "kept.txt", "reviewed");
+    write(&root, "left.txt", "not reviewed");
+    let wanted = ampoule_sandbox::Changeset {
+        added: vec!["kept.txt".into()],
+        changed: vec!["README.md".into()],
+        deleted: vec![],
+    };
+    let applied = workspace.apply(&wanted).unwrap();
+    assert_eq!(names(&applied.added), ["kept.txt"]);
+    assert!(applied.changed.is_empty(), "README.md was not a change");
+    assert!(scratch.source.join("kept.txt").exists());
+    assert!(!scratch.source.join("left.txt").exists());
+}
+
+/// The ignore files are read as the copy was made: `.git/info/exclude` first, then each
+/// `.gitignore` with its folder; a later change in the copy does not change them (ADR 0028).
+pub fn the_ignore_files_are_those_of_the_copy_as_it_was_made(subject: &dyn Subject) {
+    let scratch = scratch(subject);
+    project(&scratch);
+    write(&scratch.source, ".git/info/exclude", "*.tmp\n");
+    write(&scratch.source, ".gitignore", "target/\n");
+    write(&scratch.source, "web/.gitignore", "dist/\n");
+    let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
+    write(workspace.root(), ".gitignore", "*\n");
+    let files: Vec<(String, String)> = workspace
+        .ignore_files()
+        .iter()
+        .map(|file| (file.dir.to_string_lossy().into_owned(), file.text.clone()))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            (String::new(), "*.tmp\n".to_string()),
+            (String::new(), "target/\n".to_string()),
+            ("web".to_string(), "dist/\n".to_string()),
+        ]
+    );
 }
 
 /// A source whose touched file changed meanwhile is not written to at all.
@@ -288,7 +338,8 @@ pub fn apply_is_refused_when_the_source_changed_meanwhile(subject: &dyn Subject)
     write(workspace.root(), "other.txt", "from the run");
     write(&scratch.source, "README.md", "from the user");
     let before = files(&scratch.source);
-    match workspace.apply() {
+    let all = workspace.changes().unwrap();
+    match workspace.apply(&all) {
         Err(error @ Error::WorkspaceChanged { .. }) => {
             assert_eq!(error.code(), ErrorCode::WorkspaceChanged)
         }

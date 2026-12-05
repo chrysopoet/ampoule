@@ -405,6 +405,7 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
                 rules,
                 memory_mib: 512,
                 cpus: 2,
+                review: vec![],
             },
             sh(script, &[]),
         )
@@ -438,7 +439,7 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
     assert_eq!(refused[0].host, "evil.test");
     assert!(!format!("{:?}", run.receipt).contains("real-secret-value"));
 
-    run.workspace.apply().unwrap();
+    run.apply().unwrap();
     assert_eq!(
         std::fs::read_to_string(project.join("notes.txt")).unwrap(),
         "changed\n"
@@ -641,6 +642,7 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
             rules,
             memory_mib: 512,
             cpus: 2,
+            review: vec![],
             },
             sh(
                 "wget -q -O /work/answer.txt --header 'Authorization: Bearer ampoule-placeholder-TOKEN' https://bound.test/data",
