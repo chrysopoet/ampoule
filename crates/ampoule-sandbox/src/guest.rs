@@ -58,6 +58,9 @@ pub struct World {
     /// The host ports the guest may reach (ADR 0034), each with the Unix socket of its link on the
     /// host; the guest reaches each at its own `127.0.0.1` and the same port.
     pub ports: Vec<(u16, PathBuf)>,
+    /// The loopback port in the guest where the agent takes requests to the relay (ADR 0037). No
+    /// host port may be it.
+    pub proxy_port: u16,
 }
 
 impl World {
@@ -82,9 +85,12 @@ impl World {
         if !self.image.is_dir() {
             return invalid(PolicyProblem::FolderMissing(self.image.clone()));
         }
+        if self.proxy_port == 0 {
+            return invalid(PolicyProblem::BadProxyPort(self.proxy_port));
+        }
         let mut ports: Vec<u16> = vec![];
         for (port, _) in &self.ports {
-            if !host_port_allowed(*port) || ports.contains(port) {
+            if !host_port_allowed(*port, self.proxy_port) || ports.contains(port) {
                 return invalid(PolicyProblem::BadPort(port.to_string()));
             }
             ports.push(*port);
@@ -101,9 +107,10 @@ impl World {
     }
 }
 
-/// Whether a host port may be granted (ADR 0034): any but 0, and 8080, the guest's own proxy port.
-pub fn host_port_allowed(port: u16) -> bool {
-    port != 0 && port != crate::PROXY_PORT
+/// Whether a host port may be granted beside the guest's proxy port `proxy_port` (ADR 0034, ADR
+/// 0037): any but 0 and the proxy port.
+pub fn host_port_allowed(port: u16, proxy_port: u16) -> bool {
+    port != 0 && port != proxy_port
 }
 
 /// A guest path as [`is_guest_path`] accepts it, as a regular expression for a schema: one or more
@@ -460,6 +467,7 @@ mod world_tests {
             relay: None,
             trust: None,
             ports: vec![],
+            proxy_port: crate::DEFAULT_PROXY_PORT,
         }
     }
 
@@ -503,6 +511,22 @@ mod world_tests {
                 "{path:?}"
             );
         }
+    }
+
+    #[test]
+    fn no_host_port_is_the_proxy_port_and_the_proxy_port_is_not_0() {
+        let with = |ports: &[u16], proxy_port: u16| World {
+            ports: ports.iter().map(|p| (*p, PathBuf::new())).collect(),
+            proxy_port,
+            ..world(vec![])
+        };
+        assert!(with(&[8080], crate::DEFAULT_PROXY_PORT).validate().is_ok());
+        assert!(with(&[crate::DEFAULT_PROXY_PORT], 3128).validate().is_ok());
+        assert_eq!(
+            problem(&with(&[3128], 3128)),
+            PolicyProblem::BadPort("3128".to_string())
+        );
+        assert_eq!(problem(&with(&[], 0)), PolicyProblem::BadProxyPort(0));
     }
 
     #[test]

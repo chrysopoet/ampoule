@@ -83,6 +83,7 @@ impl Subject for Real {
             relay: None,
             trust: None,
             ports: vec![],
+            proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
         }
     }
     fn exits(&self, code: i32, stdout: &str, stderr: &str) -> GuestCommand {
@@ -314,8 +315,9 @@ fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
                 port: 80,
                 path: "/data".into(),
                 allowed: true,
-                allowed_by: None,
-                address: None,
+                // The entry that allowed it, and the address it reached (ADR 0035).
+                allowed_by: Some("stand-in.test".into()),
+                address: Some(std::net::Ipv4Addr::LOCALHOST.into()),
                 substitutions: 1,
             },
             Decision {
@@ -418,6 +420,7 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
                 review: vec![],
                 toolchains: vec![],
                 ports: vec![],
+                proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             },
             sh(script, &[]),
         )
@@ -511,18 +514,27 @@ fn a_command_opens_a_tunnel_to_an_allowed_host_and_is_refused_for_another() {
         .open(&rules)
         .unwrap();
     let machine = Real.machine();
+    // A proxy port set by the policy, not the default (ADR 0037): the agent learns it at boot.
     let world = World {
         relay: Some(relay.address().to_path_buf()),
         trust: None,
+        proxy_port: 3128,
         ..Real.world(vec![])
     };
     let (mut guest, _) =
         ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
+    let told = guest
+        .exec(&command(&["sh", "-c", "echo \"$HTTP_PROXY $HTTPS_PROXY\""]))
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&told.stdout).trim(),
+        "http://127.0.0.1:3128 http://127.0.0.1:3128"
+    );
 
     // `busybox nc` sends the request to the guest's proxy port, and reads what comes back for a while.
     let mut through_proxy = |target: &str| {
         let script = format!(
-            "(printf 'CONNECT {target} HTTP/1.1\r\n\r\nping'; sleep 2) | busybox nc 127.0.0.1 8080"
+            "(printf 'CONNECT {target} HTTP/1.1\r\n\r\nping'; sleep 2) | busybox nc 127.0.0.1 3128"
         );
         guest.exec(&command(&["sh", "-c", &script])).unwrap()
     };
@@ -665,6 +677,7 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
             review: vec![],
             toolchains: vec![],
             ports: vec![],
+            proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             },
             sh(
                 "wget -q -O /work/answer.txt --header 'Authorization: Bearer ampoule-placeholder-TOKEN' https://bound.test/data",
@@ -728,6 +741,7 @@ fn a_command_in_a_sandbox_session_never_waits_for_input() {
             review: vec![],
             toolchains: vec![],
             ports: vec![],
+            proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
         })
         .unwrap();
     for script in ["cat /dev/tty", "read line"] {
@@ -802,6 +816,7 @@ fn a_granted_host_port_is_reached_at_the_guests_loopback() {
             review: vec![],
             toolchains: vec![],
             ports: vec![port],
+            proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
         })
         .unwrap();
     let reached = session
@@ -830,6 +845,18 @@ fn a_granted_host_port_is_reached_at_the_guests_loopback() {
         "a port not granted was reached"
     );
     drop(other);
+    // 8080 is free in the guest (ADR 0037): a server the agent starts there may take it.
+    let served = session
+        .exec(sh(
+            "busybox nc -l -p 8080 > /tmp/got & sleep 1; echo up | busybox nc -w 2 127.0.0.1 8080; sleep 1; cat /tmp/got",
+            &[],
+        ))
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&served.stdout).contains("up"),
+        "nothing listened on the guest's 8080: {}",
+        String::from_utf8_lossy(&served.stderr)
+    );
     let run = session.finish().unwrap();
     assert_eq!(run.receipt.ports, [port]);
 }

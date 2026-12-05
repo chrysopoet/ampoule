@@ -214,6 +214,7 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
             "image_digest",
             "memory_mib",
             "ports",
+            "proxy_port",
             "review",
             "secrets",
             "toolchains"
@@ -285,7 +286,7 @@ fn toolchains_are_read_and_a_bad_or_second_one_for_a_tool_is_refused() {
 
 /// Host ports (ADR 0034): `127.0.0.1:PORT`, once each; not 0 or the guest's proxy port.
 #[test]
-fn ports_are_read_and_another_address_zero_8080_or_twice_is_refused() {
+fn ports_are_read_and_another_address_zero_the_proxy_port_or_twice_is_refused() {
     let read = policy(
         &format!(
             "ports = [\"127.0.0.1:11434\", \"127.0.0.1:5432\"]\n{}",
@@ -298,7 +299,7 @@ fn ports_are_read_and_another_address_zero_8080_or_twice_is_refused() {
     for bad in [
         "\"0.0.0.0:80\"",
         "\"127.0.0.1:0\"",
-        "\"127.0.0.1:8080\"",
+        "\"127.0.0.1:27631\"",
         "\"127.0.0.1:99999\"",
         "\"127.0.0.1:1\", \"127.0.0.1:1\"",
         "\"localhost:80\"",
@@ -311,6 +312,43 @@ fn ports_are_read_and_another_address_zero_8080_or_twice_is_refused() {
             ),
             "{bad}"
         );
+    }
+}
+
+/// The guest's proxy port (ADR 0037): 27631 by default, any other port when set, and never a host port.
+#[test]
+fn the_proxy_port_is_the_default_or_the_policy_s_and_no_host_port_may_be_it() {
+    let read = policy(&full(), &value).unwrap();
+    assert_eq!(read.proxy_port, ampoule_sandbox::DEFAULT_PROXY_PORT);
+    assert_eq!(ampoule_sandbox::DEFAULT_PROXY_PORT, 27631);
+
+    // 8080, where mlx_lm.server listens by default, is an ordinary port to grant.
+    let text = format!("ports = [\"127.0.0.1:8080\"]\n{}", full());
+    assert_eq!(policy(&text, &value).unwrap().ports, [8080]);
+
+    let text = format!(
+        "proxy_port = 3128\nports = [\"127.0.0.1:27631\"]\n{}",
+        full()
+    );
+    let read = policy(&text, &value).unwrap();
+    assert_eq!((read.proxy_port, read.ports), (3128, vec![27631]));
+
+    let text = format!(
+        "proxy_port = 3128\nports = [\"127.0.0.1:3128\"]\n{}",
+        full()
+    );
+    assert!(matches!(
+        policy(&text, &value),
+        Err(Error::PolicyInvalid(PolicyProblem::BadPort(_)))
+    ));
+    let text = format!("proxy_port = 0\n{}", full());
+    assert!(matches!(
+        policy(&text, &value),
+        Err(Error::PolicyInvalid(PolicyProblem::BadProxyPort(0)))
+    ));
+    for bad in ["65536", "-1", "\"3128\""] {
+        let text = format!("proxy_port = {bad}\n{}", full());
+        assert!(policy(&text, &value).is_err(), "{bad}");
     }
 }
 

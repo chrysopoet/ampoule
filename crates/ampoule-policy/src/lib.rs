@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use ampoule_sandbox::GUEST_PATH_PATTERN as GUEST_PATH;
 use ampoule_sandbox::{
     Access, EgressRules, Error, Grant, Host, HostRule, PolicyProblem, Secret, SecretBinding,
+    DEFAULT_PROXY_PORT,
 };
 use ampoule_toolchain::ToolchainRef;
 use serde::Deserialize;
@@ -48,6 +49,9 @@ pub struct PolicyFile {
     /// Ports of the host's loopback the guest may reach, each `127.0.0.1:PORT` (ADR 0034).
     #[serde(default)]
     pub ports: Vec<String>,
+    /// The guest's proxy port (ADR 0037); [`DEFAULT_PROXY_PORT`] when absent.
+    #[serde(default)]
+    pub proxy_port: Option<u16>,
 }
 
 /// A folder of the host the guest sees.
@@ -109,6 +113,8 @@ pub struct Policy {
     pub toolchains: Vec<ToolchainRef>,
     /// The host ports the guest may reach (ADR 0034).
     pub ports: Vec<u16>,
+    /// The guest's proxy port (ADR 0037).
+    pub proxy_port: u16,
 }
 
 /// The value of a secret by its name: `Ok(None)` when it has none, and `Err` with the reason when it
@@ -192,17 +198,24 @@ impl Policy {
             return invalid(PolicyProblem::BadReviewPattern(bad.clone()));
         }
         let toolchains = toolchains_of(&file.toolchains)?;
+        let proxy_port = file.proxy_port.unwrap_or(DEFAULT_PROXY_PORT);
+        if proxy_port == 0 {
+            return invalid(PolicyProblem::BadProxyPort(proxy_port));
+        }
         let mut ports: Vec<u16> = vec![];
         for entry in &file.ports {
             let port = entry
                 .strip_prefix("127.0.0.1:")
                 .and_then(|p| p.parse::<u16>().ok())
-                .filter(|p| ampoule_sandbox::host_port_allowed(*p) && !ports.contains(p))
+                .filter(|p| {
+                    ampoule_sandbox::host_port_allowed(*p, proxy_port) && !ports.contains(p)
+                })
                 .ok_or_else(|| Error::PolicyInvalid(PolicyProblem::BadPort(entry.clone())))?;
             ports.push(port);
         }
         Ok(Policy {
             ports,
+            proxy_port,
             toolchains,
             review: file.review,
             image_digest: file.image_digest,
@@ -300,6 +313,7 @@ pub fn default_file(arch: &str, processors: usize) -> Result<PolicyFile, Error> 
         review: vec![],
         toolchains: vec![],
         ports: vec![],
+        proxy_port: None,
     })
 }
 
@@ -330,12 +344,18 @@ pub fn schema() -> serde_json::Value {
         "maxLength": 255,
         "pattern": "^(\\*|(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)$"
     });
+    // Without `proxy_port`, the default proxy port may not be granted (ADR 0037). A `ports` entry
+    // equal to a `proxy_port` the file sets is refused by the parser: the schema cannot compare two
+    // fields' values.
+    let default_proxy = format!("127.0.0.1:{DEFAULT_PROXY_PORT}");
     serde_json::json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ampoule sandbox policy (TOML)",
         "type": "object",
         "required": ["image_digest", "memory_mib", "cpus"],
         "additionalProperties": false,
+        "if": {"not": {"required": ["proxy_port"]}},
+        "then": {"properties": {"ports": {"not": {"contains": {"const": default_proxy}}}}},
         "properties": {
             "image_digest": {
                 "type": "string",
@@ -368,13 +388,19 @@ pub fn schema() -> serde_json::Value {
             "ports": {
                 "type": "array",
                 "default": [],
-                "description": "Ports of the host's loopback the guest may reach, at its own 127.0.0.1 and the same port, each 127.0.0.1:PORT, once; not 0 or 8080, the guest's proxy (ADR 0034). Everything that listens there is granted.",
+                "description": "Ports of the host's loopback the guest may reach, at its own 127.0.0.1 and the same port, each 127.0.0.1:PORT, once; not 0, and not the guest's proxy port: proxy_port, or 27631 when it is absent (ADR 0034, ADR 0037). Everything that listens there is granted.",
                 "items": {
                     "type": "string",
-                    "pattern": "^127\\.0\\.0\\.1:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
-                    "not": {"const": "127.0.0.1:8080"}
+                    "pattern": "^127\\.0\\.0\\.1:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$"
                 },
                 "uniqueItems": true
+            },
+            "proxy_port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535,
+                "default": DEFAULT_PROXY_PORT,
+                "description": "The loopback port in the guest where commands' HTTP and HTTPS requests go to the relay, given to them as HTTP_PROXY and HTTPS_PROXY (ADR 0037). Set it only when a port the project needs in the guest is the default. No entry of ports may be it."
             },
             "toolchains": {
                 "type": "array",

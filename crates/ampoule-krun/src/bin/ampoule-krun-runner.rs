@@ -66,11 +66,12 @@ fn main() {
         "HOME=/root".to_string(),
         format!("AMPOULE_MOUNTS={}", args.mounts_variable()),
     ];
-    // With a relay, the agent serves the proxy port and commands use it for HTTP (ADR 0005).
+    // With a relay, the agent serves the proxy port and commands use it for HTTP (ADR 0005). The port
+    // is the policy's, given at boot, so the image holds none (ADR 0037).
     let mut env = env;
     if args.relay.is_some() {
-        let proxy = format!("http://127.0.0.1:{}", ampoule_wire::PROXY_PORT);
-        env.push("AMPOULE_RELAY=1".to_string());
+        let proxy = format!("http://127.0.0.1:{}", args.proxy_port);
+        env.push(format!("AMPOULE_PROXY_PORT={}", args.proxy_port));
         env.push(format!("HTTP_PROXY={proxy}"));
         env.push(format!("http_proxy={proxy}"));
         // HTTPS goes through the same port, as a tunnel (ADR 0010).

@@ -312,6 +312,7 @@ mod tests {
                 relay: None,
                 trust: None,
                 ports: vec![],
+                proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             }
         }
         fn exits(&self, code: i32, stdout: &str, stderr: &str) -> GuestCommand {

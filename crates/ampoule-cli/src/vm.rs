@@ -353,6 +353,7 @@ fn with_sandbox<T>(
         review: policy.review,
         toolchains,
         ports: policy.ports,
+        proxy_port: policy.proxy_port,
     };
     let key = ampoule_receipt::ReceiptKey::load_or_create(&locations.receipt_key_file())?;
     body(&sandbox, request, &key, pack_check)

@@ -16,16 +16,20 @@ fn main() {
             std::process::exit(1);
         }
     };
-    // With a relay, the guest's HTTP clients reach the host through a loopback port (ADR 0005).
-    if std::env::var_os("AMPOULE_RELAY").is_some() {
+    // With a relay, the guest's HTTP clients reach the host through a loopback port (ADR 0005), the
+    // one the host names at boot (ADR 0037).
+    if let Ok(text) = std::env::var("AMPOULE_PROXY_PORT") {
         use std::net::TcpListener;
         use std::os::fd::OwnedFd;
         use std::os::unix::net::UnixStream;
-        let proxy =
-            TcpListener::bind(("127.0.0.1", ampoule_wire::PROXY_PORT)).unwrap_or_else(|error| {
-                eprintln!("ampoule-agent: cannot listen on the proxy port: {error}");
-                std::process::exit(1);
-            });
+        let Some(port) = text.parse::<u16>().ok().filter(|p| *p != 0) else {
+            eprintln!("ampoule-agent: AMPOULE_PROXY_PORT is not a port: {text}");
+            std::process::exit(1);
+        };
+        let proxy = TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|error| {
+            eprintln!("ampoule-agent: cannot listen on the proxy port {port}: {error}");
+            std::process::exit(1);
+        });
         let connect: ampoule_agent::forward::Connect = std::sync::Arc::new(|| {
             let fd: OwnedFd = ampoule_agent::sys::connect_host(ampoule_wire::RELAY_PORT)?;
             Ok(UnixStream::from(fd))

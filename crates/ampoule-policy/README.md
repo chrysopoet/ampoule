@@ -5,13 +5,14 @@ The sandbox policy file, in TOML ([ADR 0009](../../docs/adr/0009-the-sandbox-com
 ## The file
 
 ```toml
-image_digest = "b14e0c6c54a8a55afc71ace0c189e55ab8916737ab1f09e567131814e0963a00"
+image_digest = "3aeb9e5a7d0926b4c40f7244c6dd1db940412fc800761d58e62c9d6dfabc2478"
 memory_mib = 512
 cpus = 2
 hosts = ["crates.io", "static.crates.io", "*.github.com"]   # top-level keys come before the tables; `*.` allows every host under a name (ADR 0035)
 review = ["dist/"]      # reviewed and applied even though .gitignore covers it (ADR 0025)
 toolchains = ["node@26.14.0", "go@1.27.4"]   # packs from the catalog, mounted read-only (ADR 0030)
 ports = ["127.0.0.1:11434"]   # a host loopback port the guest reaches at its own 127.0.0.1 (ADR 0034)
+# proxy_port = 3128          # the guest's proxy port, 27631 when absent; no entry of ports may be it (ADR 0037)
 
 [[grants]]
 host = "~/vendor"       # absolute, or starting with ~/

@@ -83,6 +83,8 @@ pub struct Request {
     pub toolchains: Vec<PackMount>,
     /// The host ports the guest may reach (ADR 0034).
     pub ports: Vec<u16>,
+    /// The guest's proxy port (ADR 0037), [`crate::DEFAULT_PROXY_PORT`] unless the policy sets one.
+    pub proxy_port: u16,
 }
 
 /// What a run, or a sandbox session, produced. The workspace holds the commands' changes until it
@@ -437,6 +439,7 @@ impl<'a> Sandbox<'a> {
                 .zip(&links)
                 .map(|(port, link)| (*port, link.address().to_path_buf()))
                 .collect(),
+            proxy_port: request.proxy_port,
         };
         match boot_checked(self.machine, &world, &self.expected_build) {
             Ok((guest, report)) => Ok(Session {
