@@ -231,6 +231,17 @@ impl Locations {
     }
 }
 
+impl Locations {
+    /// The user's receipt key: `<home>/.chrysopoet/ampoule/keys/receipt.key` (ADR 0019). It is not
+    /// per project.
+    pub fn receipt_key_file(&self) -> PathBuf {
+        workroom_fs::products_root(&self.home)
+            .join(PRODUCT)
+            .join("keys")
+            .join("receipt.key")
+    }
+}
+
 /// The Landlock helper `ampoule-confine` installed beside the `ampoule` binary `exe` (ADR 0018). It
 /// is never looked for on the `PATH`.
 pub fn confine_beside(exe: &Path) -> PathBuf {

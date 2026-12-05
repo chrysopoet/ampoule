@@ -184,9 +184,9 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .as_array()
         .unwrap()
         .len();
-    // Six of the command's own, then the sandbox's eleven (ADR 0011 adds `image_mismatch`) and the
-    // locations' three (ADR 0009).
-    assert_eq!(codes, 20);
+    // Six of the command's own, then the sandbox's eleven (ADR 0011 adds `image_mismatch`), the
+    // locations' three (ADR 0009) and the receipt's three (ADR 0019).
+    assert_eq!(codes, 23);
 }
 
 /// `ampoule sandbox run` (ADR 0009). The refusals need no machine; the real run is opt-in below.
@@ -370,6 +370,27 @@ mod sandbox {
             fs::read_to_string(real.project.join("notes.txt")).unwrap(),
             "before"
         );
+        // Its signature verifies, with this user's key (ADR 0019).
+        let mut verify = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args(["--json", "receipt", "verify"])
+            .env("HOME", &real.home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            verify
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(&output.stdout)
+                .unwrap();
+        }
+        let verified = verify.wait_with_output().unwrap();
+        assert_eq!(verified.status.code(), Some(0));
+        let verified: Json = serde_json::from_slice(&verified.stdout).unwrap();
+        assert_eq!(verified["this_users_key"], true);
 
         let output = real.command(&["--apply"], &script).output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
@@ -602,5 +623,107 @@ mod engine {
             .unwrap()
             .contains("read: words"));
         assert!(value["peak_footprint_bytes"].as_u64().unwrap() > 0);
+    }
+}
+
+/// `ampoule receipt` (ADR 0019): a receipt signed with the user's key verifies; a changed one exits 3.
+mod receipt {
+    use super::*;
+
+    fn with_home(home: &Path, args: &[&str], input: Option<&str>) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ampoule"));
+        command.args(args).env("HOME", home);
+        if input.is_some() {
+            command.stdin(Stdio::piped());
+        } else {
+            command.stdin(Stdio::null());
+        }
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        if let Some(text) = input {
+            use std::io::Write;
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(text.as_bytes())
+                .unwrap();
+        }
+        child.wait_with_output().unwrap()
+    }
+
+    /// A run's document signed with the key in `home`, as `sandbox run --json` would print it.
+    fn signed_document(home: &Path) -> Json {
+        let key = ampoule_receipt::ReceiptKey::load_or_create(
+            &home.join(".chrysopoet/ampoule/keys/receipt.key"),
+        )
+        .unwrap();
+        let receipt = serde_json::json!({
+            "image_digest": "a".repeat(64), "grants": [], "hosts": [], "bindings": [], "decisions": [],
+            "changeset": {"added": [], "changed": [], "deleted": []},
+            "checks": {"build": "ampoule-agent 0.1.0", "interfaces": [], "mounts": []},
+            "exit": {"code": 0},
+        });
+        serde_json::json!({
+            "outcome": {"exit": {"code": 0}, "stdout": "", "stderr": "", "truncated": false},
+            "changeset": receipt["changeset"].clone(),
+            "signature": key.sign(&receipt).unwrap(),
+            "receipt": receipt,
+            "applied": false,
+        })
+    }
+
+    #[test]
+    fn the_key_is_shown_and_matches_its_schema() {
+        let home = tempfile::tempdir().unwrap();
+        let output = with_home(home.path(), &["--json", "receipt", "key"], None);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+        assert_matches("receipt_key", &value);
+    }
+
+    #[test]
+    fn a_signed_document_verifies_and_a_changed_one_exits_3() {
+        let home = tempfile::tempdir().unwrap();
+        let document = signed_document(home.path());
+        assert_matches("sandbox_run", &document);
+        let output = with_home(
+            home.path(),
+            &["--json", "receipt", "verify"],
+            Some(&document.to_string()),
+        );
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+        assert_matches("receipt_verify", &value);
+        assert_eq!(value["this_users_key"], true);
+
+        let mut changed = document.clone();
+        changed["receipt"]["exit"] = serde_json::json!({"code": 1});
+        let file = home.path().join("run.json");
+        fs::write(&file, changed.to_string()).unwrap();
+        let output = with_home(
+            home.path(),
+            &[
+                "--json",
+                "receipt",
+                "verify",
+                "--file",
+                file.to_str().unwrap(),
+            ],
+            None,
+        );
+        assert_eq!(output.status.code(), Some(3));
+        let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
+        assert_matches("error", &error);
+        assert_eq!(error["error"]["code"], "receipt_invalid");
+
+        let output = with_home(
+            home.path(),
+            &["--json", "receipt", "verify"],
+            Some("not json"),
+        );
+        assert_eq!(output.status.code(), Some(2));
+        let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
+        assert_eq!(error["error"]["code"], "receipt_malformed");
     }
 }
