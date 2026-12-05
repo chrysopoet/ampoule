@@ -2,13 +2,13 @@
 //! arguments, calls the `ampoule` libraries and prints the answer, following the command-line rules
 //! of the principles: `--json` for scripts, errors with stable codes, and the exit codes they name.
 
-mod engine;
 mod error;
+mod native;
 mod output;
 mod receipt;
-#[cfg(unix)]
-mod sandbox;
 mod schema;
+#[cfg(unix)]
+mod vm;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -36,6 +36,15 @@ reports how it ended, how long it took and its peak memory.
   ampoule run -- make test                       run a program, and report on standard error
   ampoule run --timeout 10m -- make test         stop it after ten minutes
   ampoule run --json -- make test                the report as JSON on standard output
+
+It also confines a program, in one of two sandboxes:
+
+  ampoule vm run --workspace . --policy policy.toml -- make test
+      the VM sandbox: a Linux microVM over a copy of the project: the strongest isolation, the
+      changes as a diff, the network only to named hosts; no GPU
+  ampoule native run --folder tools --gpu -- convert
+      the native sandbox: the system's own sandbox: the machine's own programs and the GPU, files
+      read in place, no network out
 
 `ampoule schema` prints the JSON of every --json output, and every error code.";
 
@@ -70,22 +79,24 @@ enum Command {
         #[arg(required = true, last = true, value_name = "PROGRAM")]
         argv: Vec<OsString>,
     },
-    /// Run a command in a sandbox, over a copy of a project, with only what the policy file grants:
-    /// its folders, its hosts and its secrets. The copy's changes are discarded unless --apply is
-    /// given, and the report says what the run did. The policy is TOML; `ampoule schema` describes
-    /// it. Unix only for now.
-    Sandbox {
+    /// The VM sandbox: a Linux microVM over a copy of the project: the strongest isolation, the
+    /// changes as a diff, the network only to named hosts; no GPU. A run has only what its policy
+    /// file grants: its folders, its hosts and its secrets. The copy's changes are discarded unless
+    /// --apply is given, and the report says what the run did. The policy is TOML; `ampoule schema`
+    /// describes it. Unix only for now.
+    Vm {
         #[command(subcommand)]
-        command: SandboxCommand,
+        command: VmCommand,
     },
-    /// Run an engine confined (macOS and Linux): it reads only its own folder, the files given with
-    /// --file and the folders given with --read-only, writes only a folder of its own, and reaches no
-    /// network, but may serve with --serves.
-    Engine {
+    /// The native sandbox: the system's own sandbox (the App Sandbox on macOS, Landlock on Linux):
+    /// the machine's own programs and the GPU, files read in place, no network out. A program reads
+    /// only its own folder, the files given with --file and the folders given with --read-only,
+    /// writes only a folder of its own, may listen with --listen, and is granted the GPU with --gpu.
+    Native {
         #[command(subcommand)]
-        command: EngineCommand,
+        command: NativeCommand,
     },
-    /// Verify a sandbox run's signed receipt, or show this user's receipt key.
+    /// Verify the signed receipt of a run in the VM sandbox, or show this user's receipt key.
     Receipt {
         #[command(subcommand)]
         command: ReceiptCommand,
@@ -97,8 +108,8 @@ enum Command {
 
 #[derive(Subcommand)]
 enum ReceiptCommand {
-    /// Check the signature of a run's receipt: the JSON document `sandbox run --json` printed, read
-    /// from --file or standard input (its schema is the `sandbox_run` output in `ampoule schema`).
+    /// Check the signature of a run's receipt: the JSON document `vm run --json` printed, read
+    /// from --file or standard input (its schema is the `vm_run` output in `ampoule schema`).
     /// A receipt that does not verify exits 3, with the code receipt_invalid.
     Verify {
         /// The run's JSON document. Without it, standard input.
@@ -110,25 +121,30 @@ enum ReceiptCommand {
 }
 
 #[derive(Subcommand)]
-enum EngineCommand {
-    /// Run PROGRAM, a path inside the engine's folder DIR, confined, in the foreground, until it
-    /// exits or Ctrl-C. `{files}` in an argument is the folder where the --file copies are. The
-    /// report gives how it ended, the tail of its standard error, and its group's peak memory.
+enum NativeCommand {
+    /// Run PROGRAM, a path inside the folder DIR, in the native sandbox, in the foreground, until it
+    /// exits or Ctrl-C. `{files}` in an argument is the folder where the --file files are. The
+    /// report gives how it ended, the tail of its standard error, its group's peak memory, and
+    /// whether the GPU was granted and whether the system could withhold it.
     Run {
-        /// The engine's folder: its programs and libraries. A copy runs, beside the sandbox's helper.
+        /// The program's folder: its programs and libraries.
         #[arg(long, value_name = "DIR")]
-        engine: PathBuf,
-        /// A file or folder the engine reads, such as a model, as NAME=PATH. A copy is put in the
-        /// engine's files folder under NAME. Repeat for several.
+        folder: PathBuf,
+        /// A file or folder the program reads, such as a model, as NAME=PATH. It is put in the
+        /// files folder under NAME. Repeat for several.
         #[arg(long = "file", value_name = "NAME=PATH")]
         files: Vec<String>,
-        /// An absolute folder the engine may read where it is, such as an interpreter's install.
+        /// An absolute folder the program may read where it is, such as an interpreter's install.
         /// Repeat for several.
         #[arg(long, value_name = "DIR")]
         read_only: Vec<PathBuf>,
-        /// Let the engine listen on a TCP port of the loopback.
+        /// Let the program listen on a TCP port of the loopback.
         #[arg(long)]
-        serves: bool,
+        listen: bool,
+        /// Let the program use the GPU. Off by default. Linux withholds the GPU without it; macOS
+        /// cannot, and the report says so.
+        #[arg(long)]
+        gpu: bool,
         /// The program, a path inside DIR, then its arguments, after --.
         #[arg(required = true, last = true, value_name = "PROGRAM")]
         argv: Vec<OsString>,
@@ -136,8 +152,8 @@ enum EngineCommand {
 }
 
 #[derive(Subcommand)]
-enum SandboxCommand {
-    /// Run a command in a sandbox over a copy of the project in DIR. DIR must be inside a workspace
+enum VmCommand {
+    /// Run a command in the VM sandbox over a copy of the project in DIR. DIR must be inside a workspace
     /// (`workroom init` makes one). The policy is read from --policy, or from standard input.
     Run {
         /// The project folder: the run copies it, and changes it only with --apply.
@@ -291,9 +307,9 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 json: document,
             })
         }
-        Command::Sandbox {
+        Command::Vm {
             command:
-                SandboxCommand::Run {
+                VmCommand::Run {
                     workspace,
                     policy,
                     timeout,
@@ -303,8 +319,8 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
         } => {
             #[cfg(unix)]
             {
-                sandbox::run(
-                    sandbox::Args {
+                vm::run(
+                    vm::Args {
                         workspace,
                         policy,
                         timeout,
@@ -319,26 +335,28 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = (workspace, policy, timeout, apply, argv);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the sandbox runs on Unix only so far (ADR 0005)",
+                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
                     },
                 ))
             }
         }
-        Command::Engine {
+        Command::Native {
             command:
-                EngineCommand::Run {
-                    engine,
+                NativeCommand::Run {
+                    folder,
                     files,
                     read_only,
-                    serves,
+                    listen,
+                    gpu,
                     argv,
                 },
-        } => engine::run(
-            engine::Args {
-                engine,
+        } => native::run(
+            native::Args {
+                folder,
                 files,
                 read_only,
-                serves,
+                listen,
+                gpu,
                 argv,
             },
             interrupt_flag(),
@@ -387,6 +405,22 @@ mod tests {
             let parsed = Cli::command().try_get_matches_from(command.split_whitespace());
             assert!(parsed.is_ok(), "'{command}' does not parse: {parsed:?}");
         }
+    }
+
+    /// The start-here text names both sandboxes, each with what it gives and what it gives up
+    /// (ADR 0022).
+    #[test]
+    fn the_start_here_text_names_both_sandboxes_with_their_trade_off() {
+        let vm = START_HERE.find("the VM sandbox:").expect("the VM sandbox");
+        let native = START_HERE
+            .find("the native sandbox:")
+            .expect("the native sandbox");
+        assert!(START_HERE[vm..native].contains("no GPU"), "{START_HERE}");
+        assert!(START_HERE[native..].contains("the GPU"), "{START_HERE}");
+        assert!(
+            START_HERE[native..].contains("no network out"),
+            "{START_HERE}"
+        );
     }
 
     #[test]

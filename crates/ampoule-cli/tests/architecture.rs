@@ -21,9 +21,9 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-relay" => &["ampoule-sandbox"],
         // ADR 0011: the image's digest, the adapter of the core's `Images` port.
         "ampoule-image" => &["ampoule-sandbox"],
-        // ADR 0017: the engine sandbox on macOS starts every process through the supervisor's port.
+        // ADR 0017: the native sandbox on macOS starts every process through the supervisor's port.
         "ampoule-appsandbox" => &["ampoule", "ampoule-sandbox"],
-        // ADR 0018: the engine sandbox on Linux, the same shape as on macOS.
+        // ADR 0018: the native sandbox on Linux, the same shape as on macOS.
         "ampoule-landlock" => &["ampoule", "ampoule-sandbox"],
         // ADR 0019: the receipt's form and signature, a library over the core.
         "ampoule-receipt" => &["ampoule", "ampoule-sandbox"],

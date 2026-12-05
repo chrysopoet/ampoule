@@ -53,13 +53,13 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `sandbox run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `engine run` starts the engine's program given after --, confined. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
+  "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `vm run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `native run` starts the program given after --, a path inside --folder, in the native sandbox. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
   "input": {
     "receipt_verify_document": {
-      "$ref": "#/outputs/sandbox_run",
-      "description": "What `receipt verify` reads: a run's document, as `sandbox run --json` prints it."
+      "$ref": "#/outputs/vm_run",
+      "description": "What `receipt verify` reads: a run's document, as `vm run --json` prints it."
     },
-    "sandbox_run_policy": {
+    "vm_run_policy": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
@@ -163,19 +163,41 @@
     }
   },
   "outputs": {
-    "engine_run": {
+    "error": {
+      "$ref": "#/$defs/error"
+    },
+    "native_run": {
       "additionalProperties": false,
-      "description": "How an engine run by `engine run` ended (ADR 0017, ADR 0018).",
+      "description": "How a program run by `native run` ended (ADR 0017, ADR 0018, ADR 0022).",
       "properties": {
         "exit_code": {
-          "description": "The engine's exit code; null when a signal ended it.",
+          "description": "The program's exit code; null when a signal ended it.",
           "type": [
             "integer",
             "null"
           ]
         },
+        "gpu": {
+          "additionalProperties": false,
+          "description": "The GPU grant (ADR 0022): a grant, and whether it is a guarantee.",
+          "properties": {
+            "enforced": {
+              "description": "Whether the system can withhold the GPU, so the grant holds: true on Linux, false on macOS, whose App Sandbox gives every program the GPU.",
+              "type": "boolean"
+            },
+            "granted": {
+              "description": "Whether the caller granted the GPU, with --gpu.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "granted",
+            "enforced"
+          ],
+          "type": "object"
+        },
         "group_peak_footprint_bytes": {
-          "description": "macOS: the sum of the lifetime peak physical footprints of the processes of the engine's group at its stop (ADR 0003). Null elsewhere.",
+          "description": "macOS: the sum of the lifetime peak physical footprints of the processes of the program's group at its stop (ADR 0003). Null elsewhere.",
           "minimum": 0,
           "type": [
             "integer",
@@ -191,7 +213,7 @@
           ]
         },
         "peak_footprint_bytes": {
-          "description": "macOS: the lifetime peak physical footprint of the engine's own process, which counts the GPU memory it held. Null elsewhere.",
+          "description": "macOS: the lifetime peak physical footprint of the program's own process, which counts the GPU memory it held. Null elsewhere.",
           "minimum": 0,
           "type": [
             "integer",
@@ -199,12 +221,12 @@
           ]
         },
         "peak_memory_bytes": {
-          "description": "The largest resident memory of the engine's own process, in bytes: the helper becomes the engine.",
+          "description": "The largest resident memory of the program's own process, in bytes: the helper becomes the program.",
           "minimum": 0,
           "type": "integer"
         },
         "stderr_tail": {
-          "description": "The last 64 KiB at most of the engine's standard error, as UTF-8 with invalid bytes replaced.",
+          "description": "The last 64 KiB at most of the program's standard error, as UTF-8 with invalid bytes replaced.",
           "type": "string"
         }
       },
@@ -214,12 +236,10 @@
         "peak_footprint_bytes",
         "group_peak_footprint_bytes",
         "group_peak_memory_bytes",
-        "stderr_tail"
+        "stderr_tail",
+        "gpu"
       ],
       "type": "object"
-    },
-    "error": {
-      "$ref": "#/$defs/error"
     },
     "receipt_key": {
       "additionalProperties": false,
@@ -292,7 +312,7 @@
       ],
       "type": "object"
     },
-    "sandbox_run": {
+    "vm_run": {
       "additionalProperties": false,
       "properties": {
         "applied": {

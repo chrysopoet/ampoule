@@ -40,7 +40,7 @@ macro_rules! error_codes {
 pub enum CliError {
     Usage(String),
     Ampoule(Error),
-    /// A sandbox run failed or was refused. Its code is the sandbox's.
+    /// A run in the VM or the native sandbox failed or was refused. Its code is the sandbox's.
     Sandbox(SandboxError),
     /// A location could not be found or used. Its code comes from [`data_code`].
     Data(DataError),

@@ -1,6 +1,6 @@
 [package]
 name = "ampoule-receipt"
-description = "The receipt of an ampoule sandbox run as JSON, its canonical bytes, and its ed25519 signature."
+description = "The receipt of a run in ampoule's VM sandbox as JSON, its canonical bytes, and its ed25519 signature."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

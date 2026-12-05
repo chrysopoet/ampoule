@@ -150,7 +150,7 @@ fn a_product_opens_a_relay_and_a_request_to_an_unlisted_host_is_refused() {
 /// What a product does to run a command in a sandbox: one call, then read the receipt, then apply or
 /// discard. The copy and the relay are the real adapters; the machine is the fake, which runs a few
 /// made-up programs and writes into the granted folders.
-mod sandbox_run {
+mod vm_run {
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -673,29 +673,51 @@ mod sandbox_run {
     }
 }
 
-/// What a product does to run an engine confined (ADR 0017): a request, one start, a service it
-/// stops. The fake confiner checks the request as the core does; the real one is in
-/// `ampoule-appsandbox`.
-mod engine {
+/// What a product does to run a program in the native sandbox (ADR 0017, ADR 0022): a request, one
+/// start, a service it stops, and the GPU grant it reports. The fake confiner checks the request as
+/// the core does; the real ones are in `ampoule-appsandbox` and `ampoule-landlock`.
+mod native {
     use ampoule::{Service, ServiceState};
-    use ampoule_sandbox::{Confiner, ErrorCode};
-    use ampoule_testkit::engine::sleeping_engine;
+    use ampoule_sandbox::{Confiner, ErrorCode, GpuGrant};
+    use ampoule_testkit::native::sleeping_program;
     use ampoule_testkit::FakeConfiner;
 
     #[test]
-    fn an_engine_is_started_confined_and_stopped_as_a_service() {
+    fn a_program_is_started_confined_and_stopped_as_a_service() {
         let dir = tempfile::tempdir().unwrap();
         let confiner: Box<dyn Confiner> = Box::new(FakeConfiner::default());
-        let mut service: Box<dyn Service> = confiner.start(&sleeping_engine(dir.path())).unwrap();
+        let mut service: Box<dyn Service> = confiner.start(&sleeping_program(dir.path())).unwrap();
         assert_eq!(service.state().unwrap(), ServiceState::Running);
         let stopped = service.stop().unwrap();
         assert!(stopped.peak_memory > 0);
     }
 
+    /// A product asks for the GPU, and learns whether the sandbox could withhold it had it not.
     #[test]
-    fn a_file_the_engine_names_twice_is_refused() {
+    fn the_gpu_grant_says_whether_it_is_a_guarantee() {
         let dir = tempfile::tempdir().unwrap();
-        let mut request = sleeping_engine(dir.path());
+        let mut request = sleeping_program(dir.path());
+        assert!(!request.gpu, "the GPU is off by default");
+        request.gpu = true;
+        let cannot = FakeConfiner::default();
+        assert_eq!(
+            GpuGrant::of(&request, &cannot),
+            GpuGrant {
+                granted: true,
+                enforced: false
+            }
+        );
+        let can = FakeConfiner {
+            withholds_gpu: true,
+            ..FakeConfiner::default()
+        };
+        assert!(GpuGrant::of(&request, &can).enforced);
+    }
+
+    #[test]
+    fn a_file_named_twice_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut request = sleeping_program(dir.path());
         request.files.push(request.files[0].clone());
         match FakeConfiner::default().start(&request) {
             Err(error) => assert_eq!(error.code(), ErrorCode::PolicyInvalid),

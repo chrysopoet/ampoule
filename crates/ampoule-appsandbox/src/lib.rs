@@ -1,9 +1,10 @@
-//! The engine sandbox of ampoule on macOS (ADR 0017): [`AppSandbox`] implements the core's
+//! The native sandbox of ampoule on macOS (ADR 0017, ADR 0022): [`AppSandbox`] implements the core's
 //! [`Confiner`] with a pool of App Sandbox helpers that it makes, signs ad hoc and reuses. Each slot
 //! of a pool is a folder with a copy of the helper `ampoule-cell`, whose embedded bundle identifier
-//! is the slot's, signed with the entitlements the engine needs. A start empties the slot's
-//! container, clones the engine beside the helper and its files into the container, and starts the
-//! helper, which becomes the engine. On other systems every start is refused as unsupported.
+//! is the slot's, signed with the entitlements the program needs. A start empties the slot's
+//! container, clones the program's folder beside the helper and its files into the container, and
+//! starts the helper, which becomes the program. The App Sandbox cannot withhold the GPU: a program
+//! opens Metal whatever it is signed with. On other systems every start is refused as unsupported.
 //!
 //! Every program it needs (`codesign`, `cp`, the helper) is started through the supervisor's
 //! [`Program`] port, so this crate starts no process of its own.
@@ -18,21 +19,21 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ampoule::{Error as RunError, Program, Reading, Service, ServiceState, Start, Stderr, Stopped};
-use ampoule_sandbox::{Confiner, EngineRequest, Error};
+use ampoule_sandbox::{Confiner, Error, NativeRequest};
 use sha2::{Digest, Sha256};
 
 /// The bundle identifier embedded in the built helper, which each slot's copy replaces with its own
 /// of the same length.
 pub const PLACEHOLDER_IDENTIFIER: &str = "org.chrysopoet.ampoule.cell.00000000.00";
 
-/// The slots of a pool: the most engines of one profile that run at once, and the most containers
+/// The slots of a pool: the most programs of one profile that run at once, and the most containers
 /// the profile leaves.
 pub const SLOTS: usize = 4;
 
 /// How long a start waits for a free slot.
 pub const WAIT_FOR_SLOT: Duration = Duration::from_secs(30);
 
-/// Runs engines under the App Sandbox, from pools of helpers in a folder of its own.
+/// Runs programs under the App Sandbox, from pools of helpers in a folder of its own.
 pub struct AppSandbox {
     program: Box<dyn Program>,
     cell: PathBuf,
@@ -195,11 +196,11 @@ impl AppSandbox {
 }
 
 impl Confiner for AppSandbox {
-    fn start(&self, request: &EngineRequest) -> Result<Box<dyn Service>, Error> {
+    fn start(&self, request: &NativeRequest) -> Result<Box<dyn Service>, Error> {
         request.validate()?;
         if !cfg!(target_os = "macos") {
             return Err(Error::SandboxUnsupported {
-                reason: "the engine sandbox is macOS only for now",
+                reason: "the App Sandbox native sandbox is macOS only",
             });
         }
         let entitlements = entitlements(request);
@@ -208,11 +209,11 @@ impl Confiner for AppSandbox {
         let identifier = self.identifier(&entitlements, slot);
         self.make_helper(&dir, &identifier, &entitlements)?;
         let container = self.container(&identifier);
-        let engine = dir.join("engine");
+        let folder = dir.join("folder");
         let failed = Error::WorkspaceFailed;
         empty(&container).map_err(failed)?;
-        remove(&engine).map_err(failed)?;
-        self.copy(&request.engine, &engine)?;
+        remove(&folder).map_err(failed)?;
+        self.copy(&request.folder, &folder)?;
         let files = container.join("files");
         fs::create_dir_all(&files).map_err(failed)?;
         for file in &request.files {
@@ -222,7 +223,7 @@ impl Confiner for AppSandbox {
             .arg("--denied")
             .arg(self.real_home.as_os_str())
             .arg("--")
-            .arg(engine.join(&request.program).as_os_str())
+            .arg(folder.join(&request.program).as_os_str())
             .args(request.args_with_files(&files))
             .clear_env()
             .env("PATH", "/usr/bin:/bin")
@@ -231,31 +232,36 @@ impl Confiner for AppSandbox {
             .program
             .start(&start)
             .map_err(|error| Error::SandboxUnavailable {
-                missing: "the engine under its helper".to_string(),
+                missing: "the program under its helper".to_string(),
                 source: io::Error::other(error.to_string()),
             })?;
         Ok(Box::new(Confined {
             service,
             container,
-            engine,
+            folder,
             _lock: lock,
         }))
     }
+
+    /// The App Sandbox gives a confined program Metal whatever it is signed with (ADR 0022).
+    fn can_withhold_gpu(&self) -> bool {
+        false
+    }
 }
 
-/// An engine running in a slot. Stopping or dropping it removes what the run left, and frees the
+/// A program running in a slot. Stopping or dropping it removes what the run left, and frees the
 /// slot when the lock is dropped.
 struct Confined {
     service: Box<dyn Service>,
     container: PathBuf,
-    engine: PathBuf,
+    folder: PathBuf,
     _lock: File,
 }
 
 impl Confined {
     fn clean(&self) {
         let _ = empty(&self.container);
-        let _ = remove(&self.engine);
+        let _ = remove(&self.folder);
     }
 }
 
@@ -287,11 +293,11 @@ impl Drop for Confined {
 }
 
 /// The entitlements of a helper for `request`, as a property list: the App Sandbox, serving on the
-/// network when the engine serves, and a read-only exception for each read-only folder, by its path
+/// network when the program listens, and a read-only exception for each read-only folder, by its path
 /// and, when it differs, its real path.
-pub fn entitlements(request: &EngineRequest) -> String {
+pub fn entitlements(request: &NativeRequest) -> String {
     let mut keys = String::from("<key>com.apple.security.app-sandbox</key><true/>\n");
-    if request.serves {
+    if request.listen {
         keys.push_str("<key>com.apple.security.network.server</key><true/>\n");
     }
     if !request.read_only.is_empty() {
@@ -428,15 +434,36 @@ mod tests {
         assert!(with_identifier(&twice, identifier).is_err());
     }
 
-    fn request(serves: bool, read_only: Vec<PathBuf>) -> EngineRequest {
-        EngineRequest {
-            engine: PathBuf::from("/e"),
+    fn request(listen: bool, read_only: Vec<PathBuf>) -> NativeRequest {
+        NativeRequest {
+            folder: PathBuf::from("/e"),
             program: PathBuf::from("serve"),
             args: vec![],
             files: vec![],
             read_only,
-            serves,
+            listen,
+            gpu: false,
         }
+    }
+
+    #[test]
+    fn the_app_sandbox_cannot_withhold_the_gpu() {
+        let sandbox = AppSandbox::new(
+            Box::new(ampoule_testkit::Fake::default()),
+            "/cell",
+            "/cells",
+            "/Users/u",
+        );
+        assert!(!sandbox.can_withhold_gpu());
+    }
+
+    /// The GPU grant changes no entitlement, since none withholds Metal: a request with it shares
+    /// the helpers of one without.
+    #[test]
+    fn the_gpu_grant_signs_no_other_entitlement() {
+        let mut gpu = request(false, vec![]);
+        gpu.gpu = true;
+        assert_eq!(entitlements(&gpu), entitlements(&request(false, vec![])));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 [package]
 name = "ampoule-landlock"
-description = "The engine sandbox of ampoule on Linux: Landlock for files, TCP and scopes, and seccomp for the sockets Landlock does not cover."
+description = "The native sandbox of ampoule on Linux: Landlock for files, TCP and scopes, and seccomp for the sockets Landlock does not cover."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

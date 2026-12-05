@@ -1,6 +1,6 @@
 # ampoule-receipt
 
-The receipt of a sandbox run as JSON, its canonical bytes, and its ed25519 signature ([ADR 0019](../../docs/adr/0019-signed-receipts.md)). The command and any product render, sign and verify a receipt the same way through it.
+The receipt of a run in the VM sandbox as JSON, its canonical bytes, and its ed25519 signature ([ADR 0019](../../docs/adr/0019-signed-receipts.md)). The command and any product render, sign and verify a receipt the same way through it.
 
 Depends on [`ampoule`](../ampoule/README.md), [`ampoule-sandbox`](../ampoule-sandbox/README.md), `serde_json`, `ed25519-dalek` and `getrandom`.
 
@@ -8,7 +8,7 @@ Depends on [`ampoule`](../ampoule/README.md), [`ampoule-sandbox`](../ampoule-san
 
 | Item | Is |
 |---|---|
-| `receipt_json(&Receipt)` | The receipt as JSON, in the shape `ampoule schema` describes under `sandbox_run`. No secret value |
+| `receipt_json(&Receipt)` | The receipt as JSON, in the shape `ampoule schema` describes under `vm_run`. No secret value |
 | `canonical(&Json)` | Its canonical bytes: no spaces, every object's keys in byte order, strings escaped as JSON does, integers only |
 | `signed_bytes(&Json)` | `ampoule-receipt-1`, a newline, then the canonical bytes: what a signature is over |
 | `ReceiptKey::load_or_create(path)` | The user's ed25519 key, made from the system's random source the first time, in a file of mode 0600 in a folder of mode 0700. A file others can read is refused |

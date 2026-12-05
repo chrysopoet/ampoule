@@ -1,6 +1,6 @@
-//! The engine sandbox on Linux (ADR 0018), for real: these tests run wherever Linux has Landlock
-//! ABI 6, such as the container of the cross-system check. The engine is the crate's `probe`
-//! example, which reports what it may do.
+//! The native sandbox on Linux (ADR 0018, ADR 0022), for real: these tests run wherever Linux has
+//! Landlock ABI 6, such as the container of the cross-system check. The program is the crate's
+//! `probe` example, which reports what it may do.
 #![cfg(target_os = "linux")]
 
 use std::net::TcpListener;
@@ -9,9 +9,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ampoule::{Service, ServiceState};
-use ampoule_landlock::Landlock;
+use ampoule_landlock::{gpu_devices, Landlock};
 use ampoule_process::System;
-use ampoule_sandbox::{Confiner, EngineFile, EngineRequest, ErrorCode};
+use ampoule_sandbox::{Confiner, ErrorCode, NativeFile, NativeRequest};
 
 /// The folder the examples are built in: `examples` beside the helper binary.
 fn examples() -> PathBuf {
@@ -26,18 +26,19 @@ fn landlock(runs: &Path) -> Landlock {
     )
 }
 
-fn request(dir: &Path, probes: &[String]) -> EngineRequest {
+fn request(dir: &Path, probes: &[String]) -> NativeRequest {
     std::fs::write(dir.join("model"), "words").unwrap();
-    EngineRequest {
-        engine: examples(),
+    NativeRequest {
+        folder: examples(),
         program: PathBuf::from("probe"),
         args: probes.to_vec(),
-        files: vec![EngineFile {
+        files: vec![NativeFile {
             name: "model".into(),
             host: dir.join("model"),
         }],
         read_only: vec![],
-        serves: false,
+        listen: false,
+        gpu: false,
     }
 }
 
@@ -48,14 +49,14 @@ fn report(service: &mut Box<dyn Service>) -> String {
         if tail.contains("done") {
             return tail;
         }
-        assert!(Instant::now() < until, "the engine did not report: {tail}");
+        assert!(Instant::now() < until, "the program did not report: {tail}");
         assert_eq!(service.state().unwrap(), ServiceState::Running, "{tail}");
         thread::sleep(Duration::from_millis(20));
     }
 }
 
 #[test]
-fn an_engine_reads_its_files_writes_its_home_and_nothing_else() {
+fn a_program_reads_its_files_writes_its_home_and_nothing_else() {
     let dir = tempfile::tempdir().unwrap();
     let secret = dir.path().join("secret");
     std::fs::write(&secret, "secret").unwrap();
@@ -99,7 +100,7 @@ fn an_engine_reads_its_files_writes_its_home_and_nothing_else() {
 }
 
 #[test]
-fn tcp_out_and_udp_are_refused_and_only_a_serving_engine_listens() {
+fn tcp_out_and_udp_are_refused_and_only_a_listening_program_listens() {
     let dir = tempfile::tempdir().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let open = listener.local_addr().unwrap().port();
@@ -123,9 +124,9 @@ fn tcp_out_and_udp_are_refused_and_only_a_serving_engine_listens() {
     assert!(seen.contains(&format!("listen:{free}: denied")), "{seen}");
     quiet.stop().unwrap();
 
-    let mut serving = request(dir.path(), &probes);
-    serving.serves = true;
-    let mut service = landlock(&runs).start(&serving).unwrap();
+    let mut listening = request(dir.path(), &probes);
+    listening.listen = true;
+    let mut service = landlock(&runs).start(&listening).unwrap();
     let report = report(&mut service);
     assert!(
         report.contains(&format!("listen:{free}: allowed")),
@@ -155,7 +156,7 @@ fn a_helper_that_cannot_have_the_landlock_it_needs_refuses_to_run() {
     };
     assert_eq!(code, Some(125));
     let tail = String::from_utf8_lossy(&service.tail().unwrap()).into_owned();
-    assert!(!tail.contains("done"), "the engine ran: {tail}");
+    assert!(!tail.contains("done"), "the program ran: {tail}");
 }
 
 #[test]
@@ -169,16 +170,53 @@ fn a_request_that_breaks_a_rule_is_refused() {
     }
 }
 
-/// Landlock against the contract every `Confiner` passes.
-struct Real(tempfile::TempDir);
+/// The probe's own test of a device, run here, unconfined.
+#[path = "../examples/probe.rs"]
+#[allow(dead_code)]
+mod probe;
 
-impl ampoule_testkit::engine::Subject for Real {
-    fn confiner(&self) -> Box<dyn Confiner> {
-        Box::new(landlock(&self.0.path().join("runs")))
+/// Without `gpu` a program opens none of the GPU's devices, and with it each that this process can
+/// open unconfined. A machine with none (such as the container) is covered by the unit test of the
+/// grants.
+#[test]
+fn the_gpu_devices_open_only_with_the_gpu() {
+    let devices: Vec<String> = gpu_devices()
+        .into_iter()
+        .filter(|device| probe::device(device))
+        .collect();
+    if devices.is_empty() {
+        eprintln!("no GPU device opens on this machine; the grants are checked by the unit test");
+        return;
     }
-    fn engine(&self, dir: &Path) -> EngineRequest {
-        ampoule_testkit::engine::sleeping_engine(dir)
+    let dir = tempfile::tempdir().unwrap();
+    let probes: Vec<String> = devices.iter().map(|d| format!("device:{d}")).collect();
+    let runs = dir.path().join("runs");
+    for gpu in [false, true] {
+        let mut request = request(dir.path(), &probes);
+        request.gpu = gpu;
+        let mut service = landlock(&runs).start(&request).unwrap();
+        let seen = report(&mut service);
+        let expected = if gpu { "allowed" } else { "denied" };
+        for device in &devices {
+            assert!(
+                seen.contains(&format!("device:{device}: {expected}")),
+                "gpu {gpu}: {seen}"
+            );
+        }
+        service.stop().unwrap();
     }
 }
 
-ampoule_testkit::engine_contract!(Real(tempfile::tempdir().unwrap()));
+/// Landlock against the contract every `Confiner` passes.
+struct Real(tempfile::TempDir);
+
+impl ampoule_testkit::native::Subject for Real {
+    fn confiner(&self) -> Box<dyn Confiner> {
+        Box::new(landlock(&self.0.path().join("runs")))
+    }
+    fn request(&self, dir: &Path) -> NativeRequest {
+        ampoule_testkit::native::sleeping_program(dir)
+    }
+}
+
+ampoule_testkit::native_contract!(Real(tempfile::tempdir().unwrap()));
