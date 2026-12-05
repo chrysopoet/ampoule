@@ -10,6 +10,7 @@ memory_mib = 512
 cpus = 2
 hosts = ["crates.io", "static.crates.io"]   # top-level keys come before the tables
 review = ["dist/"]      # reviewed and applied even though .gitignore covers it (ADR 0028)
+toolchains = ["node@26.14.0", "go@1.27.4"]   # packs from the catalog, mounted read-only (ADR 0033)
 
 [[grants]]
 host = "~/vendor"       # absolute, or starting with ~/

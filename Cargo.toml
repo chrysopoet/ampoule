@@ -18,6 +18,9 @@ members = [
     "crates/ampoule-appsandbox",
     "crates/ampoule-landlock",
     "crates/ampoule-receipt",
+    "crates/ampoule-toolchain",
+    "crates/ampoule-download",
+    "crates/ampoule-walk",
 ]
 
 [workspace.package]

@@ -65,6 +65,8 @@ pub enum PolicyProblem {
     BadGrantPath(String),
     /// A `review` pattern that is empty or more than one line (ADR 0028).
     BadReviewPattern(String),
+    /// A `toolchains` entry that is not `TOOL@VERSION`, or a second one for a tool (ADR 0033).
+    BadToolchain(String),
     /// The guest has no memory.
     NoMemory,
     /// The guest has no processor.

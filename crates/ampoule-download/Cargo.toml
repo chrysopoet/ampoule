@@ -1,0 +1,20 @@
+[package]
+name = "ampoule-download"
+description = "The download adapter of ampoule: fetches a file over HTTPS, for toolchain packs and the guest image."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ampoule-toolchain-catalog"
+path = "src/bin/ampoule-toolchain-catalog.rs"
+
+[dependencies]
+ampoule-toolchain = { path = "../ampoule-toolchain" }
+serde_json.workspace = true
+tempfile = "3"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+ampoule-testkit = { path = "../ampoule-testkit" }

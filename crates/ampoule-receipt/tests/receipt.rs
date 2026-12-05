@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use ampoule_receipt::{receipt_json, signed_bytes, verify, ReceiptKey};
 use ampoule_sandbox::{
     Access, Changeset, ChecksRecord, CommandRecord, Decision, GrantRecord, GuestExit, Host,
-    IgnoredCount, Receipt, SecretBinding,
+    IgnoredCount, Receipt, SecretBinding, ToolchainRecord,
 };
 use serde_json::{json, Value as Json};
 
@@ -39,6 +39,11 @@ fn receipt() -> Receipt {
             interfaces: vec![],
             mounts: vec![("/work".into(), false)],
         },
+        toolchains: vec![ToolchainRecord {
+            tool: "go".into(),
+            version: "1.27.4".into(),
+            digest: "b".repeat(64),
+        }],
         ignored: IgnoredCount {
             added: 2305,
             changed: 0,
@@ -75,8 +80,9 @@ fn the_signed_bytes_of_a_receipt_are_pinned() {
     assert_eq!(
         text,
         format!(
-            "ampoule-receipt-3\n{{\"bindings\":[{{\"hosts\":[\"crates.io\"],\"name\":\"TOKEN\"}}],\"changeset\":{{\"added\":[\"new.txt\"],\"changed\":[],\"deleted\":[]}},\"checks\":{{\"build\":\"ampoule-agent 0.1.0\",\"interfaces\":[],\"mounts\":[{{\"path\":\"/work\",\"read_only\":false}}]}},\"commands\":[{{\"argv\":[\"make\",\"test\"],\"exit\":{{\"code\":0}}}},{{\"argv\":[\"sleep\",\"9\"],\"exit\":{{\"timed_out\":true}}}}],\"decisions\":[{{\"allowed\":true,\"host\":\"crates.io\",\"path\":\"/api\",\"port\":80,\"substitutions\":1}}],\"grants\":[{{\"access\":\"rw\",\"guest\":\"/work\",\"host\":\"/copies/1/root\"}}],\"hosts\":[\"crates.io\"],\"ignored\":{{\"added\":2305,\"changed\":0,\"deleted\":1}},\"image_digest\":\"{}\"}}",
-            "a".repeat(64)
+            "ampoule-receipt-4\n{{\"bindings\":[{{\"hosts\":[\"crates.io\"],\"name\":\"TOKEN\"}}],\"changeset\":{{\"added\":[\"new.txt\"],\"changed\":[],\"deleted\":[]}},\"checks\":{{\"build\":\"ampoule-agent 0.1.0\",\"interfaces\":[],\"mounts\":[{{\"path\":\"/work\",\"read_only\":false}}]}},\"commands\":[{{\"argv\":[\"make\",\"test\"],\"exit\":{{\"code\":0}}}},{{\"argv\":[\"sleep\",\"9\"],\"exit\":{{\"timed_out\":true}}}}],\"decisions\":[{{\"allowed\":true,\"host\":\"crates.io\",\"path\":\"/api\",\"port\":80,\"substitutions\":1}}],\"grants\":[{{\"access\":\"rw\",\"guest\":\"/work\",\"host\":\"/copies/1/root\"}}],\"hosts\":[\"crates.io\"],\"ignored\":{{\"added\":2305,\"changed\":0,\"deleted\":1}},\"image_digest\":\"{}\",\"toolchains\":[{{\"digest\":\"{}\",\"tool\":\"go\",\"version\":\"1.27.4\"}}]}}",
+            "a".repeat(64),
+            "b".repeat(64)
         )
     );
 }

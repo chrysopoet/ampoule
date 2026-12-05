@@ -14,6 +14,31 @@ use crate::{
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
 pub const WORKSPACE_GUEST_PATH: &str = "/work";
 
+/// The `PATH` of a command, after the `bin` folders of the run's toolchain packs (ADR 0033): the
+/// image's own.
+pub const DEFAULT_PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+
+/// A toolchain pack a run mounts (ADR 0033): read-only at `/toolchains/<tool>`, with its `bin`
+/// folder first on `PATH`. The caller has checked the folder against its digest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackMount {
+    /// The tool: a name of lowercase letters, digits and `-`.
+    pub tool: String,
+    /// Its exact version.
+    pub version: String,
+    /// The digest of its tree.
+    pub digest: String,
+    /// The folder on the host.
+    pub folder: PathBuf,
+}
+
+impl PackMount {
+    /// Where it is mounted in the guest.
+    pub fn guest_path(&self) -> String {
+        format!("/toolchains/{}", self.tool)
+    }
+}
+
 /// The variables every command is given, under its own, so it never waits for input (ADR 0030): no
 /// pager, no editor, no prompt, and no terminal.
 pub const NON_INTERACTIVE: &[(&str, &str)] = &[
@@ -54,6 +79,8 @@ pub struct Request {
     pub cpus: u8,
     /// Paths reviewed even when the project's ignore rules cover them, in their syntax (ADR 0028).
     pub review: Vec<String>,
+    /// The toolchain packs the guest mounts (ADR 0033).
+    pub toolchains: Vec<PackMount>,
 }
 
 /// What a run, or a sandbox session, produced. The workspace holds the commands' changes until it
@@ -148,9 +175,17 @@ impl Session {
         }
         // The defaults come first, so the command's own variables, set after them, win.
         let own = std::mem::take(&mut command.env);
+        let path: Vec<String> = self
+            .request
+            .toolchains
+            .iter()
+            .map(|pack| format!("{}/bin", pack.guest_path()))
+            .chain([DEFAULT_PATH.to_string()])
+            .collect();
         command.env = NON_INTERACTIVE
             .iter()
             .map(|(name, value)| ((*name).into(), (*value).into()))
+            .chain([("PATH".into(), path.join(":").into())])
             .chain(own)
             .collect();
         match open.guest.exec(&command) {
@@ -208,6 +243,15 @@ impl Session {
             std::mem::take(&mut self.commands),
         );
         receipt.ignored = crate::IgnoredCount::of(&ignored);
+        receipt.toolchains = request
+            .toolchains
+            .iter()
+            .map(|pack| crate::ToolchainRecord {
+                tool: pack.tool.clone(),
+                version: pack.version.clone(),
+                digest: pack.digest.clone(),
+            })
+            .collect();
         Ok(Run {
             receipt,
             ignored,
@@ -312,6 +356,12 @@ impl<'a> Sandbox<'a> {
             access: crate::Access::ReadWrite,
         }];
         grants.extend(request.grants.iter().cloned());
+        // Each pack is a read-only grant, which the start checks see like any other (ADR 0033).
+        grants.extend(request.toolchains.iter().map(|pack| Grant {
+            host: pack.folder.clone(),
+            guest: pack.guest_path(),
+            access: crate::Access::ReadOnly,
+        }));
         let world = World {
             image: image.root().to_path_buf(),
             image_digest: request.image_digest.clone(),

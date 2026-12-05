@@ -21,7 +21,7 @@ macro_rules! error_codes {
             fn row_code(&self) -> Option<&'static str> {
                 match self {
                     $( $($pat)|+ => Some($code), )*
-                    CliError::Sandbox(_) | CliError::Data(_) | CliError::Receipt(_) => None,
+                    CliError::Sandbox(_) | CliError::Data(_) | CliError::Receipt(_) | CliError::Toolchain(_) => None,
                 }
             }
         }
@@ -46,6 +46,8 @@ pub enum CliError {
     Data(DataError),
     /// A receipt or its key. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
+    /// A toolchain pack (ADR 0033). Its code is the toolchain crate's.
+    Toolchain(ampoule_toolchain::ToolchainError),
 }
 
 #[cfg(test)]
@@ -78,6 +80,7 @@ pub fn all_codes() -> Vec<&'static str> {
     codes.extend(ErrorCode::ALL.iter().map(|code| code.as_str()));
     codes.extend(["no_workspace", "secret_unreadable", "data"]);
     codes.extend(ampoule_receipt::Error::CODES);
+    codes.extend(ampoule_toolchain::ToolchainError::CODES);
     codes
 }
 
@@ -88,6 +91,7 @@ impl CliError {
             CliError::Sandbox(error) => error.code().as_str(),
             CliError::Data(error) => data_code(error),
             CliError::Receipt(error) => error.code(),
+            CliError::Toolchain(error) => error.code(),
             _ => self.row_code().expect("every table variant has a row"),
         }
     }
@@ -117,6 +121,10 @@ impl CliError {
             Self::Receipt(ampoule_receipt::Error::Invalid(_)) => 3,
             Self::Receipt(ampoule_receipt::Error::Malformed(_)) => 2,
             Self::Receipt(ampoule_receipt::Error::Key(_)) => 1,
+            // A pack the catalog does not have is a request that cannot be met; the others are
+            // failures of the network, the disk or a download.
+            Self::Toolchain(ampoule_toolchain::ToolchainError::Unknown { .. }) => 2,
+            Self::Toolchain(_) => 1,
         }
     }
 }
@@ -152,6 +160,13 @@ impl fmt::Display for CliError {
             ),
             Self::Data(error) => write!(f, "{error}"),
             Self::Receipt(error) => write!(f, "{error}"),
+            Self::Toolchain(error @ ampoule_toolchain::ToolchainError::Unknown { .. }) => {
+                write!(f, "{error}; the policy's toolchains must be in the catalog")
+            }
+            Self::Toolchain(error @ ampoule_toolchain::ToolchainError::Mismatch { .. }) => {
+                write!(f, "{error}; remove the folder named to fetch the pack again")
+            }
+            Self::Toolchain(error) => write!(f, "{error}"),
         }
     }
 }
@@ -165,6 +180,12 @@ impl From<Error> for CliError {
 impl From<SandboxError> for CliError {
     fn from(error: SandboxError) -> Self {
         Self::Sandbox(error)
+    }
+}
+
+impl From<ampoule_toolchain::ToolchainError> for CliError {
+    fn from(error: ampoule_toolchain::ToolchainError) -> Self {
+        Self::Toolchain(error)
     }
 }
 

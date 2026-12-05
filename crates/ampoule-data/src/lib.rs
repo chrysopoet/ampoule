@@ -244,6 +244,16 @@ impl Locations {
 }
 
 impl Locations {
+    /// The store of toolchain packs: `<home>/.chrysopoet/ampoule/toolchains` (ADR 0033). It is not
+    /// per project: a pack is shared by every workspace.
+    pub fn toolchains_dir(&self) -> PathBuf {
+        workroom_fs::products_root(&self.home)
+            .join(PRODUCT)
+            .join("toolchains")
+    }
+}
+
+impl Locations {
     /// The folder of the native sandbox's helpers on macOS: `<home>/.chrysopoet/ampoule/cells`
     /// (ADR 0017). It is not per project.
     pub fn cells_dir(&self) -> PathBuf {

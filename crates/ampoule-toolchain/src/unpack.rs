@@ -1,0 +1,427 @@
+//! Unpacking a part (ADR 0033). An archive is untrusted input: an entry may only be a file, a folder
+//! or a link, under a relative path of plain names; a link may not point outside the pack; and
+//! nothing is written through a link, so whatever an archive holds, unpacking writes only inside the
+//! folder it is given. Modes are kept, without set-id bits; owners and times are not.
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read};
+use std::path::{Component, Path, PathBuf};
+
+use crate::{Layout, ToolchainError};
+
+fn invalid(detail: impl Into<String>) -> ToolchainError {
+    ToolchainError::Invalid {
+        detail: detail.into(),
+    }
+}
+
+fn store(source: io::Error) -> ToolchainError {
+    ToolchainError::StoreFailed(source)
+}
+
+/// The plain names of a relative path, or `None` for one with a root, a prefix or a `..`.
+fn plain(path: &Path) -> Option<Vec<String>> {
+    let mut names = vec![];
+    for component in path.components() {
+        match component {
+            Component::Normal(name) => names.push(name.to_str()?.to_string()),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    Some(names)
+}
+
+/// Whether the link at `at` (names from the pack's root) with target `target` stays inside the
+/// pack, read as written.
+fn link_stays_inside(at: &[String], target: &Path) -> bool {
+    if target.is_absolute() {
+        return false;
+    }
+    let mut depth = at.len().saturating_sub(1) as isize;
+    for component in target.components() {
+        match component {
+            Component::Normal(_) => depth += 1,
+            Component::CurDir => {}
+            Component::ParentDir => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Refuses to go on when an ancestor of `path`, below `root`, is a link: nothing is written through
+/// one.
+fn no_link_above(root: &Path, names: &[String]) -> Result<(), ToolchainError> {
+    let mut at = root.to_path_buf();
+    for name in &names[..names.len().saturating_sub(1)] {
+        at.push(name);
+        match fs::symlink_metadata(&at) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(invalid(format!(
+                    "{} is written through a link",
+                    names.join("/")
+                )))
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode & 0o777))
+}
+
+#[cfg(not(unix))]
+fn set_mode(_path: &Path, _mode: u32) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn symlink(target: &Path, link: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(not(unix))]
+fn symlink(_target: &Path, _link: &Path) -> io::Result<()> {
+    Err(io::Error::from(io::ErrorKind::Unsupported))
+}
+
+/// Unpacks the gzip tar `archive` into `into`, without its one top folder: every entry must be in
+/// the same top folder, which is not kept.
+pub(crate) fn unpack_top(archive: &Path, into: &Path) -> Result<(), ToolchainError> {
+    let file = fs::File::open(archive).map_err(store)?;
+    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
+    let mut top: Option<String> = None;
+    fs::create_dir_all(into).map_err(store)?;
+    for entry in tar
+        .entries()
+        .map_err(|e| invalid(format!("not a gzip tar ({e})")))?
+    {
+        let mut entry = entry.map_err(|e| invalid(format!("an entry cannot be read ({e})")))?;
+        let path = entry
+            .path()
+            .map_err(|e| invalid(format!("a path cannot be read ({e})")))?
+            .into_owned();
+        let names =
+            plain(&path).ok_or_else(|| invalid(format!("{} leaves the pack", path.display())))?;
+        let Some((first, rest)) = names.split_first() else {
+            continue;
+        };
+        match &top {
+            None => top = Some(first.clone()),
+            Some(seen) if seen != first => {
+                return Err(invalid(format!(
+                    "{} is outside the top folder {seen}",
+                    path.display()
+                )))
+            }
+            Some(_) => {}
+        }
+        if rest.is_empty() {
+            continue;
+        }
+        write_entry(&mut entry, into, rest)?;
+    }
+    Ok(())
+}
+
+/// Writes one entry at `names` under `root`.
+fn write_entry<R: Read>(
+    entry: &mut tar::Entry<'_, R>,
+    root: &Path,
+    names: &[String],
+) -> Result<(), ToolchainError> {
+    no_link_above(root, names)?;
+    let target: PathBuf = names.iter().collect();
+    let dest = root.join(&target);
+    let mode = entry.header().mode().unwrap_or(0o644);
+    let kind = entry.header().entry_type();
+    if kind.is_dir() {
+        fs::create_dir_all(&dest).map_err(store)?;
+        return set_mode(&dest, mode | 0o700).map_err(store);
+    }
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(store)?;
+    }
+    if kind.is_symlink() {
+        let link = entry
+            .link_name()
+            .map_err(|e| invalid(format!("a link cannot be read ({e})")))?
+            .ok_or_else(|| invalid(format!("{} is a link to nothing", target.display())))?
+            .into_owned();
+        if !link_stays_inside(names, &link) {
+            return Err(invalid(format!(
+                "{} links to {}, outside the pack",
+                target.display(),
+                link.display()
+            )));
+        }
+        return symlink(&link, &dest).map_err(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => {
+                invalid(format!("{} is in the archive twice", target.display()))
+            }
+            _ => store(e),
+        });
+    }
+    if !(kind.is_file() || kind == tar::EntryType::Continuous) {
+        return Err(invalid(format!(
+            "{} is not a file, a folder or a link",
+            target.display()
+        )));
+    }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&dest)
+        .map_err(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => {
+                invalid(format!("{} is in the archive twice", target.display()))
+            }
+            _ => store(e),
+        })?;
+    io::copy(entry, &mut file)
+        .map_err(|e| invalid(format!("{} cannot be read ({e})", target.display())))?;
+    set_mode(&dest, mode | 0o600).map_err(store)
+}
+
+/// Unpacks one part into the pack at `into`, by its layout.
+pub(crate) fn unpack(archive: &Path, layout: Layout, into: &Path) -> Result<(), ToolchainError> {
+    match layout {
+        Layout::Top => unpack_top(archive, into),
+        Layout::Rust => {
+            let staging = tempfile::tempdir_in(into.parent().unwrap_or(into)).map_err(store)?;
+            unpack_top(archive, staging.path())?;
+            install_rust(staging.path(), into)
+        }
+    }
+}
+
+/// Puts the files of the Rust installer unpacked at `staging` into `into`, as its `install.sh` would:
+/// for each component its `components` file names, every `file:` and `dir:` its `manifest.in` lists.
+fn install_rust(staging: &Path, into: &Path) -> Result<(), ToolchainError> {
+    let read = |path: &Path| {
+        fs::read_to_string(path)
+            .map_err(|e| invalid(format!("{} cannot be read ({e})", path.display())))
+    };
+    for component in read(&staging.join("components"))?
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+    {
+        let comp = plain(Path::new(component))
+            .filter(|n| n.len() == 1)
+            .ok_or_else(|| invalid(format!("a component named {component}")))?;
+        let base = staging.join(&comp[0]);
+        for line in read(&base.join("manifest.in"))?
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+        {
+            let (kind, rel) = line
+                .split_once(':')
+                .ok_or_else(|| invalid(format!("a manifest line {line}")))?;
+            let names = plain(Path::new(rel))
+                .filter(|n| !n.is_empty())
+                .ok_or_else(|| invalid(format!("{rel} leaves the pack")))?;
+            let target: PathBuf = names.iter().collect();
+            no_link_above(into, &names)?;
+            match kind {
+                "file" | "dir" => copy_tree(&base.join(&target), &into.join(&target))?,
+                _ => return Err(invalid(format!("a manifest line {line}"))),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Copies the file, link or folder `from` (inside the staging folder, which unpacking made) to `to`,
+/// keeping links as links and modes.
+fn copy_tree(from: &Path, to: &Path) -> Result<(), ToolchainError> {
+    let meta = fs::symlink_metadata(from).map_err(store)?;
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent).map_err(store)?;
+    }
+    if meta.file_type().is_symlink() {
+        let link = fs::read_link(from).map_err(store)?;
+        return symlink(&link, to).map_err(store);
+    }
+    if meta.is_dir() {
+        fs::create_dir_all(to).map_err(store)?;
+        for entry in fs::read_dir(from).map_err(store)? {
+            let entry = entry.map_err(store)?;
+            copy_tree(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        return Ok(());
+    }
+    fs::copy(from, to).map_err(store)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A gzip tar of `entries`: (path, kind, content or link target, mode).
+    fn archive(dir: &Path, entries: &[(&str, char, &str)]) -> PathBuf {
+        let path = dir.join("a.tar.gz");
+        let file = fs::File::create(&path).unwrap();
+        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+            file,
+            flate2::Compression::fast(),
+        ));
+        for (name, kind, body) in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(0o755);
+            match kind {
+                'd' => {
+                    header.set_entry_type(tar::EntryType::Directory);
+                    header.set_size(0);
+                    builder.append_data(&mut header, name, io::empty()).unwrap();
+                }
+                'l' => {
+                    header.set_entry_type(tar::EntryType::Symlink);
+                    header.set_size(0);
+                    builder.append_link(&mut header, name, body).unwrap();
+                }
+                'h' => {
+                    header.set_entry_type(tar::EntryType::Link);
+                    header.set_size(0);
+                    builder.append_link(&mut header, name, body).unwrap();
+                }
+                _ => {
+                    header.set_entry_type(tar::EntryType::Regular);
+                    header.set_size(body.len() as u64);
+                    builder
+                        .append_data(&mut header, name, body.as_bytes())
+                        .unwrap();
+                }
+            }
+        }
+        builder.into_inner().unwrap().finish().unwrap();
+        path
+    }
+
+    /// Writes a raw entry path the builder would refuse (`..`, absolute), by patching the header.
+    fn raw_archive(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join("raw.tar.gz");
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Regular);
+        header.set_size(1);
+        header.set_mode(0o644);
+        let bytes = name.as_bytes();
+        header.as_old_mut().name[..bytes.len()].copy_from_slice(bytes);
+        header.set_cksum();
+        let mut data = header.as_bytes().to_vec();
+        data.extend_from_slice(&[b'x'; 512]);
+        data.extend_from_slice(&[0u8; 1024]);
+        let mut gz = flate2::write::GzEncoder::new(
+            fs::File::create(&path).unwrap(),
+            flate2::Compression::fast(),
+        );
+        io::Write::write_all(&mut gz, &data).unwrap();
+        gz.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn the_top_folder_goes_and_files_links_and_modes_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = archive(
+            dir.path(),
+            &[
+                ("node/", 'd', ""),
+                ("node/bin/node", 'f', "#!binary"),
+                ("node/bin/npm", 'l', "../lib/npm-cli.js"),
+                ("node/lib/npm-cli.js", 'f', "js"),
+            ],
+        );
+        let into = dir.path().join("pack");
+        unpack_top(&a, &into).unwrap();
+        assert_eq!(
+            fs::read_to_string(into.join("bin/node")).unwrap(),
+            "#!binary"
+        );
+        assert_eq!(
+            fs::read_link(into.join("bin/npm")).unwrap(),
+            Path::new("../lib/npm-cli.js")
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(into.join("bin/node"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o755);
+        }
+    }
+
+    #[test]
+    fn an_entry_a_pack_may_not_have_is_refused() {
+        type Entries<'a> = Vec<(&'a str, char, &'a str)>;
+        let cases: Vec<(&str, Entries)> = vec![
+            ("two tops", vec![("a/x", 'f', "1"), ("b/y", 'f', "2")]),
+            ("a link out", vec![("a/l", 'l', "../../etc/passwd")]),
+            ("an absolute link", vec![("a/l", 'l', "/etc/passwd")]),
+            ("a hard link", vec![("a/x", 'f', "1"), ("a/h", 'h', "a/x")]),
+            (
+                "written through a link",
+                vec![("a/d", 'l', "e"), ("a/e/", 'd', ""), ("a/d/x", 'f', "1")],
+            ),
+            ("twice", vec![("a/x", 'f', "1"), ("a/x", 'f', "2")]),
+        ];
+        for (what, entries) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let a = archive(dir.path(), &entries);
+            let error = unpack_top(&a, &dir.path().join("pack")).unwrap_err();
+            assert_eq!(error.code(), "toolchain_invalid", "{what}: {error}");
+        }
+        for name in ["a/../../x", "/etc/x"] {
+            let dir = tempfile::tempdir().unwrap();
+            let a = raw_archive(dir.path(), name);
+            let error = unpack_top(&a, &dir.path().join("pack")).unwrap_err();
+            assert_eq!(error.code(), "toolchain_invalid", "{name}: {error}");
+            assert!(!dir.path().join("x").exists());
+        }
+    }
+
+    #[test]
+    fn a_rust_installer_puts_what_its_manifest_lists_where_install_sh_would() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = archive(
+            dir.path(),
+            &[
+                ("rustc-1/components", 'f', "rustc\n"),
+                ("rustc-1/install.sh", 'f', "#!/bin/sh\nexit 1\n"),
+                (
+                    "rustc-1/rustc/manifest.in",
+                    'f',
+                    "file:bin/rustc\ndir:lib/rustlib/etc\n",
+                ),
+                ("rustc-1/rustc/bin/rustc", 'f', "rustc"),
+                ("rustc-1/rustc/lib/rustlib/etc/a", 'f', "a"),
+            ],
+        );
+        let into = dir.path().join("pack");
+        fs::create_dir_all(&into).unwrap();
+        unpack(&a, Layout::Rust, &into).unwrap();
+        assert_eq!(fs::read_to_string(into.join("bin/rustc")).unwrap(), "rustc");
+        assert_eq!(
+            fs::read_to_string(into.join("lib/rustlib/etc/a")).unwrap(),
+            "a"
+        );
+        assert!(
+            !into.join("install.sh").exists(),
+            "the script is not part of the pack"
+        );
+    }
+}

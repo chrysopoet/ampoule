@@ -147,12 +147,63 @@ struct Prepared {
     runner: PathBuf,
     locations: ampoule_data::Locations,
     workspace: Workspace,
+    toolchains: Vec<ampoule_sandbox::PackMount>,
+    pack_check: ampoule_toolchain::PackCheck,
+}
+
+/// The catalog's packs for a policy's `toolchains` (ADR 0033), found before anything is made, so a
+/// pack the catalog does not have stops the request at once.
+fn catalog_packs(file: &PolicyFile) -> Result<Vec<ampoule_toolchain::Pack>, CliError> {
+    let refs = ampoule_policy::toolchains_of(&file.toolchains)?;
+    if refs.is_empty() {
+        return Ok(vec![]);
+    }
+    let catalog = ampoule_toolchain::Catalog::builtin()?;
+    let arch = std::env::consts::ARCH;
+    Ok(refs
+        .iter()
+        .map(|reference| catalog.find(reference, arch).cloned())
+        .collect::<Result<_, _>>()?)
+}
+
+/// Each pack fetched, if this machine does not have it yet; the check of the packs runs beside the
+/// boot, and is waited for before the first command (ADR 0033).
+fn ensure_packs(
+    locations: &ampoule_data::Locations,
+    packs: &[ampoule_toolchain::Pack],
+) -> Result<
+    (
+        Vec<ampoule_sandbox::PackMount>,
+        ampoule_toolchain::PackCheck,
+    ),
+    CliError,
+> {
+    let store = ampoule_toolchain::Store::new(locations.toolchains_dir());
+    let download = ampoule_download::HttpDownload::new();
+    let say = |line: &str| {
+        let _ = writeln!(io::stderr(), "ampoule: {line}");
+    };
+    let mounts = packs
+        .iter()
+        .map(|pack| {
+            let folder = store.fetch_missing(pack, &download, &say)?;
+            Ok(ampoule_sandbox::PackMount {
+                tool: pack.tool.clone(),
+                version: pack.version.clone(),
+                digest: pack.tree.clone(),
+                folder,
+            })
+        })
+        .collect::<Result<Vec<_>, CliError>>()?;
+    let check = store.check_in_background(packs, ampoule_image::StampedImages);
+    Ok((mounts, check))
 }
 
 /// Finds the project, checks the policy `file`, finds or makes the workspace, and checks that the
 /// image and the runner are there. The policy is read before this, so a request that fails at once
 /// makes no workspace.
 fn prepare(dir: &Path, init: bool, file: PolicyFile) -> Result<Prepared, CliError> {
+    let packs = catalog_packs(&file)?;
     let source = fs::canonicalize(dir)
         .map_err(|error| CliError::Usage(format!("{} cannot be used ({error})", dir.display())))?;
     let locations = ampoule_data::Locations::here()?;
@@ -190,6 +241,8 @@ fn prepare(dir: &Path, init: bool, file: PolicyFile) -> Result<Prepared, CliErro
         }
         .into());
     }
+    // Packs are fetched last, so a request that fails for another reason downloads nothing.
+    let (toolchains, pack_check) = ensure_packs(&locations, &packs)?;
     Ok(Prepared {
         source,
         policy,
@@ -197,6 +250,8 @@ fn prepare(dir: &Path, init: bool, file: PolicyFile) -> Result<Prepared, CliErro
         runner,
         locations,
         workspace,
+        toolchains,
+        pack_check,
     })
 }
 
@@ -210,6 +265,7 @@ fn with_sandbox<T>(
         &ampoule_sandbox::Sandbox,
         Request,
         &ampoule_receipt::ReceiptKey,
+        ampoule_toolchain::PackCheck,
     ) -> Result<T, CliError>,
 ) -> Result<T, CliError> {
     use ampoule_clone::DiskCloner;
@@ -225,6 +281,8 @@ fn with_sandbox<T>(
         runner,
         locations,
         workspace,
+        toolchains,
+        pack_check,
     } = prepared;
     // The run holds the workspace until it ends, so rename and delete are refused meanwhile.
     let _hold = locations.hold(&workspace)?;
@@ -249,9 +307,10 @@ fn with_sandbox<T>(
         memory_mib: policy.memory_mib,
         cpus: policy.cpus,
         review: policy.review,
+        toolchains,
     };
     let key = ampoule_receipt::ReceiptKey::load_or_create(&locations.receipt_key_file())?;
-    body(&sandbox, request, &key)
+    body(&sandbox, request, &key, pack_check)
 }
 
 /// A sink that writes a command's output to ampoule's own streams as it comes (ADR 0027).
@@ -276,46 +335,55 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
         output: (!as_json).then(passthrough),
         ..GuestCommand::default()
     };
-    with_sandbox(prepared, interrupted, |sandbox, request, key| {
-        let rules = request.rules.clone();
-        let (outcome, mut run) = sandbox.run(request, command)?;
-        if matches!(outcome.exit, GuestExit::Interrupted) {
-            // Ctrl-C: the copy is discarded when the run is dropped, and the command ends as
-            // ampoule's interruption (exit 130), as `ampoule run` does.
-            return Err(CliError::Ampoule(ampoule::Error::Interrupted));
-        }
-        let applied = if args.apply {
-            run.apply()?;
-            true
-        } else {
-            false
-        };
-        // Without --apply the copy is dropped at the end, which discards it.
-        let line = policy_line(&rules, &run.receipt.decisions);
-        let mut report = format!(
-            "ampoule: {}; changes: {}; {}\n",
-            ended(&outcome.exit),
-            changes(&run.receipt),
-            if applied {
-                "applied to the project"
-            } else {
-                "not applied"
+    with_sandbox(
+        prepared,
+        interrupted,
+        |sandbox, request, key, pack_check| {
+            let rules = request.rules.clone();
+            // The packs are checked while the guest boots, and before the command runs: a session
+            // dropped on a failed check is discarded.
+            let mut session = sandbox.open(request)?;
+            pack_check.wait()?;
+            let outcome = session.exec(command)?;
+            let mut run = session.finish()?;
+            if matches!(outcome.exit, GuestExit::Interrupted) {
+                // Ctrl-C: the copy is discarded when the run is dropped, and the command ends as
+                // ampoule's interruption (exit 130), as `ampoule run` does.
+                return Err(CliError::Ampoule(ampoule::Error::Interrupted));
             }
-        );
-        if let Some(line) = &line {
-            report.push_str(&format!(
+            let applied = if args.apply {
+                run.apply()?;
+                true
+            } else {
+                false
+            };
+            // Without --apply the copy is dropped at the end, which discards it.
+            let line = policy_line(&rules, &run.receipt.decisions);
+            let mut report = format!(
+                "ampoule: {}; changes: {}; {}\n",
+                ended(&outcome.exit),
+                changes(&run.receipt),
+                if applied {
+                    "applied to the project"
+                } else {
+                    "not applied"
+                }
+            );
+            if let Some(line) = &line {
+                report.push_str(&format!(
                 "ampoule: requests to hosts the policy does not allow were refused; to allow them, put this line in the policy: {line}\n"
             ));
-        }
-        let mut json = document(Some(&outcome), &run.receipt, applied, key)?;
-        json["policy_line"] = json!(line);
-        Ok(Answer {
-            // The output was written as it came.
-            text: String::new(),
-            report: Some(report),
-            json,
-        })
-    })
+            }
+            let mut json = document(Some(&outcome), &run.receipt, applied, key)?;
+            json["policy_line"] = json!(line);
+            Ok(Answer {
+                // The output was written as it came.
+                text: String::new(),
+                report: Some(report),
+                json,
+            })
+        },
+    )
 }
 
 /// What `vm session` was given.
@@ -358,93 +426,99 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
         }
     });
     let flag = interrupted.clone();
-    with_sandbox(prepared, interrupted, move |sandbox, request, key| {
-        let rules = request.rules.clone();
-        let mut session = sandbox.open(request)?;
-        let mut number = 0usize;
-        let mut line_number = 0usize;
-        loop {
-            if flag.load(Ordering::SeqCst) {
-                // The session is dropped, which discards it.
-                return Err(CliError::Ampoule(ampoule::Error::Interrupted));
-            }
-            let line = match incoming.recv_timeout(LINE_POLL) {
-                Ok(line) => line.map_err(|error| {
-                    CliError::Usage(format!("standard input cannot be read ({error})"))
-                })?,
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-            };
-            line_number += 1;
-            if line.trim().is_empty() {
-                continue;
-            }
-            let line = match parse_line(&line) {
-                Ok(line) => line,
-                Err(message) => {
-                    emit(&out, &refused_event(line_number, &message))?;
+    with_sandbox(
+        prepared,
+        interrupted,
+        move |sandbox, request, key, pack_check| {
+            let rules = request.rules.clone();
+            let mut session = sandbox.open(request)?;
+            pack_check.wait()?;
+            let mut number = 0usize;
+            let mut line_number = 0usize;
+            loop {
+                if flag.load(Ordering::SeqCst) {
+                    // The session is dropped, which discards it.
+                    return Err(CliError::Ampoule(ampoule::Error::Interrupted));
+                }
+                let line = match incoming.recv_timeout(LINE_POLL) {
+                    Ok(line) => line.map_err(|error| {
+                        CliError::Usage(format!("standard input cannot be read ({error})"))
+                    })?,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                };
+                line_number += 1;
+                if line.trim().is_empty() {
                     continue;
                 }
-            };
-            let pieces = Arc::new(Mutex::new([Utf8Pieces::default(), Utf8Pieces::default()]));
-            let (sink_out, sink_pieces) = (out.clone(), pieces.clone());
-            let command = GuestCommand {
-                argv: line.argv,
-                dir: line.dir,
-                env: line.env,
-                timeout: line.timeout,
-                interrupted: Some(flag.clone()),
-                output: Some(OutputSink::new(move |stream, data| {
-                    let text = sink_pieces.lock().unwrap_or_else(|p| p.into_inner())
-                        [stream_index(stream)]
-                    .push(data);
-                    if !text.is_empty() {
-                        let _ = emit(&sink_out, &output_event(number, stream, &text));
+                let line = match parse_line(&line) {
+                    Ok(line) => line,
+                    Err(message) => {
+                        emit(&out, &refused_event(line_number, &message))?;
+                        continue;
                     }
-                })),
-            };
-            let before = session.decisions().len();
-            let outcome = session.exec(command)?;
-            let line = policy_line(&rules, &session.decisions()[before..]);
-            if matches!(outcome.exit, GuestExit::Interrupted) {
-                return Err(CliError::Ampoule(ampoule::Error::Interrupted));
-            }
-            for stream in [Stream::Stdout, Stream::Stderr] {
-                let rest =
-                    pieces.lock().unwrap_or_else(|p| p.into_inner())[stream_index(stream)].finish();
-                if !rest.is_empty() {
-                    emit(&out, &output_event(number, stream, &rest))?;
+                };
+                let pieces = Arc::new(Mutex::new([Utf8Pieces::default(), Utf8Pieces::default()]));
+                let (sink_out, sink_pieces) = (out.clone(), pieces.clone());
+                let command = GuestCommand {
+                    argv: line.argv,
+                    dir: line.dir,
+                    env: line.env,
+                    timeout: line.timeout,
+                    interrupted: Some(flag.clone()),
+                    output: Some(OutputSink::new(move |stream, data| {
+                        let text = sink_pieces.lock().unwrap_or_else(|p| p.into_inner())
+                            [stream_index(stream)]
+                        .push(data);
+                        if !text.is_empty() {
+                            let _ = emit(&sink_out, &output_event(number, stream, &text));
+                        }
+                    })),
+                };
+                let before = session.decisions().len();
+                let outcome = session.exec(command)?;
+                let line = policy_line(&rules, &session.decisions()[before..]);
+                if matches!(outcome.exit, GuestExit::Interrupted) {
+                    return Err(CliError::Ampoule(ampoule::Error::Interrupted));
                 }
+                for stream in [Stream::Stdout, Stream::Stderr] {
+                    let rest = pieces.lock().unwrap_or_else(|p| p.into_inner())
+                        [stream_index(stream)]
+                    .finish();
+                    if !rest.is_empty() {
+                        emit(&out, &output_event(number, stream, &rest))?;
+                    }
+                }
+                emit(
+                    &out,
+                    &json!({
+                        "event": "exited",
+                        "command": number,
+                        "exit": ampoule_receipt::exit_json(&outcome.exit),
+                        "truncated": outcome.truncated,
+                        "policy_line": line,
+                    }),
+                )?;
+                number += 1;
             }
-            emit(
-                &out,
-                &json!({
-                    "event": "exited",
-                    "command": number,
-                    "exit": ampoule_receipt::exit_json(&outcome.exit),
-                    "truncated": outcome.truncated,
-                    "policy_line": line,
-                }),
-            )?;
-            number += 1;
-        }
-        let mut run = session.finish()?;
-        let applied = if args.apply {
-            run.apply()?;
-            true
-        } else {
-            false
-        };
-        let mut finished = document(None, &run.receipt, applied, key)?;
-        finished["policy_line"] = json!(policy_line(&rules, &run.receipt.decisions));
-        finished["event"] = json!("finished");
-        emit(&out, &finished)?;
-        Ok(Answer {
-            text: String::new(),
-            report: None,
-            json: Json::Null,
-        })
-    })
+            let mut run = session.finish()?;
+            let applied = if args.apply {
+                run.apply()?;
+                true
+            } else {
+                false
+            };
+            let mut finished = document(None, &run.receipt, applied, key)?;
+            finished["policy_line"] = json!(policy_line(&rules, &run.receipt.decisions));
+            finished["event"] = json!("finished");
+            emit(&out, &finished)?;
+            Ok(Answer {
+                text: String::new(),
+                report: None,
+                json: Json::Null,
+            })
+        },
+    )
 }
 
 /// The policy line that would allow the hosts `decisions` refused, or `None` when they refused

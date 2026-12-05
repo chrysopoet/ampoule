@@ -13,7 +13,7 @@ use ampoule_sandbox::{Entry, Kind, Snapshot, Stamp};
 pub(crate) fn take(root: &Path) -> io::Result<Snapshot> {
     let entries = std::sync::Mutex::new(Vec::new());
     let first_error = std::sync::Mutex::new(None);
-    crate::parallel::walk(root, &|path, meta| {
+    ampoule_walk::walk(root, &|path, meta| {
         let kind = if meta.is_symlink() {
             Kind::Symlink
         } else if meta.is_file() {

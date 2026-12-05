@@ -9,4 +9,5 @@ publish.workspace = true
 [dependencies]
 ampoule = { path = "../ampoule" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
+ampoule-toolchain = { path = "../ampoule-toolchain" }
 tempfile = "3"

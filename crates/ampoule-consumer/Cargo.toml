@@ -15,5 +15,9 @@ ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-relay = { path = "../ampoule-relay" }
 ampoule-image = { path = "../ampoule-image" }
+ampoule-toolchain = { path = "../ampoule-toolchain" }
+flate2 = "1"
+sha2 = { version = "0.11", default-features = false }
+tar = "0.4"
 tempfile = "3"
 ampoule-testkit = { path = "../ampoule-testkit" }

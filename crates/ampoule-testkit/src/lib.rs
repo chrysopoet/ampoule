@@ -5,6 +5,8 @@
 #![warn(missing_docs)]
 
 pub mod contract;
+pub mod download;
+pub mod download_contract;
 pub mod egress;
 pub mod egress_contract;
 pub mod machine_contract;
@@ -14,6 +16,7 @@ pub mod workspace_contract;
 mod images;
 mod machine;
 
+pub use download::{FakeDownload, ServedFiles};
 pub use egress::FakeEgress;
 pub use images::FakeImages;
 pub use machine::{FakeMachine, FAKE_BUILD};
@@ -315,4 +318,24 @@ mod failing_cloner_tests {
         };
         assert_eq!(error.code(), ErrorCode::WorkspaceCloneFailed);
     }
+}
+
+#[cfg(test)]
+mod fake_download_contract {
+    use crate::download_contract::Subject;
+    use crate::FakeDownload;
+
+    /// The fake, described for the contract: it serves the files from memory.
+    struct Fake;
+
+    impl Subject for Fake {
+        fn download(&self, files: crate::ServedFiles) -> Box<dyn ampoule_toolchain::Download> {
+            Box::new(FakeDownload {
+                files,
+                ..FakeDownload::default()
+            })
+        }
+    }
+
+    crate::download_contract!(Fake);
 }

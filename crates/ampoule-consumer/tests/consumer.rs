@@ -223,6 +223,7 @@ mod vm_run {
             memory_mib: 256,
             cpus: 1,
             review: vec![],
+            toolchains: vec![],
         }
     }
 
@@ -982,5 +983,216 @@ mod native {
             Err(error) => assert_eq!(error.code(), ErrorCode::PolicyInvalid),
             Ok(_) => panic!("started"),
         }
+    }
+}
+
+/// What a product does to give a guest a toolchain (ADR 0033): find the pack in a catalog, have the
+/// store fetch it through a download, and mount it. The download is the fake, serving an archive
+/// built here; the real one is `ampoule-download`.
+mod toolchains {
+    use std::fs;
+    use std::path::Path;
+    use std::sync::atomic::Ordering;
+
+    use ampoule_image::StampedImages;
+    use ampoule_testkit::FakeDownload;
+    use ampoule_toolchain::{Catalog, Store, ToolchainRef};
+
+    /// A gzip tar with one top folder holding `bin/tool`, and its SHA-256.
+    fn archive() -> (Vec<u8>, String) {
+        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        let body = b"#!/bin/sh\necho tool\n";
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(0o755);
+        header.set_size(body.len() as u64);
+        header.set_entry_type(tar::EntryType::Regular);
+        builder
+            .append_data(&mut header, "tool-1.0/bin/tool", &body[..])
+            .unwrap();
+        let bytes = builder.into_inner().unwrap().finish().unwrap();
+        let sha = {
+            use sha2::Digest;
+            sha2::Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        };
+        (bytes, sha)
+    }
+
+    /// A catalog of the one pack, with the tree digest the archive gives.
+    fn catalog(sha: &str, tree: &str) -> Catalog {
+        Catalog::parse(&format!(
+            "part tool 1.0 {arch} top https://example.test/tool.tar.gz {sha}\ntree tool 1.0 {arch} {tree}\n",
+            arch = std::env::consts::ARCH
+        ))
+        .unwrap()
+    }
+
+    /// The tree digest of the archive, as the catalog's maintainer learns it.
+    fn tree_of(download: &FakeDownload, sha: &str) -> String {
+        let zero = "0".repeat(64);
+        let pack = catalog(sha, &zero)
+            .find(
+                &ToolchainRef::parse("tool@1.0").unwrap(),
+                std::env::consts::ARCH,
+            )
+            .unwrap()
+            .clone();
+        let dir = tempfile::tempdir().unwrap();
+        Store::assemble(&pack, download, &dir.path().join("pack"), &|_| {}).unwrap()
+    }
+
+    fn entries(dir: &Path) -> usize {
+        fs::read_dir(dir).map(|d| d.count()).unwrap_or(0)
+    }
+
+    #[test]
+    fn a_pack_is_fetched_once_checked_and_given_to_a_run() {
+        use ampoule_sandbox::{EgressRules, GuestCommand, PackMount, Request, Sandbox};
+        let (bytes, sha) = archive();
+        let download = FakeDownload::default();
+        download.serve("/tool.tar.gz", bytes);
+        let tree = tree_of(&download, &sha);
+        let catalog = catalog(&sha, &tree);
+        let pack = catalog
+            .find(
+                &ToolchainRef::parse("tool@1.0").unwrap(),
+                std::env::consts::ARCH,
+            )
+            .unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let store = Store::new(home.path().join("toolchains"));
+        let before = download.fetches.load(Ordering::SeqCst);
+        let folder = store
+            .ensure(pack, &download, &StampedImages, &|_| {})
+            .unwrap();
+        assert!(folder.join("bin/tool").is_file());
+        store
+            .ensure(pack, &download, &StampedImages, &|_| {})
+            .unwrap();
+        assert_eq!(
+            download.fetches.load(Ordering::SeqCst) - before,
+            1,
+            "fetched once"
+        );
+
+        // A run mounts it read-only, with its bin first on PATH, and its receipt names it.
+        let project = home.path().join("project");
+        let image = home.path().join("image");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(image.join("etc")).unwrap();
+        let cloner = ampoule_clone::DiskCloner::new(home.path().join("copies"));
+        let machine = ampoule_testkit::FakeMachine::default();
+        let egress = ampoule_testkit::FakeEgress::default();
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &ampoule_image::TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
+        let request = Request {
+            source: project,
+            image: image.clone(),
+            image_digest: ampoule_image::tree_digest(&image).unwrap(),
+            grants: vec![],
+            rules: EgressRules::new(vec![], vec![], vec![]).unwrap(),
+            memory_mib: 256,
+            cpus: 1,
+            review: vec![],
+            toolchains: vec![PackMount {
+                tool: "tool".into(),
+                version: "1.0".into(),
+                digest: tree.clone(),
+                folder: folder.clone(),
+            }],
+        };
+        let (outcome, run) = sandbox.run(request, GuestCommand::new(["env"])).unwrap();
+        let env = String::from_utf8(outcome.stdout).unwrap();
+        assert!(
+            env.lines()
+                .any(|l| l.starts_with("PATH=/toolchains/tool/bin:")),
+            "{env}"
+        );
+        let grant = run
+            .receipt
+            .grants
+            .iter()
+            .find(|g| g.guest == "/toolchains/tool")
+            .expect("the pack is a grant");
+        assert_eq!(grant.access, ampoule_sandbox::Access::ReadOnly);
+        assert_eq!(run.receipt.toolchains[0].digest, tree);
+    }
+
+    #[test]
+    fn a_download_or_a_pack_that_is_not_the_catalogs_is_refused_and_nothing_is_kept() {
+        let (bytes, sha) = archive();
+        let download = FakeDownload::default();
+        download.serve("/tool.tar.gz", bytes);
+        let tree = tree_of(&download, &sha);
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("toolchains");
+        let store = Store::new(&root);
+        let arch = std::env::consts::ARCH;
+        let reference = ToolchainRef::parse("tool@1.0").unwrap();
+
+        // The download is not the catalog's.
+        let wrong = catalog(&"1".repeat(64), &tree);
+        let error = store
+            .ensure(
+                wrong.find(&reference, arch).unwrap(),
+                &download,
+                &StampedImages,
+                &|_| {},
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "toolchain_mismatch");
+        assert_eq!(entries(&root), 0, "nothing is kept");
+
+        // The tree is not the catalog's.
+        let wrong = catalog(&sha, &"2".repeat(64));
+        let error = store
+            .ensure(
+                wrong.find(&reference, arch).unwrap(),
+                &download,
+                &StampedImages,
+                &|_| {},
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "toolchain_mismatch");
+        assert_eq!(entries(&root), 0);
+
+        // A pack changed on this machine after it was fetched is refused.
+        let right = catalog(&sha, &tree);
+        let pack = right.find(&reference, arch).unwrap();
+        let folder = store
+            .ensure(pack, &download, &StampedImages, &|_| {})
+            .unwrap();
+        fs::write(folder.join("bin/tool"), "changed").unwrap();
+        let error = store
+            .ensure(pack, &download, &StampedImages, &|_| {})
+            .unwrap_err();
+        assert_eq!(error.code(), "toolchain_mismatch");
+        // The same in the background, as a run checks packs while its guest boots.
+        let error = store
+            .check_in_background(std::slice::from_ref(pack), StampedImages)
+            .wait()
+            .unwrap_err();
+        assert_eq!(error.code(), "toolchain_mismatch");
+
+        // A host that cannot be reached.
+        let unreachable = FakeDownload {
+            unreachable: true,
+            ..FakeDownload::default()
+        };
+        let other = tempfile::tempdir().unwrap();
+        let error = Store::new(other.path())
+            .ensure(pack, &unreachable, &StampedImages, &|_| {})
+            .unwrap_err();
+        assert_eq!(error.code(), "toolchain_fetch_failed");
     }
 }
