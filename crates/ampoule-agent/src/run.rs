@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -36,8 +36,9 @@ pub(crate) fn run<W: Write + Send>(
         .args(arguments.iter().map(|arg| OsString::from_vec(arg.clone())))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
+    // A session of its own: no terminal to wait on, and a group of its own to stop (ADR 0030).
+    sys::in_own_session(&mut command);
     if let Some(dir) = &request.dir {
         command.current_dir(PathBuf::from(OsString::from_vec(dir.clone())));
     }

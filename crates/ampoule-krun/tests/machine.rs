@@ -671,3 +671,59 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
         [std::path::PathBuf::from("answer.txt")]
     );
 }
+
+/// A command has no terminal to wait on, and empty standard input, so neither `cat /dev/tty` nor
+/// `read` waits for its limit; and it has the non-interactive defaults (ADR 0030).
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_command_in_a_sandbox_session_never_waits_for_input() {
+    use ampoule_clone::DiskCloner;
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::{EgressRules, Request, Sandbox};
+
+    let scratch = tempfile::tempdir().unwrap();
+    let project = scratch.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let cloner = DiskCloner::new(scratch.path().join("copies"));
+    let egress = RelayEgress::new(scratch.path().join("relays"));
+    let machine = KrunMachine::new(Box::<System>::default(), runner());
+    let sandbox = Sandbox::new(
+        &cloner,
+        &machine,
+        &egress,
+        &ampoule_image::TreeImages,
+        ampoule_agent_build(),
+    );
+    let mut session = sandbox
+        .open(Request {
+            source: project,
+            image: image(),
+            image_digest: image_digest(),
+            grants: vec![],
+            rules: EgressRules::new(vec![], vec![], vec![]).unwrap(),
+            memory_mib: 512,
+            cpus: 2,
+            review: vec![],
+        })
+        .unwrap();
+    for script in ["cat /dev/tty", "read line"] {
+        let mut command = sh(script, &[]);
+        command.timeout = Some(std::time::Duration::from_secs(10));
+        let started = std::time::Instant::now();
+        let outcome = session.exec(command).unwrap();
+        assert!(
+            matches!(outcome.exit, GuestExit::Code(code) if code != 0),
+            "{script}: {:?}",
+            outcome.exit
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "{script} waited"
+        );
+    }
+    let outcome = session
+        .exec(sh("echo \"$CI $PAGER $GIT_TERMINAL_PROMPT $TERM\"", &[]))
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&outcome.stdout), "1 cat 0 dumb\n");
+    session.finish().unwrap();
+}

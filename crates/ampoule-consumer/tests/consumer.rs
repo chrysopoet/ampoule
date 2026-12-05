@@ -883,6 +883,28 @@ mod vm_run {
         assert!(place.project.join("dist/app.js").exists());
     }
 
+    /// Every command gets the non-interactive defaults, and its own variables win (ADR 0030).
+    #[test]
+    fn every_command_gets_the_non_interactive_defaults_under_its_own() {
+        let place = place();
+        let outcome = with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut command = GuestCommand::new(["env"]);
+            command.env = vec![("PAGER".into(), "less".into())];
+            sandbox.run(world(&place), command).unwrap().0
+        });
+        let text = String::from_utf8(outcome.stdout).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        for (name, value) in ampoule_sandbox::NON_INTERACTIVE {
+            assert!(
+                lines.contains(&format!("{name}={value}").as_str()),
+                "{text}"
+            );
+        }
+        // The command's own comes after the default, so the guest takes it.
+        let pagers: Vec<&&str> = lines.iter().filter(|l| l.starts_with("PAGER=")).collect();
+        assert_eq!(pagers.last().map(|l| **l), Some("PAGER=less"), "{text}");
+    }
+
     /// A product reads a command's output as it comes, through a sink (ADR 0027).
     #[test]
     fn a_product_reads_a_commands_output_as_it_comes() {

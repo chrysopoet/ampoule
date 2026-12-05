@@ -40,4 +40,4 @@ pub use native::{Confiner, GpuGrant, NativeFile, NativeRequest, FILES_PLACEHOLDE
 pub use workspace::{Cloner, Workspace};
 
 pub use receipt::{ChecksRecord, CommandRecord, GrantRecord, IgnoredCount, Receipt};
-pub use run::{Request, Run, Sandbox, Session, WORKSPACE_GUEST_PATH};
+pub use run::{Request, Run, Sandbox, Session, NON_INTERACTIVE, WORKSPACE_GUEST_PATH};
