@@ -154,6 +154,7 @@ name = "ampoule-relay"
 version = "0.1.0"
 dependencies = [
  "ampoule-sandbox",
+ "ampoule-testkit",
  "tempfile",
 ]
 
