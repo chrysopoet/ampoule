@@ -40,6 +40,78 @@ pub fn in_own_session(command: &mut std::process::Command) {
     }
 }
 
+/// Starts `command` in a session of its own whose controlling terminal is its standard input, which
+/// the caller has made a terminal (ADR 0036).
+pub fn in_own_session_with_terminal(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: the closure runs in the child between fork and exec, and calls only `setsid` and
+    // `ioctl` on descriptor 0, which are async-signal-safe and touch no memory of the parent.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
+/// A pseudo-terminal of `rows` and `cols`: its controlling end and its terminal end (ADR 0036).
+pub fn open_terminal(
+    rows: u16,
+    cols: u16,
+) -> std::io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    let mut controlling = -1;
+    let mut terminal = -1;
+    let size = libc::winsize {
+        ws_row: rows,
+        ws_col: cols,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    // SAFETY: the two integers and the size live through the call; the name and the settings are
+    // null, which `openpty` accepts.
+    let result = unsafe {
+        libc::openpty(
+            &mut controlling,
+            &mut terminal,
+            std::ptr::null_mut(),
+            std::ptr::null_mut::<libc::termios>() as _,
+            &size as *const libc::winsize as _,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `openpty` succeeded, so both are open descriptors that nothing else owns.
+    Ok(unsafe {
+        (
+            OwnedFd::from_raw_fd(controlling),
+            OwnedFd::from_raw_fd(terminal),
+        )
+    })
+}
+
+/// Gives the terminal whose controlling end is `fd` a new size.
+pub fn set_terminal_size(fd: std::os::fd::BorrowedFd<'_>, rows: u16, cols: u16) {
+    use std::os::fd::AsRawFd;
+    let size = libc::winsize {
+        ws_row: rows,
+        ws_col: cols,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    // SAFETY: `size` lives through the call, and `TIOCSWINSZ` reads one `winsize`. A failure leaves
+    // the size as it was, which is not worth stopping the command for.
+    unsafe {
+        libc::ioctl(fd.as_raw_fd(), libc::TIOCSWINSZ as _, &size);
+    }
+}
+
 /// A pipe: its read end and its write end. Closing the write end wakes a [`wait_hangup`] on the read
 /// end.
 pub fn wake_pipe() -> std::io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {

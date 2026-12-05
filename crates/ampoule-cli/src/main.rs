@@ -184,6 +184,29 @@ enum VmCommand {
         #[arg(required = true, last = true, value_name = "PROGRAM")]
         argv: Vec<OsString>,
     },
+    /// Run a program on a terminal in the VM sandbox over a copy of the project in DIR, with this
+    /// terminal attached: keys and the window's size go to the guest, what the program shows comes
+    /// back (ADR 0036). For an interactive program, such as a shell or an agent. Needs a terminal;
+    /// for a script, use vm session. The changes are discarded unless --apply, and standard error
+    /// says what the run did when the program ends.
+    Shell {
+        /// The project folder: the shell works on a copy, and changes it only with --apply.
+        #[arg(long, value_name = "DIR")]
+        workspace: PathBuf,
+        /// Make the workspace of DIR, as workroom proposes it, when it has none.
+        #[arg(long)]
+        init: bool,
+        /// The policy file, in TOML. Without it, the default policy.
+        #[arg(long, value_name = "FILE")]
+        policy: Option<PathBuf>,
+        /// Apply the changes to the project when the program ends. Refused, changing nothing, if a
+        /// file they touched has changed meanwhile.
+        #[arg(long)]
+        apply: bool,
+        /// The program, then its arguments, after --. Without it, sh.
+        #[arg(last = true, value_name = "PROGRAM")]
+        argv: Vec<OsString>,
+    },
     /// Run many commands in one VM sandbox over one copy of the project in DIR, a sandbox session:
     /// each command sees what the ones before it wrote. Standard input has one command per line, as
     /// JSON ({"argv": ["make", "test"]}, with optional dir, env and timeout_ms); standard output has
@@ -403,6 +426,39 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             #[cfg(not(unix))]
             {
                 let _ = (workspace, init, policy, apply);
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
+                    },
+                ))
+            }
+        }
+        Command::Vm {
+            command:
+                VmCommand::Shell {
+                    workspace,
+                    init,
+                    policy,
+                    apply,
+                    argv,
+                },
+        } => {
+            #[cfg(unix)]
+            {
+                vm::shell(
+                    vm::ShellArgs {
+                        workspace,
+                        init,
+                        policy,
+                        apply,
+                        argv,
+                    },
+                    interrupt_flag(),
+                )
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (workspace, init, policy, apply, argv);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR 0005)",

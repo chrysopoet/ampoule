@@ -12,6 +12,26 @@ pub enum Request {
     /// [`Response::Exited`], or with one [`Response::Refused`] when it could not be started. While it
     /// runs the host sends nothing more on the connection, and closing the connection stops it.
     Run(RunRequest),
+    /// Run a command on a terminal of this size (ADR 0036). Answered as a [`Request::Run`], with the
+    /// terminal's bytes as standard output. Until the command ends, the host may send
+    /// [`Request::Input`] and [`Request::Resize`] on the same connection.
+    Terminal {
+        /// The command.
+        run: RunRequest,
+        /// The terminal's rows.
+        rows: u16,
+        /// The terminal's columns.
+        cols: u16,
+    },
+    /// Bytes typed into the terminal of the running command.
+    Input(Vec<u8>),
+    /// The terminal of the running command has a new size.
+    Resize {
+        /// Rows.
+        rows: u16,
+        /// Columns.
+        cols: u16,
+    },
 }
 
 /// A command to run in the guest: started directly, with no shell.

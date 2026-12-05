@@ -99,21 +99,47 @@ pub fn write_request(to: &mut impl Write, request: &Request) -> Result<(), WireE
         Request::Check => out.push(2),
         Request::Run(run) => {
             out.push(3);
-            put_list(&mut out, &run.argv, |out, arg| put_bytes(out, arg));
-            match &run.dir {
-                None => out.push(0),
-                Some(dir) => {
-                    out.push(1);
-                    put_bytes(&mut out, dir);
-                }
-            }
-            put_list(&mut out, &run.env, |out, (key, value)| {
-                put_bytes(out, key);
-                put_bytes(out, value);
-            });
+            put_run(&mut out, run);
+        }
+        Request::Terminal { run, rows, cols } => {
+            out.push(4);
+            put_run(&mut out, run);
+            out.extend_from_slice(&rows.to_be_bytes());
+            out.extend_from_slice(&cols.to_be_bytes());
+        }
+        Request::Input(data) => {
+            out.push(5);
+            put_bytes(&mut out, data);
+        }
+        Request::Resize { rows, cols } => {
+            out.push(6);
+            out.extend_from_slice(&rows.to_be_bytes());
+            out.extend_from_slice(&cols.to_be_bytes());
         }
     }
     write_frame(to, &out)
+}
+
+fn put_run(out: &mut Vec<u8>, run: &RunRequest) {
+    put_list(out, &run.argv, |out, arg| put_bytes(out, arg));
+    match &run.dir {
+        None => out.push(0),
+        Some(dir) => {
+            out.push(1);
+            put_bytes(out, dir);
+        }
+    }
+    put_list(out, &run.env, |out, (key, value)| {
+        put_bytes(out, key);
+        put_bytes(out, value);
+    });
+}
+
+fn read_run(r: &mut Reader<'_>) -> Result<RunRequest, WireError> {
+    let argv = r.list(|r| r.bytes())?;
+    let dir = if r.flag()? { Some(r.bytes()?) } else { None };
+    let env = r.list(|r| Ok((r.bytes()?, r.bytes()?)))?;
+    Ok(RunRequest { argv, dir, env })
 }
 
 /// Reads one request, or `None` when the connection ended cleanly before one.
@@ -125,12 +151,20 @@ pub fn read_request(from: &mut impl Read) -> Result<Option<Request>, WireError> 
     let request = match r.byte()? {
         1 => Request::Ping,
         2 => Request::Check,
-        3 => {
-            let argv = r.list(|r| r.bytes())?;
-            let dir = if r.flag()? { Some(r.bytes()?) } else { None };
-            let env = r.list(|r| Ok((r.bytes()?, r.bytes()?)))?;
-            Request::Run(RunRequest { argv, dir, env })
+        3 => Request::Run(read_run(&mut r)?),
+        4 => {
+            let run = read_run(&mut r)?;
+            Request::Terminal {
+                run,
+                rows: r.u16()?,
+                cols: r.u16()?,
+            }
         }
+        5 => Request::Input(r.bytes()?),
+        6 => Request::Resize {
+            rows: r.u16()?,
+            cols: r.u16()?,
+        },
         tag => return Err(WireError::UnknownTag(tag)),
     };
     r.finish()?;
@@ -260,6 +294,12 @@ impl<'a> Reader<'a> {
 
     fn byte(&mut self) -> Result<u8, WireError> {
         Ok(self.take(1)?[0])
+    }
+
+    fn u16(&mut self) -> Result<u16, WireError> {
+        Ok(u16::from_be_bytes(
+            self.take(2)?.try_into().expect("two bytes"),
+        ))
     }
 
     fn flag(&mut self) -> Result<bool, WireError> {

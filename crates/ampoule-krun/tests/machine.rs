@@ -109,6 +109,9 @@ impl Subject for Real {
     fn speaks_then_hangs(&self) -> GuestCommand {
         sh("echo first; sleep 30", &[])
     }
+    fn terminal_echo(&self) -> GuestCommand {
+        sh("read line; echo got:$line; stty size", &[])
+    }
     fn floods(&self, bytes: usize) -> GuestCommand {
         sh(
             r#"head -c "$1" /dev/zero | tr '\0' x"#,

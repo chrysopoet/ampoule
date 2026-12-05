@@ -22,6 +22,7 @@ pub const FAKE_BUILD: &str = "fake-agent 1";
 /// | `flood` | bytes | writes that many `x` to standard output, cut at the limit |
 /// | `hang` | | runs until its time limit or its interruption |
 /// | `env` | | writes each of its variables as `NAME=VALUE` and a newline, in order |
+/// | `terminal-echo` (on a terminal) | | reads a line, then writes `got:LINE` and the terminal's rows and columns |
 /// | `speak` | | writes `first` and a newline to the sink, then runs as `hang` |
 /// | `late` | path, milliseconds | runs as `hang` for that long, then writes `late` to the file |
 /// | anything else | | is not found |
@@ -226,6 +227,60 @@ impl Guest for FakeGuest {
         }
     }
 
+    fn terminal(
+        &mut self,
+        command: &GuestCommand,
+        rows: u16,
+        cols: u16,
+        events: std::sync::mpsc::Receiver<ampoule_sandbox::TerminalEvent>,
+    ) -> Result<GuestOutcome, Error> {
+        use ampoule_sandbox::TerminalEvent;
+        if self.machine.loses_guest {
+            return Err(Error::GuestLost(io::Error::other("the guest ended")));
+        }
+        if arg(command, 0) != "terminal-echo" {
+            return Ok(GuestOutcome {
+                exit: GuestExit::NotStarted(NotStarted::NotFound),
+                stdout: vec![],
+                stderr: vec![],
+                truncated: false,
+            });
+        }
+        // Reads one line from the terminal, then writes it back and the terminal's size.
+        let (mut rows, mut cols) = (rows, cols);
+        let mut line = Vec::new();
+        let limit = command
+            .timeout
+            .unwrap_or(std::time::Duration::from_secs(10));
+        let started = std::time::Instant::now();
+        while !line.contains(&b'\n') {
+            let left = limit.saturating_sub(started.elapsed());
+            match events.recv_timeout(left) {
+                Ok(TerminalEvent::Input(data)) => line.extend(data),
+                Ok(TerminalEvent::Resize { rows: r, cols: c }) => (rows, cols) = (r, c),
+                Err(_) => {
+                    return Ok(GuestOutcome {
+                        exit: GuestExit::TimedOut,
+                        stdout: vec![],
+                        stderr: vec![],
+                        truncated: false,
+                    })
+                }
+            }
+        }
+        let text = String::from_utf8_lossy(&line);
+        let out = format!("got:{}\n{rows} {cols}\n", text.trim_end()).into_bytes();
+        if let Some(sink) = &command.output {
+            sink.write(Stream::Stdout, &out);
+        }
+        Ok(GuestOutcome {
+            exit: GuestExit::Code(0),
+            stdout: out,
+            stderr: vec![],
+            truncated: false,
+        })
+    }
+
     fn stop(self: Box<Self>) -> Result<(), Error> {
         Ok(())
     }
@@ -281,6 +336,9 @@ mod tests {
         }
         fn speaks_then_hangs(&self) -> GuestCommand {
             command(&["speak"])
+        }
+        fn terminal_echo(&self) -> GuestCommand {
+            command(&["terminal-echo"])
         }
     }
 

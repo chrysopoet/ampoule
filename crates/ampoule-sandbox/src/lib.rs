@@ -31,8 +31,8 @@ pub use egress::{
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{
     boot_checked, is_guest_path, verify_start, Access, Grant, Guest, GuestCommand, GuestExit,
-    GuestOutcome, GuestReport, Machine, Mount, OutputSink, Stream, World, GUEST_PATH_PATTERN,
-    OUTPUT_LIMIT,
+    GuestOutcome, GuestReport, Machine, Mount, OutputSink, Stream, TerminalEvent, World,
+    GUEST_PATH_PATTERN, OUTPUT_LIMIT,
 };
 pub use ignore::{IgnoreFile, IgnoreRules};
 pub use image::Images;

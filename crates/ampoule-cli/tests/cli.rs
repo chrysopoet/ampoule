@@ -288,6 +288,26 @@ mod vm {
         }
     }
 
+    /// `vm shell` needs a terminal; with none it refuses, and names `vm session` (ADR 0036).
+    #[test]
+    fn a_shell_with_no_terminal_is_refused_and_names_vm_session() {
+        let place = first_use();
+        let output = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args(["--json", "vm", "shell", "--workspace"])
+            .arg(&place.project)
+            .env("HOME", &place.home)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
+        assert_eq!(error["error"]["code"], "usage");
+        assert!(error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("vm session"));
+    }
+
     impl FirstUse {
         /// `vm run` from `dir`, with the test's home; `answers` makes it a terminal fed by a pipe.
         fn run(&self, dir: &Path, extra: &[&str], answers: Option<&str>) -> Output {
@@ -1069,6 +1089,44 @@ mod vm {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect()
+    }
+
+    /// `vm shell` on a terminal (ADR 0036), driven through `script`, which gives it one: the program
+    /// in the guest has a terminal of its own and the caller's TERM, and the report follows.
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn a_real_shell_runs_a_program_on_a_terminal() {
+        let real = real();
+        let output = Command::new("script")
+            .args(["-q", "/dev/null"])
+            .arg(env!("CARGO_BIN_EXE_ampoule"))
+            .args([
+                "vm",
+                "shell",
+                "--workspace",
+                real.project.to_str().unwrap(),
+                "--policy",
+                real.policy.to_str().unwrap(),
+                "--",
+                "sh",
+                "-c",
+                "tty; echo TERM=$TERM; echo shell > /work/made.txt",
+            ])
+            .env("HOME", &real.home)
+            .env("TERM", "xterm-256color")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(0), "{text}");
+        assert!(text.contains("/dev/pts/"), "{text}");
+        assert!(text.contains("TERM=xterm-256color"), "{text}");
+        assert!(text.contains("changes: 1 added"), "{text}");
+        assert!(
+            !real.project.join("made.txt").exists(),
+            "applied without --apply"
+        );
     }
 
     /// Without --json, `vm run` writes the command's output as it comes, to ampoule's own streams

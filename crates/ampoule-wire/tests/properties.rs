@@ -37,6 +37,23 @@ fn request() -> impl Strategy<Value = Request> {
             prop::collection::vec((bytes(), bytes()), 0..4),
         )
             .prop_map(|(argv, dir, env)| Request::Run(RunRequest { argv, dir, env })),
+        (
+            prop::collection::vec(bytes(), 0..5),
+            prop::option::of(bytes()),
+            any::<u16>(),
+            any::<u16>(),
+        )
+            .prop_map(|(argv, dir, rows, cols)| Request::Terminal {
+                run: RunRequest {
+                    argv,
+                    dir,
+                    env: vec![]
+                },
+                rows,
+                cols,
+            }),
+        bytes().prop_map(Request::Input),
+        (any::<u16>(), any::<u16>()).prop_map(|(rows, cols)| Request::Resize { rows, cols }),
     ]
 }
 

@@ -32,6 +32,7 @@ ampoule-krun = { path = "../ampoule-krun" }
 ampoule-relay = { path = "../ampoule-relay" }
 ampoule-image = { path = "../ampoule-image" }
 ampoule-download = { path = "../ampoule-download" }
+rustix = { version = "1", features = ["termios", "std"] }
 
 [dev-dependencies]
 ampoule-receipt = { path = "../ampoule-receipt" }
