@@ -211,6 +211,22 @@ impl Locations {
     }
 }
 
+impl Locations {
+    /// The folder of the engine sandbox's helpers: `<home>/.chrysopoet/ampoule/cells` (ADR 0017). It
+    /// is not per project.
+    pub fn cells_dir(&self) -> PathBuf {
+        workroom_fs::products_root(&self.home)
+            .join(PRODUCT)
+            .join("cells")
+    }
+}
+
+/// The App Sandbox helper `ampoule-cell` installed beside the `ampoule` binary `exe` (ADR 0017). It
+/// is never looked for on the `PATH`.
+pub fn cell_beside(exe: &Path) -> PathBuf {
+    exe.with_file_name("ampoule-cell")
+}
+
 /// The runner that starts a microVM: the program `ampoule-krun-runner` that is installed beside the
 /// `ampoule` binary `exe`. It is never looked for on the `PATH`.
 pub fn runner_beside(exe: &Path) -> PathBuf {

@@ -672,3 +672,34 @@ mod sandbox_run {
         }
     }
 }
+
+/// What a product does to run an engine confined (ADR 0017): a request, one start, a service it
+/// stops. The fake confiner checks the request as the core does; the real one is in
+/// `ampoule-appsandbox`.
+mod engine {
+    use ampoule::{Service, ServiceState};
+    use ampoule_sandbox::{Confiner, ErrorCode};
+    use ampoule_testkit::engine::sleeping_engine;
+    use ampoule_testkit::FakeConfiner;
+
+    #[test]
+    fn an_engine_is_started_confined_and_stopped_as_a_service() {
+        let dir = tempfile::tempdir().unwrap();
+        let confiner: Box<dyn Confiner> = Box::new(FakeConfiner::default());
+        let mut service: Box<dyn Service> = confiner.start(&sleeping_engine(dir.path())).unwrap();
+        assert_eq!(service.state().unwrap(), ServiceState::Running);
+        let stopped = service.stop().unwrap();
+        assert!(stopped.peak_memory > 0);
+    }
+
+    #[test]
+    fn a_file_the_engine_names_twice_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut request = sleeping_engine(dir.path());
+        request.files.push(request.files[0].clone());
+        match FakeConfiner::default().start(&request) {
+            Err(error) => assert_eq!(error.code(), ErrorCode::PolicyInvalid),
+            Ok(_) => panic!("started"),
+        }
+    }
+}

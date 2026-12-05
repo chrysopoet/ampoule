@@ -1,0 +1,31 @@
+# ampoule-appsandbox
+
+The engine sandbox on macOS ([ADR 0017](../../docs/adr/0017-the-engine-sandbox-on-macos.md)): `AppSandbox` implements the core's `Confiner` port with a pool of App Sandbox helpers that it makes, signs ad hoc and reuses. On Linux and Windows every start is `sandbox_unsupported`.
+
+Depends on [`ampoule`](../ampoule/README.md) (it starts `codesign`, `cp` and the helper through the `Program` port) and [`ampoule-sandbox`](../ampoule-sandbox/README.md). It must not depend on another adapter.
+
+## Interface
+
+| Item | Is |
+|---|---|
+| `AppSandbox::new(program, cell, cells, real_home)` | A confiner whose helpers are copies of the built helper `cell`, kept under `cells` (`~/.chrysopoet/ampoule/cells`) |
+| `AppSandbox::with_pool_name` | Keeps a pool's identifiers and containers apart from others; the tests use `test` |
+| `entitlements(request)` | The helper's entitlements: the App Sandbox, `network.server` when the engine serves, and a read-only exception for each `read_only` folder, by its path and its real path |
+| `with_identifier(binary, identifier)` | The built helper with a slot's bundle identifier in place of its placeholder |
+| `ampoule-cell` | The helper: `ampoule-cell --denied HOME -- PROGRAM [ARGS...]`. It refuses to run (exit 125) unless a listing of `HOME` is refused, then becomes `PROGRAM` |
+
+## How a start goes
+
+1. The request is checked by the core's rules.
+2. Its entitlements name a profile (eight hex digits of their SHA-256, with the pool's name); a pool has four slots in `cells/<profile>/<slot>/`, taken by locking a file, waiting up to 30 s.
+3. A slot's helper is made once: the built helper with the slot's identifier `org.chrysopoet.ampoule.cell.<profile>.<slot>` patched into its embedded `Info.plist`, signed with the entitlements, and run once so macOS makes its container.
+4. The container (`~/Library/Containers/<identifier>/Data`) is emptied, the engine's folder is cloned beside the helper, and each file into the container's `files` folder, with `cp -c`.
+5. The helper starts with the engine's program, `{files}` in its arguments replaced, an environment of `PATH` only, and its standard error kept as a tail. Stopping or dropping the service empties the container and frees the slot.
+
+## Tests
+
+The unit tests check the patching, the entitlements and the identifiers. `tests/confinement.rs` checks, on this Mac, that an engine reads its files and nothing else, cannot write outside its container or connect out, reads a `read_only` folder and cannot write it, serves on the loopback only when it serves, that a pool keeps four containers and empties them between runs, that a helper without the App Sandbox refuses to run, and the engine contract of [`ampoule-testkit`](../ampoule-testkit/README.md). They make helpers whose containers stay, so they are ignored by default:
+
+```sh
+cargo test -p ampoule-appsandbox --test confinement -- --ignored --test-threads 1
+```

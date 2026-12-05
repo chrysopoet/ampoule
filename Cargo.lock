@@ -44,11 +44,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ampoule-appsandbox"
+version = "0.1.0"
+dependencies = [
+ "ampoule",
+ "ampoule-process",
+ "ampoule-sandbox",
+ "ampoule-testkit",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "ampoule-cli"
 version = "0.1.0"
 dependencies = [
  "ampoule",
  "ampoule-agent",
+ "ampoule-appsandbox",
  "ampoule-clone",
  "ampoule-data",
  "ampoule-image",

@@ -11,7 +11,7 @@ pub fn document() -> Json {
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ampoule JSON interface",
-        "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `sandbox run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
+        "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `sandbox run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `engine run` starts the engine's program given after --, confined. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
         "input": {
             "sandbox_run_policy": ampoule_policy::schema(),
         },
@@ -32,6 +32,16 @@ pub fn document() -> Json {
                     "peak_memory_bytes": { "type": "integer", "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes. A process it started is not counted." },
                 } },
             "sandbox_run": sandbox_run_output(),
+            "engine_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail"], "additionalProperties": false,
+                "description": "How an engine run by `engine run` ended (ADR 0017).",
+                "properties": {
+                    "exit_code": { "type": ["integer", "null"], "description": "The engine's exit code; null when a signal ended it." },
+                    "peak_memory_bytes": { "type": "integer", "minimum": 0, "description": "The largest resident memory of the engine's own process, in bytes: the helper becomes the engine." },
+                    "peak_footprint_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "macOS: the lifetime peak physical footprint of the engine's own process, which counts the GPU memory it held. Null elsewhere." },
+                    "group_peak_footprint_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "macOS: the sum of the lifetime peak physical footprints of the processes of the engine's group at its stop (ADR 0003). Null elsewhere." },
+                    "group_peak_memory_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "Linux and Windows: the sum of the lifetime peak resident memory of the group's processes at its stop. Null on macOS." },
+                    "stderr_tail": { "type": "string", "description": "The last 64 KiB at most of the engine's standard error, as UTF-8 with invalid bytes replaced." },
+                } },
             "error": { "$ref": "#/$defs/error" },
         },
     })

@@ -1,0 +1,18 @@
+[package]
+name = "ampoule-appsandbox"
+description = "The engine sandbox of ampoule on macOS: a pool of App Sandbox helpers that ampoule makes, signs and reuses."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[dependencies]
+ampoule = { path = "../ampoule" }
+ampoule-sandbox = { path = "../ampoule-sandbox" }
+sha2 = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+ampoule-process = { path = "../ampoule-process" }
+ampoule-testkit = { path = "../ampoule-testkit" }
+tempfile = "3"

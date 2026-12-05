@@ -8,6 +8,7 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 |---|---|
 | `ampoule run [--timeout D] -- PROGRAM [ARGS...]` | Runs the program under supervision, and reports its exit code, time and peak memory |
 | `ampoule sandbox run --workspace DIR [--policy FILE] [--timeout D] [--apply] [--json] -- PROGRAM [ARGS...]` | Runs a command in a sandbox over a copy of the project in `DIR`, with only what the TOML policy grants. The copy is discarded unless `--apply`. Unix only. See [ADR 0009](../../docs/adr/0009-the-sandbox-command.md) |
+| `ampoule engine run --engine DIR [--file NAME=PATH]... [--read-only DIR]... [--serves] [--json] -- PROGRAM [ARGS...]` | Runs an engine's program (a path inside `DIR`) under the App Sandbox until it exits or Ctrl-C, and reports how it ended, its peak memory and its standard error's tail. `{files}` in an argument is the folder of the `--file` copies. macOS only. See [ADR 0017](../../docs/adr/0017-the-engine-sandbox-on-macos.md) |
 | `ampoule schema` | Prints the JSON Schema of every `--json` output, of the sandbox policy (`input`), and every error code |
 
 ## `sandbox run`
@@ -17,6 +18,7 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 | The workspace | `DIR` must be inside a workspace (`workroom init`). The run holds it, so `workroom rename` and `delete` wait |
 | The policy | `--policy FILE`, or standard input; never read from a terminal. Its schema is under `input` |
 | The image and the runner | The image is `~/.chrysopoet/ampoule/images/<digest>/rootfs`; the runner is `ampoule-krun-runner` beside the binary. No environment variable names either |
+| The engine sandbox's helpers | `ampoule-cell` beside the binary; its signed copies in `~/.chrysopoet/ampoule/cells/` |
 | The copies | `~/.chrysopoet/workspaces/<name>/ampoule/copies/`, removed when the run ends |
 | Output | Without `--json`: the command's output on standard output, a report on standard error. With `--json`: one document, `outcome`, `changeset`, `receipt`, `applied` |
 | Interrupted (Ctrl-C) | The copy is discarded, and the command exits 130 with an `interrupted` error |

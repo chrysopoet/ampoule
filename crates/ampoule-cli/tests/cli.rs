@@ -489,3 +489,90 @@ mod sandbox {
         );
     }
 }
+
+/// `ampoule engine run` (ADR 0017).
+mod engine {
+    use super::*;
+
+    /// An engine folder whose program writes what it read and exits 3.
+    fn engine(dir: &Path) -> (String, String) {
+        let engine = dir.join("engine");
+        fs::create_dir_all(&engine).unwrap();
+        fs::write(
+            engine.join("run"),
+            "#!/bin/sh\necho \"read: $(cat \"$1/model\")\" >&2\nexit 3\n",
+        )
+        .unwrap();
+        assert!(Command::new("chmod")
+            .arg("755")
+            .arg(engine.join("run"))
+            .status()
+            .unwrap()
+            .success());
+        fs::write(dir.join("model"), "words").unwrap();
+        (
+            engine.display().to_string(),
+            format!("model={}", dir.join("model").display()),
+        )
+    }
+
+    #[test]
+    fn a_file_that_is_not_name_equals_path_is_a_usage_error_in_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, _) = engine(dir.path());
+        let output = ampoule(&[
+            "--json", "engine", "run", "--engine", &engine, "--file", "model", "--", "run",
+        ]);
+        assert_eq!(output.status.code(), Some(2));
+        let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
+        assert_matches("error", &error);
+        assert_eq!(error["error"]["code"], "usage");
+    }
+
+    #[test]
+    fn a_program_outside_the_engine_is_refused_as_an_invalid_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, file) = engine(dir.path());
+        let output = ampoule(&[
+            "--json", "engine", "run", "--engine", &engine, "--file", &file, "--", "../run",
+        ]);
+        assert_eq!(output.status.code(), Some(2));
+        let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
+        assert_eq!(error["error"]["code"], "policy_invalid");
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_engine_sandbox_is_unsupported_off_macos() {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, file) = engine(dir.path());
+        let output = ampoule(&[
+            "--json", "engine", "run", "--engine", &engine, "--file", &file, "--", "run", "{files}",
+        ]);
+        assert_eq!(output.status.code(), Some(2));
+        let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
+        assert_eq!(error["error"]["code"], "sandbox_unsupported");
+    }
+
+    /// A real engine run on this Mac. It needs the helper beside the binary (`cargo build
+    /// --workspace`), and makes a helper whose container stays.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "makes and signs an App Sandbox helper, whose container stays"]
+    fn an_engine_runs_confined_and_its_json_matches_its_schema() {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, file) = engine(dir.path());
+        let output = ampoule(&[
+            "--json", "engine", "run", "--engine", &engine, "--file", &file, "--", "run", "{files}",
+        ]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+        assert_matches("engine_run", &value);
+        assert_eq!(value["exit_code"], 3);
+        assert!(value["stderr_tail"]
+            .as_str()
+            .unwrap()
+            .contains("read: words"));
+        assert!(value["peak_footprint_bytes"].as_u64().unwrap() > 0);
+    }
+}
