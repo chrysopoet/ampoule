@@ -15,6 +15,8 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("zig-ar", "#!/bin/sh\nexec {pack}/zig ar \"$@\"\n"),
     ("zig-ranlib", "#!/bin/sh\nexec {pack}/zig ranlib \"$@\"\n"),
     ("zig", "#!/bin/sh\nexec {pack}/zig \"$@\"\n"),
+    // The harness pack (ADR 0038): Crush's archive has its binary at the top, not in `bin`.
+    ("crush", "#!/bin/sh\nexec {pack}/crush \"$@\"\n"),
 ];
 
 /// The text of the script `name` for a pack mounted at `pack`, or `None` for a name no script has.

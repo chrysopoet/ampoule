@@ -14,3 +14,6 @@ script zig 0.17.1 aarch64 bin/ar zig-ar
 script zig 0.17.1 aarch64 bin/ranlib zig-ranlib
 script zig 0.17.1 aarch64 bin/zig zig
 tree zig 0.17.1 aarch64 9108eda52eb7884adc7d6eb18dd6d3e7d07ec135f36e9995f15d12a56394e655
+part crush 0.105.0 aarch64 top https://github.com/charmbracelet/crush/releases/download/v0.105.0/crush_0.105.0_Linux_arm64.tar.gz 3c722c66f374e6fe73c5ecea315eccb261e5ac1e61248fe5c8b583fb8e5292a9
+script crush 0.105.0 aarch64 bin/crush crush
+tree crush 0.105.0 aarch64 93b6535245f477c7408e3dc7dd415f69c23ea72b22d93fde443049c5baff1b16

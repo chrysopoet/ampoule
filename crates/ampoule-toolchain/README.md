@@ -30,6 +30,7 @@ Toolchain packs ([ADR 0022](../../docs/adr/0022-toolchain-packs.md), [ADR 0030](
 |---|---|
 | `zig-cc`, `zig-c++` | `zig cc` and `zig c++` as `cc` and `c++`, for the guest: they drop `--target=…` (rustc's form, which `cc-rs` passes) and `-Wl,--fix-cortex-a53-843419`, and take `-lgcc_s` as `-lunwind`, as cargo-zigbuild does |
 | `zig-ar`, `zig-ranlib`, `zig` | `zig ar`, `zig ranlib`, and `zig` itself on `PATH` |
+| `crush` | Crush, the harness pack ([ADR 0038](../../docs/adr/0038-the-harness-in-the-guest.md)), on `PATH`: its archive has the binary at the top, not in `bin` |
 
 ## Rules it owns
 
