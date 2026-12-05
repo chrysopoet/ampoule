@@ -15,6 +15,8 @@ mod changeset;
 mod egress;
 mod error;
 mod guest;
+mod receipt;
+mod run;
 mod workspace;
 
 pub use changeset::{Changeset, Entry, Kind, Snapshot, Stamp};
@@ -28,3 +30,6 @@ pub use guest::{
     GuestReport, Machine, Mount, World, OUTPUT_LIMIT,
 };
 pub use workspace::{Cloner, Workspace};
+
+pub use receipt::{ChecksRecord, GrantRecord, Receipt};
+pub use run::{Request, Run, Sandbox, WORKSPACE_GUEST_PATH};

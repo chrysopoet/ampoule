@@ -2,7 +2,7 @@
 number: 0007
 title: "The command sandbox as built: what changed from ADR 0005, and why"
 type: piece
-status: Proposed
+status: Approved
 date: 2026-12-05
 amends: [0001, 0005]
 needs: [0005, 0006]

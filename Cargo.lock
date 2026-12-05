@@ -74,6 +74,7 @@ dependencies = [
  "ampoule-process",
  "ampoule-relay",
  "ampoule-sandbox",
+ "ampoule-testkit",
  "tempfile",
 ]
 
@@ -82,6 +83,7 @@ name = "ampoule-krun"
 version = "0.1.0"
 dependencies = [
  "ampoule",
+ "ampoule-clone",
  "ampoule-process",
  "ampoule-relay",
  "ampoule-sandbox",

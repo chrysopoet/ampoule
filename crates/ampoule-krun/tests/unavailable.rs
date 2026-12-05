@@ -8,6 +8,7 @@ use ampoule_sandbox::{ErrorCode, Machine, World};
 fn world() -> World {
     World {
         image: std::env::temp_dir(),
+        image_digest: "0000000000000000000000000000000000000000000000000000000000000000".into(),
         grants: vec![],
         memory_mib: 256,
         cpus: 1,

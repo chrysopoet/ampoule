@@ -195,6 +195,7 @@ mod tests {
     fn world() -> World {
         World {
             image: "/images/root".into(),
+            image_digest: "0000000000000000000000000000000000000000000000000000000000000000".into(),
             grants: vec![
                 Grant {
                     host: "/data/work dir".into(),
@@ -274,6 +275,7 @@ mod relay_tests {
     fn the_relay_socket_is_on_the_command_line_only_when_the_world_has_one() {
         let world = World {
             image: "/images/root".into(),
+            image_digest: "0000000000000000000000000000000000000000000000000000000000000000".into(),
             grants: vec![Grant {
                 host: "/data".into(),
                 guest: "/work".into(),
