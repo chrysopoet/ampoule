@@ -172,10 +172,7 @@ fn prepare(dir: &Path, init: bool, file: PolicyFile) -> Result<Prepared, CliErro
     let image = locations.image_dir(&policy.image_digest)?;
     if !image.is_dir() {
         return Err(SandboxError::SandboxUnavailable {
-            missing: format!(
-                "the guest image {} (run image/build with its variant)",
-                image.display()
-            ),
+            missing: format!("the guest image {} (run image/build)", image.display()),
             source: io::Error::from(io::ErrorKind::NotFound),
         }
         .into());

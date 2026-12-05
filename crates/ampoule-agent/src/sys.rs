@@ -92,6 +92,139 @@ pub fn wait_hangup(
     }
 }
 
+/// Mounts a file system of type `fstype` from `source` at `target`, made first if it is not there;
+/// read-only when `read_only`. A target that already has this mount is left as it is.
+#[cfg(target_os = "linux")]
+pub fn mount_fs(fstype: &str, source: &str, target: &str, read_only: bool) -> std::io::Result<()> {
+    use std::ffi::CString;
+    std::fs::create_dir_all(target)?;
+    let c = |text: &str| {
+        CString::new(text).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))
+    };
+    let (fstype, source, target) = (c(fstype)?, c(source)?, c(target)?);
+    let flags = if read_only { libc::MS_RDONLY } else { 0 };
+    // SAFETY: the three strings are valid, nul-terminated and live through the call; the data
+    // argument is null, which `mount` accepts.
+    let result = unsafe {
+        libc::mount(
+            source.as_ptr(),
+            target.as_ptr(),
+            fstype.as_ptr(),
+            flags,
+            std::ptr::null(),
+        )
+    };
+    if result != 0 {
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::EBUSY) {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+/// Removes the network interface `name` over netlink (`RTM_DELLINK`). An interface that is not
+/// there is not an error.
+#[cfg(target_os = "linux")]
+pub fn delete_link(name: &str) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::fd::{FromRawFd, OwnedFd};
+    let cname =
+        CString::new(name).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+    // SAFETY: `cname` is a valid, nul-terminated string that lives through the call.
+    let index = unsafe { libc::if_nametoindex(cname.as_ptr()) };
+    if index == 0 {
+        return Ok(());
+    }
+    // SAFETY: `socket` takes three integers and reads no memory.
+    let fd = unsafe {
+        libc::socket(
+            libc::AF_NETLINK,
+            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+            libc::NETLINK_ROUTE,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `socket` returned a descriptor that nothing else owns.
+    let socket = unsafe { OwnedFd::from_raw_fd(fd) };
+    /// The kernel's `struct ifinfomsg` (linux/rtnetlink.h), declared here because the libc crate's
+    /// has a private field.
+    #[repr(C)]
+    struct InterfaceInfo {
+        family: u8,
+        pad: u8,
+        kind: u16,
+        index: i32,
+        flags: u32,
+        change: u32,
+    }
+    #[repr(C)]
+    struct Request {
+        header: libc::nlmsghdr,
+        info: InterfaceInfo,
+    }
+    let request = Request {
+        header: libc::nlmsghdr {
+            nlmsg_len: std::mem::size_of::<Request>() as u32,
+            nlmsg_type: libc::RTM_DELLINK,
+            nlmsg_flags: (libc::NLM_F_REQUEST | libc::NLM_F_ACK) as u16,
+            nlmsg_seq: 1,
+            nlmsg_pid: 0,
+        },
+        info: InterfaceInfo {
+            family: libc::AF_UNSPEC as u8,
+            pad: 0,
+            kind: 0,
+            index: index as i32,
+            flags: 0,
+            change: 0,
+        },
+    };
+    use std::os::fd::AsRawFd;
+    // SAFETY: `request` is a plain C struct that lives through the call, and the length is its size.
+    let sent = unsafe {
+        libc::send(
+            socket.as_raw_fd(),
+            &request as *const Request as *const libc::c_void,
+            std::mem::size_of::<Request>(),
+            0,
+        )
+    };
+    if sent < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut answer = [0u8; 256];
+    // SAFETY: `answer` is a buffer of its stated length that lives through the call.
+    let read = unsafe {
+        libc::recv(
+            socket.as_raw_fd(),
+            answer.as_mut_ptr() as *mut libc::c_void,
+            answer.len(),
+            0,
+        )
+    };
+    if read < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // The answer is an `nlmsgerr` after its header: an error of 0 is the acknowledgement.
+    let header = std::mem::size_of::<libc::nlmsghdr>();
+    if (read as usize) < header + 4 {
+        return Err(std::io::Error::other("a short netlink answer"));
+    }
+    let error = i32::from_ne_bytes([
+        answer[header],
+        answer[header + 1],
+        answer[header + 2],
+        answer[header + 3],
+    ]);
+    if error != 0 {
+        return Err(std::io::Error::from_raw_os_error(-error));
+    }
+    Ok(())
+}
+
 /// Listens for connections on vsock `port`, from any host, and returns the listening descriptor.
 #[cfg(target_os = "linux")]
 pub fn listen_vsock(port: u32) -> std::io::Result<std::os::fd::OwnedFd> {
