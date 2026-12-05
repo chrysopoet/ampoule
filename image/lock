@@ -1,17 +1,63 @@
-# Every input of the guest image, pinned (ADR 0006). One entry per line: a kind, then its values.
+# Every input of the guest images, pinned (ADR 0006, ADR 0014). One entry per line: a kind, then its values.
 # image/build refuses a line of a kind it does not know, and any input that does not match.
 #
-#   builder-image  IMAGE@sha256:DIGEST   assembles the tree, and runs the digest program on it
+#   builder-image  IMAGE@sha256:DIGEST   assembles the tree, installs the packages, and runs the digest program on it
 #   rust-image     IMAGE@sha256:DIGEST   builds the agent and the digest program (ADR 0011)
+#   resolver-image IMAGE@sha256:DIGEST   resolves a variant's packages for image/lock-packages (ADR 0014)
 #   minirootfs     ARCH URL SHA256       the base of the tree
+#   package        VARIANT ARCH URL SHA256  a package of a variant; base has none (ADR 0014)
 #   epoch          SECONDS               SOURCE_DATE_EPOCH of the build
-#   image-sha256   ARCH DIGEST           the tree digest of the finished image (ADR 0011), for one architecture
+#   image-sha256   VARIANT ARCH DIGEST   the tree digest of the finished image (ADR 0011), for one variant and architecture
 
 builder-image  debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+resolver-image alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
 rust-image     rust@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
 epoch          1700000000
 
-minirootfs     aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/alpine-minirootfs-3.22.2-aarch64.tar.gz 6bf491907b705caa5fc65773fbbc1d0954530b6c455d4446f670a4c1fdcea489
-minirootfs     x86_64  https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/alpine-minirootfs-3.22.2-x86_64.tar.gz 412454ed98025ad9cd910d13f3d448b184e81502baa83180e89f98d0f13674be
+minirootfs     aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64/alpine-minirootfs-3.23.8-aarch64.tar.gz 3f1bd6811370264cc363bb991ff15ac67621b239ea6e25ff2eb22af3d0641473
+minirootfs     x86_64  https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/x86_64/alpine-minirootfs-3.23.8-x86_64.tar.gz 56e2810205c17a5dff78cdd7b2c2af4ccdef16f18d765d5bb0f527438b136676
 
-image-sha256   aarch64 9eef16f39014def8146055888a2db7aa8317bdfef083603cb42eaffea541bfc1
+image-sha256   base aarch64 5900da95511b521bad13c03d76569b7235e15b4223abc073df6fccd2dd7ed3b9
+image-sha256   rust aarch64 3b4bef3645ee05de638494a2734d67fda1d1c664434dcf4c4f4981ea076a6eaa
+
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/binutils-2.45.1-r0.apk 8fe163aa9736136f9d78de191cb336e20bed741871511c5e83da1429d6a7e53a
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/brotli-libs-1.2.1-r0.apk bec9ee522095e9fd01113d8732119847944e3152f228034246a33e2ab82e4195
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/build-base-0.5-r3.apk 2591a7c3200ddb6b39d3b82a489cde1a73f19aa0f1f5124079ba2b02f156f419
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/c-ares-1.34.9-r0.apk 2af302c4a232fff2abeb56ec9f16edabdb06f0e5f8d040d6e466e91f1c473d00
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ca-certificates-bundle-20261020-r0.apk bdf6033710a251d8239f63236eacf40c84afdf8f7b25bb58d69a2c75202350e7
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/cargo-1.91.1-r2.apk e6fb54584530999b1c526c734bfbd9e2d35c80f092e45c0002510ed36f0cf609
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/file-5.46-r2.apk 402020333f476b60d5f21861d143fc381dbe032b75aa51efc8fb906e6f73db13
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/fortify-headers-1.1-r5.apk 34b0efc71df0fd58c5d6ead610f5c31021808e0ef60d9ce7be2ceb6ddd8670ac
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/g++-15.2.0-r2.apk 890230e56bdd0e2b0ee668250c8d20cc6a962c049146902b9d3966ce654ce080
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/gcc-15.2.0-r2.apk a06f4242b1e12a2449c1525a0e750c1503774de9e79db34f554b31241783ce48
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/gmp-6.3.0-r4.apk dc1b69ae15ad58a9f933b750fd4463defc32f7467f1ce9b57d80f893a6635377
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/isl26-0.26-r1.apk bc3cb35a9d09ebb6401163ff605a9159679a64d91128f3ab96392e73b27af919
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/jansson-2.14.1-r0.apk 3f2782a46b59b8ecfb8a15750026be0097b414c9e788074020a6c698e3b74b90
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libatomic-15.2.0-r2.apk 1a44d408b77d92f1b3f002e1045399fad81c1d58409b895eeaba0bb5c3fe4402
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libcrypto3-3.5.10-r0.apk 233e91c5384879545d29a74188591e6e8022936715703ca5bbb39035ef821650
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libcurl-8.23.0-r0.apk a7cf7d0813d3a96f2cb65fbf873e8a8661866a843f2b7769b629024d9e5809bc
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libffi-3.8.2-r0.apk ce2e8dd29e1359747956434391dd7e6509cb733d1a83375f6a6ae0dd7edf707d
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libgcc-15.2.0-r2.apk eaaafda78fde1c904e1741680ddea91649f051e29a343152c8a4327605704b0f
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libgomp-15.2.0-r2.apk d2989f9476a67085442d916c1e55ebe213e269f3221225b3285585f3e47a33af
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libidn2-2.3.8-r0.apk 71db3591a2cb251aae463b966f9731c9ecae3bff4dccea552e0033002b92fd75
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libmagic-5.46-r2.apk 598546610bbf40dece5136f2fb6c65e4b6f4bd4556abbce5c3a92c1c2e688813
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libpsl-0.21.5-r3.apk 3078398181f0955da453826965a9e184494e4d9dfd22391e28d72f7561a0ca2b
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libssl3-3.5.10-r0.apk ff7acc47c314b825b88f64b9dcbb79fa59d679bca04a27bb311412adb9b0863b
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libstdc++-15.2.0-r2.apk 10d72e25f6fcc0f3d9fdd801c9bdaed81d6e836aa2b65b63f25d2d97f860a7d1
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libstdc++-dev-15.2.0-r2.apk 51f73e3d0f1d05ae22b634e8196750b82fd9956e0304ba58ab2d151cfedb419a
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libunistring-1.4.1-r0.apk 03f26b1c897ad74af51b475d5f6cebad50efe90e4d42a0c38ffcb37859077481
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libxml2-2.13.9-r2.apk f21b68c3f42e80886c16777fd9b7a83ddff96ea6c31a60db90f3c52f4936766d
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/llvm21-libs-21.1.2-r1.apk 5b3fced0bbf4a50b72e1f54f7f4bd5e01b1baef3442a32ef36199f06906c93ed
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/make-4.4.1-r3.apk e15217cadc367b7fc52871e3cc82fe7193bc82f75087db0598aa2e5e941f734c
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/mpc1-1.3.1-r1.apk 753858c93308a54fd2c578e67ce5f3947e4b7946052b1e66a892cd5ee7efd4a4
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/mpfr4-4.2.2-r0.apk da8b196bad532b4a82ea62f0b1609fc4bbdadb8ac9fed7c7792a84be8084a04f
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/musl-1.2.5-r24.apk d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/musl-dev-1.2.5-r24.apk 8e3a2e5b78069ebd1307cb092972de2f95deb0b21b866a788d1ac7d6972db43e
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nghttp2-libs-1.69.0-r0.apk 2e17aa1d7d4a37b2d029210d239b8b2e4ac40748d9a8c8912a6b607011034fd1
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/patch-2.8-r0.apk ed4ec83a16470de9087e295f53d3b2e1a666a684cc117ea017adb969ba044c4b
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/rust-1.91.1-r2.apk f1b3b6c6fa186594ccf3a7e5e4de8af0698bbc4d38d31b7f61a50bef0acae053
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/scudo-malloc-21.1.2-r0.apk 8ac3d7436c3842c7b5d8aa4557ace7645ebea7e65748611b00940323752cb152
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/sqlite-libs-3.53.4-r0.apk badbc86e4586a716f98a1da9087a694a276a002e3c9f73d4a8efd14f3a9881e2
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/xz-libs-5.8.5-r0.apk 4a14c05e188a22dc9c0c38159109504db1d5bf25155b81741832b411d9d1cfde
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/zlib-1.4-r0.apk c9bc3c75104ffba5785277b38eb83bf90ea83539e3bb26c617864fb78dcb4462
+package        rust aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/zstd-libs-1.6.0-r1.apk 621c9247644e398fd3d32bba10fbf68c18f05b7941f1d055c4d48311fbfa9673
