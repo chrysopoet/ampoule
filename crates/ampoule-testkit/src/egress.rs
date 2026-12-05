@@ -18,6 +18,21 @@ pub struct FakeEgress {
 }
 
 impl Egress for FakeEgress {
+    #[cfg(unix)]
+    fn open_port(&self, port: u16) -> Result<Box<dyn ampoule_sandbox::PortLink>, Error> {
+        if self.cannot_listen {
+            return Err(Error::EgressFailed(io::Error::other("cannot listen")));
+        }
+        fake_port::open(port)
+    }
+
+    #[cfg(not(unix))]
+    fn open_port(&self, _port: u16) -> Result<Box<dyn ampoule_sandbox::PortLink>, Error> {
+        Err(Error::EgressFailed(io::Error::from(
+            io::ErrorKind::Unsupported,
+        )))
+    }
+
     fn open(&self, rules: &EgressRules) -> Result<Box<dyn Relay>, Error> {
         if self.cannot_listen {
             return Err(Error::EgressFailed(io::Error::other("cannot listen")));
@@ -165,5 +180,77 @@ impl Relay for FakeRelay {
 impl Drop for FakeRelay {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// The fake's port link: a Unix socket in a folder of its own whose connections are carried to the
+/// port, as the contract asks of every egress.
+#[cfg(unix)]
+mod fake_port {
+    use std::io;
+    use std::net::{Shutdown, TcpStream};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::thread;
+
+    use ampoule_sandbox::{Error, PortLink};
+
+    struct Link {
+        _dir: tempfile::TempDir,
+        socket: PathBuf,
+        stop: Arc<AtomicBool>,
+    }
+
+    impl PortLink for Link {
+        fn address(&self) -> &Path {
+            &self.socket
+        }
+        fn close(self: Box<Self>) {
+            self.stop.store(true, Ordering::SeqCst);
+            let _ = UnixStream::connect(&self.socket);
+        }
+    }
+
+    pub(super) fn open(port: u16) -> Result<Box<dyn PortLink>, Error> {
+        let dir = tempfile::Builder::new()
+            .prefix("p")
+            .tempdir_in("/tmp")
+            .map_err(Error::EgressFailed)?;
+        let socket = dir.path().join("port.sock");
+        let listener = UnixListener::bind(&socket).map_err(Error::EgressFailed)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        thread::spawn(move || {
+            for guest in listener.incoming() {
+                if flag.load(Ordering::SeqCst) {
+                    return;
+                }
+                let Ok(guest) = guest else { continue };
+                thread::spawn(move || {
+                    let Ok(host) = TcpStream::connect(("127.0.0.1", port)) else {
+                        let _ = guest.shutdown(Shutdown::Both);
+                        return;
+                    };
+                    let (Ok(mut gr), Ok(mut hr)) = (guest.try_clone(), host.try_clone()) else {
+                        return;
+                    };
+                    let (mut gw, mut hw) = (guest, host);
+                    let up = thread::spawn(move || {
+                        let _ = io::copy(&mut gr, &mut hw);
+                        let _ = hw.shutdown(Shutdown::Write);
+                    });
+                    let _ = io::copy(&mut hr, &mut gw);
+                    let _ = gw.shutdown(Shutdown::Write);
+                    let _ = up.join();
+                });
+            }
+        });
+        Ok(Box::new(Link {
+            _dir: dir,
+            socket,
+            stop,
+        }))
     }
 }

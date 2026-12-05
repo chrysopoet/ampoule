@@ -40,6 +40,8 @@ pub struct RunnerArgs {
     pub shares: Vec<Share>,
     /// The relay's Unix socket, which the guest reaches at vsock port 6000.
     pub relay: Option<PathBuf>,
+    /// The host ports the guest may reach, each with its link's Unix socket (ADR 0037).
+    pub ports: Vec<(u16, PathBuf)>,
 }
 
 impl RunnerArgs {
@@ -51,6 +53,7 @@ impl RunnerArgs {
             cpus: world.cpus,
             socket: socket.into(),
             relay: world.relay.clone(),
+            ports: world.ports.clone(),
             shares: world
                 .grants
                 .iter()
@@ -81,6 +84,9 @@ impl RunnerArgs {
         if let Some(relay) = &self.relay {
             line.extend(["--relay".to_string(), path(relay)]);
         }
+        for (port, socket) in &self.ports {
+            line.extend(["--port".to_string(), port.to_string(), path(socket)]);
+        }
         for share in &self.shares {
             line.extend([
                 "--share".to_string(),
@@ -100,6 +106,7 @@ impl RunnerArgs {
         let (mut image, mut memory, mut cpus, mut socket) = (None, None, None, None);
         let mut relay = None;
         let mut shares = vec![];
+        let mut ports = vec![];
         let mut words = words.iter();
         let value = |words: &mut std::slice::Iter<String>, flag: &str| {
             words.next().cloned().ok_or(format!("{flag} needs a value"))
@@ -129,6 +136,15 @@ impl RunnerArgs {
                     set(&mut cpus, flag, n)?
                 }
                 "--relay" => set(&mut relay, flag, PathBuf::from(value(&mut words, flag)?))?,
+                "--port" => {
+                    let text = value(&mut words, flag)?;
+                    let port: u16 = text
+                        .parse()
+                        .ok()
+                        .filter(|p| *p != 0)
+                        .ok_or(format!("--port is not a port: {text}"))?;
+                    ports.push((port, PathBuf::from(value(&mut words, flag)?)));
+                }
                 "--share" => {
                     let tag = value(&mut words, flag)?;
                     let host = PathBuf::from(value(&mut words, flag)?);
@@ -154,6 +170,7 @@ impl RunnerArgs {
             cpus: need(cpus, "--cpus")?,
             socket: need(socket, "--socket")?,
             relay,
+            ports,
             shares,
         })
     }
@@ -212,6 +229,7 @@ mod tests {
             cpus: 2,
             relay: None,
             trust: None,
+            ports: vec![],
         }
     }
 
@@ -286,6 +304,7 @@ mod relay_tests {
             cpus: 1,
             relay: Some("/tmp/ak/relay.sock".into()),
             trust: None,
+            ports: vec![],
         };
         let args = RunnerArgs::for_world(&world, "/tmp/ak/agent.sock");
         let line = args.to_command_line();

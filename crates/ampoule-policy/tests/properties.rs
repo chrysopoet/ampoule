@@ -216,18 +216,52 @@ fn document() -> impl Strategy<Value = Value> {
         .prop_map(|patterns| Some(Value::Array(patterns))),
         1 => Just(Some(json!("dist/"))),
     ];
+    let toolchains = prop_oneof![
+        4 => Just(None),
+        4 => proptest::sample::select(vec![
+            json!([]),
+            json!(["node@26.14.0"]),
+            json!(["go@1.27.4", "rust@1.100.1"]),
+        ])
+        .prop_map(Some),
+        1 => proptest::sample::select(vec![
+            json!(["Node@1"]),
+            json!(["node"]),
+            json!(["node@"]),
+            json!([3]),
+            json!("node@1"),
+        ])
+        .prop_map(Some),
+    ];
+    let ports = prop_oneof![
+        4 => Just(None),
+        4 => proptest::sample::select(vec![
+            json!([]),
+            json!(["127.0.0.1:11434"]),
+            json!(["127.0.0.1:1", "127.0.0.1:65535"]),
+        ])
+        .prop_map(Some),
+        1 => proptest::sample::select(vec![
+            json!(["0.0.0.0:80"]),
+            json!(["127.0.0.1:0"]),
+            json!(["127.0.0.1:65536"]),
+            json!(["127.0.0.1:8080"]),
+            json!(["127.0.0.1:1", "127.0.0.1:1"]),
+            json!([80]),
+        ])
+        .prop_map(Some),
+    ];
     (
-        digest,
-        memory,
-        cpus,
-        hosts,
-        grants,
-        secrets,
-        review,
+        (digest, memory, cpus, hosts),
+        (grants, secrets, review, toolchains, ports),
         prop::bool::weighted(0.05),
     )
         .prop_map(
-            |(digest, memory, cpus, hosts, grants, secrets, review, extra)| {
+            |(
+                (digest, memory, cpus, hosts),
+                (grants, secrets, review, toolchains, ports),
+                extra,
+            )| {
                 let mut document = Map::new();
                 for (key, value) in [
                     ("image_digest", digest),
@@ -237,6 +271,8 @@ fn document() -> impl Strategy<Value = Value> {
                     ("grants", grants),
                     ("secrets", secrets),
                     ("review", review),
+                    ("toolchains", toolchains),
+                    ("ports", ports),
                 ] {
                     if let Some(value) = value {
                         document.insert(key.into(), value);
@@ -283,6 +319,7 @@ fn product_accepts(text: &str, place: &Place) -> bool {
         cpus: policy.cpus,
         relay: None,
         trust: None,
+        ports: vec![],
     }
     .validate()
     .is_ok()

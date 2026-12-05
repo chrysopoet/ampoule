@@ -32,6 +32,26 @@ fn main() {
         });
         thread::spawn(move || ampoule_agent::forward::forward(proxy, connect));
     }
+    // Each host port the guest may reach, at the guest's own loopback (ADR 0037).
+    if let Ok(ports) = std::env::var("AMPOULE_PORTS") {
+        use std::net::TcpListener;
+        use std::os::fd::OwnedFd;
+        use std::os::unix::net::UnixStream;
+        for port in ports.split(',').filter_map(|p| p.parse::<u16>().ok()) {
+            match TcpListener::bind(("127.0.0.1", port)) {
+                Ok(listener) => {
+                    let connect: ampoule_agent::forward::Connect = std::sync::Arc::new(move || {
+                        let fd: OwnedFd = ampoule_agent::sys::connect_host(
+                            ampoule_wire::HOST_PORT_BASE + u32::from(port),
+                        )?;
+                        Ok(UnixStream::from(fd))
+                    });
+                    thread::spawn(move || ampoule_agent::forward::forward(listener, connect));
+                }
+                Err(error) => eprintln!("ampoule-agent: cannot listen on port {port}: {error}"),
+            }
+        }
+    }
     loop {
         match ampoule_agent::sys::accept(&listener) {
             Ok(connection) => {

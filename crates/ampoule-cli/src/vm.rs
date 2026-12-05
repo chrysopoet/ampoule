@@ -352,6 +352,7 @@ fn with_sandbox<T>(
         cpus: policy.cpus,
         review: policy.review,
         toolchains,
+        ports: policy.ports,
     };
     let key = ampoule_receipt::ReceiptKey::load_or_create(&locations.receipt_key_file())?;
     body(&sandbox, request, &key, pack_check)

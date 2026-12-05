@@ -213,6 +213,7 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
             "hosts",
             "image_digest",
             "memory_mib",
+            "ports",
             "review",
             "secrets",
             "toolchains"
@@ -276,6 +277,37 @@ fn toolchains_are_read_and_a_bad_or_second_one_for_a_tool_is_refused() {
             matches!(
                 policy(&text, &value),
                 Err(Error::PolicyInvalid(PolicyProblem::BadToolchain(_)))
+            ),
+            "{bad}"
+        );
+    }
+}
+
+/// Host ports (ADR 0037): `127.0.0.1:PORT`, once each; not 0 or the guest's proxy port.
+#[test]
+fn ports_are_read_and_another_address_zero_8080_or_twice_is_refused() {
+    let read = policy(
+        &format!(
+            "ports = [\"127.0.0.1:11434\", \"127.0.0.1:5432\"]\n{}",
+            full()
+        ),
+        &value,
+    )
+    .unwrap();
+    assert_eq!(read.ports, [11434, 5432]);
+    for bad in [
+        "\"0.0.0.0:80\"",
+        "\"127.0.0.1:0\"",
+        "\"127.0.0.1:8080\"",
+        "\"127.0.0.1:99999\"",
+        "\"127.0.0.1:1\", \"127.0.0.1:1\"",
+        "\"localhost:80\"",
+    ] {
+        let text = format!("ports = [{bad}]\n{}", full());
+        assert!(
+            matches!(
+                policy(&text, &value),
+                Err(Error::PolicyInvalid(PolicyProblem::BadPort(_)))
             ),
             "{bad}"
         );

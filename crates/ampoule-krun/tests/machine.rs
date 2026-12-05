@@ -82,6 +82,7 @@ impl Subject for Real {
             cpus: 2,
             relay: None,
             trust: None,
+            ports: vec![],
         }
     }
     fn exits(&self, code: i32, stdout: &str, stderr: &str) -> GuestCommand {
@@ -411,6 +412,7 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
                 cpus: 2,
                 review: vec![],
                 toolchains: vec![],
+                ports: vec![],
             },
             sh(script, &[]),
         )
@@ -649,6 +651,7 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
             cpus: 2,
             review: vec![],
             toolchains: vec![],
+            ports: vec![],
             },
             sh(
                 "wget -q -O /work/answer.txt --header 'Authorization: Bearer ampoule-placeholder-TOKEN' https://bound.test/data",
@@ -711,6 +714,7 @@ fn a_command_in_a_sandbox_session_never_waits_for_input() {
             cpus: 2,
             review: vec![],
             toolchains: vec![],
+            ports: vec![],
         })
         .unwrap();
     for script in ["cat /dev/tty", "read line"] {
@@ -733,4 +737,86 @@ fn a_command_in_a_sandbox_session_never_waits_for_input() {
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&outcome.stdout), "1 cat 0 dumb\n");
     session.finish().unwrap();
+}
+
+/// A granted host port is reached at the guest's own 127.0.0.1 and the same port, and a port not
+/// granted is not reachable (ADR 0037).
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_granted_host_port_is_reached_at_the_guests_loopback() {
+    use ampoule_clone::DiskCloner;
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::{EgressRules, Request, Sandbox};
+    use std::io::{Read, Write};
+
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for connection in server.incoming().flatten() {
+            let mut connection = connection;
+            let mut head = [0u8; 1024];
+            let _ = connection.read(&mut head);
+            let _ = connection.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nhello-port",
+            );
+        }
+    });
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let not_granted = other.local_addr().unwrap().port();
+
+    let scratch = tempfile::tempdir().unwrap();
+    let project = scratch.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let cloner = DiskCloner::new(scratch.path().join("copies"));
+    let egress = RelayEgress::new(scratch.path().join("relays"));
+    let machine = KrunMachine::new(Box::<System>::default(), runner());
+    let sandbox = Sandbox::new(
+        &cloner,
+        &machine,
+        &egress,
+        &ampoule_image::TreeImages,
+        ampoule_agent_build(),
+    );
+    let mut session = sandbox
+        .open(Request {
+            source: project,
+            image: image(),
+            image_digest: image_digest(),
+            grants: vec![],
+            rules: EgressRules::new(vec![], vec![], vec![]).unwrap(),
+            memory_mib: 512,
+            cpus: 2,
+            review: vec![],
+            toolchains: vec![],
+            ports: vec![port],
+        })
+        .unwrap();
+    let reached = session
+        // BusyBox's wget does not read no_proxy; -Y off sends it straight to the address.
+        .exec(sh(
+            &format!("wget -Y off -q -O - http://127.0.0.1:{port}/"),
+            &[],
+        ))
+        .unwrap();
+    assert_eq!(
+        reached.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&reached.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&reached.stdout), "hello-port");
+    let refused = session
+        .exec(sh(
+            &format!("wget -q -T 3 -O - http://127.0.0.1:{not_granted}/"),
+            &[],
+        ))
+        .unwrap();
+    assert_ne!(
+        refused.exit,
+        GuestExit::Code(0),
+        "a port not granted was reached"
+    );
+    drop(other);
+    let run = session.finish().unwrap();
+    assert_eq!(run.receipt.ports, [port]);
 }

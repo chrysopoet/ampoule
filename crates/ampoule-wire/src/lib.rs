@@ -25,4 +25,9 @@ pub const RELAY_PORT: u32 = 6000;
 /// the relay. Commands in the guest are given it as their `HTTP_PROXY`.
 pub const PROXY_PORT: u16 = 8080;
 
+/// The vsock ports of the host ports a guest may reach (ADR 0037): a guest's connection to vsock port
+/// `HOST_PORT_BASE + PORT` is carried to `PORT` on the host's loopback. Above every 16-bit port, so it
+/// never meets [`PORT`] or [`RELAY_PORT`].
+pub const HOST_PORT_BASE: u32 = 65536;
+
 pub use message::{Checks, Exit, Mount, Refusal, Request, Response, RunRequest, Stream};

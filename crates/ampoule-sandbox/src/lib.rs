@@ -25,14 +25,14 @@ mod workspace;
 
 pub use changeset::{Changeset, Entry, Kind, Snapshot, Stamp};
 pub use egress::{
-    egress_failed, placeholder_for, Decision, Egress, EgressRules, Host, Relay, Secret,
-    SecretBinding, Tunnel, TUNNEL_PORT,
+    egress_failed, placeholder_for, Decision, Egress, EgressRules, Host, PortLink, Relay, Secret,
+    SecretBinding, Tunnel, PROXY_PORT, TUNNEL_PORT,
 };
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{
-    boot_checked, is_guest_path, verify_start, Access, Grant, Guest, GuestCommand, GuestExit,
-    GuestOutcome, GuestReport, Machine, Mount, OutputSink, Stream, TerminalEvent, World,
-    GUEST_PATH_PATTERN, OUTPUT_LIMIT,
+    boot_checked, host_port_allowed, is_guest_path, verify_start, Access, Grant, Guest,
+    GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink, Stream,
+    TerminalEvent, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
 };
 pub use ignore::{IgnoreFile, IgnoreRules};
 pub use image::Images;

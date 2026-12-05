@@ -33,6 +33,8 @@ Every implementation passes the same cases, the fake and [`ampoule-process`](../
 
 `FailingCloner` cannot clone: every call fails with `workspace_clone_failed`.
 
+The egress contract also has a case for `open_port`: bytes written to a link reach a host port and come back ([ADR 0037](../../docs/adr/0037-a-host-port-as-a-grant.md)).
+
 ## The download contract
 
 `download_contract::Subject` gives a `Download` for one adapter, and `download_contract!(subject)` writes one test for each case: a file arrives byte for byte, a file of twelve megabytes arrives whole, and a missing file is an error. The files are served on the loopback by `download::serve_files`. `FakeDownload` passes it: it serves files from memory, fails on demand (`unreachable`) and counts its fetches.

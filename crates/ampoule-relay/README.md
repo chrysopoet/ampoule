@@ -9,6 +9,7 @@ The relay of the sandbox ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.m
 | The request | The relay |
 |---|---|
 | for a host the rules allow | replaces the placeholder of a secret bound to that host in its `Authorization` header with the real value, and forwards it to the host (port 80 unless the `Host` header gives one). The answer goes back unchanged |
+| a connection to a port link | `Egress::open_port(PORT)` opens a Unix socket whose every connection is carried, byte for byte, to `127.0.0.1:PORT` on the host ([ADR 0037](../../docs/adr/0037-a-host-port-as-a-grant.md)) |
 | for any other host | answers `403` with `{"code":"egress_denied","host":...,"policy_line":"hosts = [...]"}`, the policy's `hosts` line with the host added ([ADR 0031](../../docs/adr/0031-a-denial-names-the-policy-line.md)), and does not connect. For an allowed host refused for another reason, `policy_line` is `null` |
 | not an HTTP/1.x request, or with no single `Host` (in origin form) | answers `400` and takes no decision |
 | for an allowed host that cannot be reached | answers `502` with `upstream_unreachable` |

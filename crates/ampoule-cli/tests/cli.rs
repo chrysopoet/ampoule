@@ -1493,6 +1493,7 @@ mod receipt {
             "checks": {"build": "ampoule-agent 0.1.0", "interfaces": [], "mounts": []},
             "ignored": {"added": 0, "changed": 0, "deleted": 0},
             "toolchains": [],
+            "ports": [],
             "commands": [{"argv": ["true"], "exit": {"code": 0}}],
         });
         serde_json::json!({

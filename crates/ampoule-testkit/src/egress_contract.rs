@@ -40,6 +40,7 @@ macro_rules! egress_contract {
                 a_host_that_is_not_allowed_is_refused_and_recorded
                 the_decisions_while_open_are_the_ones_close_returns
                 an_egress_that_cannot_listen_fails_with_its_code
+                a_port_link_carries_bytes_to_the_host_port_and_back
             );
         }
     };
@@ -146,3 +147,30 @@ pub fn an_egress_that_cannot_listen_fails_with_its_code(subject: &dyn Subject) {
         Ok(_) => panic!("an egress that cannot listen opened"),
     }
 }
+
+/// A link to a host port carries what is written to its socket to that port on `127.0.0.1`, and
+/// the answer back (ADR 0037).
+#[cfg(unix)]
+pub fn a_port_link_carries_bytes_to_the_host_port_and_back(subject: &dyn Subject) {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    let echo = std::thread::spawn(move || {
+        let (mut connection, _) = server.accept().unwrap();
+        let mut asked = [0u8; 4];
+        connection.read_exact(&mut asked).unwrap();
+        connection.write_all(&asked).unwrap();
+    });
+    let link = subject.egress().open_port(port).expect("it opens");
+    let mut client = std::os::unix::net::UnixStream::connect(link.address()).unwrap();
+    client.write_all(b"ping").unwrap();
+    let mut answer = [0u8; 4];
+    client.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"ping");
+    echo.join().unwrap();
+    link.close();
+}
+
+/// Without Unix sockets a link has no socket to connect to.
+#[cfg(not(unix))]
+pub fn a_port_link_carries_bytes_to_the_host_port_and_back(_subject: &dyn Subject) {}

@@ -50,6 +50,13 @@ fn main() {
             krun.add_vsock_connector(ctx, ampoule_wire::RELAY_PORT, relay),
         );
     }
+    // Each host port the guest may reach: its vsock port carried to the port's link (ADR 0037).
+    for (port, socket) in &args.ports {
+        check(
+            "add_vsock_connector",
+            krun.add_vsock_connector(ctx, ampoule_wire::HOST_PORT_BASE + u32::from(*port), socket),
+        );
+    }
     check(
         "add_vsock_listener",
         krun.add_vsock_listener(ctx, ampoule_wire::PORT, &args.socket),
@@ -69,6 +76,17 @@ fn main() {
         // HTTPS goes through the same port, as a tunnel (ADR 0010).
         env.push(format!("HTTPS_PROXY={proxy}"));
         env.push(format!("https_proxy={proxy}"));
+    }
+    if !args.ports.is_empty() {
+        let ports: Vec<String> = args
+            .ports
+            .iter()
+            .map(|(port, _)| port.to_string())
+            .collect();
+        env.push(format!("AMPOULE_PORTS={}", ports.join(",")));
+        // A granted port is reached directly at the guest's loopback, not through the relay.
+        env.push("no_proxy=127.0.0.1,localhost".to_string());
+        env.push("NO_PROXY=127.0.0.1,localhost".to_string());
     }
     check("set_exec", krun.set_exec(ctx, "/sbin/ampoule-agent", &env));
     let result = krun.start_enter(ctx);

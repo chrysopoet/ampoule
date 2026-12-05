@@ -48,6 +48,7 @@ fn measure(runner: PathBuf, image: PathBuf) -> Result<String, Box<dyn std::error
         cpus: 2,
         relay: None,
         trust: None,
+        ports: vec![],
     };
     let started = Instant::now();
     let mut guest = machine.boot(&world)?;

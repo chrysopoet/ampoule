@@ -45,6 +45,9 @@ pub struct PolicyFile {
     /// The toolchain packs the guest mounts, each `TOOL@VERSION` (ADR 0033).
     #[serde(default)]
     pub toolchains: Vec<String>,
+    /// Ports of the host's loopback the guest may reach, each `127.0.0.1:PORT` (ADR 0037).
+    #[serde(default)]
+    pub ports: Vec<String>,
 }
 
 /// A folder of the host the guest sees.
@@ -104,6 +107,8 @@ pub struct Policy {
     pub review: Vec<String>,
     /// The toolchain packs, one for each tool (ADR 0033).
     pub toolchains: Vec<ToolchainRef>,
+    /// The host ports the guest may reach (ADR 0037).
+    pub ports: Vec<u16>,
 }
 
 /// The value of a secret by its name: `Ok(None)` when it has none, and `Err` with the reason when it
@@ -187,7 +192,17 @@ impl Policy {
             return invalid(PolicyProblem::BadReviewPattern(bad.clone()));
         }
         let toolchains = toolchains_of(&file.toolchains)?;
+        let mut ports: Vec<u16> = vec![];
+        for entry in &file.ports {
+            let port = entry
+                .strip_prefix("127.0.0.1:")
+                .and_then(|p| p.parse::<u16>().ok())
+                .filter(|p| ampoule_sandbox::host_port_allowed(*p) && !ports.contains(p))
+                .ok_or_else(|| Error::PolicyInvalid(PolicyProblem::BadPort(entry.clone())))?;
+            ports.push(port);
+        }
         Ok(Policy {
+            ports,
             toolchains,
             review: file.review,
             image_digest: file.image_digest,
@@ -284,6 +299,7 @@ pub fn default_file(arch: &str, processors: usize) -> Result<PolicyFile, Error> 
         secrets: vec![],
         review: vec![],
         toolchains: vec![],
+        ports: vec![],
     })
 }
 
@@ -341,6 +357,17 @@ pub fn schema() -> serde_json::Value {
                 "default": [],
                 "description": "The hosts the relay allows, and nothing else.",
                 "items": host.clone()
+            },
+            "ports": {
+                "type": "array",
+                "default": [],
+                "description": "Ports of the host's loopback the guest may reach, at its own 127.0.0.1 and the same port, each 127.0.0.1:PORT, once; not 0 or 8080, the guest's proxy (ADR 0037). Everything that listens there is granted.",
+                "items": {
+                    "type": "string",
+                    "pattern": "^127\\.0\\.0\\.1:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
+                    "not": {"const": "127.0.0.1:8080"}
+                },
+                "uniqueItems": true
             },
             "toolchains": {
                 "type": "array",

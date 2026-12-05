@@ -55,6 +55,9 @@ pub struct World {
     /// this run (ADR 0020). The adapter adds it to the trust bundle of the guest's root, which is the
     /// run's own clone of the image. `None` adds nothing.
     pub trust: Option<String>,
+    /// The host ports the guest may reach (ADR 0037), each with the Unix socket of its link on the
+    /// host; the guest reaches each at its own `127.0.0.1` and the same port.
+    pub ports: Vec<(u16, PathBuf)>,
 }
 
 impl World {
@@ -79,6 +82,13 @@ impl World {
         if !self.image.is_dir() {
             return invalid(PolicyProblem::FolderMissing(self.image.clone()));
         }
+        let mut ports: Vec<u16> = vec![];
+        for (port, _) in &self.ports {
+            if !host_port_allowed(*port) || ports.contains(port) {
+                return invalid(PolicyProblem::BadPort(port.to_string()));
+            }
+            ports.push(*port);
+        }
         let digest_ok = self.image_digest.len() == 64
             && self
                 .image_digest
@@ -89,6 +99,11 @@ impl World {
         }
         Ok(())
     }
+}
+
+/// Whether a host port may be granted (ADR 0037): any but 0, and 8080, the guest's own proxy port.
+pub fn host_port_allowed(port: u16) -> bool {
+    port != 0 && port != crate::PROXY_PORT
 }
 
 /// A guest path as [`is_guest_path`] accepts it, as a regular expression for a schema: one or more
@@ -444,6 +459,7 @@ mod world_tests {
             cpus: 1,
             relay: None,
             trust: None,
+            ports: vec![],
         }
     }
 

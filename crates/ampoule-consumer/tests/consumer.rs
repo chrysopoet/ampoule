@@ -224,6 +224,7 @@ mod vm_run {
             cpus: 1,
             review: vec![],
             toolchains: vec![],
+            ports: vec![],
         }
     }
 
@@ -1104,6 +1105,7 @@ mod toolchains {
             memory_mib: 256,
             cpus: 1,
             review: vec![],
+            ports: vec![],
             toolchains: vec![PackMount {
                 tool: "tool".into(),
                 version: "1.0".into(),

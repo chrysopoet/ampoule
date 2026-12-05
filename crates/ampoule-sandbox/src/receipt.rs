@@ -90,6 +90,8 @@ pub struct Receipt {
     pub ignored: IgnoredCount,
     /// The toolchain packs the guest mounted, each with its digest.
     pub toolchains: Vec<ToolchainRecord>,
+    /// The host ports the guest could reach (ADR 0037).
+    pub ports: Vec<u16>,
     /// What the start checks found.
     pub checks: ChecksRecord,
     /// The commands, in the order they ran, each with how it ended.
@@ -133,6 +135,7 @@ impl Receipt {
             commands,
             ignored: IgnoredCount::default(),
             toolchains: vec![],
+            ports: vec![],
         }
     }
 }

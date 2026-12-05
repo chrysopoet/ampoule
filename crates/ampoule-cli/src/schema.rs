@@ -92,6 +92,7 @@ fn vm_run_output() -> Json {
                 "decisions": {"type": "array"},
                 "changeset": {"type": "object"},
                 "checks": {"type": "object"},
+                "ports": {"type": "array", "description": "The host ports the guest could reach (ADR 0037).", "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
                 "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted (ADR 0033).", "items": {"type": "object", "required": ["tool", "version", "digest"], "additionalProperties": false, "properties": {
                     "tool": {"type": "string"},
                     "version": {"type": "string"},
