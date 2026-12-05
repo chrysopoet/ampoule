@@ -139,7 +139,13 @@ fn execute(
     let egress = RelayEgress::new(folder.join("ampoule-relays"));
     let machine = KrunMachine::new(Box::new(System::new(interrupted.clone())), runner)
         .with_socket_folder(folder);
-    let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_agent::BUILD);
+    let sandbox = Sandbox::new(
+        &cloner,
+        &machine,
+        &egress,
+        &ampoule_image::TreeImages,
+        ampoule_agent::BUILD,
+    );
     let request = Request {
         source,
         image,

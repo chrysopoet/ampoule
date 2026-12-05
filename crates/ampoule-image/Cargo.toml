@@ -1,0 +1,15 @@
+[package]
+name = "ampoule-image"
+description = "The guest image adapter of ampoule: the digest of an image folder, which a run checks before it boots."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ampoule-sandbox = { path = "../ampoule-sandbox" }
+sha2 = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+ampoule-testkit = { path = "../ampoule-testkit" }
+tempfile = "3"

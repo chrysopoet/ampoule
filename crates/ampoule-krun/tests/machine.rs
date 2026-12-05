@@ -50,7 +50,7 @@ fn image() -> PathBuf {
         COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     ));
     let cloned = Command::new("cp")
-        .args(["-c", "-R", &source])
+        .args(["-c", "-R", "-p", &source])
         .arg(&to)
         .status()
         .unwrap();
@@ -371,7 +371,13 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
         }
     });
     let machine = KrunMachine::new(Box::<System>::default(), runner());
-    let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_agent_build());
+    let sandbox = Sandbox::new(
+        &cloner,
+        &machine,
+        &egress,
+        &ampoule_image::TreeImages,
+        ampoule_agent_build(),
+    );
 
     let digest = image_digest();
     let script = concat!(

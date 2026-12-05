@@ -127,6 +127,9 @@ impl fmt::Display for CliError {
                 write!(f, "{error}; check its name, or give its path")
             }
             Self::Ampoule(error) => write!(f, "{error}"),
+            Self::Sandbox(error @ SandboxError::ImageMismatch { .. }) => {
+                write!(f, "{error}; build the image again with image/build")
+            }
             Self::Sandbox(error) => write!(f, "{error}"),
             Self::Data(DataError::NoWorkspace { dir }) => write!(
                 f,

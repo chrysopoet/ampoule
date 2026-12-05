@@ -184,8 +184,9 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .as_array()
         .unwrap()
         .len();
-    // Six of the command's own, then the sandbox's ten and the locations' three (ADR 0009).
-    assert_eq!(codes, 19);
+    // Six of the command's own, then the sandbox's eleven (ADR 0011 adds `image_mismatch`) and the
+    // locations' three (ADR 0009).
+    assert_eq!(codes, 20);
 }
 
 /// `ampoule sandbox run` (ADR 0009). The refusals need no machine; the real run is opt-in below.
@@ -258,7 +259,8 @@ mod sandbox {
             home.clone(),
         );
         rooms.create("anvil", &project, false).unwrap();
-        // The image, cloned into the place the command looks for it.
+        // The image, cloned into the place the command looks for it, with its modes, which its
+        // digest counts.
         let image_source = std::env::var("AMPOULE_TEST_IMAGE").expect("AMPOULE_TEST_IMAGE");
         let digest = Path::new(&image_source)
             .parent()
@@ -273,7 +275,7 @@ mod sandbox {
             .join("rootfs");
         fs::create_dir_all(image.parent().unwrap()).unwrap();
         let cloned = Command::new("cp")
-            .args(["-c", "-R"])
+            .args(["-c", "-R", "-p"])
             .arg(&image_source)
             .arg(&image)
             .status()
@@ -310,6 +312,13 @@ mod sandbox {
 
     #[cfg(target_os = "macos")]
     impl Real {
+        /// The image folder the command uses.
+        fn image(&self) -> PathBuf {
+            let images = self.home.join(".chrysopoet/ampoule/images");
+            let digest = fs::read_dir(&images).unwrap().next().unwrap().unwrap();
+            digest.path().join("rootfs")
+        }
+
         /// The command, as a process, with the test's home and policy and the given tail.
         fn command(&self, extra: &[&str], program: &[&str]) -> Command {
             let mut args = vec![
@@ -338,8 +347,10 @@ mod sandbox {
     ///
     /// ```sh
     /// cargo build --workspace
-    /// AMPOULE_TEST_IMAGE=~/.chrysopoet/ampoule/images/<digest>/rootfs cargo test -p ampoule-cli -- --ignored
+    /// AMPOULE_TEST_IMAGE=~/.chrysopoet/ampoule/images/<digest>/rootfs cargo test -p ampoule-cli -- --ignored --test-threads 1
     /// ```
+    ///
+    /// One thread: each test signs the runner, and two signings of one file at once fail.
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
@@ -370,6 +381,40 @@ mod sandbox {
             "changed\n"
         );
         assert!(real.project.join("added.txt").exists());
+    }
+
+    /// A command cannot change the image: what it writes outside its grants is lost with the run,
+    /// and the next run starts from the same image (ADR 0004, ADR 0011).
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn a_command_cannot_change_the_image() {
+        let real = real();
+        let image = real.image();
+        let output = real
+            .command(
+                &[],
+                &["sh", "-c", "echo evil > /etc/evil; rm -f /bin/ls; echo ok"],
+            )
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert!(
+            !image.join("etc/evil").exists(),
+            "the guest wrote to the image"
+        );
+        // A link to `/bin/busybox`, which is not on the host: look at the link, not its target.
+        assert!(
+            fs::symlink_metadata(image.join("bin/ls")).is_ok(),
+            "the guest deleted from the image"
+        );
+        let output = real
+            .command(&[], &["sh", "-c", "test ! -e /etc/evil && test -e /bin/ls"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
+        assert_eq!(value["outcome"]["exit"], serde_json::json!({"code": 0}));
     }
 
     /// `--timeout` stops a command that runs past it and reports it. Its partial changes are recorded

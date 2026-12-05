@@ -1,11 +1,11 @@
 # Every input of the guest image, pinned (ADR 0006). One entry per line: a kind, then its values.
 # image/build refuses a line of a kind it does not know, and any input that does not match.
 #
-#   builder-image  IMAGE@sha256:DIGEST   assembles the tree and computes its digest (GNU tar)
-#   rust-image     IMAGE@sha256:DIGEST   builds the agent
+#   builder-image  IMAGE@sha256:DIGEST   assembles the tree, and runs the digest program on it
+#   rust-image     IMAGE@sha256:DIGEST   builds the agent and the digest program (ADR 0011)
 #   minirootfs     ARCH URL SHA256       the base of the tree
-#   epoch          SECONDS               the modification time of the canonical tar and the build
-#   image-sha256   ARCH DIGEST           the digest of the finished image, for one architecture
+#   epoch          SECONDS               SOURCE_DATE_EPOCH of the build
+#   image-sha256   ARCH DIGEST           the tree digest of the finished image (ADR 0011), for one architecture
 
 builder-image  debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 rust-image     rust@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
@@ -14,4 +14,4 @@ epoch          1700000000
 minirootfs     aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/alpine-minirootfs-3.22.2-aarch64.tar.gz 6bf491907b705caa5fc65773fbbc1d0954530b6c455d4446f670a4c1fdcea489
 minirootfs     x86_64  https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/alpine-minirootfs-3.22.2-x86_64.tar.gz 412454ed98025ad9cd910d13f3d448b184e81502baa83180e89f98d0f13674be
 
-image-sha256   aarch64 edd69e59ce79f3e39d52b49d8e909761d74cb7a358a46d49085af25a4a5b390b
+image-sha256   aarch64 9eef16f39014def8146055888a2db7aa8317bdfef083603cb42eaffea541bfc1

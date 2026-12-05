@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds the guest image reproducibly (ADR 0006): `image/build`. It needs Docker and the network.
+# Builds the guest image reproducibly (ADR 0006, ADR 0011): `image/build`. It needs Docker and the
+# network.
 #
 # The image is a folder: Alpine's minirootfs, the agent, and the first process, `vinit`. Every input
 # is pinned in image/lock and checked before it is used, and the digest of the result must be the one
@@ -20,6 +21,11 @@ mini=$(lock_entries minirootfs | awk -v a="$arch" '$1 == a { print $2, $3 }')
 mini_url=${mini% *}
 mini_sha=${mini#* }
 root=$(cd "$here/.." && pwd)
+# ampoule depends on workroom by path while both are developed side by side (ADR 0009), so cargo
+# needs workroom's repository to read the workspace, at the place the manifests name: beside this
+# one. It is mounted read-only; nothing of it goes into the image.
+workroom=$(cd "$root/../../workroom/src" 2>/dev/null && pwd) ||
+    die "workroom's repository is not at $root/../../workroom/src, where ampoule's manifests look for it" 2
 
 images=${AMPOULE_IMAGES:-$HOME/.chrysopoet/ampoule/images}
 mkdir -p "$images/.downloads"
@@ -38,29 +44,32 @@ docker run --rm --network none -v "$base:/base:ro" "$builder" \
     sh -c "echo '$mini_sha  /base' | sha256sum -c - >/dev/null" ||
     { rm -f "$base"; die "the minirootfs for $arch is not the one in $lock (wanted $mini_sha): $mini_url"; }
 
-# 2. The agent, built static in the pinned Rust container, from the locked sources.
-printf 'image: building the agent\n' >&2
-docker run --rm -v "$root:/src:ro" -v "$work/agent:/out" \
+# 2. The agent and the digest program, built static in the pinned Rust container, from the locked
+# sources. Two builds, so the digest program's dependencies cannot change the agent's.
+printf 'image: building the agent and the digest program\n' >&2
+docker run --rm -v "$root:/src:ro" -v "$workroom:/workroom/src:ro" -v "$work/agent:/out" \
     -e SOURCE_DATE_EPOCH="$epoch" -e CARGO_INCREMENTAL=0 \
     -e CARGO_PROFILE_RELEASE_OPT_LEVEL=z -e CARGO_PROFILE_RELEASE_LTO=true \
     -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 -e CARGO_PROFILE_RELEASE_PANIC=abort \
     -e CARGO_PROFILE_RELEASE_STRIP=symbols \
     -e RUSTFLAGS='-C target-feature=+crt-static --remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup' \
     "$rust" sh -c 'cd /src && cargo build --release --locked -p ampoule-agent --target-dir /tmp/target >&2 &&
-        cp /tmp/target/release/ampoule-agent /out/ampoule-agent' ||
-    die "the agent did not build"
+        cp /tmp/target/release/ampoule-agent /out/ampoule-agent &&
+        cargo build --release --locked -p ampoule-image --bin ampoule-image-digest --target-dir /tmp/digest >&2 &&
+        cp /tmp/digest/release/ampoule-image-digest /out/ampoule-image-digest' ||
+    die "the agent or the digest program did not build"
 
-# 3. The tree, and its digest.
+# 3. The tree, and its digest (ADR 0011), computed by the same code a run checks it with.
 printf 'image: assembling the tree\n' >&2
 docker run --rm --network none -v "$base:/base:ro" -v "$work/agent:/agent:ro" -v "$work/tree:/out" \
-    -v "$here/vinit:/vinit:ro" -v "$here/canonical-digest:/canonical-digest:ro" \
+    -v "$here/vinit:/vinit:ro" \
     "$builder" sh -ec '
         mkdir /img
         tar -C /img -xzf /base
         mkdir -p /img/work /img/proc /img/sys /img/dev /img/tmp
         install -m 0755 /agent/ampoule-agent /img/sbin/ampoule-agent
         install -m 0755 /vinit /img/sbin/vinit
-        bash /canonical-digest /img '"$epoch"' > /out/digest
+        /agent/ampoule-image-digest /img > /out/digest
         tar -C /img -cf /out/rootfs.tar .' ||
     die "the tree could not be assembled"
 digest=$(cat "$work/tree/digest")
