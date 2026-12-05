@@ -67,6 +67,20 @@ pub struct Stopped {
     /// in bytes, as `/usr/bin/time -l` reports it. It counts the GPU memory the process held, which
     /// resident memory does not. `None` on every other system.
     pub peak_footprint: Option<u64>,
+    /// On Linux and Windows, the sum of the lifetime peak resident memory (the working set on
+    /// Windows) of every process of the service's group that ran when the stop began, in bytes.
+    /// Each peak is exact; their sum is an upper bound of the group's peak. A process that ended
+    /// before the stop, or left the group (with `setsid`), is not counted. `None` on macOS, which
+    /// keeps no such peak for a running process, and when the group could not be listed.
+    pub group_peak_memory: Option<u64>,
+    /// On macOS, the sum of the lifetime peak physical footprints of every process of the service's
+    /// group that ran when the stop began, in bytes, counted as for `group_peak_memory`. It counts
+    /// a program a helper or a launcher started. `None` on every other system, and when the group
+    /// could not be listed.
+    pub group_peak_footprint: Option<u64>,
+    /// How many processes of the group were listed but could not be read, because they ended or
+    /// refused between the listing and the reading. They are left out of the sums above.
+    pub group_unread: u32,
 }
 
 /// A service that was started. Dropping it stops the service and everything it started, so no code

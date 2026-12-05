@@ -97,6 +97,9 @@ mod tests {
             Ok(Stopped {
                 peak_memory: 0,
                 peak_footprint: None,
+                group_peak_memory: None,
+                group_peak_footprint: None,
+                group_unread: 0,
             })
         }
     }

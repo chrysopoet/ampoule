@@ -3,7 +3,7 @@
 //! everything it starts ends with it, and an interruption or a time limit stops all of it. Output
 //! goes to files, never to pipes, so a process left holding one cannot hold the caller.
 //!
-//! This is the only crate of ampoule with `unsafe` code.
+//! Its `unsafe` code is in the `platform` module, with a comment on why each block is sound.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
@@ -233,6 +233,8 @@ impl Service for Running {
 
 impl Running {
     fn end(&mut self) -> io::Result<Stopped> {
+        // Read before the stop signal, while the group's processes still run (ADR 0003).
+        let group = platform::group_peaks(&self.group);
         if self.ended.is_none() {
             self.group.terminate();
             let deadline = Instant::now() + self.grace;
@@ -259,7 +261,50 @@ impl Running {
         Ok(Stopped {
             peak_memory: ended.peak_memory,
             peak_footprint: ended.peak_footprint,
+            group_peak_memory: group.as_ref().and_then(|group| group.memory),
+            group_peak_footprint: group.as_ref().and_then(|group| group.footprint),
+            group_unread: group.map_or(0, |group| group.unread),
         })
+    }
+}
+
+/// The lifetime peaks of the processes of a group, summed: resident memory on Linux and Windows,
+/// the physical footprint on macOS. `None` for a figure the system does not keep.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct GroupPeaks {
+    memory: Option<u64>,
+    footprint: Option<u64>,
+    /// Processes listed but not read: they ended or refused in between.
+    unread: u32,
+}
+
+impl GroupPeaks {
+    /// Adds one process's reading: its peak in bytes, or `None` when it could not be read.
+    fn add(&mut self, peak: Option<u64>, footprint: bool) {
+        let sum = if footprint {
+            &mut self.footprint
+        } else {
+            &mut self.memory
+        };
+        match peak {
+            Some(bytes) => *sum = Some(sum.unwrap_or(0).saturating_add(bytes)),
+            None => self.unread += 1,
+        }
+    }
+
+    /// No process read yet: the figure the system keeps is zero, the other is absent.
+    fn empty(footprint: bool) -> GroupPeaks {
+        if footprint {
+            GroupPeaks {
+                footprint: Some(0),
+                ..GroupPeaks::default()
+            }
+        } else {
+            GroupPeaks {
+                memory: Some(0),
+                ..GroupPeaks::default()
+            }
+        }
     }
 }
 
@@ -296,7 +341,7 @@ mod platform {
 
     use ampoule::Reading;
 
-    use super::{Ended, Waited, POLL};
+    use super::{Ended, GroupPeaks, Waited, POLL};
 
     /// Reaps the child if it has ended, with its own resource use, without waiting. With
     /// `footprint`, its peak footprint is read first, on macOS.
@@ -424,9 +469,15 @@ mod platform {
     /// The `VmRSS` line of a `/proc/<pid>/status` file, in bytes.
     #[cfg(any(target_os = "linux", test))]
     pub fn resident_from_status(status: &str) -> Option<u64> {
-        let line = status.lines().find(|line| line.starts_with("VmRSS:"))?;
+        kib_line(status, "VmRSS:")
+    }
+
+    /// A line of a `/proc/<pid>/status` file in kibibytes, such as `VmHWM:`, in bytes.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn kib_line(status: &str, key: &str) -> Option<u64> {
+        let line = status.lines().find(|line| line.starts_with(key))?;
         let kib: u64 = line
-            .trim_start_matches("VmRSS:")
+            .trim_start_matches(key)
             .trim()
             .trim_end_matches("kB")
             .trim()
@@ -443,6 +494,88 @@ mod platform {
 
     /// The process group of a started program. Its id is the id of its first process.
     pub struct Group(libc::pid_t);
+
+    /// The lifetime peaks of the processes of the group now, or `None` when it cannot be listed:
+    /// on macOS their physical footprints.
+    #[cfg(target_os = "macos")]
+    pub fn group_peaks(group: &Group) -> Option<GroupPeaks> {
+        let mut peaks = GroupPeaks::empty(true);
+        for pid in group_members(group.0)? {
+            peaks.add(
+                rusage(pid)
+                    .ok()
+                    .map(|usage| usage.ri_lifetime_max_phys_footprint),
+                true,
+            );
+        }
+        Some(peaks)
+    }
+
+    /// The processes of the group `pgid`, from the kernel's list.
+    #[cfg(target_os = "macos")]
+    fn group_members(pgid: libc::pid_t) -> Option<Vec<libc::pid_t>> {
+        let mut capacity = 64usize;
+        loop {
+            let mut pids = vec![0 as libc::pid_t; capacity];
+            let bytes =
+                libc::c_int::try_from(capacity * std::mem::size_of::<libc::pid_t>()).ok()?;
+            // SAFETY: `pids` is valid for writes of `bytes` bytes for the call, which writes at
+            // most that many. Unlike `proc_listpids`, it returns the number of ids, not of bytes
+            // (checked 2026-12-05).
+            let written = unsafe { libc::proc_listpgrppids(pgid, pids.as_mut_ptr().cast(), bytes) };
+            let written = usize::try_from(written).ok()?;
+            // A full buffer may have cut the list short: ask again with a larger one.
+            if written < capacity {
+                pids.truncate(written);
+                pids.retain(|&pid| pid > 0);
+                return Some(pids);
+            }
+            capacity *= 4;
+            if capacity > 1 << 20 {
+                return None;
+            }
+        }
+    }
+
+    /// The lifetime peaks of the processes of the group now, or `None` when it cannot be listed:
+    /// on Linux the sum of their `VmHWM`.
+    #[cfg(target_os = "linux")]
+    pub fn group_peaks(group: &Group) -> Option<GroupPeaks> {
+        let mut peaks = GroupPeaks::empty(false);
+        for entry in std::fs::read_dir("/proc").ok()? {
+            let Ok(entry) = entry else { continue };
+            let name = entry.file_name();
+            let Some(pid) = name.to_str().and_then(|name| name.parse::<u32>().ok()) else {
+                continue;
+            };
+            // A process that ended since the listing is not a member, and not unread.
+            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+                continue;
+            };
+            if group_of_stat(&stat) != Some(group.0) {
+                continue;
+            }
+            let peak = std::fs::read_to_string(format!("/proc/{pid}/status"))
+                .ok()
+                .and_then(|status| kib_line(&status, "VmHWM:"));
+            peaks.add(peak, false);
+        }
+        Some(peaks)
+    }
+
+    /// Other Unix systems are not supported, and have no reading.
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    pub fn group_peaks(_group: &Group) -> Option<GroupPeaks> {
+        None
+    }
+
+    /// The process group of a `/proc/<pid>/stat` line: the fifth field, the third after the name,
+    /// which is in parentheses and may hold spaces and parentheses itself.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn group_of_stat(stat: &str) -> Option<libc::pid_t> {
+        let after_name = &stat[stat.rfind(')')? + 1..];
+        after_name.split_whitespace().nth(2)?.parse().ok()
+    }
 
     pub fn spawn(command: &mut Command) -> io::Result<(Child, Group)> {
         command.process_group(0);
@@ -516,13 +649,28 @@ mod platform {
 
     #[cfg(test)]
     mod tests {
-        use super::resident_from_status;
+        use super::{group_of_stat, kib_line, resident_from_status};
 
         #[test]
         fn the_resident_size_is_read_from_a_status_file_in_bytes() {
             let status = "Name:\tsleep\nVmPeak:\t  8000 kB\nVmRSS:\t    1234 kB\nThreads:\t1\n";
             assert_eq!(resident_from_status(status), Some(1234 * 1024));
             assert_eq!(resident_from_status("Name:\tzombie\nState:\tZ\n"), None);
+        }
+
+        #[test]
+        fn the_peak_resident_size_is_read_from_a_status_file_in_bytes() {
+            let status = "Name:\tsh\nVmHWM:\t   41000 kB\nVmRSS:\t    1234 kB\n";
+            assert_eq!(kib_line(status, "VmHWM:"), Some(41000 * 1024));
+            assert_eq!(kib_line("Name:\tzombie\n", "VmHWM:"), None);
+        }
+
+        #[test]
+        fn the_group_is_read_from_a_stat_line_whatever_the_name_holds() {
+            assert_eq!(group_of_stat("42 (sh) S 1 4242 4242 0 -1"), Some(4242));
+            assert_eq!(group_of_stat("42 (a) b (c) S 7 99 99 0"), Some(99));
+            assert_eq!(group_of_stat("42 (sh"), None);
+            assert_eq!(group_of_stat("42 (sh) S 1"), None);
         }
     }
 }
@@ -540,15 +688,73 @@ mod platform {
     use ampoule::Reading;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-        SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicProcessIdList,
+        JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+        TerminateJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
     use windows_sys::Win32::System::ProcessStatus::{
         GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
     };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    };
 
-    use super::{Ended, Waited, POLL};
+    use super::{Ended, GroupPeaks, Waited, POLL};
+
+    /// The largest number of processes of a job that are read at a stop.
+    const MAX_MEMBERS: usize = 4096;
+
+    /// The lifetime peaks of the processes of the job now, or `None` when it cannot be listed:
+    /// the sum of their peak working sets.
+    pub fn group_peaks(group: &Group) -> Option<GroupPeaks> {
+        // The list is a header of two counts followed by the ids, each the size of a `usize`.
+        let mut buffer = vec![0usize; 2 + MAX_MEMBERS];
+        let bytes = u32::try_from(buffer.len() * std::mem::size_of::<usize>()).ok()?;
+        // SAFETY: the job handle is open; `buffer` is valid for writes of `bytes` bytes, and is
+        // aligned for the list's header and ids.
+        let listed = unsafe {
+            QueryInformationJobObject(
+                group.0,
+                JobObjectBasicProcessIdList,
+                buffer.as_mut_ptr().cast::<c_void>(),
+                bytes,
+                std::ptr::null_mut(),
+            )
+        };
+        if listed == 0 {
+            return None;
+        }
+        // SAFETY: the call wrote a JOBOBJECT_BASIC_PROCESS_ID_LIST at the start of `buffer`.
+        let list = unsafe { &*(buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>()) };
+        let count = (list.NumberOfProcessIdsInList as usize).min(MAX_MEMBERS);
+        let mut peaks = GroupPeaks::empty(false);
+        for &pid in &buffer[2..2 + count] {
+            peaks.add(peak_working_set(pid), false);
+        }
+        Some(peaks)
+    }
+
+    /// The peak working set of a process by its id, or `None` when it cannot be opened or read.
+    fn peak_working_set(pid: usize) -> Option<u64> {
+        let pid = u32::try_from(pid).ok()?;
+        // SAFETY: no handle is inherited; the returned handle is checked, and closed below.
+        let handle =
+            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, 0, pid) };
+        if handle.is_null() {
+            return None;
+        }
+        let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+        let size = u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS>()).unwrap_or(0);
+        counters.cb = size;
+        // SAFETY: the handle is open; the counters struct is written by the call, and its size is
+        // passed. The handle is closed once, after the call.
+        let ok = unsafe { GetProcessMemoryInfo(handle, &mut counters, size) };
+        unsafe {
+            CloseHandle(handle);
+        }
+        (ok != 0).then_some(counters.PeakWorkingSetSize as u64)
+    }
 
     /// Reaps the child if it has ended, with its peak working set, without waiting. Windows keeps
     /// no lifetime peak footprint, so none is read.
@@ -689,5 +895,34 @@ mod platform {
             return Err(io::Error::last_os_error());
         }
         Ok(counters)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GroupPeaks;
+
+    #[test]
+    fn a_group_sums_the_peaks_it_read_and_counts_the_ones_it_could_not() {
+        let mut peaks = GroupPeaks::empty(false);
+        peaks.add(Some(10), false);
+        peaks.add(None, false);
+        peaks.add(Some(5), false);
+        assert_eq!(
+            peaks,
+            GroupPeaks {
+                memory: Some(15),
+                footprint: None,
+                unread: 1
+            }
+        );
+    }
+
+    #[test]
+    fn an_empty_group_has_zero_for_the_figure_the_system_keeps_and_none_for_the_other() {
+        let footprint = GroupPeaks::empty(true);
+        assert_eq!((footprint.memory, footprint.footprint), (None, Some(0)));
+        let memory = GroupPeaks::empty(false);
+        assert_eq!((memory.memory, memory.footprint), (Some(0), None));
     }
 }

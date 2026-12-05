@@ -1,6 +1,6 @@
 # ampoule
 
-Sandbox. A sealed vessel: what runs inside stays inside. Today it is the supervisor the sandbox is built on: it runs a program, stops it and everything it started at a time limit, and reports how it ended, how long it took and its peak memory. The sandbox comes next.
+Sandbox. A sealed vessel: what runs inside stays inside. `ampoule sandbox run` runs a command in a microVM over a copy of a project, reaching only the folders and hosts its policy grants, and returns what the command changed and a receipt of what it was allowed and did. Beneath it is a supervisor that other products use alone: it runs a program, stops it and everything it started at a time limit, and reports how it ended, how long it took and its peak memory.
 
 Part of the [chrysopoet](https://github.com/chrysopoet) family. Stage: incubating ([ADR 0001](docs/adr/0001-ampoule-product.md)).
 

@@ -21,6 +21,9 @@ pub trait Subject {
     fn sleeps(&self) -> Start;
     /// A program that writes `stderr`, a plain word, and then runs until it is stopped.
     fn says(&self, stderr: &str) -> Start;
+    /// A program that starts a child, which holds `megabytes` MiB of memory, creates the file
+    /// `ready` once it does, and runs until it is stopped. The program waits for its child.
+    fn holds_in_a_child(&self, megabytes: u64, ready: &std::path::Path) -> Start;
 }
 
 /// Writes one `#[test]` for each case of the contract, in a module `contract`, for the subject that
@@ -77,6 +80,10 @@ macro_rules! contract {
                 $crate::contract::a_wait_ends_at_its_limit(&subject());
             }
             #[test]
+            fn a_stopped_service_reports_the_memory_of_its_child() {
+                $crate::contract::a_stopped_service_reports_the_memory_of_its_child(&subject());
+            }
+            #[test]
             fn an_interruption_stops_a_command() {
                 $crate::contract::an_interruption_stops_a_command(&subject());
             }
@@ -102,6 +109,41 @@ fn eventually(mut done: impl FnMut() -> bool) -> bool {
         thread::sleep(Duration::from_millis(10));
     }
     false
+}
+
+/// A stopped service reports, for its group, at least the memory a child of it held: the footprint
+/// on macOS, resident memory elsewhere (ADR 0003). Its own process holds little, so its own figure
+/// does not show the child's.
+pub fn a_stopped_service_reports_the_memory_of_its_child(subject: &dyn Subject) {
+    const MEGABYTES: u64 = 40;
+    let ready = std::env::temp_dir().join(format!(
+        "ampoule-contract-child-{}-{:?}",
+        std::process::id(),
+        thread::current().id()
+    ));
+    let _ = std::fs::remove_file(&ready);
+    let mut service = program(subject)
+        .start(&subject.holds_in_a_child(MEGABYTES, &ready))
+        .expect("it starts");
+    assert!(
+        eventually(|| ready.exists()),
+        "the child did not hold its memory in time"
+    );
+    let stopped = service.stop().expect("it stops");
+    let _ = std::fs::remove_file(&ready);
+    let group = stopped
+        .group_peak_footprint
+        .or(stopped.group_peak_memory)
+        .expect("a group figure on every system");
+    assert!(
+        group >= MEGABYTES << 20,
+        "{group} bytes for a child that held {MEGABYTES} MiB"
+    );
+    assert!(group < 1 << 40, "{group} is not a byte count");
+    assert!(
+        stopped.group_peak_footprint.is_none() || stopped.group_peak_memory.is_none(),
+        "one group figure per system: {stopped:?}"
+    );
 }
 
 /// The exit code and the standard output of a command that ends by itself.
