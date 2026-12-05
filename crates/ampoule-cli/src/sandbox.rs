@@ -85,7 +85,10 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
     let image = locations.image_dir(&policy.image_digest)?;
     if !image.is_dir() {
         return Err(SandboxError::SandboxUnavailable {
-            missing: format!("the guest image {} (run image/build)", image.display()),
+            missing: format!(
+                "the guest image {} (run image/build with its variant)",
+                image.display()
+            ),
             source: io::Error::from(io::ErrorKind::NotFound),
         }
         .into());

@@ -5,7 +5,7 @@ The sandbox policy file, in TOML ([ADR 0009](../../docs/adr/0009-the-sandbox-com
 ## The file
 
 ```toml
-image_digest = "9eef16f39014def8146055888a2db7aa8317bdfef083603cb42eaffea541bfc1"
+image_digest = "5900da95511b521bad13c03d76569b7235e15b4223abc073df6fccd2dd7ed3b9"
 memory_mib = 512
 cpus = 2
 hosts = ["crates.io", "static.crates.io"]   # top-level keys come before the tables
