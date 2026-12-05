@@ -21,6 +21,7 @@ pub const FAKE_BUILD: &str = "fake-agent 1";
 /// | `cat` | path | writes the file's content, and exits 0 |
 /// | `flood` | bytes | writes that many `x` to standard output, cut at the limit |
 /// | `hang` | | runs until its time limit or its interruption |
+/// | `env` | | writes each of its variables as `NAME=VALUE` and a newline, in order |
 /// | `speak` | | writes `first` and a newline to the sink, then runs as `hang` |
 /// | `late` | path, milliseconds | runs as `hang` for that long, then writes `late` to the file |
 /// | anything else | | is not found |
@@ -146,6 +147,16 @@ impl Guest for FakeGuest {
                 }
                 _ => done(GuestExit::Code(1), vec![], b"read-only".to_vec(), false),
             },
+            "env" => {
+                let lines: String = command
+                    .env
+                    .iter()
+                    .map(|(name, value)| {
+                        format!("{}={}\n", name.to_string_lossy(), value.to_string_lossy())
+                    })
+                    .collect();
+                done(GuestExit::Code(0), lines.into_bytes(), vec![], false)
+            }
             "cat" => match self
                 .resolve(&arg(command, 1))
                 .map(|(path, _)| fs::read(path))

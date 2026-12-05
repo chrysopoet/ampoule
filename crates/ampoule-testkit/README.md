@@ -49,4 +49,4 @@ Every implementation passes the same cases, the fake and [`ampoule-process`](../
 
 `FakeImages` is an `Images` that answers one digest for every folder (`FakeImages::answering`), or, by default, fails as an unreadable image does (`sandbox_unavailable`).
 
-`FakeMachine` passes it, and fails on demand: a network interface, an extra mount, another build, a machine that cannot boot, a guest lost at its first command. Its programs are `exit`, `write`, `cat`, `flood`, `hang` (runs until its limit or interruption), `speak` (writes `first` to the output sink, then hangs) and `late` (hangs for a time, then writes a file).
+`FakeMachine` passes it, and fails on demand: a network interface, an extra mount, another build, a machine that cannot boot, a guest lost at its first command. Its programs are `exit`, `write`, `cat`, `env` (writes its variables), `flood`, `hang` (runs until its limit or interruption), `speak` (writes `first` to the output sink, then hangs) and `late` (hangs for a time, then writes a file).

@@ -24,6 +24,22 @@ pub fn reap_group(group: i32) {
     }
 }
 
+/// Starts `command` in a session of its own (ADR 0030): it has no controlling terminal, so nothing
+/// it runs can wait on one, and the session is its process group, whose id is its process id.
+pub fn in_own_session(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: the closure runs in the child between fork and exec, and calls only `setsid`, which is
+    // async-signal-safe and touches no memory of the parent.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
 /// A pipe: its read end and its write end. Closing the write end wakes a [`wait_hangup`] on the read
 /// end.
 pub fn wake_pipe() -> std::io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {

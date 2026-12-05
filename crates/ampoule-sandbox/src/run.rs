@@ -14,6 +14,17 @@ use crate::{
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
 pub const WORKSPACE_GUEST_PATH: &str = "/work";
 
+/// The variables every command is given, under its own, so it never waits for input (ADR 0030): no
+/// pager, no editor, no prompt, and no terminal.
+pub const NON_INTERACTIVE: &[(&str, &str)] = &[
+    ("CI", "1"),
+    ("GIT_PAGER", "cat"),
+    ("PAGER", "cat"),
+    ("EDITOR", "true"),
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("TERM", "dumb"),
+];
+
 /// The ports of a run, each held by reference.
 pub struct Sandbox<'a> {
     cloner: &'a dyn Cloner,
@@ -135,6 +146,13 @@ impl Session {
         if command.dir.is_none() {
             command.dir = Some(WORKSPACE_GUEST_PATH.to_string());
         }
+        // The defaults come first, so the command's own variables, set after them, win.
+        let own = std::mem::take(&mut command.env);
+        command.env = NON_INTERACTIVE
+            .iter()
+            .map(|(name, value)| ((*name).into(), (*value).into()))
+            .chain(own)
+            .collect();
         match open.guest.exec(&command) {
             Ok(outcome) => {
                 self.commands.push(CommandRecord {
