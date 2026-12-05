@@ -23,6 +23,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-image" => &["ampoule-sandbox"],
         // ADR 0017: the engine sandbox on macOS starts every process through the supervisor's port.
         "ampoule-appsandbox" => &["ampoule", "ampoule-sandbox"],
+        // ADR 0018: the engine sandbox on Linux, the same shape as on macOS.
+        "ampoule-landlock" => &["ampoule", "ampoule-sandbox"],
         // A stand-in for a product that depends on ampoule: its tests do the using.
         "ampoule-consumer" => &[],
         // ADR 0009: the command composes the adapters and the libraries; it holds no rule of its own.
@@ -40,6 +42,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-relay",
             "ampoule-image",
             "ampoule-appsandbox",
+            "ampoule-landlock",
         ],
         other => panic!("crate '{other}' has no dependency rule; add one with its ADR"),
     }
@@ -87,7 +90,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 15, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 16, "every crate in crates/ must have a rule");
 }
 
 #[test]

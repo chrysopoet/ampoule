@@ -16,6 +16,7 @@ members = [
     "crates/ampoule-relay",
     "crates/ampoule-image",
     "crates/ampoule-appsandbox",
+    "crates/ampoule-landlock",
 ]
 
 [workspace.package]

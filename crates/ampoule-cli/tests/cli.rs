@@ -541,9 +541,9 @@ mod engine {
         assert_eq!(error["error"]["code"], "policy_invalid");
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     #[test]
-    fn the_engine_sandbox_is_unsupported_off_macos() {
+    fn the_engine_sandbox_is_unsupported_off_macos_and_linux() {
         let dir = tempfile::tempdir().unwrap();
         let (engine, file) = engine(dir.path());
         let output = ampoule(&[
@@ -552,6 +552,34 @@ mod engine {
         assert_eq!(output.status.code(), Some(2));
         let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
         assert_eq!(error["error"]["code"], "sandbox_unsupported");
+    }
+
+    /// A real engine run on Linux, under Landlock, with the helper beside the binary (`cargo test
+    /// --workspace` builds it).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_engine_runs_confined_on_linux_and_its_json_matches_its_schema() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        fs::create_dir_all(&home).unwrap();
+        let (engine, file) = engine(dir.path());
+        let output = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args([
+                "--json", "engine", "run", "--engine", &engine, "--file", &file, "--", "run",
+                "{files}",
+            ])
+            .env("HOME", &home)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+        assert_matches("engine_run", &value);
+        assert_eq!(value["exit_code"], 3);
+        assert!(value["stderr_tail"]
+            .as_str()
+            .unwrap()
+            .contains("read: words"));
     }
 
     /// A real engine run on this Mac. It needs the helper beside the binary (`cargo build

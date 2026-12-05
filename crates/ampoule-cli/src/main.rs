@@ -77,9 +77,9 @@ enum Command {
         #[command(subcommand)]
         command: SandboxCommand,
     },
-    /// Run an engine confined (macOS only for now): it reads only its own folder, the files given
-    /// with --file and the folders given with --read-only, writes only its container, and reaches no
-    /// network, but may serve on the loopback with --serves.
+    /// Run an engine confined (macOS and Linux): it reads only its own folder, the files given with
+    /// --file and the folders given with --read-only, writes only a folder of its own, and reaches no
+    /// network, but may serve with --serves.
     Engine {
         #[command(subcommand)]
         command: EngineCommand,

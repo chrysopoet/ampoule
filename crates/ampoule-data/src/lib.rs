@@ -221,6 +221,22 @@ impl Locations {
     }
 }
 
+impl Locations {
+    /// The folder of the engine runs on Linux: `<home>/.chrysopoet/ampoule/engine-runs` (ADR 0018).
+    /// Each run has a folder in it, removed when the engine stops.
+    pub fn engine_runs_dir(&self) -> PathBuf {
+        workroom_fs::products_root(&self.home)
+            .join(PRODUCT)
+            .join("engine-runs")
+    }
+}
+
+/// The Landlock helper `ampoule-confine` installed beside the `ampoule` binary `exe` (ADR 0018). It
+/// is never looked for on the `PATH`.
+pub fn confine_beside(exe: &Path) -> PathBuf {
+    exe.with_file_name("ampoule-confine")
+}
+
 /// The App Sandbox helper `ampoule-cell` installed beside the `ampoule` binary `exe` (ADR 0017). It
 /// is never looked for on the `PATH`.
 pub fn cell_beside(exe: &Path) -> PathBuf {

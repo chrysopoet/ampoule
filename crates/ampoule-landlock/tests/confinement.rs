@@ -1,0 +1,184 @@
+//! The engine sandbox on Linux (ADR 0018), for real: these tests run wherever Linux has Landlock
+//! ABI 6, such as the container of the cross-system check. The engine is the crate's `probe`
+//! example, which reports what it may do.
+#![cfg(target_os = "linux")]
+
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use ampoule::{Service, ServiceState};
+use ampoule_landlock::Landlock;
+use ampoule_process::System;
+use ampoule_sandbox::{Confiner, EngineFile, EngineRequest, ErrorCode};
+
+/// The folder the examples are built in: `examples` beside the helper binary.
+fn examples() -> PathBuf {
+    Path::new(env!("CARGO_BIN_EXE_ampoule-confine")).with_file_name("examples")
+}
+
+fn landlock(runs: &Path) -> Landlock {
+    Landlock::new(
+        Box::<System>::default(),
+        env!("CARGO_BIN_EXE_ampoule-confine"),
+        runs,
+    )
+}
+
+fn request(dir: &Path, probes: &[String]) -> EngineRequest {
+    std::fs::write(dir.join("model"), "words").unwrap();
+    EngineRequest {
+        engine: examples(),
+        program: PathBuf::from("probe"),
+        args: probes.to_vec(),
+        files: vec![EngineFile {
+            name: "model".into(),
+            host: dir.join("model"),
+        }],
+        read_only: vec![],
+        serves: false,
+    }
+}
+
+fn report(service: &mut Box<dyn Service>) -> String {
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        let tail = String::from_utf8_lossy(&service.tail().unwrap()).into_owned();
+        if tail.contains("done") {
+            return tail;
+        }
+        assert!(Instant::now() < until, "the engine did not report: {tail}");
+        assert_eq!(service.state().unwrap(), ServiceState::Running, "{tail}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn an_engine_reads_its_files_writes_its_home_and_nothing_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = dir.path().join("secret");
+    std::fs::write(&secret, "secret").unwrap();
+    let probes: Vec<String> = [
+        "read:{files}/model".to_string(),
+        format!("read:{}", secret.display()),
+        "write:/tmp/ampoule-landlock-wrote".to_string(),
+        "read:/proc/1/environ".to_string(),
+        "list:/root".to_string(),
+        "read:/etc/hostname".to_string(),
+    ]
+    .to_vec();
+    let mut request = request(dir.path(), &probes);
+    request.args.push("write:{files}/../home/note".into());
+    let mut service = landlock(&dir.path().join("runs")).start(&request).unwrap();
+    let report = report(&mut service);
+    assert!(
+        report.lines().any(|l| l.ends_with("/files/model: allowed")),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!("read:{}: denied", secret.display())),
+        "{report}"
+    );
+    assert!(
+        report.contains("write:/tmp/ampoule-landlock-wrote: denied"),
+        "{report}"
+    );
+    assert!(report.contains("read:/proc/1/environ: denied"), "{report}");
+    assert!(report.contains("list:/root: denied"), "{report}");
+    assert!(report.contains("read:/etc/hostname: allowed"), "{report}");
+    assert!(
+        report.lines().any(|l| l.ends_with("/home/note: allowed")),
+        "{report}"
+    );
+    service.stop().unwrap();
+    assert!(
+        !dir.path().join("runs").read_dir().unwrap().any(|_| true),
+        "the run's folder stayed"
+    );
+}
+
+#[test]
+fn tcp_out_and_udp_are_refused_and_only_a_serving_engine_listens() {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let open = listener.local_addr().unwrap().port();
+    let free = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let probes = vec![
+        format!("connect:{open}"),
+        "udp".to_string(),
+        format!("listen:{free}"),
+    ];
+    let runs = dir.path().join("runs");
+    let mut quiet = landlock(&runs)
+        .start(&request(dir.path(), &probes))
+        .unwrap();
+    let seen = report(&mut quiet);
+    assert!(seen.contains(&format!("connect:{open}: denied")), "{seen}");
+    assert!(seen.contains("udp: denied"), "{seen}");
+    assert!(seen.contains(&format!("listen:{free}: denied")), "{seen}");
+    quiet.stop().unwrap();
+
+    let mut serving = request(dir.path(), &probes);
+    serving.serves = true;
+    let mut service = landlock(&runs).start(&serving).unwrap();
+    let report = report(&mut service);
+    assert!(
+        report.contains(&format!("listen:{free}: allowed")),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!("connect:{open}: denied")),
+        "{report}"
+    );
+    assert!(report.contains("udp: denied"), "{report}");
+}
+
+#[test]
+fn a_helper_that_cannot_have_the_landlock_it_needs_refuses_to_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = landlock(&dir.path().join("runs"))
+        .with_required_abi(99)
+        .start(&request(dir.path(), &["read:{files}/model".to_string()]))
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    let code = loop {
+        if let ServiceState::Exited(code) = service.state().unwrap() {
+            break code;
+        }
+        assert!(Instant::now() < until, "the helper ran");
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(code, Some(125));
+    let tail = String::from_utf8_lossy(&service.tail().unwrap()).into_owned();
+    assert!(!tail.contains("done"), "the engine ran: {tail}");
+}
+
+#[test]
+fn a_request_that_breaks_a_rule_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut bad = request(dir.path(), &[]);
+    bad.program = PathBuf::from("../probe");
+    match landlock(&dir.path().join("runs")).start(&bad) {
+        Err(error) => assert_eq!(error.code(), ErrorCode::PolicyInvalid),
+        Ok(_) => panic!("started"),
+    }
+}
+
+/// Landlock against the contract every `Confiner` passes.
+struct Real(tempfile::TempDir);
+
+impl ampoule_testkit::engine::Subject for Real {
+    fn confiner(&self) -> Box<dyn Confiner> {
+        Box::new(landlock(&self.0.path().join("runs")))
+    }
+    fn engine(&self, dir: &Path) -> EngineRequest {
+        ampoule_testkit::engine::sleeping_engine(dir)
+    }
+}
+
+ampoule_testkit::engine_contract!(Real(tempfile::tempdir().unwrap()));
