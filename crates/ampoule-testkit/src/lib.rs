@@ -7,6 +7,7 @@
 pub mod contract;
 pub mod egress;
 pub mod egress_contract;
+pub mod engine;
 pub mod machine_contract;
 pub mod workspace_contract;
 
@@ -14,6 +15,7 @@ mod images;
 mod machine;
 
 pub use egress::FakeEgress;
+pub use engine::FakeConfiner;
 pub use images::FakeImages;
 pub use machine::{FakeMachine, FAKE_BUILD};
 

@@ -1,6 +1,6 @@
 # ampoule
 
-Sandbox. A sealed vessel: what runs inside stays inside. `ampoule sandbox run` runs a command in a microVM over a copy of a project, reaching only the folders and hosts its policy grants, and returns what the command changed and a receipt of what it was allowed and did. Beneath it is a supervisor that other products use alone: it runs a program, stops it and everything it started at a time limit, and reports how it ended, how long it took and its peak memory.
+Sandbox. A sealed vessel: what runs inside stays inside. `ampoule sandbox run` runs a command in a microVM over a copy of a project, reaching only the folders and hosts its policy grants, and returns what the command changed and a receipt of what it was allowed and did. `ampoule engine run` runs an engine on macOS under the App Sandbox, reading only its own files. Beneath both is a supervisor that other products use alone: it runs a program, stops it and everything it started at a time limit, and reports how it ended, how long it took and its peak memory.
 
 Part of the [chrysopoet](https://github.com/chrysopoet) family. Stage: incubating ([ADR 0001](docs/adr/0001-ampoule-product.md)).
 
@@ -29,6 +29,7 @@ ampoule run --json --timeout 1s -- sleep 5             # stopped at its limit: "
 | [`ampoule-relay`](crates/ampoule-relay/README.md) | The relay: carries a guest's HTTP requests to the hosts its rules allow, and refuses the others |
 | [`ampoule-policy`](crates/ampoule-policy/README.md) | The sandbox policy file, in TOML: read, checked, and described by its schema |
 | [`ampoule-data`](crates/ampoule-data/README.md) | Where ampoule keeps its files: a project's copies and secrets, and the guest image |
+| [`ampoule-appsandbox`](crates/ampoule-appsandbox/README.md) | The engine sandbox on macOS: a pool of App Sandbox helpers that ampoule makes, signs and reuses |
 | [`ampoule-cli`](crates/ampoule-cli/README.md) | The `ampoule` command |
 | [`ampoule-testkit`](crates/ampoule-testkit/README.md) | A fake program that fails on demand, and the contract every `Program` passes |
 | [`ampoule-consumer`](crates/ampoule-consumer/README.md) | A test of using ampoule as another product would |

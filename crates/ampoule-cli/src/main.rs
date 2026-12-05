@@ -2,6 +2,7 @@
 //! arguments, calls the `ampoule` libraries and prints the answer, following the command-line rules
 //! of the principles: `--json` for scripts, errors with stable codes, and the exit codes they name.
 
+mod engine;
 mod error;
 mod output;
 #[cfg(unix)]
@@ -76,9 +77,42 @@ enum Command {
         #[command(subcommand)]
         command: SandboxCommand,
     },
+    /// Run an engine confined (macOS only for now): it reads only its own folder, the files given
+    /// with --file and the folders given with --read-only, writes only its container, and reaches no
+    /// network, but may serve on the loopback with --serves.
+    Engine {
+        #[command(subcommand)]
+        command: EngineCommand,
+    },
     /// Print the JSON Schema of every --json output, with every error code. Always JSON, so a script
     /// or a model can read the interface from the program itself.
     Schema,
+}
+
+#[derive(Subcommand)]
+enum EngineCommand {
+    /// Run PROGRAM, a path inside the engine's folder DIR, confined, in the foreground, until it
+    /// exits or Ctrl-C. `{files}` in an argument is the folder where the --file copies are. The
+    /// report gives how it ended, the tail of its standard error, and its group's peak memory.
+    Run {
+        /// The engine's folder: its programs and libraries. A copy runs, beside the sandbox's helper.
+        #[arg(long, value_name = "DIR")]
+        engine: PathBuf,
+        /// A file or folder the engine reads, such as a model, as NAME=PATH. A copy is put in the
+        /// engine's files folder under NAME. Repeat for several.
+        #[arg(long = "file", value_name = "NAME=PATH")]
+        files: Vec<String>,
+        /// An absolute folder the engine may read where it is, such as an interpreter's install.
+        /// Repeat for several.
+        #[arg(long, value_name = "DIR")]
+        read_only: Vec<PathBuf>,
+        /// Let the engine listen on a TCP port of the loopback.
+        #[arg(long)]
+        serves: bool,
+        /// The program, a path inside DIR, then its arguments, after --.
+        #[arg(required = true, last = true, value_name = "PROGRAM")]
+        argv: Vec<OsString>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -270,6 +304,25 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 ))
             }
         }
+        Command::Engine {
+            command:
+                EngineCommand::Run {
+                    engine,
+                    files,
+                    read_only,
+                    serves,
+                    argv,
+                },
+        } => engine::run(
+            engine::Args {
+                engine,
+                files,
+                read_only,
+                serves,
+                argv,
+            },
+            interrupt_flag(),
+        ),
         Command::Run { timeout, argv } => {
             // Without --json the program's output is ours, as it is written. With --json it is kept
             // and copied to standard error, so standard output carries only the report.

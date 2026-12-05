@@ -14,6 +14,7 @@
 
 mod changeset;
 mod egress;
+mod engine;
 mod error;
 mod guest;
 mod image;
@@ -26,6 +27,7 @@ pub use egress::{
     egress_failed, placeholder_for, Decision, Egress, EgressRules, Host, Relay, Secret,
     SecretBinding, Tunnel, TUNNEL_PORT,
 };
+pub use engine::{Confiner, EngineFile, EngineRequest, FILES_PLACEHOLDER};
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{
     boot_checked, is_guest_path, verify_start, Access, Grant, Guest, GuestCommand, GuestExit,

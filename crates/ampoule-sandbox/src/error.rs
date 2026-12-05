@@ -78,6 +78,10 @@ pub enum PolicyProblem {
     BadSecretName(String),
     /// A secret with an empty value.
     SecretEmpty(String),
+    /// An engine's program that is not a relative path inside the engine's folder.
+    EngineProgram(PathBuf),
+    /// An engine's file name that is not letters, digits, `.`, `_` and `-`, or is used twice.
+    EngineFileName(String),
     /// A secret bound to a host that the rules do not allow.
     BindingOutsideHosts {
         /// The secret.

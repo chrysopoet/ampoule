@@ -16,6 +16,7 @@ ampoule-process = { path = "../ampoule-process" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-policy = { path = "../ampoule-policy" }
 ampoule-data = { path = "../ampoule-data" }
+ampoule-appsandbox = { path = "../ampoule-appsandbox" }
 clap.workspace = true
 ctrlc = { version = "3", features = ["termination"] }
 serde_json.workspace = true
