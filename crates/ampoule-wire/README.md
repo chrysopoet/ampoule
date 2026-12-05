@@ -11,6 +11,8 @@ The messages between the host and the agent in a guest, and their encoding ([ADR
 | `Run` | `Output` (any number, in order, each with its stream), then one `Exited` (`Code` or `Signal`); or one `Refused` (`NoProgram`, `NotFound`, `NotAllowed`, `Other`) when nothing started |
 | `Terminal` | A `Run` on a terminal of the given rows and columns ([ADR 0036](../../docs/adr/0036-a-terminal-in-the-guest.md)): answered as a `Run`, the terminal's bytes as standard output. Until it ends the host may send `Input` and `Resize` on the same connection; it is the last request of its connection |
 
+`HOST_PORT_BASE` (65536) is the vsock port base of host ports ([ADR 0037](../../docs/adr/0037-a-host-port-as-a-grant.md)): vsock port `HOST_PORT_BASE + PORT` reaches `PORT` on the host's loopback.
+
 A `Run` is a program and its arguments, started with no shell, with an optional folder and variables. While it runs, the host sends nothing more on its connection; closing the connection stops the command ([ADR 0027](../../docs/adr/0027-the-sandbox-session.md)).
 
 ## Encoding

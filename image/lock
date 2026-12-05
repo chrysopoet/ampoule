@@ -16,7 +16,7 @@ resolver-image cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cab
 rust-image     rust@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
 epoch          1700000000
 
-image-sha256   base aarch64 5d11cb1654ba92a8fc227436adb664ee6f62ca5bf9ef0970c69f2b6e2304c843
+image-sha256   base aarch64 b14e0c6c54a8a55afc71ace0c189e55ab8916737ab1f09e567131814e0963a00
 
 package        base aarch64 https://apk.cgr.dev/chainguard/aarch64/busybox-full-1.38.0-r4.apk 7114423a030016758d595639242c855b87f75ee2822c7807f8128ac89a17ed24
 package        base aarch64 https://apk.cgr.dev/chainguard/aarch64/ca-certificates-bundle-20261118-r0.apk d129bda3abea78dcd7d7b3fa7bc9a1873539a6493a55eb58baea07d49e6a4ab5
@@ -31,4 +31,4 @@ package        base aarch64 https://apk.cgr.dev/chainguard/aarch64/libxcrypt-4.5
 package        base aarch64 https://apk.cgr.dev/chainguard/aarch64/wolfi-baselayout-20230201-r31.apk c0952e61400170d6e9925d70be7d3c5161b266ac942818a992f71d94078c8571
 package        base aarch64 https://apk.cgr.dev/chainguard/aarch64/zlib-1.4-r0.apk cad25b56bcebf6cf589bef9d1149d8f29a72ebc9f23f7fe3b86f195c83d7d95e
 
-image-asset    base aarch64 https://github.com/chrysopoet/ampoule/releases/download/image-5d11cb1654ba/rootfs-aarch64.tar.gz 10d60528f3bd966e021eecbe16e9dc4ee40ccf673f3d465907ce3a2bf1c7740b
+image-asset    base aarch64 https://github.com/chrysopoet/ampoule/releases/download/image-b14e0c6c54a8/rootfs-aarch64.tar.gz 15e997e7e14a575d7101f99388e14aa091490e5e1711893e34afac6a035c0dd8

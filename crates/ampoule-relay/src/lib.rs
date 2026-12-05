@@ -26,6 +26,7 @@ use ampoule_sandbox::{Decision, Egress, EgressRules, Error, Host, Relay, Tunnel}
 use tempfile::TempDir;
 
 mod inspect;
+mod ports;
 
 /// How a host name becomes an address to connect to, given as `host:port`.
 pub type Resolver = Arc<dyn Fn(&str) -> io::Result<SocketAddr> + Send + Sync>;
@@ -91,6 +92,10 @@ fn system_resolver(name: &str) -> io::Result<SocketAddr> {
 }
 
 impl Egress for RelayEgress {
+    fn open_port(&self, port: u16) -> Result<Box<dyn ampoule_sandbox::PortLink>, Error> {
+        ports::open(&self.folder, port)
+    }
+
     fn open(&self, rules: &EgressRules) -> Result<Box<dyn Relay>, Error> {
         let failed = Error::EgressFailed;
         fs::create_dir_all(&self.folder).map_err(failed)?;

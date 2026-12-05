@@ -81,6 +81,8 @@ pub struct Request {
     pub review: Vec<String>,
     /// The toolchain packs the guest mounts (ADR 0033).
     pub toolchains: Vec<PackMount>,
+    /// The host ports the guest may reach (ADR 0037).
+    pub ports: Vec<u16>,
 }
 
 /// What a run, or a sandbox session, produced. The workspace holds the commands' changes until it
@@ -118,6 +120,7 @@ pub struct Session {
 struct Open {
     guest: Box<dyn Guest>,
     relay: Box<dyn Relay>,
+    links: Vec<Box<dyn crate::PortLink>>,
     image: Box<dyn Workspace>,
     workspace: Box<dyn Workspace>,
 }
@@ -129,10 +132,14 @@ impl Open {
         let Open {
             guest,
             relay,
+            links,
             image,
             workspace,
         } = self;
         let stopped = guest.stop();
+        for link in links {
+            link.close();
+        }
         let decisions = relay.close();
         // What a command wrote outside its grants goes with the image's clone, whatever happened.
         let removed = image.discard();
@@ -281,6 +288,7 @@ impl Session {
             std::mem::take(&mut self.commands),
         );
         receipt.ignored = crate::IgnoredCount::of(&ignored);
+        receipt.ports = request.ports.clone();
         receipt.toolchains = request
             .toolchains
             .iter()
@@ -388,6 +396,21 @@ impl<'a> Sandbox<'a> {
                 return Err(error);
             }
         };
+        let mut links: Vec<Box<dyn crate::PortLink>> = vec![];
+        for port in &request.ports {
+            match self.egress.open_port(*port) {
+                Ok(link) => links.push(link),
+                Err(error) => {
+                    for link in links {
+                        link.close();
+                    }
+                    let _ = relay.close();
+                    let _ = image.discard();
+                    let _ = workspace.discard();
+                    return Err(error);
+                }
+            }
+        }
         let mut grants = vec![Grant {
             host: workspace.root().to_path_buf(),
             guest: WORKSPACE_GUEST_PATH.to_string(),
@@ -408,12 +431,19 @@ impl<'a> Sandbox<'a> {
             cpus: request.cpus,
             relay: Some(relay.address().to_path_buf()),
             trust: relay.trust_anchor(),
+            ports: request
+                .ports
+                .iter()
+                .zip(&links)
+                .map(|(port, link)| (*port, link.address().to_path_buf()))
+                .collect(),
         };
         match boot_checked(self.machine, &world, &self.expected_build) {
             Ok((guest, report)) => Ok(Session {
                 open: Some(Open {
                     guest,
                     relay,
+                    links,
                     image,
                     workspace,
                 }),
@@ -423,6 +453,9 @@ impl<'a> Sandbox<'a> {
                 commands: vec![],
             }),
             Err(error) => {
+                for link in links {
+                    link.close();
+                }
                 let _ = relay.close();
                 let _ = image.discard();
                 let _ = workspace.discard();

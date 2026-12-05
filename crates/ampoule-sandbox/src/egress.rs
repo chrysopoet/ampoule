@@ -378,7 +378,24 @@ pub enum Tunnel {
 pub trait Egress {
     /// Opens a relay that enforces `rules`. Fails with [`Error::EgressFailed`] when it cannot listen.
     fn open(&self, rules: &EgressRules) -> Result<Box<dyn Relay>, Error>;
+
+    /// Opens a link to `port` on the host's `127.0.0.1` (ADR 0037). The core has decided the port
+    /// is granted; the adapter only carries. Fails with [`Error::EgressFailed`] when it cannot
+    /// listen.
+    fn open_port(&self, port: u16) -> Result<Box<dyn PortLink>, Error>;
 }
+
+/// A link to a port of the host's loopback (ADR 0037): a Unix socket whose every connection is
+/// carried to that port. Dropping it closes it.
+pub trait PortLink: Send {
+    /// The Unix socket the guest's connections come to.
+    fn address(&self) -> &Path;
+    /// Stops taking connections.
+    fn close(self: Box<Self>);
+}
+
+/// The guest's proxy port, which a host port may not be (ADR 0005, ADR 0037).
+pub const PROXY_PORT: u16 = 8080;
 
 /// A relay that is open. Dropping it closes it.
 pub trait Relay {

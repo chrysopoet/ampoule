@@ -14,6 +14,7 @@ fn world() -> World {
         cpus: 1,
         relay: None,
         trust: None,
+        ports: vec![],
     }
 }
 

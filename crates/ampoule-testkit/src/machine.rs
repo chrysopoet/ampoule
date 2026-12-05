@@ -311,6 +311,7 @@ mod tests {
                 cpus: 1,
                 relay: None,
                 trust: None,
+                ports: vec![],
             }
         }
         fn exits(&self, code: i32, stdout: &str, stderr: &str) -> GuestCommand {
