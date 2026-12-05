@@ -15,7 +15,14 @@ rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"]
 webpki-roots = "1"
 time = "0.3"
 
+[features]
+# Lets tests reach a stand-in server on this machine, through `RelayEgress::with_local_resolver`, which
+# does not check the address (ADR 0035). The product never enables it.
+test-stand-ins = []
+
 [dev-dependencies]
+# This crate's own tests use the feature above.
+ampoule-relay = { path = ".", features = ["test-stand-ins"] }
 ampoule-testkit = { path = "../ampoule-testkit" }
 tempfile = "3"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

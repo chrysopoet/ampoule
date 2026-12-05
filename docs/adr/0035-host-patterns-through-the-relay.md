@@ -9,7 +9,7 @@ needs: [0004, 0005, 0010, 0026]
 ---
 # ADR 0035: Host patterns through the relay: a name or a suffix such as `*.github.com`, with private addresses refused
 
-Proposed, revised on 2026-12-05 by the owner: the any-host `*` is removed, and only names and suffix patterns remain. The owner approves it.
+Approved by the owner on 2026-12-05, with the any-host `*` removed: only names and suffix patterns remain. [ADR 0036](0036-any-host-pattern.md) amends it to allow `*`, which the user writes in the policy.
 
 ## Context
 

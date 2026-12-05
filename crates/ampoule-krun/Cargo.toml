@@ -19,7 +19,7 @@ tempfile = "3"
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-image = { path = "../ampoule-image" }
 ampoule-process = { path = "../ampoule-process" }
-ampoule-relay = { path = "../ampoule-relay" }
+ampoule-relay = { path = "../ampoule-relay", features = ["test-stand-ins"] }
 ampoule-testkit = { path = "../ampoule-testkit" }
 tempfile = "3"
 
