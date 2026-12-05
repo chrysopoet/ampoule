@@ -313,3 +313,37 @@ fn ports_are_read_and_another_address_zero_8080_or_twice_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_host_entry_is_a_name_or_a_suffix_pattern_and_any_host_is_refused() {
+    let text = full().replace(
+        "hosts = [\"crates.io\", \"static.crates.io\"]",
+        "hosts = [\"crates.io\", \"*.github.com\"]",
+    );
+    let read = policy(&text, &value).unwrap();
+    let entries: Vec<String> = read.rules.hosts().iter().map(|rule| rule.text()).collect();
+    assert_eq!(entries, ["crates.io", "*.github.com"]);
+
+    for bad in ["*", "api.*.com", "*x.com", "*.*.example", "foo.*"] {
+        let text = full().replace(
+            "hosts = [\"crates.io\", \"static.crates.io\"]",
+            &format!("hosts = [\"{bad}\"]"),
+        );
+        assert!(
+            matches!(
+                policy(&text, &value),
+                Err(Error::PolicyInvalid(PolicyProblem::BadHost(ref name))) if name == bad
+            ),
+            "{bad:?} is refused as a bad host"
+        );
+    }
+}
+
+#[test]
+fn a_secret_bound_to_a_pattern_is_refused() {
+    let text = full().replace("hosts = [\"crates.io\"]\n", "hosts = [\"*.crates.io\"]\n");
+    assert!(matches!(
+        policy(&text, &value),
+        Err(Error::PolicyInvalid(PolicyProblem::BadHost(ref name))) if name == "*.crates.io"
+    ));
+}

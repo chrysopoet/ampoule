@@ -112,10 +112,10 @@
         },
         "hosts": {
           "default": [],
-          "description": "The hosts the relay allows, and nothing else.",
+          "description": "The hosts the relay allows, and nothing else: a host name, or a pattern `*.name` that allows every host under name at any depth (not name itself). Private and special addresses are refused whatever the list says.",
           "items": {
-            "maxLength": 253,
-            "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
+            "maxLength": 255,
+            "pattern": "^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
             "type": "string"
           },
           "type": "array"

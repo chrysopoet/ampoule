@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use ampoule_relay::RelayEgress;
-use ampoule_sandbox::{Egress, EgressRules, Host, Relay, Secret, SecretBinding};
+use ampoule_sandbox::{Egress, EgressRules, Host, HostRule, Relay, Secret, SecretBinding};
 use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
 
@@ -112,7 +112,10 @@ fn host(name: &str) -> Host {
 /// `bound.test` has the token; `open.test` is allowed with no secret.
 fn rules() -> EgressRules {
     EgressRules::new(
-        vec![host("bound.test"), host("open.test")],
+        vec![
+            HostRule::Name(host("bound.test")),
+            HostRule::Name(host("open.test")),
+        ],
         vec![SecretBinding {
             name: "TOKEN".into(),
             hosts: vec![host("bound.test")],
@@ -125,7 +128,7 @@ fn rules() -> EgressRules {
 fn open(stand: &StandIn, roots: &str) -> (tempfile::TempDir, Box<dyn Relay>) {
     let folder = tempfile::tempdir().unwrap();
     let address = stand.address;
-    let egress = RelayEgress::with_resolver(folder.path(), move |name: &str| {
+    let egress = RelayEgress::with_local_resolver(folder.path(), move |name: &str| {
         if name.starts_with("bound.test:") {
             Ok(address)
         } else {
@@ -309,7 +312,7 @@ fn only_a_relay_with_a_bound_host_has_an_authority() {
     assert!(pem.starts_with("-----BEGIN CERTIFICATE-----"), "{pem}");
     let folder = tempfile::tempdir().unwrap();
     let plain = RelayEgress::new(folder.path())
-        .open(&EgressRules::new(vec![host("open.test")], vec![], vec![]).unwrap())
+        .open(&EgressRules::new(vec![HostRule::Name(host("open.test"))], vec![], vec![]).unwrap())
         .unwrap();
     assert_eq!(plain.trust_anchor(), None);
 }

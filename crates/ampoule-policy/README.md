@@ -8,7 +8,7 @@ The sandbox policy file, in TOML ([ADR 0009](../../docs/adr/0009-the-sandbox-com
 image_digest = "b14e0c6c54a8a55afc71ace0c189e55ab8916737ab1f09e567131814e0963a00"
 memory_mib = 512
 cpus = 2
-hosts = ["crates.io", "static.crates.io"]   # top-level keys come before the tables
+hosts = ["crates.io", "static.crates.io", "*.github.com"]   # top-level keys come before the tables; `*.` allows every host under a name (ADR 0035)
 review = ["dist/"]      # reviewed and applied even though .gitignore covers it (ADR 0025)
 toolchains = ["node@26.14.0", "go@1.27.4"]   # packs from the catalog, mounted read-only (ADR 0030)
 ports = ["127.0.0.1:11434"]   # a host loopback port the guest reaches at its own 127.0.0.1 (ADR 0034)

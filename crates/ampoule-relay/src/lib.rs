@@ -14,7 +14,7 @@
 
 use std::fs;
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use ampoule_sandbox::{Decision, Egress, EgressRules, Error, Host, Relay, Tunnel};
+use ampoule_sandbox::{is_public, Decision, Egress, EgressRules, Error, Host, Relay, Tunnel};
 use tempfile::TempDir;
 
 mod inspect;
@@ -52,6 +52,7 @@ pub struct RelayEgress {
     folder: PathBuf,
     resolve: Resolver,
     roots: Option<String>,
+    check_addresses: bool,
 }
 
 impl RelayEgress {
@@ -61,6 +62,7 @@ impl RelayEgress {
             folder: folder.into(),
             resolve: Arc::new(system_resolver),
             roots: None,
+            check_addresses: true,
         }
     }
 
@@ -71,8 +73,8 @@ impl RelayEgress {
         self
     }
 
-    /// A relay that connects to a host name with `resolve`. Tests use it to send an allowed name to a
-    /// stand-in server on this machine.
+    /// A relay that connects to a host name with `resolve`, and refuses any address that is not public
+    /// (ADR 0035), as the product does.
     pub fn with_resolver(
         folder: impl Into<PathBuf>,
         resolve: impl Fn(&str) -> io::Result<SocketAddr> + Send + Sync + 'static,
@@ -81,6 +83,22 @@ impl RelayEgress {
             folder: folder.into(),
             resolve: Arc::new(resolve),
             roots: None,
+            check_addresses: true,
+        }
+    }
+
+    /// A relay that connects to a host name with `resolve` and does not check the address, so a test
+    /// can send an allowed name to a stand-in server on this machine. Only tests use it: the product
+    /// refuses a private address, and a stand-in is on one (ADR 0035).
+    pub fn with_local_resolver(
+        folder: impl Into<PathBuf>,
+        resolve: impl Fn(&str) -> io::Result<SocketAddr> + Send + Sync + 'static,
+    ) -> RelayEgress {
+        RelayEgress {
+            folder: folder.into(),
+            resolve: Arc::new(resolve),
+            roots: None,
+            check_addresses: false,
         }
     }
 }
@@ -132,6 +150,7 @@ impl Egress for RelayEgress {
         let shared = Arc::new(Shared {
             rules: rules.clone(),
             resolve: self.resolve.clone(),
+            check_addresses: self.check_addresses,
             decisions: Mutex::new(Vec::new()),
             stop: AtomicBool::new(false),
             roots: Arc::new(roots),
@@ -154,6 +173,8 @@ impl Egress for RelayEgress {
 struct Shared {
     rules: EgressRules,
     resolve: Resolver,
+    /// Whether a name's address must be public (ADR 0035). Off only for a stand-in in a test.
+    check_addresses: bool,
     decisions: Mutex<Vec<Decision>>,
     stop: AtomicBool,
     /// The roots an inspected host's certificate is checked against.
@@ -285,12 +306,17 @@ fn exchange(client: &mut UnixStream, shared: &Shared) -> io::Result<()> {
     let head = origin_form(&head, &parsed);
     let (head, substitutions) = shared.rules.substitute(&host, &head);
     decision.substitutions = substitutions;
-    shared.record(decision);
 
     let address = format!("{}:{port}", host.as_str());
-    let Some(mut upstream) = connect_upstream(client, shared, &address)? else {
-        return Ok(());
+    let (mut upstream, reached) = match connect_public(shared, &address) {
+        Ok(connected) => connected,
+        Err(refusal) => {
+            refuse(shared, &host, decision, refusal, client)?;
+            return Ok(());
+        }
     };
+    decision.address = Some(reached);
+    shared.record(decision);
     upstream.write_all(&forwardable(&head))?;
     carry(client, upstream, &rest)
 }
@@ -358,7 +384,8 @@ fn tunnel(
     };
     let verdict = shared.rules.tunnel(&host, port);
     // An inspected tunnel records the decision on its request instead (ADR 0020).
-    if !(verdict == Tunnel::NeedsInspection && shared.authority.is_some()) {
+    let inspected = verdict == Tunnel::NeedsInspection && shared.authority.is_some();
+    if !inspected && verdict != Tunnel::Open {
         shared.record(shared.rules.tunnel_decision(&host, port));
     }
     match verdict {
@@ -385,37 +412,72 @@ fn tunnel(
         }
     }
     let address = format!("{}:{port}", host.as_str());
-    let Some(upstream) = connect_upstream(client, shared, &address)? else {
-        return Ok(());
+    let decision = shared.rules.tunnel_decision(&host, port);
+    let (upstream, reached) = match connect_public(shared, &address) {
+        Ok(connected) => connected,
+        Err(refusal) => {
+            refuse(shared, &host, decision, refusal, client)?;
+            return Ok(());
+        }
     };
+    let mut decision = decision;
+    decision.address = Some(reached);
+    shared.record(decision);
     client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
     carry(client, upstream, rest)
 }
 
-/// Connects to `address` through the resolver, with its time limit. Answers `502` and returns `None`
-/// when that cannot be done.
-fn connect_upstream(
-    client: &mut UnixStream,
-    shared: &Shared,
-    address: &str,
-) -> io::Result<Option<TcpStream>> {
-    match connect_to(shared, address) {
-        Some(stream) => Ok(Some(stream)),
-        None => {
-            reply(client, "502 Bad Gateway", UNREACHABLE)?;
-            Ok(None)
-        }
-    }
+/// Why a request could not be carried to its address: the address it names is not public (ADR 0035),
+/// or no connection to it could be made.
+pub(crate) enum Refusal {
+    /// The name resolved to a private or special address, which no policy line allows.
+    Private(IpAddr),
+    /// The name did not resolve, or the address did not accept the connection.
+    Unreachable,
 }
 
-/// Connects to `address` at the address the resolver gives, with the time limits; `None` when that
-/// cannot be done.
-fn connect_to(shared: &Shared, address: &str) -> Option<TcpStream> {
-    let upstream_address = (shared.resolve)(address).ok()?;
-    let stream = TcpStream::connect_timeout(&upstream_address, CONNECT_TIMEOUT).ok()?;
-    stream.set_read_timeout(Some(IO_TIMEOUT)).ok()?;
-    stream.set_write_timeout(Some(IO_TIMEOUT)).ok()?;
-    Some(stream)
+/// Resolves `address` and connects to the address the resolver gives, with the time limits. The
+/// address must be public (ADR 0035), so a name that resolves to a private one is refused. Returns
+/// the stream and the address it reached.
+pub(crate) fn connect_public(
+    shared: &Shared,
+    address: &str,
+) -> Result<(TcpStream, IpAddr), Refusal> {
+    let upstream_address = (shared.resolve)(address).map_err(|_| Refusal::Unreachable)?;
+    if shared.check_addresses && !is_public(upstream_address.ip()) {
+        return Err(Refusal::Private(upstream_address.ip()));
+    }
+    let stream = TcpStream::connect_timeout(&upstream_address, CONNECT_TIMEOUT)
+        .map_err(|_| Refusal::Unreachable)?;
+    stream
+        .set_read_timeout(Some(IO_TIMEOUT))
+        .and_then(|()| stream.set_write_timeout(Some(IO_TIMEOUT)))
+        .map_err(|_| Refusal::Unreachable)?;
+    Ok((stream, upstream_address.ip()))
+}
+
+/// Records a request the relay refused or could not carry, with the address it refused, and answers
+/// `to`: `403` for a private address, with no policy line, and `502` when no connection was made.
+pub(crate) fn refuse(
+    shared: &Shared,
+    host: &Host,
+    mut decision: Decision,
+    refusal: Refusal,
+    to: &mut impl Write,
+) -> io::Result<()> {
+    match refusal {
+        Refusal::Private(address) => {
+            decision.allowed = false;
+            decision.allowed_by = None;
+            decision.address = Some(address);
+            shared.record(decision);
+            reply_on(to, "403 Forbidden", &EgressRules::private_body(host))
+        }
+        Refusal::Unreachable => {
+            shared.record(decision);
+            reply_on(to, "502 Bad Gateway", UNREACHABLE)
+        }
+    }
 }
 
 /// Sends `initial` to the host, then copies bytes both ways until either side ends.

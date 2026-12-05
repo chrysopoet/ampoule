@@ -16,7 +16,7 @@ use rustls::{
     ClientConfig, ClientConnection, RootCertStore, ServerConfig, ServerConnection, StreamOwned,
 };
 
-use crate::{connect_to, forwardable, lock, parse, read_head, reply_on, Shared, UNREACHABLE};
+use crate::{connect_public, forwardable, lock, parse, read_head, refuse, reply_on, Shared};
 
 /// How long the authority's and the hosts' certificates are valid: a day, from an hour ago.
 fn validity(params: &mut CertificateParams) {
@@ -220,13 +220,11 @@ pub(crate) fn forward_https(
     body: &[u8],
     to: &mut impl Write,
 ) -> io::Result<()> {
-    let upstream = match connect_to(shared, &format!("{}:443", host.as_str())) {
-        Some(stream) => stream,
-        None => {
-            shared.record(decision);
-            return reply_on(to, "502 Bad Gateway", UNREACHABLE);
-        }
+    let (upstream, reached) = match connect_public(shared, &format!("{}:443", host.as_str())) {
+        Ok(connected) => connected,
+        Err(refusal) => return refuse(shared, host, decision, refusal, to),
     };
+    decision.address = Some(reached);
     let mut client_config = ClientConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
         .map_err(io::Error::other)?

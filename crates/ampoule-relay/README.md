@@ -13,6 +13,7 @@ The relay of the sandbox ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.m
 | for any other host | answers `403` with `{"code":"egress_denied","host":...,"policy_line":"hosts = [...]"}`, the policy's `hosts` line with the host added ([ADR 0028](../../docs/adr/0028-a-denial-names-the-policy-line.md)), and does not connect. For an allowed host refused for another reason, `policy_line` is `null` |
 | not an HTTP/1.x request, or with no single `Host` (in origin form) | answers `400` and takes no decision |
 | for an allowed host that cannot be reached | answers `502` with `upstream_unreachable` |
+| for a name that resolves to a private or special address (ADR 0035) | answers `403` with `egress_denied` and `"policy_line":null`, and does not connect |
 | `CONNECT host:443` (HTTPS, ADR 0010) for an allowed host, with no secret bound to it | connects, answers `200 Connection Established`, and copies bytes both ways without reading them |
 | `CONNECT` for a host that is not allowed | answers `403` with `egress_denied`, as for plain HTTP |
 | `CONNECT` to a port other than 443 | answers `403` with `egress_denied` and the port |
@@ -23,9 +24,9 @@ The relay of the sandbox ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.m
 
 - **Proxy clients** send absolute-form requests (`GET http://host/path`); the relay takes the host from the authority and sends the request on in origin form.
 - **One request per connection.** The forwarded head says `Connection: close`, so the host ends its answer and the relay ends with it.
-- **Decisions are recorded** in the order taken (`Relay::decisions`): host, port, path without its query (empty for a tunnel), allowed, and how many placeholders were replaced. A header value, a secret, or a byte of a tunnel is never recorded.
+- **Decisions are recorded** in the order taken (`Relay::decisions`): host, port, path without its query (empty for a tunnel), allowed, the entry that allowed it (`allowed_by`, a name or a `*.` pattern), the address it reached (`address`), and how many placeholders were replaced. A header value, a secret, or a byte of a tunnel is never recorded.
 - **`close`** stops listening, waits for the requests in progress, and returns the decisions. Dropping the relay does the same and removes the socket.
-- **`with_resolver`** replaces the system's name lookup. Tests use it to send an allowed name to a stand-in on this machine.
+- **`with_resolver`** replaces the system's name lookup and keeps the check that the address is public (ADR 0035). **`with_local_resolver`** does not check it: only tests use it, to send an allowed name to a stand-in on this machine.
 - **The run's authority** (ADR 0020) is made when the relay opens, if a host has a secret bound to it: an ECDSA P-256 key, in memory only, and a certificate valid for a day, which `Relay::trust_anchor` gives so the guest can trust it.
 - **`with_upstream_roots(pem)`** replaces the Mozilla roots (`webpki-roots`) an HTTPS host's certificate is checked against. Tests use it with a stand-in host.
 
