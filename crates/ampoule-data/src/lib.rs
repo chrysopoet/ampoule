@@ -212,8 +212,8 @@ impl Locations {
 }
 
 impl Locations {
-    /// The folder of the engine sandbox's helpers: `<home>/.chrysopoet/ampoule/cells` (ADR 0017). It
-    /// is not per project.
+    /// The folder of the native sandbox's helpers on macOS: `<home>/.chrysopoet/ampoule/cells`
+    /// (ADR 0017). It is not per project.
     pub fn cells_dir(&self) -> PathBuf {
         workroom_fs::products_root(&self.home)
             .join(PRODUCT)
@@ -222,12 +222,12 @@ impl Locations {
 }
 
 impl Locations {
-    /// The folder of the engine runs on Linux: `<home>/.chrysopoet/ampoule/engine-runs` (ADR 0018).
-    /// Each run has a folder in it, removed when the engine stops.
-    pub fn engine_runs_dir(&self) -> PathBuf {
+    /// The folder of the native runs on Linux: `<home>/.chrysopoet/ampoule/native-runs` (ADR 0018).
+    /// Each run has a folder in it, removed when the program stops.
+    pub fn native_runs_dir(&self) -> PathBuf {
         workroom_fs::products_root(&self.home)
             .join(PRODUCT)
-            .join("engine-runs")
+            .join("native-runs")
     }
 }
 

@@ -1,6 +1,7 @@
-//! `ampoule engine run` (ADR 0017, ADR 0018): runs an engine confined, in the foreground, until it exits or
-//! Ctrl-C, and reports how it ended and the memory of its group. The rules of a request are the
-//! core's; this module only reads the command line and prints.
+//! `ampoule native run` (ADR 0017, ADR 0018, ADR 0022): runs a program in the native sandbox, in the
+//! foreground, until it exits or Ctrl-C, and reports how it ended, the memory of its group and its
+//! GPU grant. The rules of a request and of the grant are the core's; this module only reads the
+//! command line and prints.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -11,28 +12,29 @@ use std::time::Duration;
 
 use ampoule::ServiceState;
 use ampoule_process::System;
-use ampoule_sandbox::{Confiner, EngineFile, EngineRequest};
+use ampoule_sandbox::{Confiner, GpuGrant, NativeFile, NativeRequest};
 use serde_json::json;
 
 use crate::error::CliError;
 use crate::output::Answer;
 
-/// What `engine run` was given.
+/// What `native run` was given.
 pub struct Args {
-    pub engine: PathBuf,
+    pub folder: PathBuf,
     pub files: Vec<String>,
     pub read_only: Vec<PathBuf>,
-    pub serves: bool,
+    pub listen: bool,
+    pub gpu: bool,
     pub argv: Vec<OsString>,
 }
 
 /// A `--file` value: `NAME=PATH`.
-fn file(text: &str) -> Result<EngineFile, CliError> {
+fn file(text: &str) -> Result<NativeFile, CliError> {
     let (name, host) = text
         .split_once('=')
         .filter(|(name, host)| !name.is_empty() && !host.is_empty())
         .ok_or_else(|| CliError::Usage(format!("--file takes NAME=PATH, not '{text}'")))?;
-    Ok(EngineFile {
+    Ok(NativeFile {
         name: name.to_string(),
         host: PathBuf::from(host),
     })
@@ -41,8 +43,8 @@ fn file(text: &str) -> Result<EngineFile, CliError> {
 pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
     let mut argv = args.argv.into_iter();
     let program = PathBuf::from(argv.next().ok_or(ampoule::Error::NoProgram)?);
-    let request = EngineRequest {
-        engine: args.engine,
+    let request = NativeRequest {
+        folder: args.folder,
         program,
         args: argv.map(|arg| arg.to_string_lossy().into_owned()).collect(),
         files: args
@@ -51,7 +53,8 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
             .map(|text| file(text))
             .collect::<Result<_, _>>()?,
         read_only: args.read_only,
-        serves: args.serves,
+        listen: args.listen,
+        gpu: args.gpu,
     };
     let locations = ampoule_data::Locations::here()?;
     let exe = std::env::current_exe()
@@ -63,7 +66,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
         Box::new(ampoule_landlock::Landlock::new(
             program,
             ampoule_data::confine_beside(&exe),
-            locations.engine_runs_dir(),
+            locations.native_runs_dir(),
         ))
     } else {
         Box::new(ampoule_appsandbox::AppSandbox::new(
@@ -73,6 +76,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
             locations.home(),
         ))
     };
+    let gpu = GpuGrant::of(&request, confiner.as_ref());
     let mut service = confiner.start(&request)?;
     let code = loop {
         if interrupted.load(Ordering::SeqCst) {
@@ -86,7 +90,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
     };
     let stopped = service.stop()?;
     let tail = String::from_utf8_lossy(&service.tail()?).into_owned();
-    // The helper becomes the engine, so the service's own process is the engine.
+    // The helper becomes the program, so the service's own process is the program.
     let own = stopped.peak_footprint.unwrap_or(stopped.peak_memory);
     let mib = |bytes: u64| format!("{:.1} MiB", bytes as f64 / 1048576.0);
     let group = stopped
@@ -102,8 +106,9 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
     Ok(Answer {
         text: String::new(),
         report: Some(format!(
-            "{tail}ampoule: the engine ended: {ended}, peak memory {}{group}\n",
-            mib(own)
+            "{tail}ampoule: the program ended: {ended}, peak memory {}{group}\n{}",
+            mib(own),
+            gpu_report(gpu)
         )),
         json: json!({
             "exit_code": code,
@@ -112,13 +117,34 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
             "group_peak_footprint_bytes": stopped.group_peak_footprint,
             "group_peak_memory_bytes": stopped.group_peak_memory,
             "stderr_tail": tail,
+            "gpu": { "granted": gpu.granted, "enforced": gpu.enforced },
         }),
     })
 }
 
+/// The report's line on the GPU, when there is something to say: what was granted, and plainly when
+/// the system could not hold the program to it.
+fn gpu_report(gpu: GpuGrant) -> &'static str {
+    match (gpu.granted, gpu.enforced) {
+        (true, _) => "ampoule: the program was granted the GPU\n",
+        (false, true) => "",
+        (false, false) => "ampoule: the program could use the GPU without --gpu: this system's sandbox cannot withhold it\n",
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::file;
+    use super::{file, gpu_report};
+    use ampoule_sandbox::GpuGrant;
+
+    #[test]
+    fn the_report_says_plainly_when_the_gpu_could_not_be_withheld() {
+        let grant = |granted, enforced| GpuGrant { granted, enforced };
+        assert!(gpu_report(grant(false, false)).contains("cannot withhold"));
+        assert_eq!(gpu_report(grant(false, true)), "");
+        assert!(gpu_report(grant(true, true)).contains("granted the GPU"));
+        assert!(gpu_report(grant(true, false)).contains("granted the GPU"));
+    }
 
     #[test]
     fn a_file_is_name_equals_path() {

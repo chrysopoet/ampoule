@@ -1,4 +1,4 @@
-//! `ampoule sandbox run` (ADR 0009): runs a command in a sandbox over a copy of a project. The
+//! `ampoule vm run` (ADR 0009, ADR 0022): runs a command in the VM sandbox over a copy of a project. The
 //! command finds the project's workspace, reads the policy, and composes the adapters; the rules are
 //! in the libraries (`ampoule-sandbox`, `ampoule-policy`, `ampoule-data`).
 

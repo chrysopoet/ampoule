@@ -189,8 +189,8 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
     assert_eq!(codes, 23);
 }
 
-/// `ampoule sandbox run` (ADR 0009). The refusals need no machine; the real run is opt-in below.
-mod sandbox {
+/// `ampoule vm run` (ADR 0009, ADR 0022). The refusals need no machine; the real run is opt-in below.
+mod vm {
     use super::*;
 
     #[test]
@@ -200,7 +200,7 @@ mod sandbox {
         let dir_text = dir.to_str().unwrap().to_string();
         let output = ampoule(&[
             "--json",
-            "sandbox",
+            "vm",
             "run",
             "--workspace",
             &dir_text,
@@ -218,15 +218,15 @@ mod sandbox {
 
     #[test]
     fn a_run_without_its_workspace_is_a_usage_error_in_json() {
-        let output = ampoule(&["--json", "sandbox", "run", "--", "true"]);
+        let output = ampoule(&["--json", "vm", "run", "--", "true"]);
         assert_eq!(json_error(&output, 2), "usage");
     }
 
     #[test]
-    fn the_sandbox_run_output_schema_is_part_of_the_document() {
+    fn the_vm_run_output_schema_is_part_of_the_document() {
         let document = schema();
-        assert!(document["outputs"]["sandbox_run"].is_object());
-        assert!(document["input"]["sandbox_run_policy"].is_object());
+        assert!(document["outputs"]["vm_run"].is_object());
+        assert!(document["input"]["vm_run_policy"].is_object());
         let codes = document["$defs"]["error"]["properties"]["error"]["properties"]["code"]["enum"]
             .as_array()
             .unwrap();
@@ -323,7 +323,7 @@ mod sandbox {
         fn command(&self, extra: &[&str], program: &[&str]) -> Command {
             let mut args = vec![
                 "--json",
-                "sandbox",
+                "vm",
                 "run",
                 "--workspace",
                 self.project.to_str().unwrap(),
@@ -364,7 +364,7 @@ mod sandbox {
         let output = real.command(&[], &script).output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
-        assert_matches("sandbox_run", &value);
+        assert_matches("vm_run", &value);
         assert_eq!(value["applied"], Json::Bool(false));
         assert_eq!(
             fs::read_to_string(real.project.join("notes.txt")).unwrap(),
@@ -395,7 +395,7 @@ mod sandbox {
         let output = real.command(&["--apply"], &script).output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
-        assert_matches("sandbox_run", &value);
+        assert_matches("vm_run", &value);
         assert_eq!(value["applied"], Json::Bool(true));
         assert_eq!(
             fs::read_to_string(real.project.join("notes.txt")).unwrap(),
@@ -459,7 +459,7 @@ mod sandbox {
             "the limit was not enforced"
         );
         let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
-        assert_matches("sandbox_run", &value);
+        assert_matches("vm_run", &value);
         assert_eq!(
             value["outcome"]["exit"],
             serde_json::json!({"timed_out": true})
@@ -511,28 +511,28 @@ mod sandbox {
     }
 }
 
-/// `ampoule engine run` (ADR 0017).
-mod engine {
+/// `ampoule native run` (ADR 0017, ADR 0022).
+mod native {
     use super::*;
 
-    /// An engine folder whose program writes what it read and exits 3.
-    fn engine(dir: &Path) -> (String, String) {
-        let engine = dir.join("engine");
-        fs::create_dir_all(&engine).unwrap();
+    /// A folder whose program writes what it read and exits 3.
+    fn folder(dir: &Path) -> (String, String) {
+        let folder = dir.join("folder");
+        fs::create_dir_all(&folder).unwrap();
         fs::write(
-            engine.join("run"),
+            folder.join("run"),
             "#!/bin/sh\necho \"read: $(cat \"$1/model\")\" >&2\nexit 3\n",
         )
         .unwrap();
         assert!(Command::new("chmod")
             .arg("755")
-            .arg(engine.join("run"))
+            .arg(folder.join("run"))
             .status()
             .unwrap()
             .success());
         fs::write(dir.join("model"), "words").unwrap();
         (
-            engine.display().to_string(),
+            folder.display().to_string(),
             format!("model={}", dir.join("model").display()),
         )
     }
@@ -540,9 +540,9 @@ mod engine {
     #[test]
     fn a_file_that_is_not_name_equals_path_is_a_usage_error_in_json() {
         let dir = tempfile::tempdir().unwrap();
-        let (engine, _) = engine(dir.path());
+        let (folder, _) = folder(dir.path());
         let output = ampoule(&[
-            "--json", "engine", "run", "--engine", &engine, "--file", "model", "--", "run",
+            "--json", "native", "run", "--folder", &folder, "--file", "model", "--", "run",
         ]);
         assert_eq!(output.status.code(), Some(2));
         let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
@@ -551,11 +551,11 @@ mod engine {
     }
 
     #[test]
-    fn a_program_outside_the_engine_is_refused_as_an_invalid_policy() {
+    fn a_program_outside_its_folder_is_refused_as_an_invalid_policy() {
         let dir = tempfile::tempdir().unwrap();
-        let (engine, file) = engine(dir.path());
+        let (folder, file) = folder(dir.path());
         let output = ampoule(&[
-            "--json", "engine", "run", "--engine", &engine, "--file", &file, "--", "../run",
+            "--json", "native", "run", "--folder", &folder, "--file", &file, "--", "../run",
         ]);
         assert_eq!(output.status.code(), Some(2));
         let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
@@ -564,29 +564,29 @@ mod engine {
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     #[test]
-    fn the_engine_sandbox_is_unsupported_off_macos_and_linux() {
+    fn the_native_sandbox_is_unsupported_off_macos_and_linux() {
         let dir = tempfile::tempdir().unwrap();
-        let (engine, file) = engine(dir.path());
+        let (folder, file) = folder(dir.path());
         let output = ampoule(&[
-            "--json", "engine", "run", "--engine", &engine, "--file", &file, "--", "run", "{files}",
+            "--json", "native", "run", "--folder", &folder, "--file", &file, "--", "run", "{files}",
         ]);
         assert_eq!(output.status.code(), Some(2));
         let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
         assert_eq!(error["error"]["code"], "sandbox_unsupported");
     }
 
-    /// A real engine run on Linux, under Landlock, with the helper beside the binary (`cargo test
+    /// A real native run on Linux, under Landlock, which withholds the GPU, with the helper beside the binary (`cargo test
     /// --workspace` builds it).
     #[cfg(target_os = "linux")]
     #[test]
-    fn an_engine_runs_confined_on_linux_and_its_json_matches_its_schema() {
+    fn a_native_run_on_linux_is_confined_and_its_json_matches_its_schema() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
         fs::create_dir_all(&home).unwrap();
-        let (engine, file) = engine(dir.path());
+        let (folder, file) = folder(dir.path());
         let output = Command::new(env!("CARGO_BIN_EXE_ampoule"))
             .args([
-                "--json", "engine", "run", "--engine", &engine, "--file", &file, "--", "run",
+                "--json", "native", "run", "--folder", &folder, "--file", &file, "--", "run",
                 "{files}",
             ])
             .env("HOME", &home)
@@ -595,34 +595,48 @@ mod engine {
             .unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let value: Json = serde_json::from_slice(&output.stdout).unwrap();
-        assert_matches("engine_run", &value);
+        assert_matches("native_run", &value);
         assert_eq!(value["exit_code"], 3);
         assert!(value["stderr_tail"]
             .as_str()
             .unwrap()
             .contains("read: words"));
+        assert_eq!(
+            value["gpu"],
+            serde_json::json!({"granted": false, "enforced": true})
+        );
     }
 
-    /// A real engine run on this Mac. It needs the helper beside the binary (`cargo build
+    /// A real native run on this Mac, without --gpu: the report says plainly that the GPU could not
+    /// be withheld, and the JSON says `enforced: false` (ADR 0022). It needs the helper beside the binary (`cargo build
     /// --workspace`), and makes a helper whose container stays.
     #[cfg(target_os = "macos")]
     #[test]
     #[ignore = "makes and signs an App Sandbox helper, whose container stays"]
-    fn an_engine_runs_confined_and_its_json_matches_its_schema() {
+    fn a_native_run_on_macos_says_the_gpu_is_not_withheld_and_its_json_matches_its_schema() {
         let dir = tempfile::tempdir().unwrap();
-        let (engine, file) = engine(dir.path());
+        let (folder, file) = folder(dir.path());
         let output = ampoule(&[
-            "--json", "engine", "run", "--engine", &engine, "--file", &file, "--", "run", "{files}",
+            "--json", "native", "run", "--folder", &folder, "--file", &file, "--", "run", "{files}",
         ]);
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let value: Json = serde_json::from_slice(&output.stdout).unwrap();
-        assert_matches("engine_run", &value);
+        assert_matches("native_run", &value);
         assert_eq!(value["exit_code"], 3);
         assert!(value["stderr_tail"]
             .as_str()
             .unwrap()
             .contains("read: words"));
         assert!(value["peak_footprint_bytes"].as_u64().unwrap() > 0);
+        assert_eq!(
+            value["gpu"],
+            serde_json::json!({"granted": false, "enforced": false})
+        );
+        assert!(
+            stderr(&output).contains("cannot withhold"),
+            "{}",
+            stderr(&output)
+        );
     }
 }
 
@@ -652,7 +666,7 @@ mod receipt {
         child.wait_with_output().unwrap()
     }
 
-    /// A run's document signed with the key in `home`, as `sandbox run --json` would print it.
+    /// A run's document signed with the key in `home`, as `vm run --json` would print it.
     fn signed_document(home: &Path) -> Json {
         let key = ampoule_receipt::ReceiptKey::load_or_create(
             &home.join(".chrysopoet/ampoule/keys/receipt.key"),
@@ -686,7 +700,7 @@ mod receipt {
     fn a_signed_document_verifies_and_a_changed_one_exits_3() {
         let home = tempfile::tempdir().unwrap();
         let document = signed_document(home.path());
-        assert_matches("sandbox_run", &document);
+        assert_matches("vm_run", &document);
         let output = with_home(
             home.path(),
             &["--json", "receipt", "verify"],

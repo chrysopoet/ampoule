@@ -1,5 +1,5 @@
 //! What the helper `ampoule-confine` does (ADR 0018): reads its command line, confines itself, and
-//! becomes the engine. In the library, so its rules are tested and documented with it.
+//! becomes the program. In the library, so its rules are tested and documented with it.
 
 use std::io;
 
@@ -8,16 +8,16 @@ use std::io;
 pub struct Policy {
     /// The lowest Landlock ABI the helper accepts: 6 unless `--require-abi` says more.
     pub abi: u8,
-    /// Paths the engine may read and execute.
+    /// Paths the program may read and execute.
     pub exec: Vec<String>,
-    /// Paths the engine may read.
+    /// Paths the program may read.
     pub read: Vec<String>,
-    /// Paths the engine may read, write, create in and remove from.
+    /// Paths the program may read, write, create in and remove from.
     pub write: Vec<String>,
-    /// Devices the engine may read, write and control.
+    /// Devices the program may read, write and control.
     pub devices: Vec<String>,
-    /// Whether the engine may bind TCP ports.
-    pub serves: bool,
+    /// Whether the program may bind TCP ports.
+    pub listen: bool,
     /// The program the helper becomes.
     pub program: String,
     /// Its arguments.
@@ -50,7 +50,7 @@ impl Policy {
                 "--read" => policy.read.push(value("--read")?),
                 "--write" => policy.write.push(value("--write")?),
                 "--device" => policy.devices.push(value("--device")?),
-                "--serves" => policy.serves = true,
+                "--listen" => policy.listen = true,
                 "--require-abi" => {
                     let abi = value("--require-abi")?;
                     policy.abi = abi
@@ -89,8 +89,8 @@ impl Policy {
                 args.extend([flag.to_string(), path.clone()]);
             }
         }
-        if self.serves {
-            args.push("--serves".to_string());
+        if self.listen {
+            args.push("--listen".to_string());
         }
         args.push("--".to_string());
         args.push(self.program.clone());
@@ -116,8 +116,8 @@ pub fn confine(policy: &Policy) -> Result<(), String> {
     let read = AccessFs::ReadFile | AccessFs::ReadDir;
     let exec = read | AccessFs::Execute;
     let device = AccessFs::ReadFile | AccessFs::WriteFile | AccessFs::IoctlDev;
-    // A serving engine may bind any port, so binding is not handled; a connect is always refused.
-    let net = if policy.serves {
+    // A listening program may bind any port, so binding is not handled; a connect is always refused.
+    let net = if policy.listen {
         AccessNet::ConnectTcp.into()
     } else {
         AccessNet::from_all(abi)
@@ -189,7 +189,7 @@ fn sockets() -> Result<(), Box<dyn std::error::Error>> {
 /// Linux only: elsewhere the helper is never confined, and so runs nothing.
 #[cfg(not(target_os = "linux"))]
 pub fn confine(_policy: &Policy) -> Result<(), String> {
-    Err("the Linux engine sandbox runs on Linux only".to_string())
+    Err("the Linux native sandbox is Linux only".to_string())
 }
 
 /// Becomes the program, which keeps the confinement. Returns only when it cannot.
@@ -218,13 +218,13 @@ mod tests {
 
     #[test]
     fn a_command_line_is_read_and_written_back_the_same() {
-        let args = words("--exec /e --exec /usr --read /etc --write /run --device /dev/null --serves -- /e/serve --port 1");
+        let args = words("--exec /e --exec /usr --read /etc --write /run --device /dev/null --listen -- /e/serve --port 1");
         let policy = Policy::parse(&args).unwrap();
         assert_eq!(policy.exec, ["/e", "/usr"]);
         assert_eq!(policy.read, ["/etc"]);
         assert_eq!(policy.write, ["/run"]);
         assert_eq!(policy.devices, ["/dev/null"]);
-        assert!(policy.serves);
+        assert!(policy.listen);
         assert_eq!(policy.abi, LOWEST_ABI);
         assert_eq!(policy.program, "/e/serve");
         assert_eq!(policy.args, ["--port", "1"]);

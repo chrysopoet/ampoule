@@ -1,5 +1,5 @@
-//! The receipt of a sandbox run (ADR 0008, ADR 0019): its JSON form, its canonical bytes, and its
-//! ed25519 signature. Any product renders, signs and verifies a receipt the same way through it.
+//! The receipt of a run in the VM sandbox (ADR 0008, ADR 0019): its JSON form, its canonical bytes,
+//! and its ed25519 signature. Any product renders, signs and verifies a receipt the same way through it.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]

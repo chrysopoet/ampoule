@@ -1,4 +1,4 @@
-//! The engine sandbox on this Mac (ADR 0017). These tests make helpers, sign them, and leave their
+//! The native sandbox on this Mac (ADR 0017, ADR 0022). These tests make helpers, sign them, and leave their
 //! containers for good (at most four for each profile of the `test` pool), so they are ignored by
 //! default:
 //!
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use ampoule::{Service, ServiceState};
 use ampoule_appsandbox::{entitlements, with_identifier, AppSandbox, PLACEHOLDER_IDENTIFIER};
 use ampoule_process::System;
-use ampoule_sandbox::{Confiner, EngineFile, EngineRequest, ErrorCode};
+use ampoule_sandbox::{Confiner, ErrorCode, NativeFile, NativeRequest};
 
 fn real_home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").expect("HOME"))
@@ -34,36 +34,37 @@ fn sandbox() -> AppSandbox {
     .with_pool_name("test")
 }
 
-/// An engine that is a shell script: it reports what it may do on its standard error, then waits.
-fn engine(dir: &Path, script: &str) -> EngineRequest {
-    let engine = dir.join("engine");
-    std::fs::create_dir_all(&engine).unwrap();
+/// A program that is a shell script: it reports what it may do on its standard error, then waits.
+fn program(dir: &Path, script: &str) -> NativeRequest {
+    let folder = dir.join("folder");
+    std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(
-        engine.join("probe"),
+        folder.join("probe"),
         format!("#!/bin/sh\n{script}\necho done >&2\nexec sleep 30\n"),
     )
     .unwrap();
     let chmod = Command::new("chmod")
         .arg("755")
-        .arg(engine.join("probe"))
+        .arg(folder.join("probe"))
         .status()
         .unwrap();
     assert!(chmod.success());
     std::fs::write(dir.join("model.txt"), "the model's words").unwrap();
-    EngineRequest {
-        engine,
+    NativeRequest {
+        folder,
         program: PathBuf::from("probe"),
         args: vec!["{files}".into(), real_home().display().to_string()],
-        files: vec![EngineFile {
+        files: vec![NativeFile {
             name: "model.txt".into(),
             host: dir.join("model.txt"),
         }],
         read_only: vec![],
-        serves: false,
+        listen: false,
+        gpu: false,
     }
 }
 
-/// The engine's standard error once it has written `done`.
+/// The program's standard error once it has written `done`.
 fn report(service: &mut Box<dyn Service>) -> String {
     let until = Instant::now() + Duration::from_secs(20);
     loop {
@@ -71,7 +72,7 @@ fn report(service: &mut Box<dyn Service>) -> String {
         if tail.contains("done") {
             return tail;
         }
-        assert!(Instant::now() < until, "the engine did not report: {tail}");
+        assert!(Instant::now() < until, "the program did not report: {tail}");
         assert_eq!(service.state().unwrap(), ServiceState::Running, "{tail}");
         thread::sleep(Duration::from_millis(50));
     }
@@ -79,7 +80,7 @@ fn report(service: &mut Box<dyn Service>) -> String {
 
 #[test]
 #[ignore = "makes and signs App Sandbox helpers, whose containers stay"]
-fn an_engine_reads_its_files_and_nothing_else_and_cannot_connect_out() {
+fn a_program_reads_its_files_and_nothing_else_and_cannot_connect_out() {
     let dir = tempfile::tempdir().unwrap();
     let outside = dir.path().join("outside.txt");
     std::fs::write(&outside, "secret").unwrap();
@@ -87,12 +88,12 @@ fn an_engine_reads_its_files_and_nothing_else_and_cannot_connect_out() {
         r#"cat "$1/model.txt" >&2; echo >&2
 ls "$2" >/dev/null 2>&1 && echo "home: allowed" >&2 || echo "home: denied" >&2
 cat {outside} >/dev/null 2>&1 && echo "outside: allowed" >&2 || echo "outside: denied" >&2
-touch /tmp/ampoule-engine-wrote 2>/dev/null && echo "tmp: allowed" >&2 || echo "tmp: denied" >&2
+touch /tmp/ampoule-native-wrote 2>/dev/null && echo "tmp: allowed" >&2 || echo "tmp: denied" >&2
 touch "$1/written" && echo "files: allowed" >&2 || echo "files: denied" >&2
 /bin/sh -c 'nc -z -w 3 1.1.1.1 80' >/dev/null 2>&1 && echo "connect: allowed" >&2 || echo "connect: denied" >&2"#,
         outside = outside.display()
     );
-    let mut service = sandbox().start(&engine(dir.path(), &script)).unwrap();
+    let mut service = sandbox().start(&program(dir.path(), &script)).unwrap();
     let report = report(&mut service);
     assert!(report.contains("the model's words"), "{report}");
     for line in [
@@ -123,7 +124,7 @@ fn a_read_only_folder_is_readable_and_not_writable() {
 touch {lib}/new 2>/dev/null && echo "write: allowed" >&2 || echo "write: denied" >&2"#,
         lib = library.display()
     );
-    let mut request = engine(dir.path(), &script);
+    let mut request = program(dir.path(), &script);
     request.read_only = vec![library];
     let mut service = sandbox().start(&request).unwrap();
     let report = report(&mut service);
@@ -133,32 +134,35 @@ touch {lib}/new 2>/dev/null && echo "write: allowed" >&2 || echo "write: denied"
 
 #[test]
 #[ignore = "makes and signs App Sandbox helpers, whose containers stay"]
-fn an_engine_that_serves_listens_on_the_loopback_and_one_that_does_not_cannot() {
+fn a_program_that_listens_on_the_loopback_may_and_one_that_does_not_cannot() {
     let dir = tempfile::tempdir().unwrap();
     let port = 47_000 + (std::process::id() % 1000) as u16;
     let script = format!("echo listening >&2; echo done >&2; exec /usr/bin/nc -l 127.0.0.1 {port}");
-    let mut serving = engine(dir.path(), &script);
-    serving.serves = true;
-    let mut service = sandbox().start(&serving).unwrap();
+    let mut listening = program(dir.path(), &script);
+    listening.listen = true;
+    let mut service = sandbox().start(&listening).unwrap();
     report(&mut service);
     let until = Instant::now() + Duration::from_secs(10);
     while TcpStream::connect(("127.0.0.1", port)).is_err() {
-        assert!(Instant::now() < until, "the serving engine did not listen");
+        assert!(
+            Instant::now() < until,
+            "the listening program did not listen"
+        );
         thread::sleep(Duration::from_millis(50));
     }
     service.stop().unwrap();
 
     let quiet = dir.path().join("quiet");
-    let mut silent = engine(
+    let mut silent = program(
         &quiet,
         &format!("/usr/bin/nc -l 127.0.0.1 {} 2>&1 >&2 &\nsleep 1", port + 1),
     );
-    silent.serves = false;
+    silent.listen = false;
     let mut service = sandbox().start(&silent).unwrap();
     report(&mut service);
     assert!(
         TcpStream::connect(("127.0.0.1", port + 1)).is_err(),
-        "an engine that does not serve listened"
+        "a program without listen listened"
     );
 }
 
@@ -167,7 +171,7 @@ fn an_engine_that_serves_listens_on_the_loopback_and_one_that_does_not_cannot() 
 fn the_pool_keeps_four_containers_and_each_run_starts_with_an_empty_one() {
     let dir = tempfile::tempdir().unwrap();
     let script = r#"ls "$1" | tr '\n' ' ' >&2; echo >&2; touch "$1/left-by-a-run""#;
-    let request = engine(dir.path(), script);
+    let request = program(dir.path(), script);
     let sandbox = sandbox();
     for _ in 0..10 {
         let mut one = sandbox.start(&request).unwrap();
@@ -241,7 +245,7 @@ fn the_built_helper_holds_its_placeholder_once() {
 #[test]
 fn a_request_that_breaks_a_rule_is_refused_before_any_helper_is_made() {
     let dir = tempfile::tempdir().unwrap();
-    let mut request = engine(dir.path(), "true");
+    let mut request = program(dir.path(), "true");
     request.program = PathBuf::from("../escape");
     let error = match sandbox().start(&request) {
         Err(error) => error,
@@ -253,13 +257,13 @@ fn a_request_that_breaks_a_rule_is_refused_before_any_helper_is_made() {
 /// The App Sandbox against the contract every `Confiner` passes.
 struct Real;
 
-impl ampoule_testkit::engine::Subject for Real {
+impl ampoule_testkit::native::Subject for Real {
     fn confiner(&self) -> Box<dyn Confiner> {
         Box::new(sandbox())
     }
-    fn engine(&self, dir: &Path) -> EngineRequest {
-        ampoule_testkit::engine::sleeping_engine(dir)
+    fn request(&self, dir: &Path) -> NativeRequest {
+        ampoule_testkit::native::sleeping_program(dir)
     }
 }
 
-ampoule_testkit::engine_contract!(Real, #[ignore = "makes and signs App Sandbox helpers, whose containers stay"]);
+ampoule_testkit::native_contract!(Real, #[ignore = "makes and signs App Sandbox helpers, whose containers stay"]);

@@ -7,13 +7,13 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 | Command | Does |
 |---|---|
 | `ampoule run [--timeout D] -- PROGRAM [ARGS...]` | Runs the program under supervision, and reports its exit code, time and peak memory |
-| `ampoule sandbox run --workspace DIR [--policy FILE] [--timeout D] [--apply] [--json] -- PROGRAM [ARGS...]` | Runs a command in a sandbox over a copy of the project in `DIR`, with only what the TOML policy grants. The copy is discarded unless `--apply`. Unix only. See [ADR 0009](../../docs/adr/0009-the-sandbox-command.md) |
-| `ampoule engine run --engine DIR [--file NAME=PATH]... [--read-only DIR]... [--serves] [--json] -- PROGRAM [ARGS...]` | Runs an engine's program (a path inside `DIR`) confined (the App Sandbox on macOS, Landlock on Linux) until it exits or Ctrl-C, and reports how it ended, its peak memory and its standard error's tail. `{files}` in an argument is the folder of the `--file` copies. macOS and Linux. See [ADR 0017](../../docs/adr/0017-the-engine-sandbox-on-macos.md) and [ADR 0018](../../docs/adr/0018-the-engine-sandbox-on-linux.md) |
-| `ampoule receipt verify [--file FILE] [--json]` | Checks the signature of a run's receipt, from the document `sandbox run --json` printed. A receipt that does not verify exits 3. See [ADR 0019](../../docs/adr/0019-signed-receipts.md) |
+| `ampoule vm run --workspace DIR [--policy FILE] [--timeout D] [--apply] [--json] -- PROGRAM [ARGS...]` | The VM sandbox: runs a command in a Linux microVM over a copy of the project in `DIR`, with only what the TOML policy grants. The copy is discarded unless `--apply`. No GPU. Unix only. See [ADR 0009](../../docs/adr/0009-the-sandbox-command.md) and [ADR 0022](../../docs/adr/0022-the-vm-and-the-native-sandbox.md) |
+| `ampoule native run --folder DIR [--file NAME=PATH]... [--read-only DIR]... [--listen] [--gpu] [--json] -- PROGRAM [ARGS...]` | The native sandbox: runs a program (a path inside `DIR`) under the system's own sandbox (the App Sandbox on macOS, Landlock on Linux) until it exits or Ctrl-C, and reports how it ended, its peak memory, its standard error's tail and its GPU grant. `{files}` in an argument is the folder of the `--file` files. macOS and Linux. See [ADR 0017](../../docs/adr/0017-the-engine-sandbox-on-macos.md), [ADR 0018](../../docs/adr/0018-the-engine-sandbox-on-linux.md) and [ADR 0022](../../docs/adr/0022-the-vm-and-the-native-sandbox.md) |
+| `ampoule receipt verify [--file FILE] [--json]` | Checks the signature of a run's receipt, from the document `vm run --json` printed. A receipt that does not verify exits 3. See [ADR 0019](../../docs/adr/0019-signed-receipts.md) |
 | `ampoule receipt key [--json]` | Prints this user's public receipt key |
-| `ampoule schema` | Prints the JSON Schema of every `--json` output, of the sandbox policy (`input`), and every error code |
+| `ampoule schema` | Prints the JSON Schema of every `--json` output, of the VM sandbox's policy (`input`), and every error code |
 
-## `sandbox run`
+## `vm run`
 
 | | |
 |---|---|
@@ -21,10 +21,17 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 | The policy | `--policy FILE`, or standard input; never read from a terminal. Its schema is under `input` |
 | The image and the runner | The image is `~/.chrysopoet/ampoule/images/<digest>/rootfs`; the runner is `ampoule-krun-runner` beside the binary. No environment variable names either |
 | The receipt key | `~/.chrysopoet/ampoule/keys/receipt.key`, mode 0600 |
-| The engine sandbox's helpers | macOS: `ampoule-cell` beside the binary, its signed copies in `~/.chrysopoet/ampoule/cells/`. Linux: `ampoule-confine` beside the binary, each run's folder in `~/.chrysopoet/ampoule/engine-runs/` |
 | The copies | `~/.chrysopoet/workspaces/<name>/ampoule/copies/`, removed when the run ends |
 | Output | Without `--json`: the command's output on standard output, a report on standard error. With `--json`: one document, `outcome`, `changeset`, `receipt`, `applied` |
 | Interrupted (Ctrl-C) | The copy is discarded, and the command exits 130 with an `interrupted` error |
+
+## `native run`
+
+| | |
+|---|---|
+| The helpers | macOS: `ampoule-cell` beside the binary, its signed copies in `~/.chrysopoet/ampoule/cells/`. Linux: `ampoule-confine` beside the binary, each run's folder in `~/.chrysopoet/ampoule/native-runs/` |
+| The GPU | Off unless `--gpu`. Linux withholds its devices without it. macOS cannot withhold it: the run still goes, and the report says so. The JSON's `gpu` gives `granted` (what was asked) and `enforced` (whether the system can withhold it) |
+| Output | Without `--json`: the program's standard error tail and a report on standard error. With `--json`: one document, `native_run` in `ampoule schema` |
 
 
 
@@ -42,7 +49,7 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 |---|---|
 | 0 | The program ran, whatever its own exit code or its time limit; the report says how it ended |
 | 1 | The program could not be started, or the machine failed |
-| 2 | The request was wrong, such as a time limit with no unit; for `sandbox run`, also a policy that is not valid, no workspace, a secret with no value, an unsupported system, or a changed file on `--apply` |
+| 2 | The request was wrong, such as a time limit with no unit; for `vm run` and `native run`, also a policy or request that is not valid, no workspace, a secret with no value, an unsupported system, or a changed file on `--apply` |
 | 3 | `receipt verify`: the receipt does not verify (`receipt_invalid`) |
 | 130 | Interrupted (Ctrl-C); the program and everything it started were stopped |
 | 141 | Standard output was closed |

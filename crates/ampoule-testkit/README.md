@@ -43,9 +43,9 @@ Every implementation passes the same cases, the fake and [`ampoule-process`](../
 
 `FakeEgress` is an `Egress` whose relays listen on a Unix socket and answer each plain HTTP request by the rules (`200` with `fake answer`, or `403` with the core's `egress_denied` body), record the decision and contact no host. It can refuse to listen (`cannot_listen`).
 
-## The engine contract
+## The native contract
 
-`engine::Subject` says how to make a `Confiner` and an engine for one adapter, and `engine_contract!(subject)` writes one test for each case (an attribute such as `#[ignore = "..."]` as a second argument goes on the cases that start engines): an engine runs until it is stopped; engines dropped one after another never run out of places; a request that breaks a rule is refused with `policy_invalid`. `sleeping_engine(dir)` makes an engine whose program is a script that waits. `FakeConfiner` checks the request by the core's rules and runs a fake service; it can fail to start (`cannot_start`).
+`native::Subject` says how to make a `Confiner` and a request for one adapter, and `native_contract!(subject)` writes one test for each case (an attribute such as `#[ignore = "..."]` as a second argument goes on the cases that start programs): a program runs until it is stopped; programs dropped one after another never run out of places; a request that breaks a rule is refused with `policy_invalid`. `sleeping_program(dir)` makes a request whose program is a script that waits. `FakeConfiner` checks the request by the core's rules and runs a fake service; it can fail to start (`cannot_start`), and answers `can_withhold_gpu` with `withholds_gpu`.
 
 `FakeImages` is an `Images` that answers one digest for every folder (`FakeImages::answering`), or, by default, fails as an unreadable image does (`sandbox_unavailable`).
 

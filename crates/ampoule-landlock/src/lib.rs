@@ -1,8 +1,9 @@
-//! The engine sandbox of ampoule on Linux (ADR 0018): [`Landlock`] implements the core's
+//! The native sandbox of ampoule on Linux (ADR 0018, ADR 0022): [`Landlock`] implements the core's
 //! [`Confiner`] with the helper `ampoule-confine`, which confines itself with Landlock and seccomp
-//! and becomes the engine. Nothing is copied: the engine runs from its folder and reads its files in
-//! place. A run has a folder of its own, removed when the engine stops. On other systems every start
-//! is refused as unsupported.
+//! and becomes the program. Nothing is copied: the program runs from its folder and reads its files
+//! in place. A run has a folder of its own, removed when the program stops. The GPU's devices are
+//! granted only when the request asks for the GPU. On other systems every start is refused as
+//! unsupported.
 //!
 //! The helper is started through the supervisor's [`Program`] port, so this crate starts no process
 //! of its own.
@@ -18,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ampoule::{Error as RunError, Program, Reading, Service, ServiceState, Start, Stderr, Stopped};
-use ampoule_sandbox::{Confiner, EngineRequest, Error};
+use ampoule_sandbox::{Confiner, Error, NativeRequest};
 
 use helper::{Policy, LOWEST_ABI};
 
@@ -28,20 +29,30 @@ pub const SYSTEM_EXEC: &[&str] = &["/usr", "/lib", "/lib64", "/bin", "/sbin"];
 /// The system's folders a program reads: its settings.
 pub const SYSTEM_READ: &[&str] = &["/etc"];
 
-/// The devices every engine may use, and the GPU's, where they exist.
-pub const DEVICES: &[&str] = &[
-    "/dev/null",
-    "/dev/zero",
-    "/dev/random",
-    "/dev/urandom",
-    "/dev/dri",
-    "/dev/kfd",
-    "/dev/nvidiactl",
-    "/dev/nvidia-uvm",
-    "/dev/nvidia0",
-];
+/// The devices every program may use.
+pub const DEVICES: &[&str] = &["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"];
 
-/// Runs engines under Landlock and seccomp.
+/// The GPU's devices, granted where they exist only to a program that asks for the GPU: the folder
+/// `/dev/dri`, AMD's `/dev/kfd`, and NVIDIA's `/dev/nvidia*`.
+pub fn gpu_devices() -> Vec<String> {
+    let mut devices: Vec<String> = ["/dev/dri", "/dev/kfd"]
+        .iter()
+        .filter(|path| Path::new(path).exists())
+        .map(|path| path.to_string())
+        .collect();
+    if let Ok(entries) = fs::read_dir("/dev") {
+        let mut nvidia: Vec<String> = entries
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("nvidia"))
+            .map(|entry| entry.path().display().to_string())
+            .collect();
+        nvidia.sort();
+        devices.extend(nvidia);
+    }
+    devices
+}
+
+/// Runs programs under Landlock and seccomp.
 pub struct Landlock {
     program: Box<dyn Program>,
     helper: PathBuf,
@@ -51,7 +62,7 @@ pub struct Landlock {
 
 impl Landlock {
     /// A confiner that starts the helper `helper` through `program`, with each run's folder under
-    /// `runs` (`~/.chrysopoet/ampoule/engine-runs`).
+    /// `runs` (`~/.chrysopoet/ampoule/native-runs`).
     pub fn new(
         program: Box<dyn Program>,
         helper: impl Into<PathBuf>,
@@ -73,7 +84,7 @@ impl Landlock {
     }
 
     /// The helper's policy for `request`, with the run's folder `run`.
-    pub fn policy(&self, request: &EngineRequest, run: &Path) -> Policy {
+    pub fn policy(&self, request: &NativeRequest, run: &Path) -> Policy {
         let existing = |paths: &[&str]| -> Vec<String> {
             paths
                 .iter()
@@ -91,21 +102,25 @@ impl Landlock {
         }
         read.extend(request.read_only.iter().map(|folder| text(folder)));
         let mut exec = existing(SYSTEM_EXEC);
-        exec.push(text(&request.engine));
+        exec.push(text(&request.folder));
+        let mut devices = existing(DEVICES);
+        if request.gpu {
+            devices.extend(gpu_devices());
+        }
         Policy {
             abi: self.abi,
             exec,
             read,
             write: vec![text(run)],
-            devices: existing(DEVICES),
-            serves: request.serves,
-            program: text(&request.engine.join(&request.program)),
+            devices,
+            listen: request.listen,
+            program: text(&request.folder.join(&request.program)),
             args: request.args_with_files(&run.join("files")),
         }
     }
 
     /// Makes a folder for one run, with `files` (a link to each file, under its name) and `home`.
-    fn make_run(&self, request: &EngineRequest) -> io::Result<PathBuf> {
+    fn make_run(&self, request: &NativeRequest) -> io::Result<PathBuf> {
         static COUNT: AtomicU64 = AtomicU64::new(0);
         let run = self.runs.join(format!(
             "{}-{}",
@@ -135,11 +150,11 @@ fn link(_target: &Path, _at: &Path) -> io::Result<()> {
 }
 
 impl Confiner for Landlock {
-    fn start(&self, request: &EngineRequest) -> Result<Box<dyn Service>, Error> {
+    fn start(&self, request: &NativeRequest) -> Result<Box<dyn Service>, Error> {
         request.validate()?;
         if !cfg!(target_os = "linux") {
             return Err(Error::SandboxUnsupported {
-                reason: "the Landlock engine sandbox is Linux only",
+                reason: "the Landlock native sandbox is Linux only",
             });
         }
         let run = self.make_run(request).map_err(Error::WorkspaceFailed)?;
@@ -157,15 +172,19 @@ impl Confiner for Landlock {
             Err(error) => {
                 let _ = fs::remove_dir_all(&run);
                 Err(Error::SandboxUnavailable {
-                    missing: "the engine under its helper".to_string(),
+                    missing: "the program under its helper".to_string(),
                     source: io::Error::other(error.to_string()),
                 })
             }
         }
     }
+
+    fn can_withhold_gpu(&self) -> bool {
+        true
+    }
 }
 
-/// An engine running confined. Stopping or dropping it removes the run's folder.
+/// A program running confined. Stopping or dropping it removes the run's folder.
 struct Confined {
     service: Box<dyn Service>,
     run: PathBuf,
@@ -201,30 +220,31 @@ impl Drop for Confined {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ampoule_sandbox::EngineFile;
+    use ampoule_sandbox::NativeFile;
 
     #[test]
-    fn the_policy_grants_the_engine_its_files_its_run_and_nothing_more() {
+    fn the_policy_grants_the_program_its_files_its_run_and_nothing_more() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = dir.path().join("engine");
-        fs::create_dir_all(&engine).unwrap();
+        let folder = dir.path().join("folder");
+        fs::create_dir_all(&folder).unwrap();
         let model = dir.path().join("model");
         fs::write(&model, "").unwrap();
-        let request = EngineRequest {
-            engine: engine.clone(),
+        let request = NativeRequest {
+            folder: folder.clone(),
             program: PathBuf::from("serve"),
             args: vec!["{files}/model".into()],
-            files: vec![EngineFile {
+            files: vec![NativeFile {
                 name: "model".into(),
                 host: model.clone(),
             }],
             read_only: vec![PathBuf::from("/opt/lib")],
-            serves: false,
+            listen: false,
+            gpu: false,
         };
         let landlock = Landlock::new(Box::new(ampoule_testkit::Fake::default()), "/h", "/runs");
         let run = Path::new("/runs/1");
         let policy = landlock.policy(&request, run);
-        assert!(policy.exec.contains(&engine.display().to_string()));
+        assert!(policy.exec.contains(&folder.display().to_string()));
         assert!(policy
             .read
             .contains(&fs::canonicalize(&model).unwrap().display().to_string()));
@@ -235,12 +255,43 @@ mod tests {
             .read
             .iter()
             .any(|path| path == "/tmp" || path == "/proc"));
-        assert!(!policy.serves);
-        assert_eq!(policy.program, engine.join("serve").display().to_string());
+        assert!(!policy.listen);
+        assert_eq!(policy.program, folder.join("serve").display().to_string());
         assert_eq!(policy.args, ["/runs/1/files/model"]);
         assert!(policy
             .devices
             .iter()
-            .all(|device| device.starts_with("/dev/")));
+            .all(|device| DEVICES.contains(&device.as_str())));
+    }
+
+    /// Without the GPU no GPU device is granted; with it, each that exists on this machine. Where the
+    /// machine has none, the grants are the same either way.
+    #[test]
+    fn the_gpu_devices_are_granted_only_with_the_gpu() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("folder")).unwrap();
+        let mut request = NativeRequest {
+            folder: dir.path().join("folder"),
+            program: PathBuf::from("serve"),
+            args: vec![],
+            files: vec![],
+            read_only: vec![],
+            listen: false,
+            gpu: false,
+        };
+        let landlock = Landlock::new(Box::new(ampoule_testkit::Fake::default()), "/h", "/runs");
+        let run = Path::new("/runs/1");
+        let without = landlock.policy(&request, run).devices;
+        let gpu = gpu_devices();
+        assert!(without.iter().all(|device| !gpu.contains(device)));
+        request.gpu = true;
+        let with = landlock.policy(&request, run).devices;
+        assert_eq!(with, [without, gpu].concat());
+    }
+
+    #[test]
+    fn landlock_withholds_the_gpu() {
+        let landlock = Landlock::new(Box::new(ampoule_testkit::Fake::default()), "/h", "/runs");
+        assert!(landlock.can_withhold_gpu());
     }
 }
