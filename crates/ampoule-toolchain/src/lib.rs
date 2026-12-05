@@ -12,13 +12,14 @@
 mod catalog;
 mod error;
 mod reference;
+mod scripts;
 mod store;
 mod unpack;
 
 use std::io;
 use std::path::Path;
 
-pub use catalog::{Catalog, Layout, Pack, Part};
+pub use catalog::{Catalog, Layout, Pack, Part, Script};
 pub use error::ToolchainError;
 pub use reference::{ToolchainRef, REFERENCE_PATTERN};
 pub use store::{PackCheck, Progress, Store};

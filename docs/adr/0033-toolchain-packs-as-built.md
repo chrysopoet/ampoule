@@ -13,7 +13,7 @@ Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's 
 
 ## Context
 
-[ADR 0026](0026-one-list-of-what-comes-next.md) item 8 builds [ADR 0024](0024-toolchain-packs.md), with the owner's first catalog: Rust, Node, Go, and a C compiler pack. [ADR 0032](0032-a-glibc-base-image.md) moved the base to glibc, where official Node, Rust (gnu) and Go builds start. ADR 0024 left to this ADR the catalog's form, how it is built, and the libc (now settled). The C compiler pack, which Rust and cgo need to link, is ADR 0034, next, so that each is one change.
+[ADR 0026](0026-one-list-of-what-comes-next.md) item 8 builds [ADR 0024](0024-toolchain-packs.md), with the owner's first catalog: Rust, Node, Go, and a C compiler pack. [ADR 0032](0032-a-glibc-base-image.md) moved the base to glibc, where official Node, Rust (gnu) and Go builds start. ADR 0024 left to this ADR the catalog's form, how it is built, and the libc (now settled). The C compiler pack, which Rust and cgo need to link, is [ADR 0034](0034-the-c-compiler-pack.md), so that each is one change.
 
 The field check that ADR 0024 left open (2026-12-05, from each project's documentation): mise records checksums for other platforms in `mise.lock` (`mise lock --platform`), but installs only for the platform it runs on, and keeps no digest of the unpacked tree; asdf's plugins are scripts, with checksums left to each plugin; dev container features run an install script in the container when it is built. None fetches a Linux toolchain on a Mac host, checked by the digest of its tree, for a guest that runs it read-only and a receipt that names it. That is the gap ADR 0024 named, and it is kept.
 
@@ -67,7 +67,7 @@ Facts read for the design (2026-12-05): Node publishes `node-vX-linux-arm64.tar.
 
 As built, two packs add 26 ms, within the noise (`compare`: the spreads overlap). The first build added 132 ms, which the measurement found. The real-VM test fetched the three packs from their vendors (about 330 MB) and ran `node --version`, `go run` and `rustc -V` in a guest; a write into a pack fails.
 
-**Not verified:** x86-64, Linux and Windows hosts. Rust links only with the C compiler pack (ADR 0034, next).
+**Not verified:** x86-64, Linux and Windows hosts. Rust links only with the C compiler pack ([ADR 0034](0034-the-c-compiler-pack.md)).
 
 ## Consequences
 

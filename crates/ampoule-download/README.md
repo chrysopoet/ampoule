@@ -8,7 +8,7 @@ The download adapter ([ADR 0033](../../docs/adr/0033-toolchain-packs-as-built.md
 cargo run --release -p ampoule-download --bin ampoule-toolchain-catalog -- node 26.14.0
 ```
 
-`ampoule-toolchain-catalog TOOL VERSION [ARCH]` reads the vendor's published checksums (Node's `SHASUMS256.txt`, Go's release list at `go.dev/dl/?mode=json`, Rust's `channel-rust-VERSION.toml`), downloads each part, checks it, assembles the pack as a run would, and prints the lines to put in [`toolchains/catalog`](../../toolchains/catalog). It knows node, go and rust; the architecture defaults to aarch64.
+`ampoule-toolchain-catalog TOOL VERSION [ARCH]` reads the vendor's published checksums (Node's `SHASUMS256.txt`, Go's release list at `go.dev/dl/?mode=json`, Rust's `channel-rust-VERSION.toml`), downloads each part, checks it, assembles the pack as a run would, and prints the lines to put in [`toolchains/catalog`](../../toolchains/catalog). It knows node, go, rust and zig (for which it also writes the C compiler pack's script lines); the architecture defaults to aarch64.
 
 ## Tests
 

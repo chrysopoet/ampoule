@@ -7,7 +7,7 @@ Toolchain packs ([ADR 0024](../../docs/adr/0024-toolchain-packs.md), [ADR 0033](
 | Item | Is |
 |---|---|
 | `Catalog` | The packs that can be fetched: `builtin()` (this build's [`toolchains/catalog`](../../toolchains/catalog)), `parse`, `find(reference, arch)`, `packs` |
-| `Pack`, `Part`, `Layout` | One tool, version and architecture: its downloads (each with its URL, SHA-256 and layout: `Top` or `Rust`) and the digest of its tree |
+| `Pack`, `Part`, `Layout`, `Script` | One tool, version and architecture: its downloads (each with its URL, SHA-256 and layout: `Top` or `Rust`), the scripts written after them ([ADR 0034](../../docs/adr/0034-the-c-compiler-pack.md)), and the digest of its tree |
 | `ToolchainRef`, `REFERENCE_PATTERN` | A pack as a policy names it, `TOOL@VERSION`, and the pattern of one for a schema |
 | `Store` | The packs on this machine, `<store>/<tree digest>/pack`: `ensure` fetches, checks, unpacks and moves a pack into place the first time, and checks it by its stamped digest every time; `assemble` builds one without a known digest, for the catalog's maintainer |
 | `Download` | The port that fetches a URL into a file; [`ampoule-download`](../ampoule-download/README.md) is the adapter |
@@ -15,12 +15,19 @@ Toolchain packs ([ADR 0024](../../docs/adr/0024-toolchain-packs.md), [ADR 0033](
 
 ## The catalog
 
-`toolchains/catalog` has `part TOOL VERSION ARCH LAYOUT URL SHA256` lines (one or more for a pack, https only) and one `tree TOOL VERSION ARCH DIGEST` line for each pack. `ampoule-toolchain-catalog TOOL VERSION [ARCH]` (in `ampoule-download`) writes a pack's lines from the vendor's checksums.
+`toolchains/catalog` has `part TOOL VERSION ARCH LAYOUT URL SHA256` lines (one or more for a pack, https only; gzip or xz), `script TOOL VERSION ARCH PATH SCRIPT` lines (a script of this crate written at `PATH` in the pack), and one `tree TOOL VERSION ARCH DIGEST` line for each pack. `ampoule-toolchain-catalog TOOL VERSION [ARCH]` (in `ampoule-download`) writes a pack's lines from the vendor's checksums.
 
 | Layout | The pack gets |
 |---|---|
 | `top` | the content of the archive's one top folder (Node, Go) |
 | `rust` | the files a Rust component installer's `manifest.in` lists, where its `install.sh` would put them; the script is never run |
+
+## The scripts
+
+| Script | Is |
+|---|---|
+| `zig-cc`, `zig-c++` | `zig cc` and `zig c++` as `cc` and `c++`, for the guest: they drop `--target=…` (rustc's form, which `cc-rs` passes) and `-Wl,--fix-cortex-a53-843419`, and take `-lgcc_s` as `-lunwind`, as cargo-zigbuild does |
+| `zig-ar`, `zig-ranlib`, `zig` | `zig ar`, `zig ranlib`, and `zig` itself on `PATH` |
 
 ## Rules it owns
 
