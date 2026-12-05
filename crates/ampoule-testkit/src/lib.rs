@@ -6,6 +6,7 @@
 
 pub mod contract;
 pub mod egress;
+pub mod egress_contract;
 pub mod machine_contract;
 pub mod workspace_contract;
 
@@ -279,6 +280,25 @@ impl ampoule_sandbox::Cloner for FailingCloner {
             io::Error::other("cannot clone"),
         ))
     }
+}
+
+#[cfg(test)]
+mod fake_egress_contract {
+    /// The fake, described for the contract.
+    struct Fake;
+
+    impl crate::egress_contract::Subject for Fake {
+        fn egress(&self) -> Box<dyn ampoule_sandbox::Egress> {
+            Box::new(crate::FakeEgress::default())
+        }
+        fn failing(&self) -> Box<dyn ampoule_sandbox::Egress> {
+            Box::new(crate::FakeEgress {
+                cannot_listen: true,
+            })
+        }
+    }
+
+    crate::egress_contract!(Fake);
 }
 
 #[cfg(test)]

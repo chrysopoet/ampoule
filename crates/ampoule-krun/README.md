@@ -43,6 +43,8 @@ The machine contract of [`ampoule-testkit`](../ampoule-testkit/README.md) runs a
 AMPOULE_TEST_IMAGE=PATH/rootfs cargo test -p ampoule-krun --test machine -- --ignored
 ```
 
+`examples/boot.rs` measures one guest's life (the boot until its agent answers, the start checks, `true`, the stop) and prints it as one ledgerbook run, so `ledgerbook run -- target/release/examples/boot RUNNER IMAGE` records it ([ADR 0013](../../docs/adr/0013-the-command-sandbox-against-its-criteria.md)).
+
 The time limit and the interruption of a command are enforced by a watch on the connection: when either passes, the connection is ended, the output so far is returned, and the guest is stopped by its run.
 
 The end-to-end test in that file boots a guest with a relay, sends an allowed request with a placeholder (the stand-in sees the real value) and a refused one (the stand-in is never contacted). The tests that need none of those (the runner's command line, a missing runner, a missing libkrun, an invalid world) run always.

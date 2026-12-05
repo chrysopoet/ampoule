@@ -37,7 +37,11 @@ Every implementation passes the same cases, the fake and [`ampoule-process`](../
 
 `machine_contract::Subject` says how to make a `Machine`, a world and each kind of command for one adapter, and `machine_contract!(subject)` writes one test for each case (it takes `#[ignore = "..."]` as a second argument for adapters that need a real machine): a booted guest passes the start checks; exit code and output; a command that does not exist is not started; several commands in one guest; a read-write grant is written on the host, a read-only one cannot be, and a host file is read; output over the limit is cut and says so; a guest that expects another build is refused; a command past its time limit is stopped and says so; an interrupted command is stopped and says so.
 
-`FakeEgress` is an `Egress` whose relays carry no traffic, and which can refuse to listen (`cannot_listen`).
+## The egress contract
+
+`egress_contract::Subject` says how to make an `Egress` that carries a request for `allowed.test` to something that answers `200`, and one that cannot listen; `egress_contract!(subject)` writes one test for each case ([ADR 0013](../../docs/adr/0013-the-command-sandbox-against-its-criteria.md)): a relay with no requests closes with no decisions; an allowed host is answered and recorded, with its path and no query; a host that is not allowed gets `403` with `egress_denied` and is recorded as denied; the decisions while open are the ones `close` returns; an egress that cannot listen fails with `egress_failed`. The cases that send requests run on Unix.
+
+`FakeEgress` is an `Egress` whose relays listen on a Unix socket and answer each plain HTTP request by the rules (`200` with `fake answer`, or `403` with the core's `egress_denied` body), record the decision and contact no host. It can refuse to listen (`cannot_listen`).
 
 `FakeImages` is an `Images` that answers one digest for every folder (`FakeImages::answering`), or, by default, fails as an unreadable image does (`sandbox_unavailable`).
 

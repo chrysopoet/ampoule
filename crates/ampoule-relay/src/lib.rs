@@ -40,8 +40,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a connection to an allowed host may take to open.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// How often the listener is asked for a connection while the relay is open.
-const POLL: Duration = Duration::from_millis(5);
+/// How long the listener waits after a failed accept before it accepts again.
+const ACCEPT_RETRY: Duration = Duration::from_millis(5);
 
 /// Opens relays on this machine. Each relay's socket is made in a folder of its own under `folder`.
 pub struct RelayEgress {
@@ -93,7 +93,6 @@ impl Egress for RelayEgress {
             ))));
         }
         let listener = UnixListener::bind(&socket).map_err(failed)?;
-        listener.set_nonblocking(true).map_err(failed)?;
         let shared = Arc::new(Shared {
             rules: rules.clone(),
             resolve: self.resolve.clone(),
@@ -149,6 +148,8 @@ impl UnixRelay {
     fn stop(&mut self) {
         self.shared.stop.store(true, Ordering::SeqCst);
         if let Some(worker) = self.worker.take() {
+            // The listener waits in `accept`; a connection of our own wakes it to see the flag.
+            let _ = UnixStream::connect(&self.socket);
             let _ = worker.join();
         }
     }
@@ -175,16 +176,24 @@ impl Drop for UnixRelay {
     }
 }
 
-/// Accepts connections until the relay is stopped, serves each on a thread, and waits for them.
+/// Accepts connections until the relay is stopped, serves each on a thread, and waits for them. The
+/// accept blocks, so a request is taken as soon as it comes; [`UnixRelay::stop`] wakes it with a
+/// connection of its own, which is not served.
 fn accept_until_stopped(listener: UnixListener, shared: Arc<Shared>) {
     let mut served: Vec<JoinHandle<()>> = Vec::new();
-    while !shared.stop.load(Ordering::SeqCst) {
-        match listener.accept() {
+    loop {
+        let accepted = listener.accept();
+        if shared.stop.load(Ordering::SeqCst) {
+            break;
+        }
+        match accepted {
             Ok((stream, _)) => {
                 let shared = shared.clone();
                 served.push(thread::spawn(move || serve(stream, &shared)));
             }
-            Err(_) => thread::sleep(POLL),
+            // A failed accept (too many open files, for one) is not the end of the relay: wait a
+            // moment for a connection to end, and accept again.
+            Err(_) => thread::sleep(ACCEPT_RETRY),
         }
         served.retain(|handle| !handle.is_finished());
     }

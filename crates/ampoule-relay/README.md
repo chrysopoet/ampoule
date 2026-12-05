@@ -30,3 +30,7 @@ The relay of the sandbox ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.m
 - A request head over 64 KiB is refused with `400`. A body is forwarded as it comes.
 - The socket path must be under 100 bytes, because macOS limits Unix socket paths to 104.
 - The relay is Unix only. On Windows the crate is empty, so a world with a relay cannot be made there.
+
+## Tests
+
+`tests/relay.rs` checks the requests, the substitution, the refusals and the tunnel against stand-ins on this machine. `tests/contract.rs` runs the egress contract of [`ampoule-testkit`](../ampoule-testkit/README.md), the same cases as the fake's. The listener blocks in `accept`, so a request is taken at once ([ADR 0013](../../docs/adr/0013-the-command-sandbox-against-its-criteria.md)).
