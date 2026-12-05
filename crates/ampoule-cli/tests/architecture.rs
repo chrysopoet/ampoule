@@ -21,7 +21,20 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-relay" => &["ampoule-sandbox"],
         // A stand-in for a product that depends on ampoule: its tests do the using.
         "ampoule-consumer" => &[],
-        "ampoule-cli" => &["ampoule", "ampoule-process"],
+        // ADR 0009: the command composes the adapters and the libraries; it holds no rule of its own.
+        "ampoule-data" => &[],
+        "ampoule-policy" => &["ampoule-sandbox"],
+        "ampoule-cli" => &[
+            "ampoule",
+            "ampoule-process",
+            "ampoule-sandbox",
+            "ampoule-policy",
+            "ampoule-data",
+            "ampoule-agent",
+            "ampoule-clone",
+            "ampoule-krun",
+            "ampoule-relay",
+        ],
         other => panic!("crate '{other}' has no dependency rule; add one with its ADR"),
     }
 }
@@ -68,7 +81,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 11, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 13, "every crate in crates/ must have a rule");
 }
 
 #[test]

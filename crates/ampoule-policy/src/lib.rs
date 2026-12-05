@@ -1,0 +1,244 @@
+//! The sandbox policy file (ADR 0009): what a command may see and reach, written in TOML so a person
+//! can read and review it. [`parse`] reads the file, and [`Policy::from_file`] checks it against the
+//! sandbox's rules and gives the grants, the network rules and the sizes of a run. [`schema`]
+//! describes the file as JSON Schema, from the same field names the parser reads.
+//!
+//! The file names no location and no environment variable. A grant's folder is absolute or starts
+//! with `~/`; a secret's value is given by the caller, who reads it from wherever its product keeps
+//! secrets.
+
+// Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
+#![warn(missing_docs)]
+
+use std::path::{Path, PathBuf};
+
+use ampoule_sandbox::{
+    Access, EgressRules, Error, Grant, Host, PolicyProblem, Secret, SecretBinding,
+};
+use serde::Deserialize;
+
+/// The file as it is written. Every key is required or defaulted as the schema says, and an unknown
+/// key is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyFile {
+    /// The digest of the guest image, 64 lowercase hex digits.
+    pub image_digest: String,
+    /// The guest's memory, in MiB.
+    pub memory_mib: u32,
+    /// The guest's processors.
+    pub cpus: u8,
+    /// Folders of the host the guest sees besides the workspace.
+    #[serde(default)]
+    pub grants: Vec<GrantEntry>,
+    /// The hosts the relay allows.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+    /// The secrets, each with the hosts it may be sent to.
+    #[serde(default)]
+    pub secrets: Vec<SecretEntry>,
+}
+
+/// A folder of the host the guest sees.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrantEntry {
+    /// The folder on the host: absolute, or starting with `~/`.
+    pub host: String,
+    /// Where it is mounted in the guest.
+    pub guest: String,
+    /// `ro` or `rw`.
+    pub access: AccessEntry,
+}
+
+/// How the guest may use a folder, as the file writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum AccessEntry {
+    /// Read only.
+    #[serde(rename = "ro")]
+    Ro,
+    /// Read and write.
+    #[serde(rename = "rw")]
+    Rw,
+}
+
+/// A secret and the hosts it may be sent to. Its value is not in the file.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecretEntry {
+    /// The secret's name: letters, digits and `_`.
+    pub name: String,
+    /// The hosts it may be sent to, which must be allowed hosts.
+    pub hosts: Vec<String>,
+}
+
+/// Reads the text of a policy file. A syntax error, an unknown key or a wrong kind of value is
+/// [`PolicyProblem::Syntax`], with the place it was found.
+pub fn parse(text: &str) -> Result<PolicyFile, Error> {
+    toml::from_str(text)
+        .map_err(|error| Error::PolicyInvalid(PolicyProblem::Syntax(error.to_string())))
+}
+
+/// A policy that the sandbox's rules accept: what a run is given.
+#[derive(Debug)]
+pub struct Policy {
+    /// The digest of the image.
+    pub image_digest: String,
+    /// The guest's memory, in MiB.
+    pub memory_mib: u32,
+    /// The guest's processors.
+    pub cpus: u8,
+    /// The grants, with their folders made absolute.
+    pub grants: Vec<Grant>,
+    /// The network rules, with the secrets' values.
+    pub rules: EgressRules,
+}
+
+/// The value of a secret by its name: `Ok(None)` when it has none, and `Err` with the reason when it
+/// has one that cannot be read.
+pub type SecretSource<'a> = &'a dyn Fn(&str) -> Result<Option<Vec<u8>>, String>;
+
+/// Where a policy's `~/` paths and secrets come from. The caller gives them; this crate reads
+/// neither the environment nor any file.
+pub struct Context<'a> {
+    /// The user's home directory, which `~/` stands for.
+    pub home: &'a Path,
+    /// The value of a secret by its name: `Ok(None)` when it has none, and `Err` with the reason
+    /// when it has one that cannot be read.
+    pub secret: SecretSource<'a>,
+}
+
+impl Policy {
+    /// Checks a file against the sandbox's rules, with the places it refers to from `context`. Every
+    /// refusal is an [`Error`] with its code: `policy_invalid`, or `secret_missing` for a secret that
+    /// has no value.
+    pub fn from_file(file: PolicyFile, context: &Context<'_>) -> Result<Policy, Error> {
+        let invalid = |problem| Err(Error::PolicyInvalid(problem));
+        if file.memory_mib == 0 {
+            return invalid(PolicyProblem::NoMemory);
+        }
+        if file.cpus == 0 {
+            return invalid(PolicyProblem::NoCpus);
+        }
+        let mut grants = Vec::with_capacity(file.grants.len());
+        for entry in file.grants {
+            if entry.guest == ampoule_sandbox::WORKSPACE_GUEST_PATH {
+                return invalid(PolicyProblem::GuestPath(entry.guest));
+            }
+            let host = expand(&entry.host, context.home).ok_or_else(|| {
+                Error::PolicyInvalid(PolicyProblem::BadGrantPath(entry.host.clone()))
+            })?;
+            grants.push(Grant {
+                host,
+                guest: entry.guest,
+                access: match entry.access {
+                    AccessEntry::Ro => Access::ReadOnly,
+                    AccessEntry::Rw => Access::ReadWrite,
+                },
+            });
+        }
+        let hosts = file
+            .hosts
+            .iter()
+            .map(|name| Host::new(name))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut bindings = Vec::with_capacity(file.secrets.len());
+        let mut secrets = Vec::with_capacity(file.secrets.len());
+        for entry in file.secrets {
+            let value = match (context.secret)(&entry.name) {
+                Ok(Some(value)) => value,
+                Ok(None) => return Err(Error::SecretMissing { name: entry.name }),
+                Err(detail) => {
+                    return invalid(PolicyProblem::SecretUnreadable {
+                        name: entry.name,
+                        detail,
+                    })
+                }
+            };
+            secrets.push(Secret::new(&entry.name, value)?);
+            let hosts = entry
+                .hosts
+                .iter()
+                .map(|name| Host::new(name))
+                .collect::<Result<Vec<_>, _>>()?;
+            bindings.push(SecretBinding {
+                name: entry.name,
+                hosts,
+            });
+        }
+        let rules = EgressRules::new(hosts, bindings, secrets)?;
+        Ok(Policy {
+            image_digest: file.image_digest,
+            memory_mib: file.memory_mib,
+            cpus: file.cpus,
+            grants,
+            rules,
+        })
+    }
+}
+
+/// A folder as the policy means it: absolute, or `~/` followed by a path under the home directory.
+/// `None` for anything else, including a relative path, which depends on where the command runs.
+fn expand(text: &str, home: &Path) -> Option<PathBuf> {
+    if let Some(rest) = text.strip_prefix("~/") {
+        return Some(home.join(rest));
+    }
+    let path = PathBuf::from(text);
+    path.is_absolute().then_some(path)
+}
+
+/// The JSON Schema of the policy file, as `ampoule schema` prints it. Its properties are the keys
+/// [`parse`] reads, and it refuses the keys it does not (`additionalProperties` is false).
+pub fn schema() -> serde_json::Value {
+    serde_json::json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ampoule sandbox policy (TOML)",
+        "type": "object",
+        "required": ["image_digest", "memory_mib", "cpus"],
+        "additionalProperties": false,
+        "properties": {
+            "image_digest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "The digest of the guest image, as its build states it."
+            },
+            "memory_mib": {"type": "integer", "minimum": 1, "description": "The guest's memory, in MiB."},
+            "cpus": {"type": "integer", "minimum": 1, "maximum": 255, "description": "The guest's processors."},
+            "grants": {
+                "type": "array",
+                "default": [],
+                "description": "Folders of the host the guest sees besides the workspace.",
+                "items": {
+                    "type": "object",
+                    "required": ["host", "guest", "access"],
+                    "additionalProperties": false,
+                    "properties": {
+                        "host": {"type": "string", "description": "Absolute, or starting with ~/."},
+                        "guest": {"type": "string", "pattern": "^/[A-Za-z0-9._/-]*$", "not": {"const": "/work"}, "description": "Where it is mounted in the guest. Not /work, which is the workspace."},
+                        "access": {"enum": ["ro", "rw"]}
+                    }
+                }
+            },
+            "hosts": {
+                "type": "array",
+                "default": [],
+                "description": "The hosts the relay allows, and nothing else.",
+                "items": {"type": "string"}
+            },
+            "secrets": {
+                "type": "array",
+                "default": [],
+                "description": "Secrets and the hosts each may be sent to. The value is not in this file.",
+                "items": {
+                    "type": "object",
+                    "required": ["name", "hosts"],
+                    "additionalProperties": false,
+                    "properties": {
+                        "name": {"type": "string", "pattern": "^[A-Za-z0-9_]+$"},
+                        "hosts": {"type": "array", "items": {"type": "string"}}
+                    }
+                }
+            }
+        }
+    })
+}

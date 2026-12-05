@@ -180,5 +180,164 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .as_array()
         .unwrap()
         .len();
-    assert_eq!(codes, 6);
+    // Six of the command's own, then the sandbox's ten and the locations' three (ADR 0009).
+    assert_eq!(codes, 19);
+}
+
+/// `ampoule sandbox run` (ADR 0009). The refusals need no machine; the real run is opt-in below.
+mod sandbox {
+    use super::*;
+
+    #[test]
+    fn a_directory_outside_any_workspace_is_refused_as_no_workspace() {
+        let dir = std::env::temp_dir().join(format!("ampoule-no-workspace-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let dir_text = dir.to_str().unwrap().to_string();
+        let output = ampoule(&[
+            "--json",
+            "sandbox",
+            "run",
+            "--workspace",
+            &dir_text,
+            "--",
+            "true",
+        ]);
+        assert_eq!(json_error(&output, 2), "no_workspace");
+        assert!(
+            stderr(&output).contains("workroom init"),
+            "{}",
+            stderr(&output)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_run_without_its_workspace_is_a_usage_error_in_json() {
+        let output = ampoule(&["--json", "sandbox", "run", "--", "true"]);
+        assert_eq!(json_error(&output, 2), "usage");
+    }
+
+    #[test]
+    fn the_sandbox_run_output_schema_is_part_of_the_document() {
+        let document = schema();
+        assert!(document["outputs"]["sandbox_run"].is_object());
+        assert!(document["input"]["sandbox_run_policy"].is_object());
+        let codes = document["$defs"]["error"]["properties"]["error"]["properties"]["code"]["enum"]
+            .as_array()
+            .unwrap();
+        assert!(codes.iter().any(|code| code == "secret_missing"));
+        assert!(codes.iter().any(|code| code == "no_workspace"));
+    }
+
+    /// A real run through the command, on a Mac with libkrun, the image built by `image/build`, and
+    /// the runner beside the binary. The home folder is a folder of the test's own.
+    ///
+    /// ```sh
+    /// cargo build --workspace
+    /// AMPOULE_TEST_IMAGE=~/.chrysopoet/ampoule/images/<digest>/rootfs cargo test -p ampoule-cli -- --ignored
+    /// ```
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn a_real_run_writes_its_copy_and_the_json_matches_its_schema() {
+        use std::os::unix::fs::PermissionsExt;
+        let scratch = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(scratch.path()).unwrap();
+        let project = home.join("project");
+        fs::create_dir_all(project.join(".git")).unwrap();
+        fs::write(project.join("notes.txt"), "before").unwrap();
+        // The workspace of the project, made with workroom's own library.
+        let rooms = workroom::Workroom::new(
+            workroom_fs::FsRegistry::for_home(&home),
+            workroom_fs::FsDirectories,
+            home.clone(),
+        );
+        rooms.create("anvil", &project, false).unwrap();
+        // The image, cloned into the place the command looks for it.
+        let digest = std::path::Path::new(&std::env::var("AMPOULE_TEST_IMAGE").unwrap())
+            .parent()
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let image = home
+            .join(".chrysopoet/ampoule/images")
+            .join(&digest)
+            .join("rootfs");
+        fs::create_dir_all(image.parent().unwrap()).unwrap();
+        let cloned = Command::new("cp")
+            .args(["-c", "-R"])
+            .arg(std::env::var("AMPOULE_TEST_IMAGE").unwrap())
+            .arg(&image)
+            .status()
+            .unwrap();
+        assert!(cloned.success());
+        // The runner, signed with the hypervisor entitlement, as the runner needs.
+        let runner = Path::new(env!("CARGO_BIN_EXE_ampoule")).with_file_name("ampoule-krun-runner");
+        let entitlements =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../ampoule-krun/hypervisor.entitlements");
+        let signed = Command::new("codesign")
+            .args(["-s", "-", "-f", "--entitlements"])
+            .arg(&entitlements)
+            .arg(&runner)
+            .status()
+            .unwrap();
+        assert!(
+            signed.success(),
+            "the runner must be built: cargo build --workspace"
+        );
+        let policy = home.join("policy.toml");
+        fs::write(
+            &policy,
+            format!("image_digest = \"{digest}\"\nmemory_mib = 512\ncpus = 2\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&policy, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let run = |extra: &[&str]| -> Output {
+            let mut args = vec![
+                "--json",
+                "sandbox",
+                "run",
+                "--workspace",
+                project.to_str().unwrap(),
+                "--policy",
+                policy.to_str().unwrap(),
+            ];
+            args.extend_from_slice(extra);
+            args.extend_from_slice(&[
+                "--",
+                "sh",
+                "-c",
+                "echo added > /work/added.txt; echo changed > /work/notes.txt",
+            ]);
+            Command::new(env!("CARGO_BIN_EXE_ampoule"))
+                .args(&args)
+                .env("HOME", &home)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap()
+        };
+        let output = run(&[]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
+        assert_matches("sandbox_run", &value);
+        assert_eq!(value["applied"], Json::Bool(false));
+        assert_eq!(
+            fs::read_to_string(project.join("notes.txt")).unwrap(),
+            "before"
+        );
+
+        let output = run(&["--apply"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
+        assert_matches("sandbox_run", &value);
+        assert_eq!(value["applied"], Json::Bool(true));
+        assert_eq!(
+            fs::read_to_string(project.join("notes.txt")).unwrap(),
+            "changed\n"
+        );
+        assert!(project.join("added.txt").exists());
+    }
 }

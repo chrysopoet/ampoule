@@ -2,6 +2,9 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::Duration;
 
 use ampoule::NotStarted;
 
@@ -90,7 +93,7 @@ impl World {
 }
 
 /// A command to run in a guest: started directly, with no shell.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct GuestCommand {
     /// The program and its arguments.
     pub argv: Vec<OsString>,
@@ -98,6 +101,12 @@ pub struct GuestCommand {
     pub dir: Option<String>,
     /// Variables to set, on top of the guest's.
     pub env: Vec<(OsString, OsString)>,
+    /// How long the command may run. At the limit the guest stops it, and `exec` returns
+    /// [`GuestExit::TimedOut`] with the output so far (ADR 0009).
+    pub timeout: Option<Duration>,
+    /// Set by the caller when it is interrupted (as on Ctrl-C). A set flag stops the command, and
+    /// `exec` returns [`GuestExit::Interrupted`] (ADR 0009).
+    pub interrupted: Option<Arc<AtomicBool>>,
 }
 
 /// How a command in a guest ended.
@@ -109,6 +118,10 @@ pub enum GuestExit {
     Signal(i32),
     /// It was not started, and nothing ran.
     NotStarted(NotStarted),
+    /// It ran past its time limit, and was stopped.
+    TimedOut,
+    /// Its caller was interrupted, and it was stopped.
+    Interrupted,
 }
 
 /// What a command in a guest produced.

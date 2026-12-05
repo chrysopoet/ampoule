@@ -1,0 +1,149 @@
+//! The locations of ampoule, on a home directory of the test's own.
+#![cfg(unix)]
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use ampoule_data::{DataError, Locations};
+
+/// A home directory with a project folder under it, which is a workspace once initialised.
+struct Home {
+    _dir: tempfile::TempDir,
+    home: PathBuf,
+    project: PathBuf,
+}
+
+fn home() -> Home {
+    let dir = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(dir.path()).unwrap();
+    let project = home.join("project");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    Home {
+        _dir: dir,
+        home,
+        project,
+    }
+}
+
+fn locations(home: &Home) -> Locations {
+    Locations::at(home.home.clone(), home.home.clone())
+}
+
+fn create_workspace(home: &Home, dir: &Path) -> workroom::Workspace {
+    let rooms = workroom::Workroom::new(
+        workroom_fs::FsRegistry::for_home(&home.home),
+        workroom_fs::FsDirectories,
+        home.home.clone(),
+    );
+    rooms.create("anvil", dir, false).unwrap();
+    rooms.locate(dir).unwrap()
+}
+
+#[test]
+fn a_directory_with_no_workspace_is_refused_and_none_is_created() {
+    let home = home();
+    match locations(&home).workspace_of(&home.project) {
+        Err(DataError::NoWorkspace { dir }) => assert_eq!(dir, home.project),
+        other => panic!("{other:?}"),
+    }
+    assert!(!home
+        .home
+        .join(".chrysopoet")
+        .join("workspaces")
+        .join("anvil")
+        .exists());
+}
+
+#[test]
+fn a_directory_in_a_workspace_finds_it() {
+    let home = home();
+    create_workspace(&home, &home.project);
+    let inside = home.project.join("src");
+    fs::create_dir_all(&inside).unwrap();
+    let workspace = locations(&home).workspace_of(&inside).unwrap();
+    assert_eq!(workspace.name.as_str(), "anvil");
+}
+
+#[test]
+fn the_copies_are_in_the_workspace_and_made_when_asked_for() {
+    let home = home();
+    let workspace = create_workspace(&home, &home.project);
+    let copies = locations(&home).copies_dir(&workspace).unwrap();
+    assert!(copies.is_dir());
+    assert!(copies.ends_with("anvil/ampoule/copies") || copies.ends_with("anvil/ampoule/copies/"));
+    assert!(copies.starts_with(home.home.join(".chrysopoet/workspaces")));
+}
+
+#[test]
+fn a_hold_keeps_the_workspace_from_being_deleted() {
+    let home = home();
+    let workspace = create_workspace(&home, &home.project);
+    let rooms = workroom::Workroom::new(
+        workroom_fs::FsRegistry::for_home(&home.home),
+        workroom_fs::FsDirectories,
+        home.home.clone(),
+    );
+    let hold = locations(&home).hold(&workspace).unwrap();
+    assert!(
+        rooms.delete("anvil").is_err(),
+        "a held workspace was deleted"
+    );
+    drop(hold);
+    rooms.delete("anvil").unwrap();
+}
+
+#[test]
+fn a_secret_is_read_from_its_file_without_its_trailing_newline() {
+    let home = home();
+    let workspace = create_workspace(&home, &home.project);
+    let locations = locations(&home);
+    assert_eq!(locations.read_secret(&workspace, "TOKEN").unwrap(), None);
+    let path = locations.secret_file(&workspace, "TOKEN").unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "value\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(
+        locations.read_secret(&workspace, "TOKEN").unwrap(),
+        Some(b"value".to_vec())
+    );
+}
+
+#[test]
+fn a_secret_that_others_can_read_is_refused() {
+    let home = home();
+    let workspace = create_workspace(&home, &home.project);
+    let locations = locations(&home);
+    let path = locations.secret_file(&workspace, "TOKEN").unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "value").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(matches!(
+        locations.read_secret(&workspace, "TOKEN"),
+        Err(DataError::SecretNotPrivate { .. })
+    ));
+}
+
+#[test]
+fn the_image_is_in_the_products_own_folder_not_in_a_workspace() {
+    let home = home();
+    let digest = "a".repeat(64);
+    let dir = locations(&home).image_dir(&digest).unwrap();
+    assert_eq!(
+        dir,
+        home.home
+            .join(".chrysopoet/ampoule/images")
+            .join(&digest)
+            .join("rootfs")
+    );
+    assert!(locations(&home).image_dir("A".repeat(64).as_str()).is_err());
+    assert!(locations(&home).image_dir("abc").is_err());
+}
+
+#[test]
+fn the_runner_is_the_one_beside_the_binary() {
+    assert_eq!(
+        ampoule_data::runner_beside(Path::new("/opt/bin/ampoule")),
+        PathBuf::from("/opt/bin/ampoule-krun-runner")
+    );
+}

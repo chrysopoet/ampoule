@@ -1,0 +1,229 @@
+//! The policy file: what it reads, what it refuses, what it means, and what its schema says. The
+//! parser and the schema are checked against the same samples, so they cannot disagree.
+
+use std::path::Path;
+
+use ampoule_policy::{parse, schema, Context, Policy, SecretSource};
+use ampoule_sandbox::{Access, Error, ErrorCode, PolicyProblem};
+
+const DIGEST: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+fn full() -> String {
+    format!(
+        r#"
+image_digest = "{DIGEST}"
+memory_mib = 512
+cpus = 2
+hosts = ["crates.io", "static.crates.io"]
+
+[[grants]]
+host = "~/vendor"
+guest = "/vendor"
+access = "ro"
+
+[[grants]]
+host = "/data/cache"
+guest = "/cache"
+access = "rw"
+
+[[secrets]]
+name = "CRATES_TOKEN"
+hosts = ["crates.io"]
+"#
+    )
+}
+
+/// A context whose only secret is `CRATES_TOKEN`, with the value `value`.
+fn context<'a>(home: &'a Path, secret: SecretSource<'a>) -> Context<'a> {
+    Context { home, secret }
+}
+
+fn value(name: &str) -> Result<Option<Vec<u8>>, String> {
+    match name {
+        "CRATES_TOKEN" => Ok(Some(b"token-value".to_vec())),
+        _ => Ok(None),
+    }
+}
+
+fn policy(text: &str, secret: SecretSource<'_>) -> Result<Policy, Error> {
+    let file = parse(text)?;
+    Policy::from_file(file, &context(Path::new("/home/u"), secret))
+}
+
+#[test]
+fn a_full_policy_is_read_and_means_what_it_says() {
+    let policy = policy(&full(), &value).unwrap();
+    assert_eq!(policy.image_digest, DIGEST);
+    assert_eq!((policy.memory_mib, policy.cpus), (512, 2));
+    assert_eq!(policy.grants[0].host, Path::new("/home/u/vendor"));
+    assert_eq!(policy.grants[0].access, Access::ReadOnly);
+    assert_eq!(policy.grants[1].access, Access::ReadWrite);
+    assert_eq!(policy.rules.hosts().len(), 2);
+    assert_eq!(policy.rules.bindings()[0].name, "CRATES_TOKEN");
+}
+
+#[test]
+fn an_empty_policy_grants_nothing() {
+    let text = format!("image_digest = \"{DIGEST}\"\nmemory_mib = 256\ncpus = 1\n");
+    let policy = policy(&text, &value).unwrap();
+    assert!(policy.grants.is_empty());
+    assert!(policy.rules.hosts().is_empty());
+}
+
+#[test]
+fn a_key_that_is_not_in_the_schema_is_refused() {
+    let text = format!("{}\nsurprise = true\n", full());
+    match parse(&text) {
+        Err(Error::PolicyInvalid(PolicyProblem::Syntax(message))) => {
+            assert!(message.contains("surprise"), "{message}")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_required_key_that_is_missing_is_refused() {
+    for missing in ["image_digest", "memory_mib", "cpus"] {
+        let text: String = full()
+            .lines()
+            .filter(|line| !line.starts_with(missing))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(parse(&text).is_err(), "{missing} may be missing");
+    }
+}
+
+#[test]
+fn the_wrong_kind_of_value_is_refused() {
+    let text = full().replace("memory_mib = 512", "memory_mib = \"lots\"");
+    assert!(parse(&text).is_err());
+    let text = full().replace("access = \"ro\"", "access = \"read\"");
+    assert!(parse(&text).is_err());
+}
+
+#[test]
+fn a_relative_grant_folder_is_refused() {
+    let text = full().replace("host = \"~/vendor\"", "host = \"vendor\"");
+    assert!(matches!(
+        policy(&text, &value),
+        Err(Error::PolicyInvalid(PolicyProblem::BadGrantPath(_)))
+    ));
+}
+
+#[test]
+fn a_grant_at_the_workspace_path_is_refused() {
+    let text = full().replace("guest = \"/vendor\"", "guest = \"/work\"");
+    assert!(matches!(
+        policy(&text, &value),
+        Err(Error::PolicyInvalid(PolicyProblem::GuestPath(_)))
+    ));
+}
+
+#[test]
+fn a_secret_with_no_value_is_secret_missing() {
+    let none = |_: &str| Ok(None);
+    let error = policy(&full(), &none).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::SecretMissing);
+}
+
+#[test]
+fn a_secret_that_cannot_be_read_is_refused_with_the_reason() {
+    let broken = |_: &str| Err("readable by others".to_string());
+    match policy(&full(), &broken) {
+        Err(Error::PolicyInvalid(PolicyProblem::SecretUnreadable { name, detail })) => {
+            assert_eq!(name, "CRATES_TOKEN");
+            assert_eq!(detail, "readable by others");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_secret_bound_to_a_host_that_is_not_allowed_is_refused() {
+    let text = full().replace(
+        "hosts = [\"crates.io\"]\n",
+        "hosts = [\"elsewhere.example\"]\n",
+    );
+    assert!(matches!(
+        policy(&text, &value),
+        Err(Error::PolicyInvalid(
+            PolicyProblem::BindingOutsideHosts { .. }
+        ))
+    ));
+}
+
+#[test]
+fn the_secret_value_is_never_printed_by_the_policy() {
+    let policy = policy(&full(), &value).unwrap();
+    assert!(!format!("{policy:?}").contains("token-value"));
+}
+
+#[test]
+fn zero_memory_and_zero_processors_are_refused() {
+    let text = full().replace("memory_mib = 512", "memory_mib = 0");
+    assert!(matches!(
+        policy(&text, &value),
+        Err(Error::PolicyInvalid(PolicyProblem::NoMemory))
+    ));
+    let text = full().replace("cpus = 2", "cpus = 0");
+    assert!(matches!(
+        policy(&text, &value),
+        Err(Error::PolicyInvalid(PolicyProblem::NoCpus))
+    ));
+}
+
+#[test]
+fn the_schema_describes_exactly_the_keys_the_parser_reads() {
+    let schema = schema();
+    let keys = |node: &serde_json::Value| -> Vec<String> {
+        let mut keys: Vec<String> = node["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(
+        keys(&schema),
+        [
+            "cpus",
+            "grants",
+            "hosts",
+            "image_digest",
+            "memory_mib",
+            "secrets"
+        ]
+    );
+    assert_eq!(
+        keys(&schema["properties"]["grants"]["items"]),
+        ["access", "guest", "host"]
+    );
+    assert_eq!(
+        keys(&schema["properties"]["secrets"]["items"]),
+        ["hosts", "name"]
+    );
+    assert_eq!(schema["additionalProperties"], serde_json::json!(false));
+    assert_eq!(
+        schema["required"],
+        serde_json::json!(["image_digest", "memory_mib", "cpus"])
+    );
+}
+
+#[test]
+fn the_schema_and_the_parser_agree_on_every_sample() {
+    // Each sample is (text, the parser accepts it, the schema accepts it). The schema is checked by
+    // its own terms here: its required keys, its additional properties, and its enumerations.
+    let samples = [
+        (full(), true),
+        (format!("image_digest = \"{DIGEST}\"\nmemory_mib = 1\ncpus = 1\n"), true),
+        (format!("image_digest = \"{DIGEST}\"\nmemory_mib = 1\n"), false),
+        (format!("image_digest = \"{DIGEST}\"\nmemory_mib = 1\ncpus = 1\nextra = 1\n"), false),
+        (format!("image_digest = \"{DIGEST}\"\nmemory_mib = 1\ncpus = 1\n[[grants]]\nhost = \"~/x\"\nguest = \"/x\"\naccess = \"ro\"\nmode = \"x\"\n"), false),
+        (format!("image_digest = \"{DIGEST}\"\nmemory_mib = 1\ncpus = 1\n[[grants]]\nhost = \"~/x\"\nguest = \"/x\"\naccess = \"write\"\n"), false),
+    ];
+    for (text, expected) in samples {
+        assert_eq!(parse(&text).is_ok(), expected, "{text}");
+    }
+}

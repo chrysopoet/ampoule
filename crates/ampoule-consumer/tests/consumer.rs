@@ -203,7 +203,11 @@ mod sandbox_run {
                 argv: command.iter().map(Into::into).collect(),
                 dir: None,
                 env: vec![],
+                timeout: None,
+                interrupted: None,
             },
+            timeout: None,
+            interrupted: None,
         }
     }
 
@@ -383,5 +387,41 @@ mod sandbox_run {
         let run = sandbox.run(bound).unwrap();
         assert_eq!(run.receipt.bindings[0].name, "TOKEN");
         assert!(!format!("{:?}", run.receipt).contains("value-that-must-not-appear"));
+    }
+
+    #[test]
+    fn a_command_past_its_time_limit_is_stopped_and_its_receipt_says_so() {
+        let place = place();
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let mut limited = request(&place, &["hang"]);
+        limited.timeout = Some(std::time::Duration::from_millis(200));
+        let started = std::time::Instant::now();
+        let run = sandbox.run(limited).unwrap();
+        assert_eq!(run.outcome.exit, GuestExit::TimedOut);
+        assert_eq!(run.receipt.exit, GuestExit::TimedOut);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        run.workspace.discard().unwrap();
+        assert_eq!(entries(&place.copies), 0);
+    }
+
+    #[test]
+    fn an_interrupted_command_is_stopped_and_its_receipt_says_so() {
+        let place = place();
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let mut interrupted = request(&place, &["hang"]);
+        interrupted.interrupted = Some(flag);
+        let run = sandbox.run(interrupted).unwrap();
+        assert_eq!(run.receipt.exit, GuestExit::Interrupted);
     }
 }

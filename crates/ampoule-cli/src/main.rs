@@ -4,10 +4,13 @@
 
 mod error;
 mod output;
+#[cfg(unix)]
+mod sandbox;
 mod schema;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -65,9 +68,42 @@ enum Command {
         #[arg(required = true, last = true, value_name = "PROGRAM")]
         argv: Vec<OsString>,
     },
+    /// Run a command in a sandbox, over a copy of a project, with only what the policy file grants:
+    /// its folders, its hosts and its secrets. The copy's changes are discarded unless --apply is
+    /// given, and the report says what the run did. The policy is TOML; `ampoule schema` describes
+    /// it. Unix only for now.
+    Sandbox {
+        #[command(subcommand)]
+        command: SandboxCommand,
+    },
     /// Print the JSON Schema of every --json output, with every error code. Always JSON, so a script
     /// or a model can read the interface from the program itself.
     Schema,
+}
+
+#[derive(Subcommand)]
+enum SandboxCommand {
+    /// Run a command in a sandbox over a copy of the project in DIR. DIR must be inside a workspace
+    /// (`workroom init` makes one). The policy is read from --policy, or from standard input.
+    Run {
+        /// The project folder: the run copies it, and changes it only with --apply.
+        #[arg(long, value_name = "DIR")]
+        workspace: PathBuf,
+        /// The policy file, in TOML. Without it, the policy is read from standard input.
+        #[arg(long, value_name = "FILE")]
+        policy: Option<PathBuf>,
+        /// Stop the command, and everything in the guest, after this long: a number with ms, s, m or
+        /// h. Without it, there is no limit.
+        #[arg(long, value_parser = parse_duration)]
+        timeout: Option<Duration>,
+        /// Apply the copy's changes to the project after the run. Refused, changing nothing, if a
+        /// file the run touched has changed meanwhile.
+        #[arg(long)]
+        apply: bool,
+        /// The command, then its arguments, after --. It runs with no shell.
+        #[arg(required = true, last = true, value_name = "PROGRAM")]
+        argv: Vec<OsString>,
+    },
 }
 
 /// A duration as `--timeout` takes it: a whole number and a unit, `ms`, `s`, `m` or `h`.
@@ -200,6 +236,39 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 report: None,
                 json: document,
             })
+        }
+        Command::Sandbox {
+            command:
+                SandboxCommand::Run {
+                    workspace,
+                    policy,
+                    timeout,
+                    apply,
+                    argv,
+                },
+        } => {
+            #[cfg(unix)]
+            {
+                sandbox::run(
+                    sandbox::Args {
+                        workspace,
+                        policy,
+                        timeout,
+                        apply,
+                        argv,
+                    },
+                    interrupt_flag(),
+                )
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (workspace, policy, timeout, apply, argv);
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the sandbox runs on Unix only so far (ADR 0005)",
+                    },
+                ))
+            }
         }
         Command::Run { timeout, argv } => {
             // Without --json the program's output is ours, as it is written. With --json it is kept

@@ -20,6 +20,7 @@ pub const FAKE_BUILD: &str = "fake-agent 1";
 /// | `write` | path, text | writes the file, in a read-write grant, and exits 0; exits 1 in a read-only one |
 /// | `cat` | path | writes the file's content, and exits 0 |
 /// | `flood` | bytes | writes that many `x` to standard output, cut at the limit |
+/// | `hang` | | runs until its time limit or its interruption |
 /// | anything else | | is not found |
 #[derive(Debug, Clone, Default)]
 pub struct FakeMachine {
@@ -143,6 +144,29 @@ impl Guest for FakeGuest {
                 Some(Ok(bytes)) => done(GuestExit::Code(0), bytes, vec![], false),
                 _ => done(GuestExit::Code(1), vec![], b"no such file".to_vec(), false),
             },
+            "hang" => {
+                // Runs until its time limit or its interruption, as a real command would.
+                let started = std::time::Instant::now();
+                loop {
+                    if command
+                        .interrupted
+                        .as_ref()
+                        .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::SeqCst))
+                    {
+                        return done(GuestExit::Interrupted, vec![], vec![], false);
+                    }
+                    if command
+                        .timeout
+                        .is_some_and(|limit| started.elapsed() >= limit)
+                    {
+                        return done(GuestExit::TimedOut, vec![], vec![], false);
+                    }
+                    if started.elapsed() >= std::time::Duration::from_secs(30) {
+                        return done(GuestExit::Code(0), vec![], vec![], false);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
             "flood" => {
                 let wanted: usize = arg(command, 1).parse().unwrap_or(0);
                 let kept = wanted.min(OUTPUT_LIMIT);
@@ -207,6 +231,9 @@ mod tests {
         }
         fn floods(&self, bytes: usize) -> GuestCommand {
             command(&["flood", &bytes.to_string()])
+        }
+        fn hangs(&self) -> GuestCommand {
+            command(&["hang"])
         }
     }
 

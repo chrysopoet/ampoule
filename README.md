@@ -26,6 +26,8 @@ ampoule run --json --timeout 1s -- sleep 5             # stopped at its limit: "
 | [`image`](image/README.md) | The guest image: a pinned, reproducible build of the root folder a sandbox boots |
 | [`ampoule-krun`](crates/ampoule-krun/README.md) | The adapter that boots a libkrun microVM and drives its agent |
 | [`ampoule-relay`](crates/ampoule-relay/README.md) | The relay: carries a guest's HTTP requests to the hosts its rules allow, and refuses the others |
+| [`ampoule-policy`](crates/ampoule-policy/README.md) | The sandbox policy file, in TOML: read, checked, and described by its schema |
+| [`ampoule-data`](crates/ampoule-data/README.md) | Where ampoule keeps its files: a project's copies and secrets, and the guest image |
 | [`ampoule-cli`](crates/ampoule-cli/README.md) | The `ampoule` command |
 | [`ampoule-testkit`](crates/ampoule-testkit/README.md) | A fake program that fails on demand, and the contract every `Program` passes |
 | [`ampoule-consumer`](crates/ampoule-consumer/README.md) | A test of using ampoule as another product would |
