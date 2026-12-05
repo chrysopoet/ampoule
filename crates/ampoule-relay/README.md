@@ -12,16 +12,21 @@ The relay of the sandbox ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.m
 | for any other host | answers `403` with `{"code":"egress_denied","host":...}` and does not connect |
 | not an HTTP/1.x request, or with no single `Host` (in origin form) | answers `400` and takes no decision |
 | for an allowed host that cannot be reached | answers `502` with `upstream_unreachable` |
+| `CONNECT host:443` (HTTPS, ADR 0010) for an allowed host, with no secret bound to it | connects, answers `200 Connection Established`, and copies bytes both ways without reading them |
+| `CONNECT` for a host that is not allowed | answers `403` with `egress_denied`, as for plain HTTP |
+| `CONNECT` to a port other than 443 | answers `403` with `egress_denied` and the port |
+| `CONNECT` to a host with a secret bound to it | answers `403` with `inspection_required`: a tunnel cannot carry a secret (ADR 0010) |
 
 - **Proxy clients** send absolute-form requests (`GET http://host/path`); the relay takes the host from the authority and sends the request on in origin form.
 - **One request per connection.** The forwarded head says `Connection: close`, so the host ends its answer and the relay ends with it.
-- **Decisions are recorded** in the order taken (`Relay::decisions`): host, path without its query, allowed, and how many placeholders were replaced. A header value or a secret is never recorded.
+- **Decisions are recorded** in the order taken (`Relay::decisions`): host, port, path without its query (empty for a tunnel), allowed, and how many placeholders were replaced. A header value, a secret, or a byte of a tunnel is never recorded.
 - **`close`** stops listening, waits for the requests in progress, and returns the decisions. Dropping the relay does the same and removes the socket.
 - **`with_resolver`** replaces the system's name lookup. Tests use it to send an allowed name to a stand-in on this machine.
 
 ## Limits
 
-- Plain HTTP only. HTTPS needs the checks [ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.md) names, and its own decision.
+- HTTPS is a tunnel: the relay does not read it, so it cannot substitute a secret there (ADR 0010). Inspection for secret-bound hosts is a separate decision (ADR 0004 names its checks).
+- A tunnel with no traffic for 30 seconds is ended, as any connection is.
 - A request head over 64 KiB is refused with `400`. A body is forwarded as it comes.
 - The socket path must be under 100 bytes, because macOS limits Unix socket paths to 104.
 - The relay is Unix only. On Windows the crate is empty, so a world with a relay cannot be made there.

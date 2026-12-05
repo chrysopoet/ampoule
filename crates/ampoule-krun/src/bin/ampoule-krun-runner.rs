@@ -66,6 +66,9 @@ fn main() {
         env.push("AMPOULE_RELAY=1".to_string());
         env.push(format!("HTTP_PROXY={proxy}"));
         env.push(format!("http_proxy={proxy}"));
+        // HTTPS goes through the same port, as a tunnel (ADR 0010).
+        env.push(format!("HTTPS_PROXY={proxy}"));
+        env.push(format!("https_proxy={proxy}"));
     }
     check("set_exec", krun.set_exec(ctx, "/sbin/vinit", &env));
     let result = krun.start_enter(ctx);

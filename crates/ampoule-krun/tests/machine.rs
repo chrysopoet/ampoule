@@ -296,12 +296,14 @@ fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
         vec![
             Decision {
                 host: "stand-in.test".into(),
+                port: 80,
                 path: "/data".into(),
                 allowed: true,
                 substitutions: 1,
             },
             Decision {
                 host: "evil.test".into(),
+                port: 80,
                 path: "/".into(),
                 allowed: false,
                 substitutions: 0,
@@ -437,4 +439,74 @@ fn image_digest() -> String {
         .expect("the image is in its digest's folder")
         .to_string_lossy()
         .into_owned()
+}
+
+/// HTTPS from a command in a guest: a `CONNECT` through the guest's proxy port reaches an allowed host
+/// on port 443 as a tunnel, the bytes come back both ways, and a host that is not allowed is refused.
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_command_opens_a_tunnel_to_an_allowed_host_and_is_refused_for_another() {
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::{Egress, EgressRules, Host};
+
+    // The stand-in for the allowed host: it echoes what it is sent.
+    let echo = TcpListener::bind("127.0.0.1:0").unwrap();
+    let echo_address = echo.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for mut stream in echo.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut buffer = [0u8; 256];
+                while let Ok(read) = stream.read(&mut buffer) {
+                    if read == 0 || std::io::Write::write_all(&mut stream, &buffer[..read]).is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+
+    let folder = tempfile::tempdir().unwrap();
+    let rules = EgressRules::new(vec![Host::new("open.test").unwrap()], vec![], vec![]).unwrap();
+    let relay = RelayEgress::with_resolver(folder.path(), move |_: &str| Ok(echo_address))
+        .open(&rules)
+        .unwrap();
+    let machine = Real.machine();
+    let world = World {
+        relay: Some(relay.address().to_path_buf()),
+        ..Real.world(vec![])
+    };
+    let (mut guest, _) =
+        ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
+
+    // `busybox nc` sends the request to the guest's proxy port, and reads what comes back for a while.
+    let mut through_proxy = |target: &str| {
+        let script = format!(
+            "(printf 'CONNECT {target} HTTP/1.1\r\n\r\nping'; sleep 2) | busybox nc 127.0.0.1 8080"
+        );
+        guest.exec(&command(&["sh", "-c", &script])).unwrap()
+    };
+    let allowed = through_proxy("open.test:443");
+    let text = String::from_utf8_lossy(&allowed.stdout).into_owned();
+    assert!(
+        text.starts_with("HTTP/1.1 200 Connection Established"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("ping"),
+        "the bytes did not come back: {text}"
+    );
+
+    let refused = through_proxy("evil.test:443");
+    let text = String::from_utf8_lossy(&refused.stdout).into_owned();
+    assert!(text.starts_with("HTTP/1.1 403 Forbidden"), "{text}");
+
+    guest.stop().unwrap();
+    let decisions = relay.close().unwrap();
+    assert_eq!(decisions.len(), 2);
+    assert!(decisions[0].allowed && decisions[0].port == 443);
+    assert!(!decisions[1].allowed);
 }

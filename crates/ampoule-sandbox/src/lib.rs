@@ -22,7 +22,7 @@ mod workspace;
 pub use changeset::{Changeset, Entry, Kind, Snapshot, Stamp};
 pub use egress::{
     egress_failed, placeholder_for, Decision, Egress, EgressRules, Host, Relay, Secret,
-    SecretBinding,
+    SecretBinding, Tunnel, TUNNEL_PORT,
 };
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{
