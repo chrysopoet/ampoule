@@ -26,7 +26,7 @@ mod workspace;
 pub use changeset::{Changeset, Entry, Kind, Snapshot, Stamp};
 pub use egress::{
     egress_failed, is_public, placeholder_for, Decision, Egress, EgressRules, Host, HostRule,
-    PortLink, Relay, Secret, SecretBinding, Tunnel, PLAIN_PORT, PROXY_PORT, TUNNEL_PORT,
+    PortLink, Relay, Secret, SecretBinding, Tunnel, DEFAULT_PROXY_PORT, PLAIN_PORT, TUNNEL_PORT,
 };
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{

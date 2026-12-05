@@ -5,7 +5,8 @@
 //! a file the schema accepts is accepted by the whole path a file takes to a run (`parse`, then
 //! `Policy::from_file`, then the core's `World::validate`), and a file it refuses is refused there,
 //! for every file whose other rules hold: its folders exist, its secrets have values, its secrets
-//! are bound to allowed hosts, and no two grants share a guest path.
+//! are bound to allowed hosts, no two grants share a guest path, and no port is a `proxy_port` the
+//! file sets (ADR 0037).
 
 use std::path::{Path, PathBuf};
 
@@ -245,21 +246,29 @@ fn document() -> impl Strategy<Value = Value> {
             json!(["0.0.0.0:80"]),
             json!(["127.0.0.1:0"]),
             json!(["127.0.0.1:65536"]),
-            json!(["127.0.0.1:8080"]),
+            json!(["127.0.0.1:27631"]),
             json!(["127.0.0.1:1", "127.0.0.1:1"]),
             json!([80]),
         ])
         .prop_map(Some),
     ];
+    // A proxy port none of the ports above is, so a collision comes only from the default (ADR 0037).
+    // Mostly absent, so the default's rule is met often.
+    let proxy_port = prop_oneof![
+        8 => Just(None),
+        4 => proptest::sample::select(vec![json!(3128), json!(8080), json!(1024)]).prop_map(Some),
+        1 => proptest::sample::select(vec![json!(0), json!(65536), json!(-1), json!("3128")])
+            .prop_map(Some),
+    ];
     (
         (digest, memory, cpus, hosts),
-        (grants, secrets, review, toolchains, ports),
+        (grants, secrets, review, toolchains, ports, proxy_port),
         prop::bool::weighted(0.05),
     )
         .prop_map(
             |(
                 (digest, memory, cpus, hosts),
-                (grants, secrets, review, toolchains, ports),
+                (grants, secrets, review, toolchains, ports, proxy_port),
                 extra,
             )| {
                 let mut document = Map::new();
@@ -273,6 +282,7 @@ fn document() -> impl Strategy<Value = Value> {
                     ("review", review),
                     ("toolchains", toolchains),
                     ("ports", ports),
+                    ("proxy_port", proxy_port),
                 ] {
                     if let Some(value) = value {
                         document.insert(key.into(), value);
@@ -319,7 +329,8 @@ fn product_accepts(text: &str, place: &Place) -> bool {
         cpus: policy.cpus,
         relay: None,
         trust: None,
-        ports: vec![],
+        ports: policy.ports.iter().map(|p| (*p, PathBuf::new())).collect(),
+        proxy_port: policy.proxy_port,
     }
     .validate()
     .is_ok()

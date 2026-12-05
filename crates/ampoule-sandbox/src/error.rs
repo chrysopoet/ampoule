@@ -67,8 +67,11 @@ pub enum PolicyProblem {
     BadReviewPattern(String),
     /// A `toolchains` entry that is not `TOOL@VERSION`, or a second one for a tool (ADR 0030).
     BadToolchain(String),
-    /// A `ports` entry that is not `127.0.0.1:PORT`, is port 0 or 8080, or is named twice (ADR 0034).
+    /// A `ports` entry that is not `127.0.0.1:PORT`, is port 0 or the guest's proxy port, or is named
+    /// twice (ADR 0034, ADR 0037).
     BadPort(String),
+    /// A `proxy_port` that is 0 (ADR 0037).
+    BadProxyPort(u16),
     /// The guest has no memory.
     NoMemory,
     /// The guest has no processor.

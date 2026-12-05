@@ -21,6 +21,8 @@ The supervisor; the command sandbox (a libkrun microVM over a copy-on-write work
 | Step 9: the image fetched on first use, through the packs' mechanism (the release is not published) | [0032](adr/0032-the-image-fetched-on-first-use.md) |
 | Step 11, in part: a terminal in the guest, `ampoule vm shell` | [0033](adr/0033-a-terminal-in-the-guest.md) |
 | Step 12: a host port as a grant | [0034](adr/0034-a-host-port-as-a-grant.md) |
+| The guest's proxy port off 8080: 27631 by default, set by the policy's `proxy_port`, given to the guest at boot | [0037](adr/0037-the-proxy-port-as-a-setting.md) |
+| Host patterns (`*.name`), and `*` for a user who takes the risk; a plain HTTP request goes to port 80 only; a name that resolves to a private address is refused | [0035](adr/0035-host-patterns-through-the-relay.md), [0036](adr/0036-any-host-pattern.md), [0010](adr/0010-https-through-the-relay.md) |
 | Step 1: the organisation's plan's facts about ampoule brought up to date | (organisation) |
 
 ### 1.2 What the organisation's plan and positioning note ask of ampoule
@@ -163,9 +165,9 @@ The order is the owner's (3.1.17). It differs from the earlier lists in four pla
 - **This is the stronger case for the whole agent in the guest.** On the host, running without questions is safe only if every tool of the harness is routed into the sandbox session, which depends on what each harness lets a caller replace, and a tool missed or added in a later release writes to the real project unasked. In the guest the safety does not depend on the harness at all: the boundary is the guest, whatever tools the harness has or gains.
 - **How each harness is told** (its own setting or flag for running without approvals) is part of the step's ADR, with a test that a tool not routed to ampoule is refused or still asks.
 
-*What is next.* The harness as a pack, run with its approvals off, reaching a local model on a granted host port. The recommendation is OpenAI's Codex CLI, whose official musl build is one file and which runs without approvals by its own flag, after a field check against the other harnesses that run in a Linux guest and speak to a local OpenAI-compatible server (not yet done, section 9). A test with a fake model server on the host that answers with one tool call checks the loop end to end without a model. A model server must not listen on 8080, the guest's proxy port.
+*What is next.* The harness as a pack, run with its approvals off, reaching a local model on a granted host port. The recommendation is OpenAI's Codex CLI, whose official musl build is one file and which runs without approvals by its own flag, after a field check against the other harnesses that run in a Linux guest and speak to a local OpenAI-compatible server (not yet done, section 9). A test with a fake model server on the host that answers with one tool call checks the loop end to end without a model. The guest's proxy port is no longer 8080, where `mlx_lm.server` listens by default ([ADR 0037](adr/0037-the-proxy-port-as-a-setting.md)).
 
-**Step 12. A host port as a grant.** Built ([ADR 0034](adr/0034-a-host-port-as-a-grant.md)). A policy may name a host port (`ports = ["127.0.0.1:5432"]`), such as a development database or a local model server, which the guest reaches over its connection to the host. Nothing on the host's loopback is reachable without it. The guest's own loopback needs nothing: a server the agent starts in the guest is reached by its tests there. A port is a grant of everything that listens there, and a database's port is its data, so the service must be able to bear it.
+**Step 12. A host port as a grant.** Built ([ADR 0034](adr/0034-a-host-port-as-a-grant.md)). A policy may name a host port (`ports = ["127.0.0.1:5432"]`), such as a development database or a local model server, which the guest reaches over its connection to the host. Nothing on the host's loopback is reachable without it. The guest's own loopback needs nothing: a server the agent starts in the guest is reached by its tests there. A port is a grant of everything that listens there, and a database's port is its data, so the service must be able to bear it. The relay's host rules ([ADR 0035](adr/0035-host-patterns-through-the-relay.md), [ADR 0036](adr/0036-any-host-pattern.md)) do not apply to it: a granted port is carried as a socket to the host's loopback, not through the relay, so it is granted only by its `ports` line.
 
 ### Phase 4: review and actions that leave the world
 
@@ -211,7 +213,7 @@ The order is the owner's (3.1.17). It differs from the earlier lists in four pla
 
 | # | Step | Why | What it unblocks |
 |---|---|---|---|
-| 5.1.1 | Publish the release `image-b14e0c6c54a8` with the archive `image/build` writes (`rootfs-aarch64.tar.gz`, SHA-256 `15e997e7…`), and decide whether the repository is public, or how the release is reached while it is private | Publishing is outward-facing; a private repository's assets need sign-in | The real fetch of step 9, and the one-line golden path in the main README (step 4) |
+| 5.1.1 | Publish the release `image-3aeb9e5a7d09` with the archive `image/build` writes (`rootfs-aarch64.tar.gz`, SHA-256 `7749c8d6…`), and decide whether the repository is public, or how the release is reached while it is private | Publishing is outward-facing; a private repository's assets need sign-in | The real fetch of step 9, and the one-line golden path in the main README (step 4) |
 | 5.1.2 | Give the way to reach the Linux machine with KVM (step 2) and the Windows machine (step 22) | A loop on this Mac cannot reach them | Linux behaviour verified; the native sandbox on Windows |
 | 5.1.3 | Allow the change in `chrysopoet/homebrew-tap` (step 10) | Another repository | Install with Homebrew, libkrun and libkrunfw with it |
 | 5.1.4 | An x86-64 machine | Packages, digests and packs for x86-64 | x86-64 images and packs |

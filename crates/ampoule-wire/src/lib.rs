@@ -21,10 +21,6 @@ pub const PORT: u32 = 5000;
 /// The vsock port the guest's relay connection goes to, on the host. The host's relay listens for it.
 pub const RELAY_PORT: u32 = 6000;
 
-/// The loopback port in the guest where the agent accepts a proxied HTTP request, and forwards it to
-/// the relay. Commands in the guest are given it as their `HTTP_PROXY`.
-pub const PROXY_PORT: u16 = 8080;
-
 /// The vsock ports of the host ports a guest may reach (ADR 0034): a guest's connection to vsock port
 /// `HOST_PORT_BASE + PORT` is carried to `PORT` on the host's loopback. Above every 16-bit port, so it
 /// never meets [`PORT`] or [`RELAY_PORT`].

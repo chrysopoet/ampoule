@@ -42,6 +42,8 @@ pub struct RunnerArgs {
     pub relay: Option<PathBuf>,
     /// The host ports the guest may reach, each with its link's Unix socket (ADR 0034).
     pub ports: Vec<(u16, PathBuf)>,
+    /// The loopback port in the guest where the agent takes requests to the relay (ADR 0037).
+    pub proxy_port: u16,
 }
 
 impl RunnerArgs {
@@ -54,6 +56,7 @@ impl RunnerArgs {
             socket: socket.into(),
             relay: world.relay.clone(),
             ports: world.ports.clone(),
+            proxy_port: world.proxy_port,
             shares: world
                 .grants
                 .iter()
@@ -80,6 +83,8 @@ impl RunnerArgs {
             self.cpus.to_string(),
             "--socket".to_string(),
             path(&self.socket),
+            "--proxy-port".to_string(),
+            self.proxy_port.to_string(),
         ];
         if let Some(relay) = &self.relay {
             line.extend(["--relay".to_string(), path(relay)]);
@@ -105,6 +110,7 @@ impl RunnerArgs {
     pub fn parse(words: &[String]) -> Result<RunnerArgs, String> {
         let (mut image, mut memory, mut cpus, mut socket) = (None, None, None, None);
         let mut relay = None;
+        let mut proxy_port = None;
         let mut shares = vec![];
         let mut ports = vec![];
         let mut words = words.iter();
@@ -136,6 +142,15 @@ impl RunnerArgs {
                     set(&mut cpus, flag, n)?
                 }
                 "--relay" => set(&mut relay, flag, PathBuf::from(value(&mut words, flag)?))?,
+                "--proxy-port" => {
+                    let text = value(&mut words, flag)?;
+                    let port: u16 = text
+                        .parse()
+                        .ok()
+                        .filter(|p| *p != 0)
+                        .ok_or(format!("--proxy-port is not a port: {text}"))?;
+                    set(&mut proxy_port, flag, port)?
+                }
                 "--port" => {
                     let text = value(&mut words, flag)?;
                     let port: u16 = text
@@ -171,6 +186,7 @@ impl RunnerArgs {
             socket: need(socket, "--socket")?,
             relay,
             ports,
+            proxy_port: need(proxy_port, "--proxy-port")?,
             shares,
         })
     }
@@ -230,6 +246,7 @@ mod tests {
             relay: None,
             trust: None,
             ports: vec![],
+            proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
         }
     }
 
@@ -282,6 +299,29 @@ mod tests {
         assert!(bad("--memory", "0").contains("more than 0"));
         assert!(bad("--cpus", "256").contains("not a number"));
         assert!(bad("--cpus", "0").contains("more than 0"));
+        assert!(bad("--proxy-port", "0").contains("not a port"));
+        assert!(bad("--proxy-port", "65536").contains("not a port"));
+        assert!(refused(words(&["--proxy-port", "3128"])).contains("twice"));
+        let without: Vec<String> = {
+            let at = line.iter().position(|x| x == "--proxy-port").unwrap();
+            [&line[..at], &line[at + 2..]].concat()
+        };
+        assert!(refused(without).contains("--proxy-port is required"));
+    }
+
+    #[test]
+    fn the_proxy_port_of_the_world_is_on_the_command_line() {
+        let args = RunnerArgs::for_world(
+            &World {
+                proxy_port: 3128,
+                ..world()
+            },
+            "/s",
+        );
+        let line = args.to_command_line();
+        let at = line.iter().position(|w| w == "--proxy-port").unwrap();
+        assert_eq!(line[at + 1], "3128");
+        assert_eq!(RunnerArgs::parse(&line).map(|a| a.proxy_port), Ok(3128));
     }
 }
 
@@ -305,6 +345,7 @@ mod relay_tests {
             relay: Some("/tmp/ak/relay.sock".into()),
             trust: None,
             ports: vec![],
+            proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
         };
         let args = RunnerArgs::for_world(&world, "/tmp/ak/agent.sock");
         let line = args.to_command_line();

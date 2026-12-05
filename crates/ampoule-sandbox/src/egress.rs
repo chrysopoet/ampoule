@@ -551,8 +551,9 @@ pub trait PortLink: Send {
     fn close(self: Box<Self>);
 }
 
-/// The guest's proxy port, which a host port may not be (ADR 0005, ADR 0034).
-pub const PROXY_PORT: u16 = 8080;
+/// The guest's proxy port when the policy sets none (ADR 0037): the loopback port in the guest where
+/// the agent takes HTTP and HTTPS requests to the relay. A host port may not be the proxy port.
+pub const DEFAULT_PROXY_PORT: u16 = 27631;
 
 /// A relay that is open. Dropping it closes it.
 pub trait Relay {
