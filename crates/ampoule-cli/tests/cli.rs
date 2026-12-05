@@ -4,7 +4,11 @@
 
 use std::fs;
 use std::path::Path;
+#[cfg(target_os = "macos")]
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 
 use serde_json::Value as Json;
 
@@ -229,17 +233,18 @@ mod sandbox {
         assert!(codes.iter().any(|code| code == "no_workspace"));
     }
 
-    /// A real run through the command, on a Mac with libkrun, the image built by `image/build`, and
-    /// the runner beside the binary. The home folder is a folder of the test's own.
-    ///
-    /// ```sh
-    /// cargo build --workspace
-    /// AMPOULE_TEST_IMAGE=~/.chrysopoet/ampoule/images/<digest>/rootfs cargo test -p ampoule-cli -- --ignored
-    /// ```
-    #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    /// A project, a workspace for it, the image and a policy, on a home folder of the test's own. The
+    /// command runs with that home (`HOME`), so it finds the workspace and the image there.
     #[cfg(target_os = "macos")]
-    fn a_real_run_writes_its_copy_and_the_json_matches_its_schema() {
+    struct Real {
+        _scratch: tempfile::TempDir,
+        home: PathBuf,
+        project: PathBuf,
+        policy: PathBuf,
+    }
+
+    #[cfg(target_os = "macos")]
+    fn real() -> Real {
         use std::os::unix::fs::PermissionsExt;
         let scratch = tempfile::tempdir().unwrap();
         let home = fs::canonicalize(scratch.path()).unwrap();
@@ -254,7 +259,8 @@ mod sandbox {
         );
         rooms.create("anvil", &project, false).unwrap();
         // The image, cloned into the place the command looks for it.
-        let digest = std::path::Path::new(&std::env::var("AMPOULE_TEST_IMAGE").unwrap())
+        let image_source = std::env::var("AMPOULE_TEST_IMAGE").expect("AMPOULE_TEST_IMAGE");
+        let digest = Path::new(&image_source)
             .parent()
             .unwrap()
             .file_name()
@@ -268,7 +274,7 @@ mod sandbox {
         fs::create_dir_all(image.parent().unwrap()).unwrap();
         let cloned = Command::new("cp")
             .args(["-c", "-R"])
-            .arg(std::env::var("AMPOULE_TEST_IMAGE").unwrap())
+            .arg(&image_source)
             .arg(&image)
             .status()
             .unwrap();
@@ -294,50 +300,147 @@ mod sandbox {
         )
         .unwrap();
         fs::set_permissions(&policy, fs::Permissions::from_mode(0o600)).unwrap();
+        Real {
+            _scratch: scratch,
+            home,
+            project,
+            policy,
+        }
+    }
 
-        let run = |extra: &[&str]| -> Output {
+    #[cfg(target_os = "macos")]
+    impl Real {
+        /// The command, as a process, with the test's home and policy and the given tail.
+        fn command(&self, extra: &[&str], program: &[&str]) -> Command {
             let mut args = vec![
                 "--json",
                 "sandbox",
                 "run",
                 "--workspace",
-                project.to_str().unwrap(),
+                self.project.to_str().unwrap(),
                 "--policy",
-                policy.to_str().unwrap(),
+                self.policy.to_str().unwrap(),
             ];
             args.extend_from_slice(extra);
-            args.extend_from_slice(&[
-                "--",
-                "sh",
-                "-c",
-                "echo added > /work/added.txt; echo changed > /work/notes.txt",
-            ]);
-            Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            args.push("--");
+            args.extend_from_slice(program);
+            let mut command = Command::new(env!("CARGO_BIN_EXE_ampoule"));
+            command
                 .args(&args)
-                .env("HOME", &home)
-                .stdin(Stdio::null())
-                .output()
-                .unwrap()
-        };
-        let output = run(&[]);
+                .env("HOME", &self.home)
+                .stdin(Stdio::null());
+            command
+        }
+    }
+
+    /// A real run through the command, on a Mac with libkrun, the image built by `image/build`, and
+    /// the runner beside the binary.
+    ///
+    /// ```sh
+    /// cargo build --workspace
+    /// AMPOULE_TEST_IMAGE=~/.chrysopoet/ampoule/images/<digest>/rootfs cargo test -p ampoule-cli -- --ignored
+    /// ```
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn a_real_run_writes_its_copy_and_the_json_matches_its_schema() {
+        let real = real();
+        let script = [
+            "sh",
+            "-c",
+            "echo added > /work/added.txt; echo changed > /work/notes.txt",
+        ];
+        let output = real.command(&[], &script).output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
         assert_matches("sandbox_run", &value);
         assert_eq!(value["applied"], Json::Bool(false));
         assert_eq!(
-            fs::read_to_string(project.join("notes.txt")).unwrap(),
+            fs::read_to_string(real.project.join("notes.txt")).unwrap(),
             "before"
         );
 
-        let output = run(&["--apply"]);
+        let output = real.command(&["--apply"], &script).output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
         assert_matches("sandbox_run", &value);
         assert_eq!(value["applied"], Json::Bool(true));
         assert_eq!(
-            fs::read_to_string(project.join("notes.txt")).unwrap(),
+            fs::read_to_string(real.project.join("notes.txt")).unwrap(),
             "changed\n"
         );
-        assert!(project.join("added.txt").exists());
+        assert!(real.project.join("added.txt").exists());
+    }
+
+    /// `--timeout` stops a command that runs past it and reports it. Its partial changes are recorded
+    /// in the receipt, and the project is unchanged, since the run was not asked to apply them.
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn a_command_past_its_timeout_is_stopped_and_reported_and_changes_nothing() {
+        let real = real();
+        let started = std::time::Instant::now();
+        let output = real
+            .command(
+                &["--timeout", "2s"],
+                &["sh", "-c", "echo x > /work/notes.txt; sleep 60"],
+            )
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert!(
+            started.elapsed() < Duration::from_secs(50),
+            "the limit was not enforced"
+        );
+        let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
+        assert_matches("sandbox_run", &value);
+        assert_eq!(
+            value["outcome"]["exit"],
+            serde_json::json!({"timed_out": true})
+        );
+        assert_eq!(value["applied"], Json::Bool(false));
+        assert_eq!(
+            value["changeset"]["changed"],
+            serde_json::json!(["notes.txt"])
+        );
+        assert_eq!(
+            fs::read_to_string(real.project.join("notes.txt")).unwrap(),
+            "before"
+        );
+    }
+
+    /// Ctrl-C (SIGINT) during a long command stops it, exits 130, and leaves the project unchanged.
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn ctrl_c_during_a_command_stops_it_exits_130_and_changes_nothing() {
+        let real = real();
+        let mut child = real
+            .command(
+                &["--apply"],
+                &["sh", "-c", "echo x > /work/notes.txt; sleep 60"],
+            )
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Let the guest boot and the command start.
+        std::thread::sleep(Duration::from_secs(8));
+        let signalled = Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(signalled.success());
+        let started = std::time::Instant::now();
+        let status = child.wait().unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the interruption was not seen"
+        );
+        assert_eq!(status.code(), Some(130));
+        assert_eq!(
+            fs::read_to_string(real.project.join("notes.txt")).unwrap(),
+            "before"
+        );
     }
 }
