@@ -55,7 +55,12 @@ macro_rules! egress_contract {
 }
 
 fn rules() -> EgressRules {
-    EgressRules::new(vec![Host::new(ALLOWED).unwrap()], vec![], vec![]).unwrap()
+    EgressRules::new(
+        vec![ampoule_sandbox::HostRule::Name(Host::new(ALLOWED).unwrap())],
+        vec![],
+        vec![],
+    )
+    .unwrap()
 }
 
 /// Sends a plain HTTP request for `host` to the relay at `address`, as a guest's forwarder does, and

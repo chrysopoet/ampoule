@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use ampoule_sandbox::GUEST_PATH_PATTERN as GUEST_PATH;
 use ampoule_sandbox::{
-    Access, EgressRules, Error, Grant, Host, PolicyProblem, Secret, SecretBinding,
+    Access, EgressRules, Error, Grant, Host, HostRule, PolicyProblem, Secret, SecretBinding,
 };
 use ampoule_toolchain::ToolchainRef;
 use serde::Deserialize;
@@ -157,7 +157,7 @@ impl Policy {
         let hosts = file
             .hosts
             .iter()
-            .map(|name| Host::new(name))
+            .map(|name| HostRule::new(name))
             .collect::<Result<Vec<_>, _>>()?;
         let mut bindings = Vec::with_capacity(file.secrets.len());
         let mut secrets = Vec::with_capacity(file.secrets.len());
@@ -323,6 +323,12 @@ pub fn schema() -> serde_json::Value {
         "maxLength": 253,
         "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
     });
+    // A host entry (ADR 0035): a host name, or `*.` followed by one, which allows every host under it.
+    let host_entry = serde_json::json!({
+        "type": "string",
+        "maxLength": 255,
+        "pattern": "^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+    });
     serde_json::json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ampoule sandbox policy (TOML)",
@@ -355,8 +361,8 @@ pub fn schema() -> serde_json::Value {
             "hosts": {
                 "type": "array",
                 "default": [],
-                "description": "The hosts the relay allows, and nothing else.",
-                "items": host.clone()
+                "description": "The hosts the relay allows, and nothing else: a host name, or a pattern `*.name` that allows every host under name at any depth (not name itself). Private and special addresses are refused whatever the list says.",
+                "items": host_entry
             },
             "ports": {
                 "type": "array",

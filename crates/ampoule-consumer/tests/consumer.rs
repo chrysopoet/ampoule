@@ -127,8 +127,14 @@ fn a_product_opens_a_relay_and_a_request_to_an_unlisted_host_is_refused() {
     use ampoule_sandbox::{Egress, EgressRules, Host};
 
     let scratch = tempfile::tempdir().unwrap();
-    let rules =
-        EgressRules::new(vec![Host::new("allowed.example").unwrap()], vec![], vec![]).unwrap();
+    let rules = EgressRules::new(
+        vec![ampoule_sandbox::HostRule::Name(
+            Host::new("allowed.example").unwrap(),
+        )],
+        vec![],
+        vec![],
+    )
+    .unwrap();
     let relay = RelayEgress::new(scratch.path().join("relays"))
         .open(&rules)
         .unwrap();
@@ -218,8 +224,14 @@ mod vm_run {
             image: place.image.clone(),
             image_digest: tree_digest(&place.image).unwrap(),
             grants: vec![],
-            rules: EgressRules::new(vec![Host::new("allowed.example").unwrap()], vec![], vec![])
-                .unwrap(),
+            rules: EgressRules::new(
+                vec![ampoule_sandbox::HostRule::Name(
+                    Host::new("allowed.example").unwrap(),
+                )],
+                vec![],
+                vec![],
+            )
+            .unwrap(),
             memory_mib: 256,
             cpus: 1,
             review: vec![],
@@ -271,7 +283,12 @@ mod vm_run {
         assert_eq!(run.receipt.grants.len(), 1);
         assert_eq!(run.receipt.grants[0].guest, "/work");
         assert_eq!(run.receipt.grants[0].access, Access::ReadWrite);
-        assert_eq!(run.receipt.hosts, [Host::new("allowed.example").unwrap()]);
+        assert_eq!(
+            run.receipt.hosts,
+            [ampoule_sandbox::HostRule::Name(
+                Host::new("allowed.example").unwrap()
+            )]
+        );
         assert!(run.receipt.decisions.is_empty());
         assert_eq!(run.receipt.checks.interfaces, Vec::<String>::new());
 
@@ -437,7 +454,9 @@ mod vm_run {
         );
         let mut bound = request(&place, &["exit", "0"]);
         bound.request.rules = EgressRules::new(
-            vec![Host::new("allowed.example").unwrap()],
+            vec![ampoule_sandbox::HostRule::Name(
+                Host::new("allowed.example").unwrap(),
+            )],
             vec![SecretBinding {
                 name: "TOKEN".into(),
                 hosts: vec![Host::new("allowed.example").unwrap()],

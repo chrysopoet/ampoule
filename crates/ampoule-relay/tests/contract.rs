@@ -34,13 +34,16 @@ impl ampoule_testkit::egress_contract::Subject for Real {
         let address = stand_in();
         // The folder of the relay's sockets stays for the test process's life.
         let folder = tempfile::tempdir().unwrap().keep();
-        Box::new(RelayEgress::with_resolver(folder, move |name: &str| {
-            if name.starts_with(ampoule_testkit::egress_contract::ALLOWED) {
-                Ok(address)
-            } else {
-                Err(std::io::Error::other("not the stand-in's name"))
-            }
-        }))
+        Box::new(RelayEgress::with_local_resolver(
+            folder,
+            move |name: &str| {
+                if name.starts_with(ampoule_testkit::egress_contract::ALLOWED) {
+                    Ok(address)
+                } else {
+                    Err(std::io::Error::other("not the stand-in's name"))
+                }
+            },
+        ))
     }
 
     fn failing(&self) -> Box<dyn Egress> {

@@ -246,7 +246,7 @@ fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
     let folder = tempfile::tempdir().unwrap();
     let host = |name: &str| Host::new(name).unwrap();
     let rules = ampoule_sandbox::EgressRules::new(
-        vec![host("stand-in.test")],
+        vec![ampoule_sandbox::HostRule::Name(host("stand-in.test"))],
         vec![SecretBinding {
             name: "TOKEN".into(),
             hosts: vec![host("stand-in.test")],
@@ -254,7 +254,7 @@ fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
         vec![Secret::new("TOKEN", "real-secret-value").unwrap()],
     )
     .unwrap();
-    let relay = RelayEgress::with_resolver(folder.path(), move |name: &str| {
+    let relay = RelayEgress::with_local_resolver(folder.path(), move |name: &str| {
         if name.starts_with("stand-in.test:") {
             Ok(stand_in_address)
         } else {
@@ -314,6 +314,8 @@ fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
                 port: 80,
                 path: "/data".into(),
                 allowed: true,
+                allowed_by: None,
+                address: None,
                 substitutions: 1,
             },
             Decision {
@@ -321,6 +323,8 @@ fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
                 port: 80,
                 path: "/".into(),
                 allowed: false,
+                allowed_by: None,
+                address: None,
                 substitutions: 0,
             },
         ]
@@ -369,7 +373,7 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
 
     let host = |name: &str| Host::new(name).unwrap();
     let rules = EgressRules::new(
-        vec![host("stand-in.test")],
+        vec![ampoule_sandbox::HostRule::Name(host("stand-in.test"))],
         vec![SecretBinding {
             name: "TOKEN".into(),
             hosts: vec![host("stand-in.test")],
@@ -378,13 +382,14 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
     )
     .unwrap();
     let cloner = DiskCloner::new(scratch.path().join("copies"));
-    let egress = RelayEgress::with_resolver(scratch.path().join("relays"), move |name: &str| {
-        if name.starts_with("stand-in.test:") {
-            Ok(stand_in_address)
-        } else {
-            Err(std::io::Error::other("not a stand-in host"))
-        }
-    });
+    let egress =
+        RelayEgress::with_local_resolver(scratch.path().join("relays"), move |name: &str| {
+            if name.starts_with("stand-in.test:") {
+                Ok(stand_in_address)
+            } else {
+                Err(std::io::Error::other("not a stand-in host"))
+            }
+        });
     let machine = KrunMachine::new(Box::<System>::default(), runner());
     let sandbox = Sandbox::new(
         &cloner,
@@ -494,8 +499,15 @@ fn a_command_opens_a_tunnel_to_an_allowed_host_and_is_refused_for_another() {
     });
 
     let folder = tempfile::tempdir().unwrap();
-    let rules = EgressRules::new(vec![Host::new("open.test").unwrap()], vec![], vec![]).unwrap();
-    let relay = RelayEgress::with_resolver(folder.path(), move |_: &str| Ok(echo_address))
+    let rules = EgressRules::new(
+        vec![ampoule_sandbox::HostRule::Name(
+            Host::new("open.test").unwrap(),
+        )],
+        vec![],
+        vec![],
+    )
+    .unwrap();
+    let relay = RelayEgress::with_local_resolver(folder.path(), move |_: &str| Ok(echo_address))
         .open(&rules)
         .unwrap();
     let machine = Real.machine();
@@ -614,7 +626,7 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
     std::fs::create_dir(&project).unwrap();
     let host = |name: &str| Host::new(name).unwrap();
     let rules = EgressRules::new(
-        vec![host("bound.test")],
+        vec![ampoule_sandbox::HostRule::Name(host("bound.test"))],
         vec![SecretBinding {
             name: "TOKEN".into(),
             hosts: vec![host("bound.test")],
@@ -623,14 +635,15 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
     )
     .unwrap();
     let cloner = DiskCloner::new(scratch.path().join("copies"));
-    let egress = RelayEgress::with_resolver(scratch.path().join("relays"), move |name: &str| {
-        if name.starts_with("bound.test:") {
-            Ok(address)
-        } else {
-            Err(std::io::Error::other("not the stand-in"))
-        }
-    })
-    .with_upstream_roots(ca_pem);
+    let egress =
+        RelayEgress::with_local_resolver(scratch.path().join("relays"), move |name: &str| {
+            if name.starts_with("bound.test:") {
+                Ok(address)
+            } else {
+                Err(std::io::Error::other("not the stand-in"))
+            }
+        })
+        .with_upstream_roots(ca_pem);
     let machine = KrunMachine::new(Box::<System>::default(), runner());
     let sandbox = Sandbox::new(
         &cloner,

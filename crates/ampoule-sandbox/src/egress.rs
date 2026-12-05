@@ -4,6 +4,7 @@
 
 use std::fmt;
 use std::io;
+use std::net::IpAddr;
 use std::path::Path;
 
 use crate::{Error, PolicyProblem};
@@ -62,6 +63,85 @@ impl Host {
 impl fmt::Debug for Host {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Host({})", self.0)
+    }
+}
+
+/// A host entry of the policy (ADR 0035): a name, which allows that host only, or a suffix pattern
+/// `*.name`, which allows every host under `name` at any depth, but not `name` itself.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum HostRule {
+    /// A host name, allowed exactly.
+    Name(Host),
+    /// A suffix: the host name after `*.`. Matches whole labels only.
+    Suffix(Host),
+}
+
+impl HostRule {
+    /// Checks and makes an entry: a name as [`Host::new`] takes it, or `*.` followed by one.
+    pub fn new(text: &str) -> Result<HostRule, Error> {
+        let bad = || Error::PolicyInvalid(PolicyProblem::BadHost(text.to_string()));
+        match text.strip_prefix("*.") {
+            Some(rest) => Host::new(rest).map(HostRule::Suffix).map_err(|_| bad()),
+            None => Host::new(text).map(HostRule::Name).map_err(|_| bad()),
+        }
+    }
+
+    /// Whether `host` is allowed by this entry.
+    pub fn matches(&self, host: &Host) -> bool {
+        match self {
+            HostRule::Name(name) => name == host,
+            HostRule::Suffix(suffix) => {
+                let (host, suffix) = (host.as_str(), suffix.as_str());
+                host.len() > suffix.len()
+                    && host.ends_with(suffix)
+                    && host.as_bytes()[host.len() - suffix.len() - 1] == b'.'
+            }
+        }
+    }
+
+    /// The entry as the policy writes it: `api.example.com`, or `*.example.com`.
+    pub fn text(&self) -> String {
+        match self {
+            HostRule::Name(name) => name.as_str().to_string(),
+            HostRule::Suffix(suffix) => format!("*.{}", suffix.as_str()),
+        }
+    }
+
+    /// Whether the entry is a name rather than a pattern.
+    pub fn is_name(&self) -> bool {
+        matches!(self, HostRule::Name(_))
+    }
+}
+
+/// Whether an address is one a guest may reach (ADR 0035): not loopback, private, link-local,
+/// unique local, shared (100.64/10), documentation, benchmark, multicast, unspecified or broadcast.
+/// An IPv4-mapped IPv6 address is judged as its IPv4 address.
+pub fn is_public(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(v4) => {
+            let [a, b, _, _] = v4.octets();
+            !(v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || v4.is_documentation()
+                || a == 0
+                || (a == 100 && (b & 0xc0) == 64)
+                || (a == 198 && (b & 0xfe) == 18))
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_public(IpAddr::V4(v4));
+            }
+            let first = v6.segments()[0];
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || first & 0xfe00 == 0xfc00
+                || first & 0xffc0 == 0xfe80)
+        }
     }
 }
 
@@ -134,6 +214,12 @@ pub struct Decision {
     pub host: String,
     /// The port: the `Host` header's, or 80 for plain HTTP; the port of a tunnel (ADR 0010).
     pub port: u16,
+    /// The entry of the policy that allowed the host, as written (`api.example.com`,
+    /// `*.example.com`); `None` when it was refused (ADR 0035).
+    pub allowed_by: Option<String>,
+    /// The address the relay connected to, or the private address it refused (ADR 0035); `None`
+    /// when the request never reached an address.
+    pub address: Option<IpAddr>,
     /// The path of the request, without its query. Empty for a tunnel, which has no path.
     pub path: String,
     /// Whether the host is allowed.
@@ -145,7 +231,7 @@ pub struct Decision {
 /// The network rules of a world: which hosts it may reach, and which secrets go to which of them.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct EgressRules {
-    hosts: Vec<Host>,
+    hosts: Vec<HostRule>,
     bindings: Vec<SecretBinding>,
     secrets: Vec<Secret>,
 }
@@ -154,7 +240,7 @@ impl EgressRules {
     /// Checks and makes the rules. Every bound secret must be given, and every host a secret is bound
     /// to must be an allowed host, so no secret can go to a host the rules do not allow.
     pub fn new(
-        hosts: Vec<Host>,
+        hosts: Vec<HostRule>,
         bindings: Vec<SecretBinding>,
         secrets: Vec<Secret>,
     ) -> Result<EgressRules, Error> {
@@ -165,7 +251,7 @@ impl EgressRules {
                 });
             }
             for host in &binding.hosts {
-                if !hosts.contains(host) {
+                if !hosts.contains(&HostRule::Name(host.clone())) {
                     return Err(Error::PolicyInvalid(PolicyProblem::BindingOutsideHosts {
                         secret: binding.name.clone(),
                         host: host.as_str().to_string(),
@@ -180,8 +266,8 @@ impl EgressRules {
         })
     }
 
-    /// The hosts the rules allow.
-    pub fn hosts(&self) -> &[Host] {
+    /// The host entries the rules allow.
+    pub fn hosts(&self) -> &[HostRule] {
         &self.hosts
     }
 
@@ -190,15 +276,28 @@ impl EgressRules {
         &self.bindings
     }
 
+    /// The entry that allows `host`, as written: a name is preferred to a pattern. `None` when no
+    /// entry allows it.
+    pub fn allowing(&self, host: &Host) -> Option<String> {
+        self.hosts
+            .iter()
+            .find(|rule| rule.is_name() && rule.matches(host))
+            .or_else(|| self.hosts.iter().find(|rule| rule.matches(host)))
+            .map(HostRule::text)
+    }
+
     /// The decision for a request to `host`, port `port`, for `path` (the query is not kept). The
     /// substitutions are counted by [`EgressRules::substitute`], which the adapter calls on the
     /// request it forwards.
     pub fn decide(&self, host: &Host, port: u16, path: &str) -> Decision {
+        let allowed_by = self.allowing(host);
         Decision {
             host: host.as_str().to_string(),
             port,
             path: path.split('?').next().unwrap_or("").to_string(),
-            allowed: self.hosts.contains(host),
+            allowed: allowed_by.is_some(),
+            allowed_by,
+            address: None,
             substitutions: 0,
         }
     }
@@ -207,7 +306,7 @@ impl EgressRules {
     /// applies is the answer: a host not allowed, a port other than 443, or a host with a secret bound,
     /// which needs inspection that a tunnel does not have.
     pub fn tunnel(&self, host: &Host, port: u16) -> Tunnel {
-        if !self.hosts.contains(host) {
+        if self.allowing(host).is_none() {
             return Tunnel::NotAllowed;
         }
         if port != TUNNEL_PORT {
@@ -226,13 +325,25 @@ impl EgressRules {
     /// The decision for a tunnel: allowed exactly when [`EgressRules::tunnel`] says so. A tunnel has
     /// no path.
     pub fn tunnel_decision(&self, host: &Host, port: u16) -> Decision {
+        let open = self.tunnel(host, port) == Tunnel::Open;
         Decision {
             host: host.as_str().to_string(),
             port,
             path: String::new(),
-            allowed: self.tunnel(host, port) == Tunnel::Open,
+            allowed: open,
+            allowed_by: if open { self.allowing(host) } else { None },
+            address: None,
             substitutions: 0,
         }
+    }
+
+    /// The body of the answer to a request to an address that is not public (ADR 0035). No policy
+    /// line can allow it, so the body has none.
+    pub fn private_body(host: &Host) -> String {
+        format!(
+            "{{\"code\":\"egress_denied\",\"host\":\"{}\",\"policy_line\":null}}",
+            host.as_str()
+        )
     }
 
     /// The body of the answer to a tunnel to a port other than 443.
@@ -255,7 +366,7 @@ impl EgressRules {
     /// policy line that would allow it, or `null` when the host is allowed and a line cannot help.
     /// Host names need no escaping; the line's quotes are escaped.
     pub fn denied_body(&self, host: &Host) -> String {
-        let line = if self.hosts.contains(host) {
+        let line = if self.allowing(host).is_some() {
             "null".to_string()
         } else {
             format!(
@@ -273,27 +384,26 @@ impl EgressRules {
     /// The policy's `hosts` line with `adding` added after the hosts it has, each once, as TOML
     /// (ADR 0028): the line a user puts in place of theirs to allow those hosts.
     pub fn hosts_line(&self, adding: &[Host]) -> String {
-        let mut hosts: Vec<&Host> = self.hosts.iter().collect();
+        let mut hosts: Vec<String> = self.hosts.iter().map(HostRule::text).collect();
         for host in adding {
-            if !hosts.contains(&host) {
-                hosts.push(host);
+            if !hosts.iter().any(|text| text == host.as_str()) {
+                hosts.push(host.as_str().to_string());
             }
         }
-        let names: Vec<String> = hosts
-            .iter()
-            .map(|host| format!("\"{}\"", host.as_str()))
-            .collect();
+        let names: Vec<String> = hosts.iter().map(|text| format!("\"{text}\"")).collect();
         format!("hosts = [{}]", names.join(", "))
     }
 
     /// The hosts of refused `decisions` that the rules do not allow, each once, in order: the hosts
     /// a `hosts` line could allow. A refusal of an allowed host (a port, a mismatched header) is
-    /// not one.
+    /// not one, and neither is a refusal of a private address, which no line can allow.
     pub fn refused_hosts(&self, decisions: &[Decision]) -> Vec<Host> {
         let mut hosts: Vec<Host> = vec![];
-        for decision in decisions.iter().filter(|decision| !decision.allowed) {
+        for decision in decisions.iter().filter(|decision| {
+            !decision.allowed && !decision.address.is_some_and(|address| !is_public(address))
+        }) {
             if let Ok(host) = Host::new(&decision.host) {
-                if !self.hosts.contains(&host) && !hosts.contains(&host) {
+                if self.allowing(&host).is_none() && !hosts.contains(&host) {
                     hosts.push(host);
                 }
             }
@@ -430,7 +540,7 @@ mod tests {
 
     fn token(hosts: &[&str]) -> EgressRules {
         EgressRules::new(
-            hosts.iter().map(|h| host(h)).collect(),
+            hosts.iter().map(|h| HostRule::new(h).unwrap()).collect(),
             vec![SecretBinding {
                 name: "TOKEN".into(),
                 hosts: vec![host("api.example")],
@@ -486,7 +596,7 @@ mod tests {
     fn a_secret_cannot_go_to_a_host_the_rules_do_not_allow() {
         let bound = |hosts: Vec<Host>| {
             EgressRules::new(
-                vec![host("open.example")],
+                vec![HostRule::Name(host("open.example"))],
                 vec![SecretBinding {
                     name: "TOKEN".into(),
                     hosts,
@@ -506,7 +616,7 @@ mod tests {
     #[test]
     fn a_binding_needs_its_secret() {
         let rules = EgressRules::new(
-            vec![host("api.example")],
+            vec![HostRule::Name(host("api.example"))],
             vec![SecretBinding {
                 name: "TOKEN".into(),
                 hosts: vec![host("api.example")],
@@ -583,6 +693,8 @@ mod tests {
             port: 80,
             path: "/".into(),
             allowed,
+            allowed_by: None,
+            address: None,
             substitutions: 0,
         };
         let refused = rules.refused_hosts(&[
@@ -642,6 +754,173 @@ mod tests {
         assert_eq!(
             EgressRules::inspection_body(&host("api.example")),
             "{\"code\":\"inspection_required\",\"host\":\"api.example\"}"
+        );
+    }
+
+    #[test]
+    fn a_pattern_allows_every_host_under_it_at_any_depth_and_not_the_bare_suffix() {
+        let rule = HostRule::new("*.github.com").unwrap();
+        assert!(rule.matches(&host("api.github.com")));
+        assert!(rule.matches(&host("a.b.github.com")));
+        assert!(!rule.matches(&host("github.com")));
+        assert!(!rule.matches(&host("evilgithub.com")));
+        assert!(!rule.matches(&host("github.com.evil.example")));
+        assert_eq!(rule.text(), "*.github.com");
+        assert!(!rule.is_name());
+    }
+
+    #[test]
+    fn a_name_allows_only_itself() {
+        let rule = HostRule::new("api.github.com").unwrap();
+        assert!(rule.matches(&host("API.github.com")));
+        assert!(!rule.matches(&host("a.api.github.com")));
+        assert!(rule.is_name());
+    }
+
+    #[test]
+    fn an_entry_is_a_name_or_a_pattern_and_nothing_else() {
+        for good in ["api.example", "*.example", "a-b.example.com"] {
+            assert!(HostRule::new(good).is_ok(), "{good} is an entry");
+        }
+        for bad in [
+            "*",
+            "*.",
+            "*.*.example",
+            "api.*.com",
+            "*x.com",
+            "foo.*",
+            "**.example",
+            "",
+            "192.168.1.1/24",
+        ] {
+            assert!(
+                matches!(
+                    HostRule::new(bad),
+                    Err(Error::PolicyInvalid(PolicyProblem::BadHost(name))) if name == bad
+                ),
+                "{bad:?} is refused as a bad host"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pattern_allows_its_hosts_and_the_decision_names_the_entry() {
+        let rules =
+            EgressRules::new(vec![HostRule::Suffix(host("github.com"))], vec![], vec![]).unwrap();
+        let decision = rules.decide(&host("api.github.com"), 443, "/");
+        assert!(decision.allowed);
+        assert_eq!(decision.allowed_by.as_deref(), Some("*.github.com"));
+        assert!(!rules.decide(&host("github.com"), 443, "/").allowed);
+        assert_eq!(rules.decide(&host("github.com"), 443, "/").allowed_by, None);
+    }
+
+    #[test]
+    fn a_name_is_preferred_as_the_entry_that_allows_a_host() {
+        let rules = EgressRules::new(
+            vec![
+                HostRule::Suffix(host("example.com")),
+                HostRule::Name(host("api.example.com")),
+            ],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(
+            rules.allowing(&host("api.example.com")).as_deref(),
+            Some("api.example.com")
+        );
+        assert_eq!(
+            rules.allowing(&host("b.example.com")).as_deref(),
+            Some("*.example.com")
+        );
+    }
+
+    #[test]
+    fn a_secret_is_bound_to_names_only() {
+        let rules = EgressRules::new(
+            vec![HostRule::Suffix(host("example.com"))],
+            vec![SecretBinding {
+                name: "TOKEN".into(),
+                hosts: vec![host("api.example.com")],
+            }],
+            vec![Secret::new("TOKEN", "v").unwrap()],
+        );
+        // A bound host must be a name in the policy, not only matched by a pattern.
+        assert!(matches!(
+            rules,
+            Err(Error::PolicyInvalid(
+                PolicyProblem::BindingOutsideHosts { .. }
+            ))
+        ));
+    }
+
+    #[test]
+    fn a_tunnel_to_a_host_matched_by_a_pattern_is_open() {
+        let rules =
+            EgressRules::new(vec![HostRule::Suffix(host("example.com"))], vec![], vec![]).unwrap();
+        assert_eq!(rules.tunnel(&host("api.example.com"), 443), Tunnel::Open);
+        assert_eq!(rules.tunnel(&host("evil.com"), 443), Tunnel::NotAllowed);
+    }
+
+    #[test]
+    fn only_public_addresses_are_reachable() {
+        for public in [
+            "8.8.8.8",
+            "1.1.1.1",
+            "100.63.255.255",
+            "2606:4700:4700::1111",
+        ] {
+            assert!(is_public(public.parse().unwrap()), "{public} is public");
+        }
+        for private in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "100.127.255.255",
+            "0.0.0.0",
+            "192.0.2.1",
+            "198.18.0.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::1",
+            "::",
+            "fc00::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "ff02::1",
+            "::ffff:127.0.0.1",
+            "::ffff:192.168.0.10",
+        ] {
+            assert!(!is_public(private.parse().unwrap()), "{private} is private");
+        }
+    }
+
+    #[test]
+    fn a_refusal_of_a_private_address_is_not_a_line_to_add() {
+        let rules = token(&["api.example"]);
+        let refused = |address: Option<IpAddr>| Decision {
+            host: "internal.example".into(),
+            port: 80,
+            path: "/".into(),
+            allowed: false,
+            allowed_by: None,
+            address,
+            substitutions: 0,
+        };
+        let found =
+            rules.refused_hosts(&[refused(Some("10.0.0.5".parse().unwrap())), refused(None)]);
+        assert_eq!(found, [host("internal.example")]);
+    }
+
+    #[test]
+    fn a_private_refusal_has_no_policy_line() {
+        assert_eq!(
+            EgressRules::private_body(&host("internal.example")),
+            "{\"code\":\"egress_denied\",\"host\":\"internal.example\",\"policy_line\":null}"
         );
     }
 }

@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use ampoule_relay::RelayEgress;
-use ampoule_sandbox::{Decision, Egress, EgressRules, ErrorCode, Host, Secret, SecretBinding};
+use ampoule_sandbox::{
+    Decision, Egress, EgressRules, ErrorCode, Host, HostRule, Secret, SecretBinding,
+};
 
 /// A stand-in host: it answers with the `Authorization` header it received, and it keeps what it
 /// received, so a test can see what went on the wire.
@@ -68,7 +70,10 @@ fn host(name: &str) -> Host {
 /// the token, which is `real-secret-value`.
 fn rules() -> EgressRules {
     EgressRules::new(
-        vec![host("stand-in.test"), host("open.test")],
+        vec![
+            HostRule::Name(host("stand-in.test")),
+            HostRule::Name(host("open.test")),
+        ],
         vec![SecretBinding {
             name: "TOKEN".into(),
             hosts: vec![host("stand-in.test")],
@@ -85,7 +90,7 @@ fn open(
 ) -> (tempfile::TempDir, Box<dyn ampoule_sandbox::Relay>) {
     let folder = tempfile::tempdir().unwrap();
     let address = stand.address;
-    let egress = RelayEgress::with_resolver(folder.path(), move |name: &str| {
+    let egress = RelayEgress::with_local_resolver(folder.path(), move |name: &str| {
         if name.ends_with(":80") || name.contains(".test:") {
             Ok(address)
         } else {
@@ -130,6 +135,8 @@ fn an_allowed_request_reaches_the_host_with_the_real_value_and_its_answer_comes_
             port: 80,
             path: "/v1/items".into(),
             allowed: true,
+            allowed_by: Some("stand-in.test".into()),
+            address: Some("127.0.0.1".parse().unwrap()),
             substitutions: 1,
         }]
     );
@@ -205,7 +212,8 @@ fn a_request_the_relay_cannot_read_is_a_bad_request_with_no_decision() {
 #[test]
 fn an_allowed_host_that_cannot_be_reached_is_a_bad_gateway() {
     let folder = tempfile::tempdir().unwrap();
-    let egress = RelayEgress::with_resolver(folder.path(), |_: &str| Err(io::Error::other("none")));
+    let egress =
+        RelayEgress::with_local_resolver(folder.path(), |_: &str| Err(io::Error::other("none")));
     let relay = egress.open(&rules()).unwrap();
     let answer = ask(
         relay.address(),
@@ -303,7 +311,7 @@ fn open_to(
     rules: &EgressRules,
 ) -> (tempfile::TempDir, Box<dyn ampoule_sandbox::Relay>) {
     let folder = tempfile::tempdir().unwrap();
-    let egress = RelayEgress::with_resolver(folder.path(), move |_: &str| Ok(address));
+    let egress = RelayEgress::with_local_resolver(folder.path(), move |_: &str| Ok(address));
     let relay = egress.open(rules).unwrap();
     (folder, relay)
 }
@@ -311,7 +319,10 @@ fn open_to(
 /// The rules of the tunnel tests: `open.test` is allowed; `api.test` is allowed and has a secret.
 fn tunnel_rules() -> EgressRules {
     EgressRules::new(
-        vec![host("open.test"), host("api.test")],
+        vec![
+            HostRule::Name(host("open.test")),
+            HostRule::Name(host("api.test")),
+        ],
         vec![SecretBinding {
             name: "TOKEN".into(),
             hosts: vec![host("api.test")],
@@ -353,6 +364,8 @@ fn a_tunnel_to_an_allowed_host_on_443_carries_bytes_both_ways() {
             port: 443,
             path: String::new(),
             allowed: true,
+            allowed_by: Some("open.test".into()),
+            address: Some("127.0.0.1".parse().unwrap()),
             substitutions: 0,
         }]
     );
@@ -405,7 +418,8 @@ fn a_tunnel_to_a_host_with_a_secret_is_inspected_never_carried_blind() {
 #[test]
 fn a_tunnel_whose_host_cannot_be_reached_is_a_bad_gateway() {
     let folder = tempfile::tempdir().unwrap();
-    let egress = RelayEgress::with_resolver(folder.path(), |_: &str| Err(io::Error::other("none")));
+    let egress =
+        RelayEgress::with_local_resolver(folder.path(), |_: &str| Err(io::Error::other("none")));
     let relay = egress.open(&tunnel_rules()).unwrap();
     let answer = ask(relay.address(), "CONNECT open.test:443 HTTP/1.1\r\n\r\n");
     assert!(answer.starts_with("HTTP/1.1 502 Bad Gateway"), "{answer}");

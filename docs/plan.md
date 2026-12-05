@@ -177,6 +177,8 @@ The order is the owner's (3.1.17). It differs from the earlier lists in four pla
 
 ### Phase 5: network and caches
 
+**Host patterns ([ADR 0035](adr/0035-host-patterns-through-the-relay.md)).** Built. A policy's `hosts` entry is a name or a suffix pattern such as `*.github.com`, with no any-host entry. Private and special addresses are refused whatever the policy says, and a secret goes only to named hosts. The receipt records the entry that allowed each host and the address it reached. Step 16's registry hosts and step 17's cache use these patterns.
+
 **Step 16. `policy suggest`.** Open. `ampoule policy suggest` reads the project (`Cargo.toml`, `package.json`) and prints a policy file: the `toolchains` list ([ADR 0022](adr/0022-toolchain-packs.md), where the sources of a version are), the registry hosts and the git host. The user reads and saves it. Deny by default holds: a policy is proposed from the project, never granted from it, and nothing is granted that the user did not write down. A git token is a placeholder secret bound to the git host ([ADR 0010](adr/0010-https-through-the-relay.md)); SSH remotes do not pass through an HTTP relay, so it proposes the HTTPS form of a project's remote.
 
 **Step 17. The package cache.** Open. A per-user cache for the common registries, cargo and npm first (3.1.13), filled through the relay and mounted read-only in the guest, so dependencies are fetched once, and a later sandbox session needs no registry host in its policy. It has a size cap and least-recently-used eviction, in `~/.chrysopoet/ampoule/`. A cache holds only what the relay allowed ([ADR 0010](adr/0010-https-through-the-relay.md), [ADR 0020](adr/0020-https-inspection.md)), and the receipt names a cache hit.

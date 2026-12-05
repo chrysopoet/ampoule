@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use crate::{Access, Changeset, Decision, GuestExit, GuestReport, Host, SecretBinding};
+use crate::{Access, Changeset, Decision, GuestExit, GuestReport, HostRule, SecretBinding};
 
 /// The grant a folder of the host was given in a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,8 +77,8 @@ pub struct Receipt {
     pub image_digest: String,
     /// The grants: the workspace, and the request's extra folders.
     pub grants: Vec<GrantRecord>,
-    /// The hosts the policy allowed.
-    pub hosts: Vec<Host>,
+    /// The host entries the policy allowed: names and patterns, as written.
+    pub hosts: Vec<HostRule>,
     /// The secret bindings: names and the hosts they may go to. Never values.
     pub bindings: Vec<SecretBinding>,
     /// Every request the relay decided on, in order.
