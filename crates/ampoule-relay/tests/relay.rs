@@ -142,7 +142,9 @@ fn a_host_that_is_not_allowed_is_refused_and_never_contacted() {
     let answer = ask(relay.address(), "GET / HTTP/1.1\r\nHost: evil.test\r\n\r\n");
     assert!(answer.starts_with("HTTP/1.1 403 Forbidden"), "{answer}");
     assert!(
-        answer.ends_with("{\"code\":\"egress_denied\",\"host\":\"evil.test\"}"),
+        answer.contains(
+            "{\"code\":\"egress_denied\",\"host\":\"evil.test\",\"policy_line\":\"hosts = ["
+        ) && answer.ends_with("\\\"evil.test\\\"]\"}"),
         "{answer}"
     );
     assert_eq!(stand.connections.load(Ordering::SeqCst), 0);
@@ -363,7 +365,9 @@ fn a_tunnel_to_a_host_that_is_not_allowed_is_refused_and_never_connected() {
     let answer = ask(relay.address(), "CONNECT evil.test:443 HTTP/1.1\r\n\r\n");
     assert!(answer.starts_with("HTTP/1.1 403 Forbidden"), "{answer}");
     assert!(
-        answer.ends_with("{\"code\":\"egress_denied\",\"host\":\"evil.test\"}"),
+        answer.contains(
+            "{\"code\":\"egress_denied\",\"host\":\"evil.test\",\"policy_line\":\"hosts = ["
+        ) && answer.ends_with("\\\"evil.test\\\"]\"}"),
         "{answer}"
     );
     let decisions = relay.close().unwrap();

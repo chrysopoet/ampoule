@@ -251,13 +251,54 @@ impl EgressRules {
         )
     }
 
-    /// The body of the answer to a request that was refused. The host is a valid name, so it needs
-    /// no escaping.
-    pub fn denied_body(host: &Host) -> String {
+    /// The body of the answer to a request that was refused (ADR 0031): its code, the host, and the
+    /// policy line that would allow it, or `null` when the host is allowed and a line cannot help.
+    /// Host names need no escaping; the line's quotes are escaped.
+    pub fn denied_body(&self, host: &Host) -> String {
+        let line = if self.hosts.contains(host) {
+            "null".to_string()
+        } else {
+            format!(
+                "\"{}\"",
+                self.hosts_line(std::slice::from_ref(host))
+                    .replace('"', "\\\"")
+            )
+        };
         format!(
-            "{{\"code\":\"egress_denied\",\"host\":\"{}\"}}",
+            "{{\"code\":\"egress_denied\",\"host\":\"{}\",\"policy_line\":{line}}}",
             host.as_str()
         )
+    }
+
+    /// The policy's `hosts` line with `adding` added after the hosts it has, each once, as TOML
+    /// (ADR 0031): the line a user puts in place of theirs to allow those hosts.
+    pub fn hosts_line(&self, adding: &[Host]) -> String {
+        let mut hosts: Vec<&Host> = self.hosts.iter().collect();
+        for host in adding {
+            if !hosts.contains(&host) {
+                hosts.push(host);
+            }
+        }
+        let names: Vec<String> = hosts
+            .iter()
+            .map(|host| format!("\"{}\"", host.as_str()))
+            .collect();
+        format!("hosts = [{}]", names.join(", "))
+    }
+
+    /// The hosts of refused `decisions` that the rules do not allow, each once, in order: the hosts
+    /// a `hosts` line could allow. A refusal of an allowed host (a port, a mismatched header) is
+    /// not one.
+    pub fn refused_hosts(&self, decisions: &[Decision]) -> Vec<Host> {
+        let mut hosts: Vec<Host> = vec![];
+        for decision in decisions.iter().filter(|decision| !decision.allowed) {
+            if let Ok(host) = Host::new(&decision.host) {
+                if !self.hosts.contains(&host) && !hosts.contains(&host) {
+                    hosts.push(host);
+                }
+            }
+        }
+        hosts
     }
 
     /// The request head with each placeholder of a secret bound to `host` replaced by its real value,
@@ -501,11 +542,39 @@ mod tests {
     }
 
     #[test]
-    fn the_denied_body_names_the_host_and_its_code() {
+    fn the_denied_body_names_the_host_its_code_and_the_line_that_allows_it() {
+        let rules = token(&["api.example"]);
         assert_eq!(
-            EgressRules::denied_body(&host("evil.example")),
-            "{\"code\":\"egress_denied\",\"host\":\"evil.example\"}"
+            rules.denied_body(&host("evil.example")),
+            "{\"code\":\"egress_denied\",\"host\":\"evil.example\",\"policy_line\":\"hosts = [\\\"api.example\\\", \\\"evil.example\\\"]\"}"
         );
+        // An allowed host refused for another reason: no line helps.
+        assert!(rules
+            .denied_body(&host("api.example"))
+            .ends_with("\"policy_line\":null}"));
+    }
+
+    #[test]
+    fn the_hosts_line_adds_each_new_host_once_after_the_policys() {
+        let rules = token(&["api.example"]);
+        assert_eq!(
+            rules.hosts_line(&[host("b.example"), host("api.example"), host("b.example")]),
+            "hosts = [\"api.example\", \"b.example\"]"
+        );
+        let decision = |name: &str, allowed| Decision {
+            host: name.into(),
+            port: 80,
+            path: "/".into(),
+            allowed,
+            substitutions: 0,
+        };
+        let refused = rules.refused_hosts(&[
+            decision("x.example", false),
+            decision("api.example", false),
+            decision("x.example", false),
+            decision("api.example", true),
+        ]);
+        assert_eq!(refused, [host("x.example")]);
     }
 
     #[test]

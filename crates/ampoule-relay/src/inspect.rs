@@ -9,7 +9,7 @@ use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
-use ampoule_sandbox::{EgressRules, Host};
+use ampoule_sandbox::Host;
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
 use rustls::{
@@ -158,7 +158,7 @@ pub(crate) fn inspect(
     };
     if Host::from_header(&parsed.host).as_ref() != Some(host) {
         refused(shared, &parsed.path);
-        return reply_on(&mut guest, "403 Forbidden", &EgressRules::denied_body(host));
+        return reply_on(&mut guest, "403 Forbidden", &shared.rules.denied_body(host));
     }
     let Some(body) = read_body(&mut guest, &head, body_start)? else {
         refused(shared, &parsed.path);
@@ -167,7 +167,7 @@ pub(crate) fn inspect(
     let decision = shared.rules.decide(host, 443, &parsed.path);
     if !decision.allowed {
         shared.record(decision);
-        return reply_on(&mut guest, "403 Forbidden", &EgressRules::denied_body(host));
+        return reply_on(&mut guest, "403 Forbidden", &shared.rules.denied_body(host));
     }
     forward_https(shared, host, decision, &head, &body, &mut guest)?;
     guest.conn.send_close_notify();

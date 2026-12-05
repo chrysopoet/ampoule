@@ -1,9 +1,10 @@
 //! The relay of the sandbox (ADR 0004, ADR 0005): the host side of a guest's network. It carries a
 //! guest's plain HTTP requests to the hosts its rules allow, puts the real value of a bound secret in
 //! place of its placeholder on the way out, and answers every other request with `403` and the typed
-//! body `{"code":"egress_denied"}`. Each connection carries one request, and is closed after its
-//! answer. The decisions are the rules' ([`ampoule_sandbox::EgressRules`]); this crate reads and
-//! writes the bytes and the sockets. HTTPS is not carried yet (ADR 0004).
+//! body `{"code":"egress_denied","host":…,"policy_line":…}`, whose line would allow the host (ADR
+//! 0031). Each connection carries one request, and is closed after its answer. The decisions are the
+//! rules' ([`ampoule_sandbox::EgressRules`]); this crate reads and writes the bytes and the sockets.
+//! HTTPS goes through as a tunnel or inspected (ADR 0010, ADR 0020).
 //!
 //! The relay runs on Unix, where its socket is a Unix socket. A system without one has no relay.
 
@@ -274,7 +275,7 @@ fn exchange(client: &mut UnixStream, shared: &Shared) -> io::Result<()> {
     let mut decision = shared.rules.decide(&host, port, &parsed.path);
     if !decision.allowed {
         shared.record(decision);
-        return reply(client, "403 Forbidden", &EgressRules::denied_body(&host));
+        return reply(client, "403 Forbidden", &shared.rules.denied_body(&host));
     }
     let head = origin_form(&head, &parsed);
     let (head, substitutions) = shared.rules.substitute(&host, &head);
@@ -317,7 +318,7 @@ fn https_request(
     let decision = shared.rules.decide(host, 443, &parsed.path);
     if !decision.allowed {
         shared.record(decision);
-        return reply(client, "403 Forbidden", &EgressRules::denied_body(host));
+        return reply(client, "403 Forbidden", &shared.rules.denied_body(host));
     }
     let Some(body) = inspect::read_body(client, head, rest)? else {
         let mut decision = decision;
@@ -358,7 +359,7 @@ fn tunnel(
     match verdict {
         Tunnel::Open => {}
         Tunnel::NotAllowed => {
-            return reply(client, "403 Forbidden", &EgressRules::denied_body(&host));
+            return reply(client, "403 Forbidden", &shared.rules.denied_body(&host));
         }
         Tunnel::PortRefused => {
             return reply(

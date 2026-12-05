@@ -23,6 +23,7 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 | The image and the runner | The image is `~/.chrysopoet/ampoule/images/<digest>/rootfs`; the runner is `ampoule-krun-runner` beside the binary. No environment variable names either |
 | The receipt key | `~/.chrysopoet/ampoule/keys/receipt.key`, mode 0600 |
 | The copies | `~/.chrysopoet/workspaces/<name>/ampoule/copies/`, removed when the run ends |
+| A refused host | `policy_line` in the JSON document, and a line on standard error without `--json`: the policy's `hosts` line with every host the run refused added ([ADR 0031](../../docs/adr/0031-a-denial-names-the-policy-line.md)). `vm session` gives it in each `exited` event and in `finished` |
 | The review | The changes the project's ignore files cover are left out, and not applied, unless the policy's `review` names them; the report and the receipt's `ignored` count them ([ADR 0028](../../docs/adr/0028-ignored-paths-out-of-the-review.md)) |
 | Output | Without `--json`: the command's output on standard output and standard error as it comes, then a report on standard error. With `--json`: one document, `outcome`, `changeset`, `receipt`, `applied` |
 | Interrupted (Ctrl-C) | The copy is discarded, and the command exits 130 with an `interrupted` error |

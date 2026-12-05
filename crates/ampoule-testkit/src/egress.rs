@@ -119,7 +119,7 @@ fn answer(
                 "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nfake answer"
                     .to_string()
             } else {
-                let body = EgressRules::denied_body(&host);
+                let body = rules.denied_body(&host);
                 format!(
                     "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()

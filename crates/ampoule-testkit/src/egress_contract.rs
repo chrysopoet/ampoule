@@ -105,6 +105,10 @@ pub fn a_host_that_is_not_allowed_is_refused_and_recorded(subject: &dyn Subject)
     assert_eq!(status, 403);
     assert!(body.contains("\"code\":\"egress_denied\""), "{body}");
     assert!(body.contains(REFUSED), "{body}");
+    // The line that would allow it: the policy's hosts, then this one (ADR 0031).
+    // In the JSON body the line's quotes are escaped.
+    assert!(body.contains("\"policy_line\":\"hosts = ["), "{body}");
+    assert!(body.contains(&format!("\\\"{REFUSED}\\\"]\"")), "{body}");
     let decisions = relay.close().unwrap();
     assert_eq!(decisions.len(), 1);
     assert_eq!(decisions[0].host, REFUSED);
