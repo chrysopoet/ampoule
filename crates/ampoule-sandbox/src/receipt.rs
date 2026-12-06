@@ -48,6 +48,9 @@ pub struct ToolchainRecord {
     pub digest: String,
     /// The SHA-256 of its disk image: what the guest ran (ADR 0043).
     pub image_digest: String,
+    /// Whether its rows were resolved on this machine and pinned in a lock, and not reviewed and
+    /// shipped with the build (ADR 0042): the trust in it is the vendor's checksum, taken once.
+    pub resolved: bool,
 }
 
 /// How many changes a run left out of its review (ADR 0025).

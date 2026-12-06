@@ -39,7 +39,8 @@
                 "toolchain_mismatch",
                 "toolchain_invalid",
                 "toolchain_store_failed",
-                "toolchain_catalog_invalid"
+                "toolchain_catalog_invalid",
+                "toolchain_lock_conflict"
               ]
             },
             "message": {
@@ -66,6 +67,10 @@
     "receipt_verify_document": {
       "$ref": "#/outputs/vm_run",
       "description": "What `receipt verify` reads: a run's document, as `vm run --json` prints it, or the finished event of `vm session`."
+    },
+    "toolchain_lock_file": {
+      "description": "The lock file beside a policy file (its path with the extension `lock`), written by `toolchain lock` and never by hand. Lines `part TOOL VERSION ARCH LAYOUT URL SHA256`, `script TOOL VERSION ARCH PATH SCRIPT` and `tree TOOL VERSION ARCH DIGEST`, as the shipped catalog has them, and `#` comments. A run reads the policy's exact versions and takes each pack's rows from this file or from the shipped catalog; it resolves and downloads nothing for that.",
+      "type": "string"
     },
     "vm_run_policy": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -411,6 +416,90 @@
       ],
       "type": "object"
     },
+    "toolchain_lock": {
+      "additionalProperties": false,
+      "description": "What `toolchain lock` did (ADR 0042): the lock file beside the policy, and each pack asked for.",
+      "properties": {
+        "lock": {
+          "description": "The lock file's path: the policy file's, with the extension `lock`.",
+          "type": "string"
+        },
+        "packs": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "arch": {
+                "enum": [
+                  "aarch64",
+                  "x86_64"
+                ]
+              },
+              "parts": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "layout": {
+                      "enum": [
+                        "top",
+                        "rust",
+                        "root"
+                      ]
+                    },
+                    "sha256": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "layout",
+                    "url",
+                    "sha256"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "source": {
+                "description": "resolved: found on this machine and written to the lock; reviewed: the shipped catalog has it, so nothing was locked.",
+                "enum": [
+                  "resolved",
+                  "reviewed"
+                ]
+              },
+              "tool": {
+                "type": "string"
+              },
+              "tree": {
+                "description": "The digest of the pack's tree.",
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tool",
+              "version",
+              "arch",
+              "tree",
+              "source",
+              "parts"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "lock",
+        "packs"
+      ],
+      "type": "object"
+    },
     "vm_run": {
       "additionalProperties": false,
       "properties": {
@@ -575,6 +664,10 @@
                     "pattern": "^[0-9a-f]{64}$",
                     "type": "string"
                   },
+                  "resolved": {
+                    "description": "True when the pack's rows were resolved on this machine and pinned in the lock, and not reviewed and shipped with the build: its trust is the vendor's checksum, taken once (ADR 0042).",
+                    "type": "boolean"
+                  },
                   "tool": {
                     "type": "string"
                   },
@@ -586,7 +679,8 @@
                   "tool",
                   "version",
                   "digest",
-                  "image_digest"
+                  "image_digest",
+                  "resolved"
                 ],
                 "type": "object"
               },
@@ -920,6 +1014,10 @@
                         "pattern": "^[0-9a-f]{64}$",
                         "type": "string"
                       },
+                      "resolved": {
+                        "description": "True when the pack's rows were resolved on this machine and pinned in the lock, and not reviewed and shipped with the build: its trust is the vendor's checksum, taken once (ADR 0042).",
+                        "type": "boolean"
+                      },
                       "tool": {
                         "type": "string"
                       },
@@ -931,7 +1029,8 @@
                       "tool",
                       "version",
                       "digest",
-                      "image_digest"
+                      "image_digest",
+                      "resolved"
                     ],
                     "type": "object"
                   },

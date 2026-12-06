@@ -11,7 +11,9 @@
 
 mod catalog;
 mod error;
+mod lock;
 mod reference;
+mod resolve;
 mod scripts;
 mod store;
 mod unpack;
@@ -21,7 +23,9 @@ use std::path::Path;
 
 pub use catalog::{Catalog, Layout, Pack, Part, Script};
 pub use error::ToolchainError;
+pub use lock::{add_to_lock, read_lock};
 pub use reference::{ToolchainRef, REFERENCE_PATTERN};
+pub use resolve::{lock_path, resolve};
 pub use store::{fetch_into, PackCheck, PackImage, Progress, Store};
 
 /// The port that fetches a file. An adapter writes the body of `url` to the file `to`, which it

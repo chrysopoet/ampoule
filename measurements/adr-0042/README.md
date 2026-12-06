@@ -1,11 +1,10 @@
 # ADR 0042: toolchain packs
 
-Twenty-two specs, one question each. The results are in [ADR 0042](../../docs/adr/0042-toolchain-versions-resolved-on-the-users-machine.md).
+Twenty-one specs, one question each. The results are in [ADR 0042](../../docs/adr/0042-toolchain-versions-resolved-on-the-users-machine.md).
 
 | Spec | Measurement | Question | Runs |
 |---|---|---|---|
 | [`spec.toml`](spec.toml) | `toolchain-resolve` | What does it cost to resolve a pack (download, assemble, digest) on the user's machine, and is the tree digest the catalog's? | 3 packs, 3 runs each |
-| [`spec-x86_64.toml`](spec-x86_64.toml) | `toolchain-resolve-x86_64` | The same for x86-64 packs, resolved on an aarch64 Mac | 3 packs, 2 runs each |
 | [`task-spec.toml`](task-spec.toml) | `sandbox-task-packs` | How much slower is a build in the sandbox with packs than on the host? | host and sandbox, 5 runs each |
 | [`task-ram-spec.toml`](task-ram-spec.toml) | `sandbox-task-ram` | Is the mount the cause: do packs copied into the guest's memory close the gap? | 5 setups, 5 runs each |
 | [`task-disk-spec.toml`](task-disk-spec.toml) | `sandbox-task-disk` | Do packs as read-only disks close the gap, next to the mount and the copy? | 4 setups, 5 runs each |
@@ -22,7 +21,7 @@ Twenty-two specs, one question each. The results are in [ADR 0042](../../docs/ad
 | [`task-compare-wolfi-spec.toml`](task-compare-wolfi-spec.toml) | `sandbox-task-compare` | Is gcc from Wolfi's packages, used through a sysroot, as fast as the Nix gcc? | Nix gcc, Wolfi gcc and Docker; 5 runs each |
 | [`task-cold-spec.toml`](task-cold-spec.toml) | `sandbox-task-cold` | Does reading the images from the host's disk, not its cache, cost anything? Read `guest_ms` | 4 setups, 5 runs each |
 
-The first two read the tree digest with the pointer `/tree` of `ampoule-toolchain-catalog --json` (`ampoule-toolchain-catalog --schema` describes it), and record it as the text observation `tree_digest`. Compare it with the `tree` line of the pack in [`toolchains/catalog`](../../toolchains/catalog).
+The first reads the tree digest with the pointer `/packs/0/tree` of `ampoule toolchain lock --json` (`toolchain_lock` in `ampoule schema` describes it), and records it as the text observation `tree_digest`. It resolves versions the shipped catalog lacks (`node_26.13.1`, `go_1.27.3`, `rust_1.100.0`), since a version it has is reviewed and not resolved. The figures that ADR 0042 and 0043 give for resolving, and for x86-64, were measured with the maintainer tool that `toolchain lock` replaced, for the versions of the shipped catalog; x86-64 cannot be repeated, since `lock` resolves for this machine.
 
 ## The task specs
 

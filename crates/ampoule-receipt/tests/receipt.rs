@@ -49,6 +49,7 @@ fn receipt() -> Receipt {
             version: "1.27.4".into(),
             digest: "b".repeat(64),
             image_digest: "c".repeat(64),
+            resolved: true,
         }],
         ignored: IgnoredCount {
             added: 2305,
@@ -86,7 +87,7 @@ fn the_signed_bytes_of_a_receipt_are_pinned() {
     assert_eq!(
         text,
         format!(
-            "ampoule-receipt-7\n{{\"bindings\":[{{\"hosts\":[\"crates.io\"],\"name\":\"TOKEN\"}}],\"changeset\":{{\"added\":[\"new.txt\"],\"changed\":[],\"deleted\":[]}},\"checks\":{{\"build\":\"ampoule-agent 0.1.0\",\"interfaces\":[],\"mounts\":[{{\"path\":\"/work\",\"read_only\":false}}]}},\"commands\":[{{\"argv\":[\"make\",\"test\"],\"exit\":{{\"code\":0}}}},{{\"argv\":[\"sleep\",\"9\"],\"exit\":{{\"timed_out\":true}}}}],\"decisions\":[{{\"address\":\"93.184.216.34\",\"allowed\":true,\"allowed_by\":\"crates.io\",\"host\":\"crates.io\",\"path\":\"/api\",\"port\":80,\"substitutions\":1}}],\"grants\":[{{\"access\":\"rw\",\"guest\":\"/work\",\"host\":\"/copies/1/root\"}}],\"hosts\":[\"crates.io\"],\"ignored\":{{\"added\":2305,\"changed\":0,\"deleted\":1}},\"image_digest\":\"{}\",\"ports\":[11434],\"toolchains\":[{{\"digest\":\"{}\",\"image_digest\":\"{}\",\"tool\":\"go\",\"version\":\"1.27.4\"}}]}}",
+            "ampoule-receipt-8\n{{\"bindings\":[{{\"hosts\":[\"crates.io\"],\"name\":\"TOKEN\"}}],\"changeset\":{{\"added\":[\"new.txt\"],\"changed\":[],\"deleted\":[]}},\"checks\":{{\"build\":\"ampoule-agent 0.1.0\",\"interfaces\":[],\"mounts\":[{{\"path\":\"/work\",\"read_only\":false}}]}},\"commands\":[{{\"argv\":[\"make\",\"test\"],\"exit\":{{\"code\":0}}}},{{\"argv\":[\"sleep\",\"9\"],\"exit\":{{\"timed_out\":true}}}}],\"decisions\":[{{\"address\":\"93.184.216.34\",\"allowed\":true,\"allowed_by\":\"crates.io\",\"host\":\"crates.io\",\"path\":\"/api\",\"port\":80,\"substitutions\":1}}],\"grants\":[{{\"access\":\"rw\",\"guest\":\"/work\",\"host\":\"/copies/1/root\"}}],\"hosts\":[\"crates.io\"],\"ignored\":{{\"added\":2305,\"changed\":0,\"deleted\":1}},\"image_digest\":\"{}\",\"ports\":[11434],\"toolchains\":[{{\"digest\":\"{}\",\"image_digest\":\"{}\",\"resolved\":true,\"tool\":\"go\",\"version\":\"1.27.4\"}}]}}",
             "a".repeat(64),
             "b".repeat(64),
             "c".repeat(64)

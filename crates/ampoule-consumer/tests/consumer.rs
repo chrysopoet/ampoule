@@ -1172,6 +1172,7 @@ mod toolchains {
                 digest: tree.clone(),
                 image: packed.path.clone(),
                 image_digest: packed.digest.clone(),
+                resolved: false,
             }],
         };
         let (outcome, run) = sandbox.run(request, GuestCommand::new(["env"])).unwrap();
@@ -1191,6 +1192,151 @@ mod toolchains {
             .any(|(path, read_only)| path == "/toolchains/tool" && *read_only));
         assert_eq!(run.receipt.toolchains[0].digest, tree);
         assert_eq!(run.receipt.toolchains[0].image_digest, packed.digest);
+        assert!(!run.receipt.toolchains[0].resolved);
+    }
+
+    /// What a download serves for `node@1.0.0` on aarch64: the vendor's checksum list, and the archive.
+    fn node_vendor(download: &FakeDownload) -> String {
+        let (bytes, sha) = archive();
+        download.serve(
+            "/dist/v1.0.0/SHASUMS256.txt",
+            format!("{sha}  node-v1.0.0-linux-arm64.tar.gz\n").into_bytes(),
+        );
+        download.serve("/dist/v1.0.0/node-v1.0.0-linux-arm64.tar.gz", bytes);
+        sha
+    }
+
+    /// A product resolves a pack on its user's machine (ADR 0042), pins it in a lock beside the
+    /// policy, and finds it again through a catalog made of the shipped one and the lock.
+    #[test]
+    fn a_pack_is_resolved_pinned_in_a_lock_and_found_through_the_catalog() {
+        use ampoule_toolchain::{add_to_lock, lock_path, read_lock, resolve};
+        let download = FakeDownload::default();
+        let sha = node_vendor(&download);
+        let reference = ToolchainRef::parse("node@1.0.0").unwrap();
+        let pack = resolve(&download, &reference, "aarch64", &|_| {}).unwrap();
+        assert!(pack.resolved);
+        assert_eq!(pack.parts.len(), 1);
+        assert_eq!(pack.parts[0].sha256, sha);
+        assert_eq!(
+            pack.parts[0].url,
+            "https://nodejs.org/dist/v1.0.0/node-v1.0.0-linux-arm64.tar.gz"
+        );
+        assert_eq!(pack.tree.len(), 64);
+
+        // The lock is beside the policy file, named from it, and made on first use.
+        let dir = tempfile::tempdir().unwrap();
+        let policy = dir.path().join("ampoule.toml");
+        let lock = lock_path(&policy);
+        assert_eq!(lock, dir.path().join("ampoule.lock"));
+        assert!(
+            read_lock(&lock).unwrap().packs().is_empty(),
+            "no lock, no packs"
+        );
+        add_to_lock(&lock, &pack).unwrap();
+        let first = fs::read_to_string(&lock).unwrap();
+        add_to_lock(&lock, &pack).unwrap();
+        assert_eq!(
+            fs::read_to_string(&lock).unwrap(),
+            first,
+            "the same pack, the same file"
+        );
+
+        // A run's catalog: the shipped rows, and the lock's, which are resolved here.
+        let catalog = Catalog::builtin()
+            .unwrap()
+            .with_lock(&read_lock(&lock).unwrap())
+            .unwrap();
+        let found = catalog.find(&reference, "aarch64").unwrap();
+        assert!(found.resolved);
+        assert_eq!(found.tree, pack.tree);
+        let shipped = ToolchainRef::parse("node@26.14.0").unwrap();
+        assert!(!catalog.find(&shipped, "aarch64").unwrap().resolved);
+    }
+
+    #[test]
+    fn a_lock_keeps_its_other_packs_and_orders_them() {
+        use ampoule_toolchain::{add_to_lock, read_lock, resolve};
+        let download = FakeDownload::default();
+        node_vendor(&download);
+        let pack = resolve(
+            &download,
+            &ToolchainRef::parse("node@1.0.0").unwrap(),
+            "aarch64",
+            &|_| {},
+        )
+        .unwrap();
+        let other = ampoule_toolchain::Pack {
+            tool: "go".into(),
+            version: "1.0".into(),
+            ..pack.clone()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join("p.lock");
+        add_to_lock(&lock, &pack).unwrap();
+        add_to_lock(&lock, &other).unwrap();
+        let tools: Vec<String> = read_lock(&lock)
+            .unwrap()
+            .packs()
+            .iter()
+            .map(|p| p.tool.clone())
+            .collect();
+        assert_eq!(tools, ["go", "node"], "ordered, and both kept");
+    }
+
+    #[test]
+    fn a_lock_row_that_differs_from_a_reviewed_one_is_a_conflict_and_the_same_row_is_reviewed() {
+        let (_, sha) = archive();
+        let one = catalog(&sha, &"1".repeat(64));
+        let same = catalog(&sha, &"1".repeat(64));
+        let other = catalog(&sha, &"2".repeat(64));
+        let reference = ToolchainRef::parse("tool@1.0").unwrap();
+        let arch = std::env::consts::ARCH;
+        let merged = one.with_lock(&same).unwrap();
+        assert!(!merged.find(&reference, arch).unwrap().resolved);
+        let error = one.with_lock(&other).unwrap_err();
+        assert_eq!(error.code(), "toolchain_lock_conflict");
+    }
+
+    #[test]
+    fn a_tool_or_version_that_cannot_be_resolved_is_unknown_and_a_dead_host_is_a_fetch_failure() {
+        use ampoule_toolchain::resolve;
+        let download = FakeDownload::default();
+        node_vendor(&download);
+        let ask = |text: &str, download: &FakeDownload| {
+            resolve(
+                download,
+                &ToolchainRef::parse(text).unwrap(),
+                "aarch64",
+                &|_| {},
+            )
+            .unwrap_err()
+        };
+        // A tool with no way to resolve it.
+        assert_eq!(ask("nothing@1.0", &download).code(), "toolchain_unknown");
+        // A version the vendor's list does not have.
+        download.serve(
+            "/dist/v9.9.9/SHASUMS256.txt",
+            b"abc  something-else.tar.gz\n".to_vec(),
+        );
+        assert_eq!(ask("node@9.9.9", &download).code(), "toolchain_unknown");
+        // A vendor that cannot be reached.
+        let dead = FakeDownload {
+            unreachable: true,
+            ..FakeDownload::default()
+        };
+        assert_eq!(ask("node@1.0.0", &dead).code(), "toolchain_fetch_failed");
+    }
+
+    #[test]
+    fn a_lock_row_that_cannot_be_read_is_refused_with_its_line() {
+        use ampoule_toolchain::read_lock;
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join("p.lock");
+        fs::write(&lock, "# a comment\nnot a row\n").unwrap();
+        let error = read_lock(&lock).unwrap_err();
+        assert_eq!(error.code(), "toolchain_catalog_invalid");
+        assert!(error.to_string().contains("line 2"), "{error}");
     }
 
     /// A product fetches a guest image as a pack is fetched (ADR 0032): a root archive, its absolute

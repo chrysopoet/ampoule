@@ -51,6 +51,43 @@ pub struct Pack {
     pub scripts: Vec<Script>,
     /// The digest of the assembled tree (ADR 0011).
     pub tree: String,
+    /// Whether the pack's rows were resolved on this machine and pinned in a lock (ADR 0042), and
+    /// not reviewed and shipped with this build. A catalog read from text has none that is.
+    pub resolved: bool,
+}
+
+impl Pack {
+    /// The pack's rows in the catalog's own text: its `part` lines, its `script` lines and its
+    /// `tree` line. [`Catalog::parse`] reads them back.
+    pub fn lines(&self) -> String {
+        let (tool, version, arch) = (&self.tool, &self.version, &self.arch);
+        let mut text = String::new();
+        for part in &self.parts {
+            let layout = match part.layout {
+                Layout::Top => "top",
+                Layout::Rust => "rust",
+                Layout::Root => "root",
+            };
+            text.push_str(&format!(
+                "part {tool} {version} {arch} {layout} {} {}\n",
+                part.url, part.sha256
+            ));
+        }
+        for script in &self.scripts {
+            text.push_str(&format!(
+                "script {tool} {version} {arch} {} {}\n",
+                script.path, script.name
+            ));
+        }
+        text.push_str(&format!("tree {tool} {version} {arch} {}\n", self.tree));
+        text
+    }
+
+    /// Whether `other` names the same pack, with the same parts, scripts and tree: what the lock
+    /// must hold for a pack that the shipped catalog has (ADR 0042).
+    fn same_rows(&self, other: &Pack) -> bool {
+        self.parts == other.parts && self.scripts == other.scripts && self.tree == other.tree
+    }
 }
 
 /// The catalog.
@@ -114,6 +151,7 @@ impl Catalog {
                             parts: vec![],
                             scripts: vec![],
                             tree: String::new(),
+                            resolved: false,
                         });
                         first_line.push(number);
                         packs.len() - 1
@@ -188,6 +226,46 @@ impl Catalog {
             }
         }
         Ok(Catalog { packs })
+    }
+
+    /// This catalog with the packs of `lock` added (ADR 0042): a pack the catalog does not have is
+    /// added, marked as resolved on this machine; a pack it has, with the same rows, stays as it is,
+    /// reviewed; a pack it has with other rows is [`ToolchainError::LockConflict`].
+    pub fn with_lock(&self, lock: &Catalog) -> Result<Catalog, ToolchainError> {
+        let mut merged = self.clone();
+        for pack in &lock.packs {
+            let same_key =
+                |p: &Pack| p.tool == pack.tool && p.version == pack.version && p.arch == pack.arch;
+            match merged.packs.iter().find(|p| same_key(p)) {
+                Some(shipped) if shipped.same_rows(pack) => {}
+                Some(_) => {
+                    return Err(ToolchainError::LockConflict {
+                        reference: format!("{}@{}", pack.tool, pack.version),
+                        arch: pack.arch.clone(),
+                    })
+                }
+                None => merged.packs.push(Pack {
+                    resolved: true,
+                    ..pack.clone()
+                }),
+            }
+        }
+        Ok(merged)
+    }
+
+    /// Puts `pack` in the catalog, in place of the pack of the same tool, version and architecture.
+    pub fn insert(&mut self, pack: Pack) {
+        self.packs
+            .retain(|p| !(p.tool == pack.tool && p.version == pack.version && p.arch == pack.arch));
+        self.packs.push(pack);
+    }
+
+    /// The catalog as text, its packs ordered by tool, version and architecture: the same catalog
+    /// gives the same text.
+    pub fn render(&self) -> String {
+        let mut packs: Vec<&Pack> = self.packs.iter().collect();
+        packs.sort_by(|a, b| (&a.tool, &a.version, &a.arch).cmp(&(&b.tool, &b.version, &b.arch)));
+        packs.iter().map(|pack| pack.lines()).collect()
     }
 
     /// The pack of `reference` for `arch`, or [`ToolchainError::Unknown`].

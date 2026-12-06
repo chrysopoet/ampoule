@@ -118,3 +118,31 @@ fn a_file_is_not_a_folder_to_write() {
     let result = ErofsWriter.write(&file, &dir.path().join("pack.img"));
     assert!(matches!(result, Err(Error::GrantImageFailed(_))));
 }
+
+/// `fsck.erofs` of erofs-utils accepts an image of the writer, with files, a symlink and a hard link.
+/// It runs the tool in a container, so it needs Docker and the network, and is in the local groups.
+#[test]
+#[ignore = "needs Docker and the network"]
+fn fsck_erofs_accepts_the_image() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let source = dir.path().join("pack");
+    fs::create_dir_all(source.join("bin")).expect("folders");
+    fs::write(source.join("bin/tool"), vec![1u8; 100_000]).expect("a file");
+    std::os::unix::fs::symlink("tool", source.join("bin/link")).expect("a link");
+    fs::hard_link(source.join("bin/tool"), source.join("bin/again")).expect("a hard link");
+    ErofsWriter
+        .write(&source, &dir.path().join("pack.img"))
+        .expect("an image");
+    let status = std::process::Command::new("docker")
+        .args(["run", "--rm", "-v"])
+        .arg(format!("{}:/img:ro", dir.path().display()))
+        .args([
+            "alpine:3",
+            "sh",
+            "-c",
+            "apk add -q erofs-utils >/dev/null 2>&1 && fsck.erofs /img/pack.img",
+        ])
+        .status()
+        .expect("docker");
+    assert!(status.success(), "fsck.erofs refused the image");
+}

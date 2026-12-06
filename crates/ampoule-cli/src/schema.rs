@@ -17,6 +17,7 @@ pub fn document() -> Json {
             "vm_run_policy": ampoule_policy::schema(),
             "receipt_verify_document": { "$ref": "#/outputs/vm_run", "description": "What `receipt verify` reads: a run's document, as `vm run --json` prints it, or the finished event of `vm session`." },
             "vm_session_command": crate::session::line_schema(),
+            "toolchain_lock_file": crate::toolchain::lock_file_schema(),
         },
         "$defs": {
             "error": { "type": "object", "required": ["error"], "additionalProperties": false,
@@ -43,6 +44,7 @@ pub fn document() -> Json {
                     "public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The ed25519 public key that signed it, in hex." },
                     "this_users_key": { "type": "boolean", "description": "Whether that key is this user's. Whether to trust another key is the verifier's to decide." },
                 } },
+            "toolchain_lock": crate::toolchain::lock_schema(),
             "receipt_key": { "type": "object", "required": ["public_key"], "additionalProperties": false,
                 "properties": { "public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "This user's ed25519 public key, in hex." } } },
             "native_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail", "gpu"], "additionalProperties": false,
@@ -101,11 +103,12 @@ fn vm_run_output() -> Json {
                 "changeset": {"type": "object"},
                 "checks": {"type": "object"},
                 "ports": {"type": "array", "description": "The host ports the guest could reach (ADR 0034).", "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
-                "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted, each as a read-only disk (ADR 0030, ADR 0043).", "items": {"type": "object", "required": ["tool", "version", "digest", "image_digest"], "additionalProperties": false, "properties": {
+                "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted, each as a read-only disk (ADR 0030, ADR 0043).", "items": {"type": "object", "required": ["tool", "version", "digest", "image_digest", "resolved"], "additionalProperties": false, "properties": {
                     "tool": {"type": "string"},
                     "version": {"type": "string"},
                     "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The digest of the pack's tree, which the catalog names."},
-                    "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the pack's disk image, which the guest ran (ADR 0043)."}
+                    "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the pack's disk image, which the guest ran (ADR 0043)."},
+                    "resolved": {"type": "boolean", "description": "True when the pack's rows were resolved on this machine and pinned in the lock, and not reviewed and shipped with the build: its trust is the vendor's checksum, taken once (ADR 0042)."}
                 }}},
                 "ignored": {"type": "object", "required": ["added", "changed", "deleted"], "additionalProperties": false,
                     "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0025).",

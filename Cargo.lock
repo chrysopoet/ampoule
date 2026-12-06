@@ -143,8 +143,6 @@ version = "0.1.0"
 dependencies = [
  "ampoule-testkit",
  "ampoule-toolchain",
- "jsonschema",
- "serde_json",
  "tempfile",
  "ureq",
 ]
@@ -285,6 +283,7 @@ dependencies = [
  "ampoule-testkit",
  "flate2",
  "lzma-rs",
+ "serde_json",
  "sha2",
  "tar",
  "tempfile",

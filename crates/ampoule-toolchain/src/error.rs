@@ -44,6 +44,14 @@ pub enum ToolchainError {
         /// Why.
         reason: String,
     },
+    /// The lock has a row for a pack of the catalog that this build ships, and the row is not the
+    /// shipped one (ADR 0042): a reviewed row is never replaced by a resolved one.
+    LockConflict {
+        /// The pack, as `TOOL@VERSION`.
+        reference: String,
+        /// Its architecture.
+        arch: String,
+    },
 }
 
 impl ToolchainError {
@@ -56,6 +64,7 @@ impl ToolchainError {
             ToolchainError::Invalid { .. } => "toolchain_invalid",
             ToolchainError::StoreFailed(_) => "toolchain_store_failed",
             ToolchainError::CatalogInvalid { .. } => "toolchain_catalog_invalid",
+            ToolchainError::LockConflict { .. } => "toolchain_lock_conflict",
         }
     }
 
@@ -67,6 +76,7 @@ impl ToolchainError {
         "toolchain_invalid",
         "toolchain_store_failed",
         "toolchain_catalog_invalid",
+        "toolchain_lock_conflict",
     ];
 }
 
@@ -96,6 +106,10 @@ impl fmt::Display for ToolchainError {
             ToolchainError::CatalogInvalid { line, reason } => {
                 write!(f, "line {line} of the catalog cannot be read: {reason}")
             }
+            ToolchainError::LockConflict { reference, arch } => write!(
+                f,
+                "the lock has a row for {reference} on {arch} that is not the reviewed one"
+            ),
         }
     }
 }

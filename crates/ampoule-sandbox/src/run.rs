@@ -33,6 +33,9 @@ pub struct PackMount {
     pub image: PathBuf,
     /// The SHA-256 of the image file: what the guest runs.
     pub image_digest: String,
+    /// Whether the pack's rows were resolved on this machine and pinned in a lock, and not reviewed
+    /// and shipped with the build (ADR 0042). The receipt says which.
+    pub resolved: bool,
 }
 
 impl PackMount {
@@ -319,6 +322,7 @@ impl Session {
                 version: pack.version.clone(),
                 digest: pack.digest.clone(),
                 image_digest: pack.image_digest.clone(),
+                resolved: pack.resolved,
             })
             .collect();
         Ok(Run {
