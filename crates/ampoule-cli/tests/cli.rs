@@ -1037,152 +1037,67 @@ mod vm {
         assert!(text_of(2).contains("cgo 42"), "{}", text_of(2));
     }
 
-    /// The harness in the guest (ADR 0038): Crush from its pack, with its approvals off, reaches a
-    /// fake model server on a granted host port, runs the one shell tool call the model asks for in
-    /// the guest, and finishes when the model answers the call's result. The file the call wrote is
-    /// in the changeset. No model is needed; the network is, when this user's store has no pack.
+    /// A program the caller keeps on the host runs in the guest from a read-only grant, as a whole
+    /// agent harness would (ADR 0038): it needs no pack and nothing of ampoule's. It writes to the
+    /// workspace and to the guest's own `/tmp`; only the workspace is in the changeset, and the
+    /// granted folder cannot be written. The program is a shell script, not a harness: what ampoule
+    /// provides is the same for any program.
     #[test]
-    #[ignore = "needs libkrun, the image, the hypervisor entitlement, and the network or the packs"]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
-    fn the_harness_runs_a_tool_call_from_a_model_on_a_granted_port() {
+    fn a_program_from_a_read_only_grant_runs_in_the_guest_and_writes_only_to_the_workspace() {
+        use std::os::unix::fs::PermissionsExt;
         let real = real();
-        clone_packs(&real);
-        let (port, seen) = fake_model_server();
-        let policy = real.home.join("harness.toml");
+        let program = real.home.join("program");
+        fs::create_dir_all(&program).unwrap();
+        let script = program.join("run.sh");
+        fs::write(
+            &script,
+            "#!/bin/sh\necho hi > /work/out.txt\necho scratch > /tmp/scratch.txt\n",
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        let policy = real.home.join("program.toml");
         let text = fs::read_to_string(&real.policy).unwrap();
         fs::write(
             &policy,
             format!(
-                "toolchains = [\"crush@0.105.0\"]\nports = [\"127.0.0.1:{port}\"]\n{}",
-                text.replace("memory_mib = 512", "memory_mib = 1024")
+                "{text}\n[[grants]]\nhost = \"{}\"\nguest = \"/opt/program\"\naccess = \"ro\"\n",
+                program.display()
             ),
         )
         .unwrap();
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&policy, fs::Permissions::from_mode(0o600)).unwrap();
-        }
-        // The harness's configuration, in the guest's home, which is not in the changeset; its data
-        // in /tmp, for the same reason.
-        let config = format!(
-            r#"{{"providers":{{"local":{{"type":"openai-compat","base_url":"http://127.0.0.1:{port}/v1","api_key":"none","models":[{{"id":"m","name":"m","context_window":32768,"default_max_tokens":1024}}]}}}},"models":{{"large":{{"provider":"local","model":"m"}},"small":{{"provider":"local","model":"m"}}}}}}"#
+        fs::set_permissions(&policy, fs::Permissions::from_mode(0o600)).unwrap();
+        let events = session(
+            &real,
+            &policy,
+            &[
+                r#"{"argv":["/opt/program/run.sh"]}"#,
+                r#"{"argv":["sh","-c","touch /opt/program/x"]}"#,
+            ],
         );
-        let script = format!(
-            "mkdir -p /root/.config/crush && printf '%s' '{config}' > /root/.config/crush/crush.json && cd /work && CRUSH_DISABLE_METRICS=1 CRUSH_DISABLE_PROVIDER_AUTO_UPDATE=1 crush run -q -yy -D /tmp/crush 'write hi to out.txt'"
+        let exits: Vec<Json> = events
+            .iter()
+            .filter(|e| e["event"] == "exited")
+            .map(|e| e["exit"].clone())
+            .collect();
+        assert_eq!(exits[0], serde_json::json!({"code": 0}), "{events:?}");
+        assert_ne!(
+            exits[1],
+            serde_json::json!({"code": 0}),
+            "a read-only grant was written"
         );
-        let line =
-            serde_json::json!({"argv": ["sh", "-c", script], "timeout_ms": 120000}).to_string();
-        let events = session(&real, &policy, &[&line]);
-        let exited = events.iter().find(|e| e["event"] == "exited").unwrap();
-        assert_eq!(exited["exit"], serde_json::json!({"code": 0}), "{events:?}");
         let finished = events.last().unwrap();
         assert_matches("vm_session_event", finished);
         let receipt = &finished["receipt"];
+        let changeset = receipt["changeset"].to_string();
+        assert!(changeset.contains("out.txt"), "{receipt}");
+        assert!(!changeset.contains("scratch.txt"), "{receipt}");
         assert!(
-            receipt["changeset"].to_string().contains("out.txt"),
+            receipt["grants"].to_string().contains("/opt/program"),
             "{receipt}"
         );
-        assert_eq!(receipt["ports"], serde_json::json!([port]));
-        // The model was asked with tools, then given the call's result.
-        let seen = seen.lock().unwrap();
-        assert!(seen.contains(&Asked::ForATool), "{seen:?}");
-        assert!(seen.contains(&Asked::WithTheResult), "{seen:?}");
-    }
-
-    /// What the fake model server was asked.
-    #[cfg(target_os = "macos")]
-    #[derive(Debug, PartialEq)]
-    enum Asked {
-        /// With no tools, such as the harness's title for a session.
-        WithoutTools,
-        /// With tools and no tool result: it answers with one shell call.
-        ForATool,
-        /// With the call's result: it answers with text, and the harness finishes.
-        WithTheResult,
-    }
-
-    /// A model server on the host's loopback that speaks the OpenAI chat completions API, streamed,
-    /// as the harness asks it (ADR 0038). It decides by what it is asked, never by timing: with
-    /// tools and no tool result it asks for `echo hi > out.txt`; otherwise it answers with text. It
-    /// returns its port and what it was asked.
-    #[cfg(target_os = "macos")]
-    fn fake_model_server() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Asked>>>) {
-        use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let seen = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
-        let record = seen.clone();
-        std::thread::spawn(move || {
-            for connection in listener.incoming().flatten() {
-                let record = record.clone();
-                std::thread::spawn(move || {
-                    let mut reader = BufReader::new(connection.try_clone().unwrap());
-                    let mut length = 0usize;
-                    let mut first = String::new();
-                    if reader.read_line(&mut first).is_err() {
-                        return;
-                    }
-                    loop {
-                        let mut header = String::new();
-                        if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
-                            break;
-                        }
-                        if let Some((name, value)) = header.split_once(':') {
-                            if name.eq_ignore_ascii_case("content-length") {
-                                length = value.trim().parse().unwrap_or(0);
-                            }
-                        }
-                    }
-                    let mut body = vec![0u8; length];
-                    let _ = reader.read_exact(&mut body);
-                    let request: Json = serde_json::from_slice(&body).unwrap_or(Json::Null);
-                    let tools = request["tools"].as_array().is_some_and(|t| !t.is_empty());
-                    let answered = request["messages"]
-                        .as_array()
-                        .is_some_and(|m| m.iter().any(|m| m["role"] == "tool"));
-                    let chunk = |delta: Json, finish: Json| {
-                        format!(
-                            "data: {}\n\n",
-                            serde_json::json!({"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "m",
-                                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]})
-                        )
-                    };
-                    let (asked, mut frames) = match (tools, answered) {
-                        (true, false) => (
-                            Asked::ForATool,
-                            chunk(
-                                serde_json::json!({"role": "assistant", "tool_calls": [{"index": 0, "id": "call_1", "type": "function",
-                                    "function": {"name": "bash", "arguments": "{\"command\":\"echo hi > out.txt\",\"description\":\"write the file\"}"}}]}),
-                                Json::Null,
-                            ) + &chunk(serde_json::json!({}), "tool_calls".into()),
-                        ),
-                        (true, true) => (
-                            Asked::WithTheResult,
-                            chunk(
-                                serde_json::json!({"role": "assistant", "content": "done"}),
-                                Json::Null,
-                            ) + &chunk(serde_json::json!({}), "stop".into()),
-                        ),
-                        _ => (
-                            Asked::WithoutTools,
-                            chunk(
-                                serde_json::json!({"role": "assistant", "content": "title"}),
-                                Json::Null,
-                            ) + &chunk(serde_json::json!({}), "stop".into()),
-                        ),
-                    };
-                    frames.push_str("data: [DONE]\n\n");
-                    record.lock().unwrap().push(asked);
-                    let mut connection = connection;
-                    let _ = write!(
-                        connection,
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{frames}",
-                        frames.len()
-                    );
-                });
-            }
-        });
-        (port, seen)
+        assert!(!program.join("x").exists());
     }
 
     /// Clones this user's packs, when the store has them, into the test's home, to spare the network.

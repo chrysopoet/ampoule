@@ -1,8 +1,7 @@
 //! `ampoule-toolchain-catalog TOOL VERSION [ARCH]` (ADR 0030): writes the catalog lines of one pack.
 //! It reads the vendor's published checksums (Node's `SHASUMS256.txt`, Go's release list, Rust's
 //! channel file), downloads each part, checks it, assembles the pack as a run would, and prints the
-//! `part` and `tree` lines to put in `toolchains/catalog`. The tools it knows: node, go, rust, zig,
-//! and the harness crush (its `checksums.txt`, ADR 0038).
+//! `part` and `tree` lines to put in `toolchains/catalog`. The tools it knows: node, go, rust, zig.
 
 use std::process::ExitCode;
 
@@ -121,27 +120,8 @@ fn parts(
                 .ok_or_else(|| format!("index.json has no checksum for {url}"))?;
             Ok(vec![part(Layout::Top, url.to_string(), sha.to_string())])
         }
-        "crush" => {
-            let os_arch = match arch {
-                "aarch64" => "arm64",
-                _ => "x86_64",
-            };
-            let file = format!("crush_{version}_Linux_{os_arch}.tar.gz");
-            let base =
-                format!("https://github.com/charmbracelet/crush/releases/download/v{version}");
-            let sums = fetch_text(download, &format!("{base}/checksums.txt"))?;
-            let sha = sums
-                .lines()
-                .find_map(|line| line.strip_suffix(&format!("  {file}")))
-                .ok_or_else(|| format!("checksums.txt does not list {file}"))?;
-            Ok(vec![part(
-                Layout::Top,
-                format!("{base}/{file}"),
-                sha.to_string(),
-            )])
-        }
         other => Err(format!(
-            "{other} is not a tool this script knows: node, go, rust, zig, crush"
+            "{other} is not a tool this script knows: node, go, rust, zig"
         )),
     }
 }
@@ -174,12 +154,6 @@ fn main() -> ExitCode {
                 name: name.to_string(),
             })
             .collect()
-        } else if tool == "crush" {
-            // The harness pack's launcher (ADR 0038).
-            vec![Script {
-                path: "bin/crush".to_string(),
-                name: "crush".to_string(),
-            }]
         } else {
             vec![]
         };
