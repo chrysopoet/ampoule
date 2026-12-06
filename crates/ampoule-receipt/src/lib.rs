@@ -1,5 +1,6 @@
-//! The receipt of a run in the VM sandbox (ADR 0008, ADR 0019): its JSON form, its canonical bytes,
-//! and its ed25519 signature. Any product renders, signs and verifies a receipt the same way through it.
+//! The receipt of a run in the VM sandbox (ADR 0008, ADR 0019, ADR 0051): its JSON form, its
+//! canonical bytes, and its signature with Ed25519 and ML-DSA-65 together. Any product renders, signs
+//! and verifies a receipt the same way through it.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
@@ -15,14 +16,29 @@ use std::io;
 use std::path::PathBuf;
 
 use ampoule_sandbox::{Access, GrantRecord, GrantTransport, GuestExit, Receipt};
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use aws_lc_rs::signature::{UnparsedPublicKey, ED25519, ML_DSA_65};
 use serde_json::{json, Value as Json};
 
 /// The line the signed bytes start with, which names the version of their form.
-pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-9\n";
+pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-10\n";
 
-/// The algorithm a signature names.
-pub const ALGORITHM: &str = "ed25519";
+/// The algorithm a signature names: Ed25519 and ML-DSA-65 together (ADR 0051).
+pub const ALGORITHM: &str = "ed25519+ml-dsa-65";
+
+/// The length of an Ed25519 public key, in bytes.
+const ED25519_PUBLIC_KEY: usize = 32;
+/// The length of an ML-DSA-65 public key, in bytes (FIPS 204).
+const ML_DSA_65_PUBLIC_KEY: usize = 1952;
+/// The length of an Ed25519 signature, in bytes.
+const ED25519_SIGNATURE: usize = 64;
+/// The length of an ML-DSA-65 signature, in bytes (FIPS 204).
+const ML_DSA_65_SIGNATURE: usize = 3309;
+
+/// The length of a public key, in bytes: the Ed25519 key, then the ML-DSA-65 key.
+pub const PUBLIC_KEY_BYTES: usize = ED25519_PUBLIC_KEY + ML_DSA_65_PUBLIC_KEY;
+
+/// The length of a signature's value, in bytes: the Ed25519 signature, then the ML-DSA-65 one.
+pub const SIGNATURE_BYTES: usize = ED25519_SIGNATURE + ML_DSA_65_SIGNATURE;
 
 /// What went wrong with a receipt or its key. Each case has its own code.
 #[derive(Debug)]
@@ -202,16 +218,34 @@ pub fn verify(document: &Json) -> Result<Verified, Error> {
         return Err(Error::Invalid(format!("the algorithm is not {ALGORITHM}")));
     }
     let public_key = field("public_key")?;
-    let key_bytes: [u8; 32] = unhex(public_key)
-        .and_then(|bytes| bytes.try_into().ok())
-        .ok_or_else(|| Error::Invalid("the public key is not 32 bytes of hex".to_string()))?;
-    let key = VerifyingKey::from_bytes(&key_bytes)
-        .map_err(|_| Error::Invalid("the public key is not a key".to_string()))?;
-    let value: [u8; 64] = unhex(field("value")?)
-        .and_then(|bytes| bytes.try_into().ok())
-        .ok_or_else(|| Error::Invalid("the signature is not 64 bytes of hex".to_string()))?;
-    key.verify(&signed_bytes(receipt)?, &Signature::from_bytes(&value))
-        .map_err(|_| Error::Invalid("the signature does not match the receipt".to_string()))?;
+    let key = unhex(public_key)
+        .filter(|bytes| bytes.len() == PUBLIC_KEY_BYTES)
+        .ok_or_else(|| {
+            Error::Invalid(format!(
+                "the public key is not {PUBLIC_KEY_BYTES} bytes of hex"
+            ))
+        })?;
+    let value = unhex(field("value")?)
+        .filter(|bytes| bytes.len() == SIGNATURE_BYTES)
+        .ok_or_else(|| {
+            Error::Invalid(format!(
+                "the signature is not {SIGNATURE_BYTES} bytes of hex"
+            ))
+        })?;
+    let (ed25519_key, ml_dsa_key) = key.split_at(ED25519_PUBLIC_KEY);
+    let (ed25519_value, ml_dsa_value) = value.split_at(ED25519_SIGNATURE);
+    let bytes = signed_bytes(receipt)?;
+    // Both parts must verify, so a signature with one part stripped or changed does not.
+    UnparsedPublicKey::new(&ED25519, ed25519_key)
+        .verify(&bytes, ed25519_value)
+        .map_err(|_| {
+            Error::Invalid("the Ed25519 signature does not match the receipt".to_string())
+        })?;
+    UnparsedPublicKey::new(&ML_DSA_65, ml_dsa_key)
+        .verify(&bytes, ml_dsa_value)
+        .map_err(|_| {
+            Error::Invalid("the ML-DSA-65 signature does not match the receipt".to_string())
+        })?;
     Ok(Verified {
         public_key: public_key.to_string(),
     })

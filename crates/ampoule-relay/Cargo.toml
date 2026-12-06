@@ -9,9 +9,9 @@ publish.workspace = true
 [target.'cfg(unix)'.dependencies]
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 tempfile = "3"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-pki-types = "1"
-rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 webpki-roots = "1"
 time = "0.3"
 
@@ -25,5 +25,5 @@ test-stand-ins = []
 ampoule-relay = { path = ".", features = ["test-stand-ins"] }
 ampoule-testkit = { path = "../ampoule-testkit" }
 tempfile = "3"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }

@@ -41,12 +41,12 @@ pub fn document() -> Json {
                 "description": "A receipt that verified (ADR 0019). One that does not is an error, receipt_invalid, exit 3.",
                 "properties": {
                     "valid": { "const": true },
-                    "public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The ed25519 public key that signed it, in hex." },
+                    "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "The public key that signed it, in hex: the Ed25519 key, then the ML-DSA-65 key (ADR 0051)." },
                     "this_users_key": { "type": "boolean", "description": "Whether that key is this user's. Whether to trust another key is the verifier's to decide." },
                 } },
             "toolchain_lock": lock_schema(),
             "receipt_key": { "type": "object", "required": ["public_key"], "additionalProperties": false,
-                "properties": { "public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "This user's ed25519 public key, in hex." } } },
+                "properties": { "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "This user's public key, in hex: the Ed25519 key, then the ML-DSA-65 key (ADR 0051)." } } },
             "native_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail", "gpu", "socket"], "additionalProperties": false,
                 "description": "How a program run by `native run` ended (ADR 0017, ADR 0018, ADR 0021, ADR 0046).",
                 "properties": {
@@ -137,11 +137,11 @@ fn vm_run_output() -> Json {
                 }}}
             }},
             "signature": {"type": "object", "required": ["algorithm", "public_key", "value"], "additionalProperties": false,
-                "description": "The ed25519 signature of the receipt's canonical bytes with the user's key (ADR 0019); `receipt verify` checks it.",
+                "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 0019, ADR 0051); `receipt verify` checks it, and both parts must verify.",
                 "properties": {
-                    "algorithm": {"const": "ed25519"},
-                    "public_key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-                    "value": {"type": "string", "pattern": "^[0-9a-f]{128}$"},
+                    "algorithm": {"const": ampoule_receipt::ALGORITHM},
+                    "public_key": {"type": "string", "pattern": public_key_pattern(), "description": "The Ed25519 public key, then the ML-DSA-65 public key, in hex."},
+                    "value": {"type": "string", "pattern": format!("^[0-9a-f]{{{}}}$", 2 * ampoule_receipt::SIGNATURE_BYTES), "description": "The Ed25519 signature, then the ML-DSA-65 signature, in hex."},
                 }},
             "applied": {"type": "boolean"},
             "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0028)."}
@@ -190,4 +190,9 @@ fn lock_file_schema() -> Json {
         "type": "string",
         "description": "The lock file beside a policy file (its path with the extension `lock`), written by `toolchain lock` and never by hand. Lines `part TOOL VERSION ARCH LAYOUT URL SHA256`, `script TOOL VERSION ARCH PATH SCRIPT` and `tree TOOL VERSION ARCH DIGEST`, as the shipped catalog has them, and `#` comments. A run reads the policy's exact versions and takes each pack's rows from this file or from the shipped catalog; it resolves and downloads nothing for that.",
     })
+}
+
+/// The pattern of a receipt's public key in hex, from the receipt crate's length (ADR 0051).
+fn public_key_pattern() -> String {
+    format!("^[0-9a-f]{{{}}}$", 2 * ampoule_receipt::PUBLIC_KEY_BYTES)
 }

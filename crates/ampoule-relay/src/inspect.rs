@@ -101,12 +101,10 @@ pub(crate) fn roots(pem: Option<&str>) -> Result<RootCertStore, String> {
     Ok(store)
 }
 
-/// The cryptography of both connections: `ring`, which builds for every system the project checks
-/// with no C toolchain beyond the one Rust already needs. Its provider has no post-quantum key
-/// exchange, which rustls marks as deprecated; the classical exchanges are used.
-#[allow(deprecated)]
+/// The cryptography of both connections: rustls's `aws-lc-rs` provider, whose key exchange offers
+/// the post-quantum hybrid X25519MLKEM768 first (ADR 0051).
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// The one request of a tunnel to `host`, a host with a secret bound to it. The `CONNECT` has been
