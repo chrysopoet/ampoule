@@ -1054,8 +1054,7 @@ mod toolchains {
     use std::path::Path;
     use std::sync::atomic::Ordering;
 
-    use ampoule_image::StampedImages;
-    use ampoule_testkit::FakeDownload;
+    use ampoule_testkit::{FakeDiskWriter, FakeDownload};
     use ampoule_toolchain::{Catalog, Store, ToolchainRef};
 
     /// A gzip tar with one top folder holding `bin/tool`, and its SHA-256.
@@ -1127,12 +1126,13 @@ mod toolchains {
         let home = tempfile::tempdir().unwrap();
         let store = Store::new(home.path().join("toolchains"));
         let before = download.fetches.load(Ordering::SeqCst);
-        let folder = store
-            .ensure(pack, &download, &StampedImages, &|_| {})
+        let packed = store
+            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
             .unwrap();
-        assert!(folder.join("bin/tool").is_file());
+        assert!(packed.path.is_file());
+        assert_eq!(packed.digest.len(), 64);
         store
-            .ensure(pack, &download, &StampedImages, &|_| {})
+            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
             .unwrap();
         assert_eq!(
             download.fetches.load(Ordering::SeqCst) - before,
@@ -1170,7 +1170,8 @@ mod toolchains {
                 tool: "tool".into(),
                 version: "1.0".into(),
                 digest: tree.clone(),
-                folder: folder.clone(),
+                image: packed.path.clone(),
+                image_digest: packed.digest.clone(),
             }],
         };
         let (outcome, run) = sandbox.run(request, GuestCommand::new(["env"])).unwrap();
@@ -1180,14 +1181,16 @@ mod toolchains {
                 .any(|l| l.starts_with("PATH=/toolchains/tool/bin:")),
             "{env}"
         );
-        let grant = run
+        // The pack is a disk: the guest reports it as a read-only mount, and the receipt names both
+        // digests, the tree's and the image's (ADR 0043).
+        assert!(run
             .receipt
-            .grants
+            .checks
+            .mounts
             .iter()
-            .find(|g| g.guest == "/toolchains/tool")
-            .expect("the pack is a grant");
-        assert_eq!(grant.access, ampoule_sandbox::Access::ReadOnly);
+            .any(|(path, read_only)| path == "/toolchains/tool" && *read_only));
         assert_eq!(run.receipt.toolchains[0].digest, tree);
+        assert_eq!(run.receipt.toolchains[0].image_digest, packed.digest);
     }
 
     /// A product fetches a guest image as a pack is fetched (ADR 0032): a root archive, its absolute
@@ -1292,7 +1295,7 @@ mod toolchains {
             .ensure(
                 wrong.find(&reference, arch).unwrap(),
                 &download,
-                &StampedImages,
+                &FakeDiskWriter::default(),
                 &|_| {},
             )
             .unwrap_err();
@@ -1305,7 +1308,7 @@ mod toolchains {
             .ensure(
                 wrong.find(&reference, arch).unwrap(),
                 &download,
-                &StampedImages,
+                &FakeDiskWriter::default(),
                 &|_| {},
             )
             .unwrap_err();
@@ -1315,17 +1318,17 @@ mod toolchains {
         // A pack changed on this machine after it was fetched is refused.
         let right = catalog(&sha, &tree);
         let pack = right.find(&reference, arch).unwrap();
-        let folder = store
-            .ensure(pack, &download, &StampedImages, &|_| {})
+        let image = store
+            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
             .unwrap();
-        fs::write(folder.join("bin/tool"), "changed").unwrap();
+        fs::write(&image.path, "changed").unwrap();
         let error = store
-            .ensure(pack, &download, &StampedImages, &|_| {})
+            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
             .unwrap_err();
         assert_eq!(error.code(), "toolchain_mismatch");
         // The same in the background, as a run checks packs while its guest boots.
         let error = store
-            .check_in_background(std::slice::from_ref(pack), StampedImages)
+            .check_in_background(std::slice::from_ref(pack))
             .wait()
             .unwrap_err();
         assert_eq!(error.code(), "toolchain_mismatch");
@@ -1337,7 +1340,7 @@ mod toolchains {
         };
         let other = tempfile::tempdir().unwrap();
         let error = Store::new(other.path())
-            .ensure(pack, &unreachable, &StampedImages, &|_| {})
+            .ensure(pack, &unreachable, &FakeDiskWriter::default(), &|_| {})
             .unwrap_err();
         assert_eq!(error.code(), "toolchain_fetch_failed");
     }

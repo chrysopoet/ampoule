@@ -107,6 +107,7 @@ impl CliError {
                 SandboxError::PolicyInvalid(_)
                 | SandboxError::SecretMissing { .. }
                 | SandboxError::SandboxUnsupported { .. }
+                | SandboxError::GrantEntryUnsupported { .. }
                 | SandboxError::WorkspaceChanged { .. } => 2,
                 _ => 1,
             },

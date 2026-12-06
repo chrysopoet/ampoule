@@ -22,7 +22,7 @@ use std::path::Path;
 pub use catalog::{Catalog, Layout, Pack, Part, Script};
 pub use error::ToolchainError;
 pub use reference::{ToolchainRef, REFERENCE_PATTERN};
-pub use store::{fetch_into, PackCheck, Progress, Store};
+pub use store::{fetch_into, PackCheck, PackImage, Progress, Store};
 
 /// The port that fetches a file. An adapter writes the body of `url` to the file `to`, which it
 /// creates; it decides nothing about what it fetched, which the store checks.

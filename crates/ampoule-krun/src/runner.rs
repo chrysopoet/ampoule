@@ -25,6 +25,15 @@ pub struct Share {
     pub read_only: bool,
 }
 
+/// A read-only disk image attached to the guest (ADR 0043).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskArg {
+    /// The image file on the host.
+    pub image: PathBuf,
+    /// The guest's path for it. The agent mounts the disk there.
+    pub guest: String,
+}
+
 /// Everything the runner needs to start one VM.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunnerArgs {
@@ -38,6 +47,9 @@ pub struct RunnerArgs {
     pub socket: PathBuf,
     /// The host folders the guest gets.
     pub shares: Vec<Share>,
+    /// The read-only disks the guest gets, in the order they are attached: the guest sees them as the
+    /// block devices `vda`, `vdb` and so on, because its root is a virtio-fs folder and not a disk.
+    pub disks: Vec<DiskArg>,
     /// The relay's Unix socket, which the guest reaches at vsock port 6000.
     pub relay: Option<PathBuf>,
     /// The host ports the guest may reach, each with its link's Unix socket (ADR 0034).
@@ -57,6 +69,14 @@ impl RunnerArgs {
             relay: world.relay.clone(),
             ports: world.ports.clone(),
             proxy_port: world.proxy_port,
+            disks: world
+                .disks
+                .iter()
+                .map(|disk| DiskArg {
+                    image: disk.image.clone(),
+                    guest: disk.guest.clone(),
+                })
+                .collect(),
             shares: world
                 .grants
                 .iter()
@@ -101,6 +121,9 @@ impl RunnerArgs {
                 if share.read_only { "ro" } else { "rw" }.to_string(),
             ]);
         }
+        for disk in &self.disks {
+            line.extend(["--disk".to_string(), path(&disk.image), disk.guest.clone()]);
+        }
         line
     }
 
@@ -112,6 +135,7 @@ impl RunnerArgs {
         let mut relay = None;
         let mut proxy_port = None;
         let mut shares = vec![];
+        let mut disks = vec![];
         let mut ports = vec![];
         let mut words = words.iter();
         let value = |words: &mut std::slice::Iter<String>, flag: &str| {
@@ -176,6 +200,11 @@ impl RunnerArgs {
                         read_only,
                     });
                 }
+                "--disk" => {
+                    let image = PathBuf::from(value(&mut words, flag)?);
+                    let guest = value(&mut words, flag)?;
+                    disks.push(DiskArg { image, guest });
+                }
                 other => return Err(format!("unknown argument {other}")),
             }
         }
@@ -188,6 +217,7 @@ impl RunnerArgs {
             ports,
             proxy_port: need(proxy_port, "--proxy-port")?,
             shares,
+            disks,
         })
     }
 
@@ -204,6 +234,19 @@ impl RunnerArgs {
                     if s.read_only { "ro" } else { "rw" }
                 )
             })
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+impl RunnerArgs {
+    /// The `AMPOULE_DISKS` the first process of the guest reads: the guest path of each disk, in the
+    /// order the disks are attached, separated by commas. The agent mounts the first at `/dev/vda`,
+    /// the second at `/dev/vdb`, and so on, read-only.
+    pub fn disks_variable(&self) -> String {
+        self.disks
+            .iter()
+            .map(|d| d.guest.as_str())
             .collect::<Vec<_>>()
             .join(",")
     }
@@ -247,6 +290,7 @@ mod tests {
             trust: None,
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            disks: vec![],
         }
     }
 
@@ -323,6 +367,36 @@ mod tests {
         assert_eq!(line[at + 1], "3128");
         assert_eq!(RunnerArgs::parse(&line).map(|a| a.proxy_port), Ok(3128));
     }
+
+    #[test]
+    fn the_disks_survive_a_round_trip_and_name_the_variable_in_order() {
+        let mut args = RunnerArgs::for_world(&world(), "/run/agent.sock");
+        args.disks = vec![
+            DiskArg {
+                image: PathBuf::from("/store/a pack.img"),
+                guest: "/toolchains/rust".into(),
+            },
+            DiskArg {
+                image: PathBuf::from("/store/b.img"),
+                guest: "/toolchains/gcc".into(),
+            },
+        ];
+        let back = RunnerArgs::parse(&args.to_command_line()).expect("the line parses");
+        assert_eq!(back, args);
+        assert_eq!(args.disks_variable(), "/toolchains/rust,/toolchains/gcc");
+        assert_eq!(
+            RunnerArgs::for_world(&world(), "/s").disks_variable(),
+            "",
+            "no disks, no variable text"
+        );
+    }
+
+    #[test]
+    fn a_disk_with_a_missing_value_is_refused() {
+        let mut line = RunnerArgs::for_world(&world(), "/s").to_command_line();
+        line.extend(["--disk".to_string(), "/only-an-image".to_string()]);
+        assert!(RunnerArgs::parse(&line).is_err());
+    }
 }
 
 #[cfg(test)]
@@ -346,6 +420,7 @@ mod relay_tests {
             trust: None,
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            disks: vec![],
         };
         let args = RunnerArgs::for_world(&world, "/tmp/ak/agent.sock");
         let line = args.to_command_line();

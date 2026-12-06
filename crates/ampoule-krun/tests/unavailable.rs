@@ -16,6 +16,7 @@ fn world() -> World {
         trust: None,
         ports: vec![],
         proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+        disks: vec![],
     }
 }
 

@@ -331,6 +331,7 @@ fn product_accepts(text: &str, place: &Place) -> bool {
         trust: None,
         ports: policy.ports.iter().map(|p| (*p, PathBuf::new())).collect(),
         proxy_port: policy.proxy_port,
+        disks: vec![],
     }
     .validate()
     .is_ok()

@@ -1,13 +1,13 @@
 # ampoule-agent
 
-The first process of an ampoule guest ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md), [ADR 0029](../../docs/adr/0029-a-glibc-base-image.md)). It mounts `/proc`, `/sys`, `/dev`, `/tmp` and the host folders `AMPOULE_MOUNTS` names (`TAG=PATH:ro|rw`, separated by commas; `init::parse_mounts`), removes the kernel's `dummy0` interface over netlink, then listens on vsock, answers the host's requests and runs the commands it is sent. It needs no tool of the image. A step that fails is said on standard error, and the host's start checks then refuse the guest. It depends on [`ampoule-wire`](../ampoule-wire/README.md) and must not depend on any other ampoule crate: it is built static for Linux, and the image carries it ([`image/`](../../image/README.md)).
+The first process of an ampoule guest ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md), [ADR 0029](../../docs/adr/0029-a-glibc-base-image.md)). It mounts `/proc`, `/sys`, `/dev`, `/tmp` the read-only disks `AMPOULE_DISKS` names (the guest paths, separated by commas, in the order the host attached the disks: the first is `/dev/vda`, ADR 0043, mounted as erofs), and the host folders `AMPOULE_MOUNTS` names (`TAG=PATH:ro|rw`, separated by commas; `init::parse_mounts`), removes the kernel's `dummy0` interface over netlink, then listens on vsock, answers the host's requests and runs the commands it is sent. It needs no tool of the image. A step that fails is said on standard error, and the host's start checks then refuse the guest. It depends on [`ampoule-wire`](../ampoule-wire/README.md) and must not depend on any other ampoule crate: it is built static for Linux, and the image carries it ([`image/`](../../image/README.md)).
 
 ## What it does
 
 | Request | The agent |
 |---|---|
 | `Ping` | answers `Pong` |
-| `Check` | reports its build (`BUILD`), the network interfaces except `lo`, and the `virtiofs` mounts with their read-only flag, read from `/sys/class/net` and `/proc/mounts` |
+| `Check` | reports its build (`BUILD`), the network interfaces except `lo`, and the `virtiofs` and `erofs` mounts (host folders and disks) with their read-only flag, read from `/sys/class/net` and `/proc/mounts` |
 | `Run` | starts the program directly, with no shell, in a session of its own (so with no terminal, [ADR 0027](../../docs/adr/0027-a-command-never-waits-for-input.md)) that is also its process group, with empty standard input; streams its output as it comes; then answers `Exited` with the code or the signal. A program that cannot start is `Refused`, with the reason |
 
 - **What a command leaves running ends with it:** when the command ends, its group is killed and reaped. A process that starts its own session is outside the group, and is left to end with the guest.

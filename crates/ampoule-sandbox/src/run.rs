@@ -18,18 +18,21 @@ pub const WORKSPACE_GUEST_PATH: &str = "/work";
 /// image's own.
 pub const DEFAULT_PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
-/// A toolchain pack a run mounts (ADR 0030): read-only at `/toolchains/<tool>`, with its `bin`
-/// folder first on `PATH`. The caller has checked the folder against its digest.
+/// A toolchain pack a run mounts (ADR 0030, ADR 0043): a read-only disk, mounted at
+/// `/toolchains/<tool>`, with its `bin` folder first on `PATH`. The caller has checked the image
+/// against its digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackMount {
     /// The tool: a name of lowercase letters, digits and `-`.
     pub tool: String,
     /// Its exact version.
     pub version: String,
-    /// The digest of its tree.
+    /// The digest of its tree, which the catalog and the lock name.
     pub digest: String,
-    /// The folder on the host.
-    pub folder: PathBuf,
+    /// The image file on the host.
+    pub image: PathBuf,
+    /// The SHA-256 of the image file: what the guest runs.
+    pub image_digest: String,
 }
 
 impl PackMount {
@@ -315,6 +318,7 @@ impl Session {
                 tool: pack.tool.clone(),
                 version: pack.version.clone(),
                 digest: pack.digest.clone(),
+                image_digest: pack.image_digest.clone(),
             })
             .collect();
         Ok(Run {
@@ -437,16 +441,20 @@ impl<'a> Sandbox<'a> {
             access: crate::Access::ReadWrite,
         }];
         grants.extend(request.grants.iter().cloned());
-        // Each pack is a read-only grant, which the start checks see like any other (ADR 0030).
-        grants.extend(request.toolchains.iter().map(|pack| Grant {
-            host: pack.folder.clone(),
-            guest: pack.guest_path(),
-            access: crate::Access::ReadOnly,
-        }));
+        // Each pack is a read-only disk, which the start checks see as a mount like any other (ADR 0043).
+        let disks: Vec<crate::Disk> = request
+            .toolchains
+            .iter()
+            .map(|pack| crate::Disk {
+                image: pack.image.clone(),
+                guest: pack.guest_path(),
+            })
+            .collect();
         let world = World {
             image: image.root().to_path_buf(),
             image_digest: request.image_digest.clone(),
             grants: grants.clone(),
+            disks,
             memory_mib: request.memory_mib,
             cpus: request.cpus,
             relay: Some(relay.address().to_path_buf()),

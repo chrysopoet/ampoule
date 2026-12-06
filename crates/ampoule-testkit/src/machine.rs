@@ -53,6 +53,7 @@ impl Machine for FakeMachine {
         Ok(Box::new(FakeGuest {
             machine: self.clone(),
             grants: world.grants.clone(),
+            disks: world.disks.clone(),
         }))
     }
 }
@@ -60,6 +61,7 @@ impl Machine for FakeMachine {
 struct FakeGuest {
     machine: FakeMachine,
     grants: Vec<Grant>,
+    disks: Vec<ampoule_sandbox::Disk>,
 }
 
 impl FakeGuest {
@@ -89,6 +91,10 @@ impl Guest for FakeGuest {
                 path: grant.guest.clone(),
                 read_only: grant.access == Access::ReadOnly,
             })
+            .chain(self.disks.iter().map(|disk| Mount {
+                path: disk.guest.clone(),
+                read_only: true,
+            }))
             .collect();
         if let Some(path) = &self.machine.extra_mount {
             mounts.push(Mount {
@@ -315,6 +321,7 @@ mod tests {
                 trust: None,
                 ports: vec![],
                 proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+                disks: vec![],
             }
         }
         fn exits(&self, code: i32, stdout: &str, stderr: &str) -> GuestCommand {

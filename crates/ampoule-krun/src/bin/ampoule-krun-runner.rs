@@ -41,6 +41,14 @@ fn main() {
             krun.add_virtiofs(ctx, &share.tag, &share.host, share.read_only),
         );
     }
+    // The read-only disks, in the order the guest names them (`vda`, `vdb`, ...): attached read-only, and
+    // raw only (ADR 0043).
+    for (n, disk) in args.disks.iter().enumerate() {
+        check(
+            "add_disk",
+            krun.add_disk(ctx, &format!("disk{n}"), &disk.image, true),
+        );
+    }
     // No network device: the implicit vsock device passes the guest's sockets to the host.
     check("disable_implicit_vsock", krun.disable_implicit_vsock(ctx));
     check("add_vsock", krun.add_vsock(ctx));
@@ -65,6 +73,7 @@ fn main() {
         "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin".to_string(),
         "HOME=/root".to_string(),
         format!("AMPOULE_MOUNTS={}", args.mounts_variable()),
+        format!("AMPOULE_DISKS={}", args.disks_variable()),
     ];
     // With a relay, the agent serves the proxy port and commands use it for HTTP (ADR 0005). The port
     // is the policy's, given at boot, so the image holds none (ADR 0037).

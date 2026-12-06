@@ -2,7 +2,7 @@
 number: 0043
 title: "Toolchain packs as read-only disks"
 type: piece
-status: Proposed
+status: Approved
 date: 2026-12-06
 amends: [0030]
 needs: [0015, 0030, 0042]

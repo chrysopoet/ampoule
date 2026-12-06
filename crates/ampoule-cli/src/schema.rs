@@ -101,10 +101,11 @@ fn vm_run_output() -> Json {
                 "changeset": {"type": "object"},
                 "checks": {"type": "object"},
                 "ports": {"type": "array", "description": "The host ports the guest could reach (ADR 0034).", "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
-                "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted (ADR 0030).", "items": {"type": "object", "required": ["tool", "version", "digest"], "additionalProperties": false, "properties": {
+                "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted, each as a read-only disk (ADR 0030, ADR 0043).", "items": {"type": "object", "required": ["tool", "version", "digest", "image_digest"], "additionalProperties": false, "properties": {
                     "tool": {"type": "string"},
                     "version": {"type": "string"},
-                    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The digest of the pack's tree, which the catalog names."},
+                    "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the pack's disk image, which the guest ran (ADR 0043)."}
                 }}},
                 "ignored": {"type": "object", "required": ["added", "changed", "deleted"], "additionalProperties": false,
                     "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0025).",

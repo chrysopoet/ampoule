@@ -13,6 +13,7 @@
 #![warn(missing_docs)]
 
 mod changeset;
+mod disk;
 mod egress;
 mod error;
 mod guest;
@@ -24,13 +25,14 @@ mod run;
 mod workspace;
 
 pub use changeset::{Changeset, Entry, Kind, Snapshot, Stamp};
+pub use disk::{DiskImage, DiskWriter};
 pub use egress::{
     egress_failed, is_public, placeholder_for, Decision, Egress, EgressRules, Host, HostRule,
     PortLink, Relay, Secret, SecretBinding, Tunnel, DEFAULT_PROXY_PORT, PLAIN_PORT, TUNNEL_PORT,
 };
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{
-    boot_checked, host_port_allowed, is_guest_path, verify_start, Access, Grant, Guest,
+    boot_checked, host_port_allowed, is_guest_path, verify_start, Access, Disk, Grant, Guest,
     GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink, Stream,
     TerminalEvent, Usage, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
 };

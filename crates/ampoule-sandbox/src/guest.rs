@@ -34,6 +34,16 @@ pub struct Grant {
     pub access: Access,
 }
 
+/// A read-only disk image that the guest mounts at `guest` (ADR 0043): a file system image on the host
+/// that the machine attaches as a block device, and the guest's first process mounts read-only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Disk {
+    /// The image file on the host. The machine attaches it read-only and never writes to it.
+    pub image: PathBuf,
+    /// The guest's path for it, as a grant's is.
+    pub guest: String,
+}
+
 /// What a guest is made of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct World {
@@ -44,6 +54,8 @@ pub struct World {
     pub image_digest: String,
     /// The host folders the guest sees. It sees no other, and has no network device.
     pub grants: Vec<Grant>,
+    /// The read-only disks the guest has (ADR 0043), in the order the machine attaches them.
+    pub disks: Vec<Disk>,
     /// The guest's memory, in MiB.
     pub memory_mib: u32,
     /// The guest's processors.
@@ -64,11 +76,39 @@ pub struct World {
 }
 
 impl World {
+    /// What the guest must report as mounted: the grants, and each disk as a read-only grant. The
+    /// start checks compare the guest with this (ADR 0004, ADR 0043).
+    pub fn expected_mounts(&self) -> Vec<Grant> {
+        self.grants
+            .iter()
+            .cloned()
+            .chain(self.disks.iter().map(|disk| Grant {
+                host: disk.image.clone(),
+                guest: disk.guest.clone(),
+                access: Access::ReadOnly,
+            }))
+            .collect()
+    }
+
     /// Checks that the world can be made: every guest path is valid and used once, and every folder
-    /// (the image and each grant's) exists. An adapter may rely on this having passed.
+    /// (the image and each grant's) and each disk's file exists. An adapter may rely on this having
+    /// passed.
     pub fn validate(&self) -> Result<(), Error> {
         let invalid = |problem| Err(Error::PolicyInvalid(problem));
         let mut seen: Vec<&str> = vec![];
+        for disk in &self.disks {
+            let path = disk.guest.as_str();
+            if !is_guest_path(path) {
+                return invalid(PolicyProblem::GuestPath(disk.guest.clone()));
+            }
+            if seen.contains(&path) {
+                return invalid(PolicyProblem::DuplicateGuestPath(disk.guest.clone()));
+            }
+            seen.push(path);
+            if !disk.image.is_file() {
+                return invalid(PolicyProblem::FileMissing(disk.image.clone()));
+            }
+        }
         for grant in &self.grants {
             let path = grant.guest.as_str();
             if !is_guest_path(path) {
@@ -365,7 +405,7 @@ pub fn boot_checked(
     world.validate()?;
     let mut guest = machine.boot(world)?;
     let verdict = guest.check().and_then(|report| {
-        verify_start(&report, &world.grants, expected_build)
+        verify_start(&report, &world.expected_mounts(), expected_build)
             .map(|()| report)
             .map_err(Error::StartCheckFailed)
     });
@@ -495,6 +535,7 @@ mod world_tests {
             trust: None,
             ports: vec![],
             proxy_port: crate::DEFAULT_PROXY_PORT,
+            disks: vec![],
         }
     }
 

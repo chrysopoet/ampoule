@@ -84,6 +84,7 @@ impl Subject for Real {
             trust: None,
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            disks: vec![],
         }
     }
     fn exits(&self, code: i32, stdout: &str, stderr: &str) -> GuestCommand {
@@ -226,6 +227,54 @@ fn a_command_runs_in_the_directory_it_is_given() {
     assert_eq!(String::from_utf8_lossy(&outcome.stdout).trim(), "/tmp");
     guest.stop().unwrap();
     let _ = Access::ReadOnly;
+}
+
+/// ADR 0043: a disk is attached read-only and mounted at the path the world names, in the order the
+/// disks are given, and a write into it fails. The images are written by the erofs adapter.
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn disks_are_mounted_read_only_at_their_paths_in_the_order_given() {
+    use ampoule_erofs::ErofsWriter;
+    use ampoule_sandbox::{Disk, DiskWriter};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut disks = vec![];
+    for (name, text) in [("a", "alpha"), ("b", "beta"), ("c", "gamma")] {
+        let folder = dir.path().join(name);
+        std::fs::create_dir_all(folder.join("bin")).unwrap();
+        std::fs::write(folder.join("bin/word"), text).unwrap();
+        std::os::unix::fs::symlink("word", folder.join("bin/link")).unwrap();
+        let image = dir.path().join(format!("{name}.img"));
+        ErofsWriter.write(&folder, &image).unwrap();
+        disks.push(Disk {
+            image,
+            guest: format!("/disks/{name}"),
+        });
+    }
+    let machine = Real.machine();
+    let world = World {
+        disks,
+        ..Real.world(vec![])
+    };
+    // The start checks refuse a guest in which a disk is not mounted read-only at its path.
+    let (mut guest, report) =
+        ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
+    for path in ["/disks/a", "/disks/b", "/disks/c"] {
+        assert!(report.mounts.iter().any(|m| m.path == path && m.read_only));
+    }
+    for (name, text) in [("a", "alpha"), ("b", "beta"), ("c", "gamma")] {
+        let read = guest
+            .exec(&command(&["cat", &format!("/disks/{name}/bin/link")]))
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&read.stdout), text, "disk {name}");
+    }
+    let write = guest.exec(&sh("echo x > /disks/a/new", &[])).unwrap();
+    assert_ne!(
+        write.exit,
+        GuestExit::Code(0),
+        "a write into a disk must fail"
+    );
+    guest.stop().unwrap();
 }
 
 /// The whole path of a request from a command in a guest: its HTTP client goes to the guest's proxy,

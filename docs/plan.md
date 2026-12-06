@@ -213,7 +213,7 @@ The order is the owner's (3.1.17). It differs from the earlier lists in four pla
 
 | # | Step | Why | What it unblocks |
 |---|---|---|---|
-| 5.1.1 | Publish the release `image-3aeb9e5a7d09` with the archive `image/build` writes (`rootfs-aarch64.tar.gz`, SHA-256 `7749c8d6…`), and decide whether the repository is public, or how the release is reached while it is private | Publishing is outward-facing; a private repository's assets need sign-in | The real fetch of step 9, and the one-line golden path in the main README (step 4) |
+| 5.1.1 | Publish the release `image-d74179314fc4` with the archive `image/build` writes (`rootfs-aarch64.tar.gz`, SHA-256 `b2154ed5…`), and decide whether the repository is public, or how the release is reached while it is private | Publishing is outward-facing; a private repository's assets need sign-in | The real fetch of step 9, and the one-line golden path in the main README (step 4) |
 | 5.1.2 | Give the way to reach the Linux machine with KVM (step 2) and the Windows machine (step 22) | A loop on this Mac cannot reach them | Linux behaviour verified; the native sandbox on Windows |
 | 5.1.3 | Allow the change in `chrysopoet/homebrew-tap` (step 10) | Another repository | Install with Homebrew, libkrun and libkrunfw with it |
 | 5.1.4 | An x86-64 machine | Packages, digests and packs for x86-64 | x86-64 images and packs |

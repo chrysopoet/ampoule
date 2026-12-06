@@ -25,6 +25,7 @@ pub struct Krun {
     set_vm_config: unsafe extern "C" fn(u32, u8, u32) -> i32,
     set_root: unsafe extern "C" fn(u32, *const c_char) -> i32,
     add_virtiofs3: unsafe extern "C" fn(u32, *const c_char, *const c_char, u64, bool) -> i32,
+    add_disk: unsafe extern "C" fn(u32, *const c_char, *const c_char, bool) -> i32,
     disable_implicit_vsock: unsafe extern "C" fn(u32) -> i32,
     add_vsock: unsafe extern "C" fn(u32, u32) -> i32,
     add_vsock_port2: unsafe extern "C" fn(u32, u32, *const c_char, bool) -> i32,
@@ -81,6 +82,7 @@ impl Krun {
                 set_vm_config: symbol(handle, "krun_set_vm_config")?,
                 set_root: symbol(handle, "krun_set_root")?,
                 add_virtiofs3: symbol(handle, "krun_add_virtiofs3")?,
+                add_disk: symbol(handle, "krun_add_disk")?,
                 disable_implicit_vsock: symbol(handle, "krun_disable_implicit_vsock")?,
                 add_vsock: symbol(handle, "krun_add_vsock")?,
                 add_vsock_port2: symbol(handle, "krun_add_vsock_port2")?,
@@ -122,6 +124,17 @@ impl Krun {
         };
         // SAFETY: both are valid C strings that live through the call, which copies them.
         unsafe { (self.add_virtiofs3)(ctx, tag.as_ptr(), path.as_ptr(), 0, read_only) }
+    }
+
+    /// Attaches the raw disk image `path` to the guest as a block device named `id`, read-only when
+    /// asked. libkrun opens only raw images by this call, which is why the runner uses it: another
+    /// format could name other files of the host.
+    pub fn add_disk(&self, ctx: u32, id: &str, path: &Path, read_only: bool) -> i32 {
+        let (Ok(id), Some(path)) = (CString::new(id), c_path(path)) else {
+            return -22;
+        };
+        // SAFETY: both are valid C strings that live through the call, which copies them.
+        unsafe { (self.add_disk)(ctx, id.as_ptr(), path.as_ptr(), read_only) }
     }
 
     /// Gives the guest no network device: turns off the implicit vsock device that passes the

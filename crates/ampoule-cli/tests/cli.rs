@@ -184,9 +184,10 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .as_array()
         .unwrap()
         .len();
-    // Six of the command's own, then the sandbox's eleven (ADR 0011 adds `image_mismatch`), the
+    // Six of the command's own, then the sandbox's thirteen (ADR 0011 adds `image_mismatch`, ADR 0044 the
+    // two of a grant's image), the
     // locations' three (ADR 0009), the receipt's three (ADR 0019) and the toolchains' six (ADR 0030).
-    assert_eq!(codes, 29);
+    assert_eq!(codes, 31);
 }
 
 /// `ampoule vm run` (ADR 0009, ADR 0021). The refusals need no machine; the real run is opt-in below.

@@ -46,6 +46,8 @@ pub struct ToolchainRecord {
     pub version: String,
     /// The digest of its tree.
     pub digest: String,
+    /// The SHA-256 of its disk image: what the guest ran (ADR 0043).
+    pub image_digest: String,
 }
 
 /// How many changes a run left out of its review (ADR 0025).

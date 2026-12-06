@@ -186,16 +186,17 @@ fn ensure_packs(
     let mounts = packs
         .iter()
         .map(|pack| {
-            let folder = store.fetch_missing(pack, &download, &say)?;
+            let image = store.fetch_missing(pack, &download, &ampoule_erofs::ErofsWriter, &say)?;
             Ok(ampoule_sandbox::PackMount {
                 tool: pack.tool.clone(),
                 version: pack.version.clone(),
                 digest: pack.tree.clone(),
-                folder,
+                image: image.path,
+                image_digest: image.digest,
             })
         })
         .collect::<Result<Vec<_>, CliError>>()?;
-    let check = store.check_in_background(packs, ampoule_image::StampedImages);
+    let check = store.check_in_background(packs);
     Ok((mounts, check))
 }
 

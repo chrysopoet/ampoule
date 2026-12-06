@@ -45,6 +45,13 @@ clang-8g)
     export AMPOULE_SPIKE_DISKS=/tmp/spike-disks/rust.erofs:/tmp/spike-disks/clang.erofs
     clang=/nix/store/n8yp2is1iz1l675a1ab3wsycicncrdv7-clang-wrapper-21.1.8/bin
     script="mkdir -p /toolchains/rust /nix/store && mount -t erofs -o ro /dev/vda /toolchains/rust && mount -t erofs -o ro /dev/vdb /nix/store && export PATH=/toolchains/rust/bin:$clang:\$PATH && $edit && $test_" ;;
+wolfigcc-8g)
+    # As gcc-8g, with gcc 16.2.0 of Wolfi's packages (gcc, binutils, glibc-dev, linux-headers and what they need: 25
+    # packages, 536 MB, written as one erofs disk at /toolchains/gcc) used through a sysroot, the way a pack would be.
+    P=$D/policy-disk.toml
+    export AMPOULE_SPIKE_DISKS=/tmp/spike-disks/rust.erofs:/tmp/spike-disks/wolfigcc.erofs
+    wrap='for t in cc:gcc c++:g++ ar:ar ranlib:ranlib; do n=${t%%:*}; b=${t#*:}; f=""; case $b in gcc|g++) f="--sysroot=/toolchains/gcc";; esac; printf "#!/bin/sh\nLD_LIBRARY_PATH=/toolchains/gcc/usr/lib exec /toolchains/gcc/usr/bin/%s %s \"\$@\"\n" $b "$f" > /tmp/w/$n; chmod +x /tmp/w/$n; done'
+    script="mkdir -p /toolchains/rust /toolchains/gcc /tmp/w && mount -t erofs -o ro /dev/vda /toolchains/rust && mount -t erofs -o ro /dev/vdb /toolchains/gcc && $wrap && export PATH=/toolchains/rust/bin:/tmp/w:/toolchains/gcc/usr/bin:\$PATH && $edit && $test_" ;;
 mount-8g) script="$edit && $test_" ;;
 ram-8g) script="$copy && export PATH=/tmp/tc/rust/bin:/tmp/tc/zig/bin:\$PATH && $edit && $test_" ;;
 copy-8g) script="$copy" ;;

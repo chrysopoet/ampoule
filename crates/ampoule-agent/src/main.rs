@@ -8,7 +8,10 @@ fn main() {
     use std::thread;
 
     // The agent is the guest's first process (ADR 0029): it mounts and cleans up before it listens.
-    ampoule_agent::init::start(&std::env::var("AMPOULE_MOUNTS").unwrap_or_default());
+    ampoule_agent::init::start(
+        &std::env::var("AMPOULE_MOUNTS").unwrap_or_default(),
+        &std::env::var("AMPOULE_DISKS").unwrap_or_default(),
+    );
     let listener = match ampoule_agent::sys::listen_vsock(ampoule_wire::PORT) {
         Ok(listener) => listener,
         Err(error) => {
