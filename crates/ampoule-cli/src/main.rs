@@ -169,6 +169,11 @@ enum NativeCommand {
         /// Let the program listen on a TCP port of the loopback.
         #[arg(long)]
         listen: bool,
+        /// Let the program serve on a Unix socket named NAME, in an owner-only folder, which it binds
+        /// at the path `{socket}` stands for in its arguments. The path to connect to is printed on
+        /// standard error as the program starts. Without --listen, the program has no TCP at all.
+        #[arg(long, value_name = "NAME")]
+        socket: Option<String>,
         /// Let the program use the GPU. Off by default. Linux withholds the GPU without it; macOS
         /// cannot, and the report says so.
         #[arg(long)]
@@ -499,6 +504,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     files,
                     read_only,
                     listen,
+                    socket,
                     gpu,
                     argv,
                 },
@@ -508,6 +514,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 files,
                 read_only,
                 listen,
+                socket,
                 gpu,
                 argv,
             },

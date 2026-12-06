@@ -998,7 +998,7 @@ mod vm_run {
 /// the core does; the real ones are in `ampoule-appsandbox` and `ampoule-landlock`.
 mod native {
     use ampoule::{Service, ServiceState};
-    use ampoule_sandbox::{Confiner, ErrorCode, GpuGrant};
+    use ampoule_sandbox::{Confiner, ErrorCode, GpuGrant, SocketGrant, MAX_SOCKET_PATH_BYTES};
     use ampoule_testkit::native::sleeping_program;
     use ampoule_testkit::FakeConfiner;
 
@@ -1006,7 +1006,10 @@ mod native {
     fn a_program_is_started_confined_and_stopped_as_a_service() {
         let dir = tempfile::tempdir().unwrap();
         let confiner: Box<dyn Confiner> = Box::new(FakeConfiner::default());
-        let mut service: Box<dyn Service> = confiner.start(&sleeping_program(dir.path())).unwrap();
+        let mut service: Box<dyn Service> = confiner
+            .start(&sleeping_program(dir.path()))
+            .unwrap()
+            .service;
         assert_eq!(service.state().unwrap(), ServiceState::Running);
         let stopped = service.stop().unwrap();
         assert!(stopped.peak_memory > 0);
@@ -1032,6 +1035,24 @@ mod native {
             ..FakeConfiner::default()
         };
         assert!(GpuGrant::of(&request, &can).enforced);
+    }
+
+    /// A product names a socket, passes `{socket}` to its program, and gets the path to connect to,
+    /// with the grant that says whether a program without one is kept from making one (ADR 0046).
+    /// The connection itself is in the adapters' contract, which runs real programs.
+    #[test]
+    fn a_socket_is_named_and_its_path_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut request = sleeping_program(dir.path());
+        request.socket = Some("server.sock".into());
+        request.args.extend(["--host".into(), "{socket}".into()]);
+        let confiner = FakeConfiner::default();
+        let grant = SocketGrant::of(&request, &confiner);
+        assert!(grant.granted && !grant.enforced);
+        let run = confiner.start(&request).unwrap();
+        let path = run.socket.expect("the socket's path");
+        assert!(path.ends_with("server.sock"));
+        assert!(path.as_os_str().len() <= MAX_SOCKET_PATH_BYTES);
     }
 
     #[test]

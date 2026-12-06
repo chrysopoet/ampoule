@@ -23,6 +23,7 @@ fn landlock(runs: &Path) -> Landlock {
         Box::<System>::default(),
         env!("CARGO_BIN_EXE_ampoule-confine"),
         runs,
+        runs.with_file_name("sockets"),
     )
 }
 
@@ -39,6 +40,8 @@ fn request(dir: &Path, probes: &[String]) -> NativeRequest {
         read_only: vec![],
         listen: false,
         gpu: false,
+        socket: None,
+        stderr: None,
     }
 }
 
@@ -71,7 +74,10 @@ fn a_program_reads_its_files_writes_its_home_and_nothing_else() {
     .to_vec();
     let mut request = request(dir.path(), &probes);
     request.args.push("write:{files}/../home/note".into());
-    let mut service = landlock(&dir.path().join("runs")).start(&request).unwrap();
+    let mut service = landlock(&dir.path().join("runs"))
+        .start(&request)
+        .unwrap()
+        .service;
     let report = report(&mut service);
     assert!(
         report.lines().any(|l| l.ends_with("/files/model: allowed")),
@@ -117,7 +123,8 @@ fn tcp_out_and_udp_are_refused_and_only_a_listening_program_listens() {
     let runs = dir.path().join("runs");
     let mut quiet = landlock(&runs)
         .start(&request(dir.path(), &probes))
-        .unwrap();
+        .unwrap()
+        .service;
     let seen = report(&mut quiet);
     assert!(seen.contains(&format!("connect:{open}: denied")), "{seen}");
     assert!(seen.contains("udp: denied"), "{seen}");
@@ -126,7 +133,7 @@ fn tcp_out_and_udp_are_refused_and_only_a_listening_program_listens() {
 
     let mut listening = request(dir.path(), &probes);
     listening.listen = true;
-    let mut service = landlock(&runs).start(&listening).unwrap();
+    let mut service = landlock(&runs).start(&listening).unwrap().service;
     let report = report(&mut service);
     assert!(
         report.contains(&format!("listen:{free}: allowed")),
@@ -145,7 +152,8 @@ fn a_helper_that_cannot_have_the_landlock_it_needs_refuses_to_run() {
     let mut service = landlock(&dir.path().join("runs"))
         .with_required_abi(99)
         .start(&request(dir.path(), &["read:{files}/model".to_string()]))
-        .unwrap();
+        .unwrap()
+        .service;
     let until = Instant::now() + Duration::from_secs(10);
     let code = loop {
         if let ServiceState::Exited(code) = service.state().unwrap() {
@@ -194,7 +202,7 @@ fn the_gpu_devices_open_only_with_the_gpu() {
     for gpu in [false, true] {
         let mut request = request(dir.path(), &probes);
         request.gpu = gpu;
-        let mut service = landlock(&runs).start(&request).unwrap();
+        let mut service = landlock(&runs).start(&request).unwrap().service;
         let seen = report(&mut service);
         let expected = if gpu { "allowed" } else { "denied" };
         for device in &devices {
@@ -217,6 +225,37 @@ impl ampoule_testkit::native::Subject for Real {
     fn request(&self, dir: &Path) -> NativeRequest {
         ampoule_testkit::native::sleeping_program(dir)
     }
+    fn serving(&self, dir: &Path) -> Option<NativeRequest> {
+        let mut serving = request(dir, &["serve:{socket}".to_string()]);
+        serving.socket = Some("contract.sock".into());
+        Some(serving)
+    }
+}
+
+#[test]
+fn a_socket_is_made_in_the_runs_folder_only_with_a_socket_and_the_runs_are_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let runs = dir.path().join("runs");
+    let probes = vec!["unix:made.sock".to_string()];
+    let mut without = landlock(&runs)
+        .start(&request(dir.path(), &probes))
+        .unwrap()
+        .service;
+    let seen = report(&mut without);
+    assert!(seen.contains("unix:made.sock: denied"), "{seen}");
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&runs), 0o700);
+    let run = runs.read_dir().unwrap().next().unwrap().unwrap().path();
+    assert_eq!(mode(&run), 0o700);
+    without.stop().unwrap();
+
+    let mut with = request(dir.path(), &probes);
+    with.socket = Some("served.sock".into());
+    let mut service = landlock(&runs).start(&with).unwrap().service;
+    let seen = report(&mut service);
+    assert!(seen.contains("unix:made.sock: allowed"), "{seen}");
+    assert_eq!(mode(&dir.path().join("sockets")), 0o700);
 }
 
 ampoule_testkit::native_contract!(Real(tempfile::tempdir().unwrap()));

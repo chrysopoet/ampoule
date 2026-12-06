@@ -100,6 +100,14 @@ pub trait Service {
     /// what it used. A service that has already ended is not an error, and a second stop gives the
     /// same answer. An error means its memory could not be read; the service is stopped all the same.
     fn stop(&mut self) -> Result<Stopped, Error>;
+
+    /// The process id of the service's own process while it has not been reaped, for a caller that
+    /// records it so that it can find the process again, such as one left running when the caller
+    /// died (ADR 0047). `None` once it has ended and been reaped, and from a service that has no
+    /// process of the system.
+    fn pid(&mut self) -> Option<u32> {
+        None
+    }
 }
 
 /// The port for starting programs. Every program is started in its own process group (a job object

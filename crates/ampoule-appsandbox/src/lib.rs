@@ -3,8 +3,10 @@
 //! of a pool is a folder with a copy of the helper `ampoule-cell`, whose embedded bundle identifier
 //! is the slot's, signed with the entitlements the program needs. A start empties the slot's
 //! container, clones the program's folder beside the helper and its files into the container, and
-//! starts the helper, which becomes the program. The App Sandbox cannot withhold the GPU: a program
-//! opens Metal whatever it is signed with. On other systems every start is refused as unsupported.
+//! starts the helper, which becomes the program, working in its container. The App Sandbox cannot
+//! withhold the GPU: a program opens Metal whatever it is signed with. Nor can it withhold a socket
+//! in the container (ADR 0046): a request's socket is bound there, and the caller connects through a
+//! link in an owner-only folder. On other systems every start is refused as unsupported.
 //!
 //! Every program it needs (`codesign`, `cp`, the helper) is started through the supervisor's
 //! [`Program`] port, so this crate starts no process of its own.
@@ -19,7 +21,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ampoule::{Error as RunError, Program, Reading, Service, ServiceState, Start, Stderr, Stopped};
-use ampoule_sandbox::{Confiner, Error, NativeRequest};
+use ampoule_sandbox::{Confiner, Error, NativeRequest, NativeRun, SocketLink};
 use sha2::{Digest, Sha256};
 
 /// The bundle identifier embedded in the built helper, which each slot's copy replaces with its own
@@ -39,24 +41,28 @@ pub struct AppSandbox {
     cell: PathBuf,
     cells: PathBuf,
     real_home: PathBuf,
+    sockets: PathBuf,
     pool: String,
 }
 
 impl AppSandbox {
     /// A sandbox whose helpers are copies of the built helper `cell`, kept under `cells`
-    /// (`~/.chrysopoet/ampoule/cells`), for the user whose real home folder is `real_home`. `program`
-    /// starts every process it needs.
+    /// (`~/.chrysopoet/ampoule/cells`), for the user whose real home folder is `real_home`, with the
+    /// links to sockets in `sockets` (`~/.chrysopoet/ampoule/sockets`). `program` starts every
+    /// process it needs.
     pub fn new(
         program: Box<dyn Program>,
         cell: impl Into<PathBuf>,
         cells: impl Into<PathBuf>,
         real_home: impl Into<PathBuf>,
+        sockets: impl Into<PathBuf>,
     ) -> AppSandbox {
         AppSandbox {
             program,
             cell: cell.into(),
             cells: cells.into(),
             real_home: real_home.into(),
+            sockets: sockets.into(),
             pool: String::new(),
         }
     }
@@ -71,7 +77,7 @@ impl AppSandbox {
     /// The bundle identifier of a slot of the profile with these entitlements.
     pub fn identifier(&self, entitlements: &str, slot: usize) -> String {
         format!(
-            "org.chrysopoet.ampoule.cell.{}.{slot:02}",
+            "{CELL_PREFIX}{}.{slot:02}",
             profile(&self.pool, entitlements)
         )
     }
@@ -196,7 +202,7 @@ impl AppSandbox {
 }
 
 impl Confiner for AppSandbox {
-    fn start(&self, request: &NativeRequest) -> Result<Box<dyn Service>, Error> {
+    fn start(&self, request: &NativeRequest) -> Result<NativeRun, Error> {
         request.validate()?;
         if !cfg!(target_os = "macos") {
             return Err(Error::SandboxUnsupported {
@@ -209,6 +215,15 @@ impl Confiner for AppSandbox {
         let identifier = self.identifier(&entitlements, slot);
         self.make_helper(&dir, &identifier, &entitlements)?;
         let container = self.container(&identifier);
+        // The link is named for the slot, which one run holds at a time.
+        let socket = match &request.socket {
+            Some(name) => Some(SocketLink::make(
+                &self.sockets,
+                &format!("{}.sock", &identifier[CELL_PREFIX.len()..]),
+                &container.join(name),
+            )?),
+            None => None,
+        };
         let folder = dir.join("folder");
         let failed = Error::WorkspaceFailed;
         empty(&container).map_err(failed)?;
@@ -224,10 +239,14 @@ impl Confiner for AppSandbox {
             .arg(self.real_home.as_os_str())
             .arg("--")
             .arg(folder.join(&request.program).as_os_str())
-            .args(request.args_with_files(&files))
+            .args(request.program_args(&files))
+            .dir(&container)
             .clear_env()
             .env("PATH", "/usr/bin:/bin")
-            .stderr(Stderr::Tail);
+            .stderr(match &request.stderr {
+                Some(file) => Stderr::Append(file.clone()),
+                None => Stderr::Tail,
+            });
         let service = self
             .program
             .start(&start)
@@ -235,19 +254,32 @@ impl Confiner for AppSandbox {
                 missing: "the program under its helper".to_string(),
                 source: io::Error::other(error.to_string()),
             })?;
-        Ok(Box::new(Confined {
-            service,
-            container,
-            folder,
-            _lock: lock,
-        }))
+        Ok(NativeRun {
+            socket: socket.as_ref().map(|link| link.path().to_path_buf()),
+            service: Box::new(Confined {
+                service,
+                container,
+                folder,
+                socket,
+                _lock: lock,
+            }),
+        })
     }
 
     /// The App Sandbox gives a confined program Metal whatever it is signed with (ADR 0021).
     fn can_withhold_gpu(&self) -> bool {
         false
     }
+
+    /// The App Sandbox lets a confined program make a socket in its container whatever it is signed
+    /// with (ADR 0046).
+    fn can_withhold_socket(&self) -> bool {
+        false
+    }
 }
+
+/// What every slot's bundle identifier starts with.
+const CELL_PREFIX: &str = "org.chrysopoet.ampoule.cell.";
 
 /// A program running in a slot. Stopping or dropping it removes what the run left, and frees the
 /// slot when the lock is dropped.
@@ -255,17 +287,23 @@ struct Confined {
     service: Box<dyn Service>,
     container: PathBuf,
     folder: PathBuf,
+    socket: Option<SocketLink>,
     _lock: File,
 }
 
 impl Confined {
-    fn clean(&self) {
+    fn clean(&mut self) {
+        self.socket = None;
         let _ = empty(&self.container);
         let _ = remove(&self.folder);
     }
 }
 
 impl Service for Confined {
+    fn pid(&mut self) -> Option<u32> {
+        self.service.pid()
+    }
+
     fn state(&mut self) -> Result<ServiceState, RunError> {
         self.service.state()
     }
@@ -443,7 +481,34 @@ mod tests {
             read_only,
             listen,
             gpu: false,
+            socket: None,
+            stderr: None,
         }
+    }
+
+    /// A socket is bound in the container, which needs no entitlement: a request with one shares
+    /// the helpers of one without, and gets no `network.server`.
+    #[test]
+    fn a_socket_signs_no_entitlement() {
+        let mut serving = request(false, vec![]);
+        serving.socket = Some("server.sock".into());
+        assert_eq!(
+            entitlements(&serving),
+            entitlements(&request(false, vec![]))
+        );
+        assert!(!entitlements(&serving).contains("network.server"));
+    }
+
+    #[test]
+    fn the_app_sandbox_cannot_withhold_the_socket() {
+        let sandbox = AppSandbox::new(
+            Box::new(ampoule_testkit::Fake::default()),
+            "/cell",
+            "/cells",
+            "/Users/u",
+            "/sockets",
+        );
+        assert!(!sandbox.can_withhold_socket());
     }
 
     #[test]
@@ -453,6 +518,7 @@ mod tests {
             "/cell",
             "/cells",
             "/Users/u",
+            "/sockets",
         );
         assert!(!sandbox.can_withhold_gpu());
     }
@@ -486,6 +552,7 @@ mod tests {
             "/cell",
             "/cells",
             "/Users/u",
+            "/sockets",
         );
         let plain = entitlements(&request(false, vec![]));
         let id = sandbox.identifier(&plain, 3);
@@ -500,6 +567,7 @@ mod tests {
             "/cell",
             "/cells",
             "/Users/u",
+            "/sockets",
         )
         .with_pool_name("test");
         assert_ne!(id, test_pool.identifier(&plain, 3));

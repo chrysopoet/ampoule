@@ -95,7 +95,7 @@ impl Program for Fake {
         }
         let (keep_out, keep_err) = (
             start.stdout_to() == Stdout::Keep,
-            start.stderr_to() == Stderr::Tail,
+            matches!(start.stderr_to(), Stderr::Tail | Stderr::Append(_)),
         );
         let done = |code, stdout: &str, stderr: &str| Execution {
             stdout: kept(stdout, keep_out),
@@ -137,7 +137,7 @@ impl Program for Fake {
         if let Some(error) = refused(start) {
             return Err(error);
         }
-        let keep_err = start.stderr_to() == Stderr::Tail;
+        let keep_err = matches!(start.stderr_to(), Stderr::Tail | Stderr::Append(_));
         let program = start.program().to_str().unwrap_or("");
         let group_memory = if program == "hold" {
             std::fs::File::create(arg(start, 1)).map_err(Error::Machine)?;

@@ -12,12 +12,15 @@ pub struct Policy {
     pub exec: Vec<String>,
     /// Paths the program may read.
     pub read: Vec<String>,
-    /// Paths the program may read, write, create in and remove from.
+    /// Paths the program may read, write, create in and remove from. A socket is made in them only
+    /// with `socket`.
     pub write: Vec<String>,
     /// Devices the program may read, write and control.
     pub devices: Vec<String>,
     /// Whether the program may bind TCP ports.
     pub listen: bool,
+    /// Whether the program may make a Unix socket in its `write` paths (ADR 0046).
+    pub socket: bool,
     /// The program the helper becomes.
     pub program: String,
     /// Its arguments.
@@ -51,6 +54,7 @@ impl Policy {
                 "--write" => policy.write.push(value("--write")?),
                 "--device" => policy.devices.push(value("--device")?),
                 "--listen" => policy.listen = true,
+                "--socket" => policy.socket = true,
                 "--require-abi" => {
                     let abi = value("--require-abi")?;
                     policy.abi = abi
@@ -92,6 +96,9 @@ impl Policy {
         if self.listen {
             args.push("--listen".to_string());
         }
+        if self.socket {
+            args.push("--socket".to_string());
+        }
         args.push("--".to_string());
         args.push(self.program.clone());
         args.extend(self.args.iter().cloned());
@@ -122,6 +129,12 @@ pub fn confine(policy: &Policy) -> Result<(), String> {
     } else {
         AccessNet::from_all(abi)
     };
+    // Without a socket grant, the folders it writes do not let it make one (ADR 0046).
+    let write = if policy.socket {
+        AccessFs::from_all(abi)
+    } else {
+        AccessFs::from_all(abi) & !AccessFs::MakeSock
+    };
     let status = Ruleset::default()
         .set_compatibility(CompatLevel::HardRequirement)
         .handle_access(AccessFs::from_all(abi))
@@ -130,9 +143,7 @@ pub fn confine(policy: &Policy) -> Result<(), String> {
         .and_then(|ruleset| ruleset.create())
         .and_then(|ruleset| ruleset.add_rules(path_beneath_rules(&policy.exec, exec)))
         .and_then(|ruleset| ruleset.add_rules(path_beneath_rules(&policy.read, read)))
-        .and_then(|ruleset| {
-            ruleset.add_rules(path_beneath_rules(&policy.write, AccessFs::from_all(abi)))
-        })
+        .and_then(|ruleset| ruleset.add_rules(path_beneath_rules(&policy.write, write)))
         .and_then(|ruleset| ruleset.add_rules(path_beneath_rules(&policy.devices, device)))
         .and_then(|ruleset| ruleset.restrict_self())
         .map_err(|error| fail(&error))?;
@@ -218,13 +229,14 @@ mod tests {
 
     #[test]
     fn a_command_line_is_read_and_written_back_the_same() {
-        let args = words("--exec /e --exec /usr --read /etc --write /run --device /dev/null --listen -- /e/serve --port 1");
+        let args = words("--exec /e --exec /usr --read /etc --write /run --device /dev/null --listen --socket -- /e/serve --port 1");
         let policy = Policy::parse(&args).unwrap();
         assert_eq!(policy.exec, ["/e", "/usr"]);
         assert_eq!(policy.read, ["/etc"]);
         assert_eq!(policy.write, ["/run"]);
         assert_eq!(policy.devices, ["/dev/null"]);
         assert!(policy.listen);
+        assert!(policy.socket);
         assert_eq!(policy.abi, LOWEST_ABI);
         assert_eq!(policy.program, "/e/serve");
         assert_eq!(policy.args, ["--port", "1"]);

@@ -247,9 +247,57 @@ mod processes {
         let (own, child) = (written_pid(&own), written_pid(&child));
         assert_eq!(service.state().unwrap(), ServiceState::Running);
         assert!(alive(own) && alive(child));
+        assert_eq!(
+            service.pid(),
+            Some(own as u32),
+            "the pid is the service's own process"
+        );
         drop(service);
         assert!(gone(own), "the service outlived its handle");
         assert!(gone(child), "the service's child outlived its handle");
+    }
+
+    /// Standard error appended to the caller's file (ADR 0048): written as the program writes it,
+    /// after what the file held, and its tail read from there. A file that was not there is made
+    /// owner-only.
+    #[test]
+    fn a_service_appends_its_standard_error_to_the_callers_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("append");
+        let log = dir.join("server.log");
+        std::fs::write(&log, "the caller's first line\n").unwrap();
+        let start =
+            shell("echo started >&2; sleep 30").stderr(ampoule::Stderr::Append(log.clone()));
+        let mut service = System::default().start(&start).unwrap();
+        let mut seen = String::new();
+        for _ in 0..200 {
+            seen = std::fs::read_to_string(&log).unwrap();
+            if seen.contains("started") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            seen, "the caller's first line\nstarted\n",
+            "written as it runs"
+        );
+        assert!(String::from_utf8_lossy(&service.tail().unwrap()).ends_with("started\n"));
+        service.stop().unwrap();
+        let made = dir.join("made.log");
+        let mut quick = System::default()
+            .start(&shell("echo x >&2").stderr(ampoule::Stderr::Append(made.clone())))
+            .unwrap();
+        quick.stop().unwrap();
+        let mode = std::fs::metadata(&made).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn a_stopped_service_has_no_pid() {
+        let mut service = System::default().start(&shell("sleep 30")).unwrap();
+        assert!(service.pid().is_some());
+        service.stop().unwrap();
+        assert_eq!(service.pid(), None);
     }
 
     /// Starts a service that keeps `megabytes` MiB of text in memory, and waits until it has.

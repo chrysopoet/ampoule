@@ -1,13 +1,25 @@
-//! The native sandbox (ADR 0017, ADR 0018, ADR 0021): what a caller asks for when it runs a program
-//! under the system's own sandbox, the rules a request must meet, the GPU grant, and the port an
-//! adapter implements.
+//! The native sandbox (ADR 0017, ADR 0018, ADR 0021, ADR 0046): what a caller asks for when it runs
+//! a program under the system's own sandbox, the rules a request must meet, the GPU and socket
+//! grants, the link a caller connects to, and the port an adapter implements.
 
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use crate::{Error, PolicyProblem};
 
 /// Stands, in a program's argument, for the folder where its files are, as the program sees it.
 pub const FILES_PLACEHOLDER: &str = "{files}";
+
+/// Stands, in a program's argument, for the path the program binds its socket at (ADR 0046): the
+/// socket's name, relative to the program's working folder, which is the folder of the socket.
+pub const SOCKET_PLACEHOLDER: &str = "{socket}";
+
+/// The longest name of a socket (ADR 0046).
+pub const MAX_SOCKET_NAME_BYTES: usize = 32;
+
+/// The longest path of a Unix socket this system allows, without its ending zero byte: 103 on macOS,
+/// 107 on Linux and Windows.
+pub const MAX_SOCKET_PATH_BYTES: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
 
 /// What a program is run with in the native sandbox.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +42,119 @@ pub struct NativeRequest {
     /// Whether the program may use the GPU. Off by default; where the system cannot withhold the
     /// GPU, [`GpuGrant::enforced`] says so.
     pub gpu: bool,
+    /// The name of a Unix socket the program may serve on (ADR 0046), in an owner-only folder.
+    /// [`SOCKET_PLACEHOLDER`] in an argument is replaced by the path it binds, and the caller gets
+    /// the path to connect to in [`NativeRun::socket`]. Independent of `listen`: a program with a
+    /// socket and without `listen` has no TCP at all.
+    pub socket: Option<String>,
+    /// An absolute path of the caller's file that the program's standard error is appended to as
+    /// it is written (ADR 0048), such as a server's log. `None`: ampoule keeps it, and only its tail
+    /// can be read.
+    pub stderr: Option<PathBuf>,
+}
+
+/// A program started in the native sandbox, and where its caller connects to it.
+pub struct NativeRun {
+    /// The program running. Stopping or dropping it ends the program and removes what the run left,
+    /// the socket's link included.
+    pub service: Box<dyn ampoule::Service>,
+    /// The path a caller connects to for the request's socket: a link in an owner-only folder to the
+    /// socket the program binds. `None` for a request without a socket. ampoule does not wait for
+    /// the program to bind it.
+    pub socket: Option<PathBuf>,
+}
+
+/// What a run was granted of a socket, and whether the system could hold a program without one to
+/// it (ADR 0046).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SocketGrant {
+    /// Whether the caller asked for a socket.
+    pub granted: bool,
+    /// Whether the system keeps a program without a socket from making one in its own folder: false
+    /// on macOS, whose App Sandbox lets a program make one in its container.
+    pub enforced: bool,
+}
+
+impl SocketGrant {
+    /// The grant of `request` under `confiner`.
+    pub fn of(request: &NativeRequest, confiner: &dyn Confiner) -> SocketGrant {
+        SocketGrant {
+            granted: request.socket.is_some(),
+            enforced: confiner.can_withhold_socket(),
+        }
+    }
+}
+
+/// Fails with [`Error::SocketPathTooLong`] when `path` is longer than
+/// [`MAX_SOCKET_PATH_BYTES`].
+pub fn check_socket_path(path: &Path) -> Result<(), Error> {
+    if path.as_os_str().len() > MAX_SOCKET_PATH_BYTES {
+        return Err(Error::SocketPathTooLong {
+            path: path.to_path_buf(),
+            limit: MAX_SOCKET_PATH_BYTES,
+        });
+    }
+    Ok(())
+}
+
+/// The link a caller connects to for a program's socket (ADR 0046): `<dir>/<name>`, pointing at the
+/// socket in the run's folder. The folder is made owner-only. Dropping the link removes it.
+#[derive(Debug)]
+pub struct SocketLink {
+    path: PathBuf,
+}
+
+impl SocketLink {
+    /// Makes the link `<dir>/<name>` to `target`, replacing a link left there by an earlier run.
+    /// Fails with [`Error::SocketPathTooLong`] before anything is made when the link's path is too
+    /// long for a socket, and with [`Error::WorkspaceFailed`] when the folder or the link cannot be
+    /// made.
+    pub fn make(dir: &Path, name: &str, target: &Path) -> Result<SocketLink, Error> {
+        let path = dir.join(name);
+        check_socket_path(&path)?;
+        private_dir(dir).map_err(Error::WorkspaceFailed)?;
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                return Err(Error::WorkspaceFailed(error))
+            }
+            _ => {}
+        }
+        symlink(target, &path).map_err(Error::WorkspaceFailed)?;
+        Ok(SocketLink { path })
+    }
+
+    /// The link's path, which a caller connects to.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for SocketLink {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Makes `dir`, and its missing parents, and makes `dir` owner-only (`0700`) whether it was there
+/// or not.
+pub fn private_dir(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn symlink(target: &Path, at: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, at)
+}
+
+#[cfg(not(unix))]
+fn symlink(_target: &Path, _at: &Path) -> io::Result<()> {
+    Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 
 /// A file or folder a program reads, by the name it has in the files folder.
@@ -102,16 +227,39 @@ impl NativeRequest {
                 return invalid(PolicyProblem::FolderMissing(folder.clone()));
             }
         }
+        if let Some(file) = &self.stderr {
+            if !file.is_absolute() {
+                return invalid(PolicyProblem::BadGrantPath(file.display().to_string()));
+            }
+            match file.parent() {
+                Some(folder) if folder.is_dir() => {}
+                _ => return invalid(PolicyProblem::FolderMissing(file.clone())),
+            }
+        }
+        match &self.socket {
+            Some(name) if !is_file_name(name) || name.len() > MAX_SOCKET_NAME_BYTES => {
+                return invalid(PolicyProblem::NativeSocketName(name.clone()));
+            }
+            None if self.args.iter().any(|arg| arg.contains(SOCKET_PLACEHOLDER)) => {
+                return invalid(PolicyProblem::NativeSocketName(SOCKET_PLACEHOLDER.into()));
+            }
+            _ => {}
+        }
         Ok(())
     }
 
     /// The arguments with [`FILES_PLACEHOLDER`] replaced by `files`, the folder of the files as the
-    /// program sees it.
-    pub fn args_with_files(&self, files: &Path) -> Vec<String> {
+    /// program sees it, and [`SOCKET_PLACEHOLDER`] by the socket's name, the path the program binds
+    /// from its working folder.
+    pub fn program_args(&self, files: &Path) -> Vec<String> {
         let files = files.display().to_string();
+        let socket = self.socket.as_deref().unwrap_or_default();
         self.args
             .iter()
-            .map(|arg| arg.replace(FILES_PLACEHOLDER, &files))
+            .map(|arg| {
+                arg.replace(FILES_PLACEHOLDER, &files)
+                    .replace(SOCKET_PLACEHOLDER, socket)
+            })
             .collect()
     }
 }
@@ -127,12 +275,17 @@ fn is_file_name(name: &str) -> bool {
 
 /// Runs programs confined. An adapter implements it with each system's own sandbox.
 pub trait Confiner {
-    /// Starts the program of `request`, confined, after [`NativeRequest::validate`]. The service is
-    /// the program running; stopping or dropping it ends the program and removes what the run left.
-    fn start(&self, request: &NativeRequest) -> Result<Box<dyn ampoule::Service>, Error>;
+    /// Starts the program of `request`, confined, after [`NativeRequest::validate`], in the folder of
+    /// its socket. The run's service is the program running; stopping or dropping it ends the
+    /// program and removes what the run left.
+    fn start(&self, request: &NativeRequest) -> Result<NativeRun, Error>;
 
     /// Whether this sandbox keeps a program without [`NativeRequest::gpu`] from the GPU.
     fn can_withhold_gpu(&self) -> bool;
+
+    /// Whether this sandbox keeps a program without [`NativeRequest::socket`] from making a socket
+    /// in its own folder.
+    fn can_withhold_socket(&self) -> bool;
 }
 
 #[cfg(test)]
@@ -154,6 +307,8 @@ mod tests {
             read_only: vec![],
             listen: true,
             gpu: false,
+            socket: None,
+            stderr: None,
         }
     }
 
@@ -222,20 +377,135 @@ mod tests {
     }
 
     #[test]
+    fn a_stderr_file_must_be_absolute_in_a_folder_that_exists() {
+        let dir = tempfile_dir();
+        let mut logged = request(dir.path());
+        logged.stderr = Some(dir.path().join("server.log"));
+        assert!(logged.validate().is_ok());
+        logged.stderr = Some(PathBuf::from("server.log"));
+        assert!(matches!(problem(&logged), PolicyProblem::BadGrantPath(_)));
+        logged.stderr = Some(dir.path().join("none/server.log"));
+        assert!(matches!(problem(&logged), PolicyProblem::FolderMissing(_)));
+    }
+
+    #[test]
     fn the_files_placeholder_is_replaced_in_every_argument() {
         let dir = tempfile_dir();
-        let args = request(dir.path()).args_with_files(Path::new("/c/files"));
+        let args = request(dir.path()).program_args(Path::new("/c/files"));
         assert_eq!(args, ["--model", "/c/files/model.gguf"]);
+    }
+
+    #[test]
+    fn the_socket_placeholder_is_the_sockets_name() {
+        let dir = tempfile_dir();
+        let mut serving = request(dir.path());
+        serving.socket = Some("server.sock".into());
+        serving.args = vec!["--host".into(), "{socket}".into()];
+        assert!(serving.validate().is_ok());
+        assert_eq!(
+            serving.program_args(Path::new("/c/files")),
+            ["--host", "server.sock"]
+        );
+    }
+
+    #[test]
+    fn a_bad_socket_name_or_a_socket_placeholder_without_a_socket_is_refused() {
+        let dir = tempfile_dir();
+        let long = "s".repeat(MAX_SOCKET_NAME_BYTES + 1);
+        for name in ["", ".", "..", "a/b", "a b", long.as_str()] {
+            let mut bad = request(dir.path());
+            bad.socket = Some(name.into());
+            assert_eq!(
+                problem(&bad),
+                PolicyProblem::NativeSocketName(name.into()),
+                "{name:?}"
+            );
+        }
+        let mut longest = request(dir.path());
+        longest.socket = Some("s".repeat(MAX_SOCKET_NAME_BYTES));
+        assert!(longest.validate().is_ok());
+        let mut unasked = request(dir.path());
+        unasked.args.push("--host={socket}".into());
+        assert_eq!(
+            problem(&unasked),
+            PolicyProblem::NativeSocketName("{socket}".into())
+        );
+    }
+
+    #[test]
+    fn a_socket_path_at_the_limit_is_allowed_and_one_byte_more_is_refused() {
+        let at = PathBuf::from(format!("/{}", "a".repeat(MAX_SOCKET_PATH_BYTES - 1)));
+        assert_eq!(at.as_os_str().len(), MAX_SOCKET_PATH_BYTES);
+        assert!(check_socket_path(&at).is_ok());
+        let over = PathBuf::from(format!("/{}", "a".repeat(MAX_SOCKET_PATH_BYTES)));
+        match check_socket_path(&over) {
+            Err(Error::SocketPathTooLong { path, limit }) => {
+                assert_eq!(path, over);
+                assert_eq!(limit, MAX_SOCKET_PATH_BYTES);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_link_is_owner_only_replaces_a_stale_one_and_goes_when_dropped() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile_dir();
+        let links = dir.path().join("sockets");
+        std::fs::create_dir_all(&links).unwrap();
+        std::fs::write(links.join("run.sock"), "stale").unwrap();
+        let link = SocketLink::make(&links, "run.sock", Path::new("/target/s.sock")).unwrap();
+        assert_eq!(link.path(), links.join("run.sock"));
+        assert_eq!(
+            std::fs::read_link(link.path()).unwrap(),
+            Path::new("/target/s.sock")
+        );
+        let mode = std::fs::metadata(&links).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        let path = link.path().to_path_buf();
+        drop(link);
+        assert!(std::fs::symlink_metadata(path).is_err());
+    }
+
+    #[test]
+    fn a_socket_link_too_long_is_refused_before_anything_is_made() {
+        let dir = tempfile_dir();
+        let links = dir.path().join("x".repeat(MAX_SOCKET_PATH_BYTES));
+        match SocketLink::make(&links, "s", Path::new("/t")) {
+            Err(error) => assert_eq!(error.code(), crate::ErrorCode::SocketPathTooLong),
+            Ok(_) => panic!("made"),
+        }
+        assert!(!links.exists());
     }
 
     struct Withholds(bool);
 
     impl Confiner for Withholds {
-        fn start(&self, _: &NativeRequest) -> Result<Box<dyn ampoule::Service>, Error> {
+        fn start(&self, _: &NativeRequest) -> Result<NativeRun, Error> {
             unreachable!()
         }
         fn can_withhold_gpu(&self) -> bool {
             self.0
+        }
+        fn can_withhold_socket(&self) -> bool {
+            self.0
+        }
+    }
+
+    #[test]
+    fn the_socket_grant_is_the_request_and_the_sandbox_says_whether_it_holds() {
+        let dir = tempfile_dir();
+        let mut asked = request(dir.path());
+        for (socket, withholds) in [(false, false), (true, false), (false, true), (true, true)] {
+            asked.socket = socket.then(|| "s.sock".to_string());
+            assert_eq!(
+                SocketGrant::of(&asked, &Withholds(withholds)),
+                SocketGrant {
+                    granted: socket,
+                    enforced: withholds
+                }
+            );
         }
     }
 
