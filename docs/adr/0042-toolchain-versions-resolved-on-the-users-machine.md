@@ -2,7 +2,7 @@
 number: 0042
 title: "Toolchain versions resolved on the user's machine and pinned in a lock"
 type: decision
-status: Proposed
+status: Approved
 date: 2026-12-06
 amends: [0022, 0030, 0031]
 needs: [0022, 0030, 0031]
