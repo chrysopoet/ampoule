@@ -1,4 +1,4 @@
-//! The native sandbox on this Mac (ADR 0017, ADR 0021). These tests make helpers, sign them, and leave their
+//! The native sandbox on this Mac (ADR 0017, ADR 0021, ADR 0049). These tests make helpers, sign them, and leave their
 //! containers for good (at most four for each profile of the `test` pool), so they are ignored by
 //! default:
 //!
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use ampoule::{Service, ServiceState};
 use ampoule_appsandbox::{entitlements, with_identifier, AppSandbox, PLACEHOLDER_IDENTIFIER};
 use ampoule_process::System;
-use ampoule_sandbox::{Confiner, ErrorCode, NativeFile, NativeRequest};
+use ampoule_sandbox::{Confiner, Error, ErrorCode, NativeFile, NativeRequest, PolicyProblem};
 
 fn real_home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").expect("HOME"))
@@ -246,6 +246,66 @@ fn the_built_helper_holds_its_placeholder_once() {
         &PLACEHOLDER_IDENTIFIER.replace("00000000", "12345678")
     )
     .is_ok());
+}
+
+#[test]
+#[ignore = "makes and signs App Sandbox helpers, whose containers stay"]
+fn a_program_that_runs_in_place_cannot_write_its_folder_and_the_folder_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = r#"own="$(dirname "$0")"
+cat "$0" >/dev/null 2>&1 && echo "own file: readable" >&2 || echo "own file: denied" >&2
+touch "$own/written" 2>/dev/null && echo "own folder: allowed" >&2 || echo "own folder: denied" >&2"#;
+    let request = program(dir.path(), script);
+    let folder = request.folder.clone();
+    let mut service = sandbox().start(&request).unwrap().service;
+    let report = report(&mut service);
+    assert!(report.contains("own file: readable"), "{report}");
+    assert!(report.contains("own folder: denied"), "{report}");
+    service.stop().unwrap();
+    assert!(
+        folder.join("probe").is_file(),
+        "the caller's folder was removed"
+    );
+    assert!(!folder.join("written").exists());
+}
+
+#[test]
+#[ignore = "makes and signs App Sandbox helpers, whose containers stay"]
+fn a_file_is_read_in_place_never_written_and_stays_after_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = r#"cat "$1/model.txt" >&2; echo >&2
+echo changed 2>/dev/null > "$1/model.txt" && echo "write through: allowed" >&2 || echo "write through: denied" >&2
+rm -f "$1/model.txt" 2>/dev/null; echo "removed the link" >&2"#;
+    let request = program(dir.path(), script);
+    let mut service = sandbox().start(&request).unwrap().service;
+    let report = report(&mut service);
+    assert!(report.contains("the model's words"), "{report}");
+    assert!(report.contains("write through: denied"), "{report}");
+    service.stop().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("model.txt")).unwrap(),
+        "the model's words",
+        "the caller's file must survive the run and the emptied container"
+    );
+}
+
+#[test]
+fn a_folder_another_user_can_write_is_refused_before_any_helper_is_made() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let request = program(dir.path(), "true");
+    std::fs::set_permissions(&request.folder, std::fs::Permissions::from_mode(0o775)).unwrap();
+    let error = match sandbox().start(&request) {
+        Err(error) => error,
+        Ok(_) => panic!("a folder the group can write started"),
+    };
+    assert!(
+        matches!(
+            error,
+            Error::PolicyInvalid(PolicyProblem::NativeNotPrivate(_))
+        ),
+        "{error:?}"
+    );
 }
 
 #[test]

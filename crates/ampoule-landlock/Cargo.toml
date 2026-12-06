@@ -15,6 +15,9 @@ landlock = "0.4"
 seccompiler = "0.5"
 libc = "0.2"
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["process"] }
+
 [dev-dependencies]
 ampoule-process = { path = "../ampoule-process" }
 ampoule-testkit = { path = "../ampoule-testkit" }

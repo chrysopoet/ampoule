@@ -64,6 +64,7 @@ dependencies = [
  "ampoule-process",
  "ampoule-sandbox",
  "ampoule-testkit",
+ "rustix",
  "sha2",
  "tempfile",
 ]
@@ -199,6 +200,7 @@ dependencies = [
  "ampoule-testkit",
  "landlock",
  "libc",
+ "rustix",
  "seccompiler",
  "tempfile",
 ]

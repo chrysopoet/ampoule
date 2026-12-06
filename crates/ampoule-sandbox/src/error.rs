@@ -100,6 +100,10 @@ pub enum PolicyProblem {
     /// [`crate::MAX_SOCKET_NAME_BYTES`], or `{socket}` in an argument of a request without a socket
     /// (ADR 0046).
     NativeSocketName(String),
+    /// A native sandbox's program that runs in place, or a folder on the way to it, that another
+    /// user could change: not owned by the user or by root, or writable by group or others, and
+    /// not sticky (ADR 0049).
+    NativeNotPrivate(PathBuf),
     /// A secret bound to a host that the rules do not allow.
     BindingOutsideHosts {
         /// The secret.

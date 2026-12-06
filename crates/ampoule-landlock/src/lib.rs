@@ -20,7 +20,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ampoule::{Error as RunError, Program, Reading, Service, ServiceState, Start, Stderr, Stopped};
-use ampoule_sandbox::{private_dir, Confiner, Error, NativeRequest, NativeRun, SocketLink};
+use ampoule_sandbox::{
+    check_in_place, private_dir, Confiner, Error, NativeRequest, NativeRun, SocketLink,
+};
 
 use helper::{Policy, LOWEST_ABI};
 
@@ -158,6 +160,19 @@ fn link(_target: &Path, _at: &Path) -> io::Result<()> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 
+/// The user's id, which a run in place must own its folder by (ADR 0049). Windows has none, and its
+/// adapter refuses every start before this is asked.
+fn owner() -> u32 {
+    #[cfg(unix)]
+    {
+        rustix::process::getuid().as_raw()
+    }
+    #[cfg(not(unix))]
+    {
+        0
+    }
+}
+
 impl Confiner for Landlock {
     fn start(&self, request: &NativeRequest) -> Result<NativeRun, Error> {
         request.validate()?;
@@ -166,6 +181,7 @@ impl Confiner for Landlock {
                 reason: "the Landlock native sandbox is Linux only",
             });
         }
+        check_in_place(request, owner())?;
         let run = self.make_run(request).map_err(Error::WorkspaceFailed)?;
         let socket = match &request.socket {
             Some(name) => {
