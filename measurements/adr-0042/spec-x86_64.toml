@@ -1,0 +1,28 @@
+# ampoule ADR 0042: what it costs a user to resolve a toolchain pack on their own machine.
+# One run is `ampoule-toolchain-catalog TOOL VERSION`: the vendor's checksums, the downloads,
+# the assembly and the tree digest. Run from this repository:
+#   ledgerbook spec run measurements/adr-0042/spec.toml
+spec = 1
+measurement = "toolchain-resolve-x86_64"
+command = [
+  "sh", "-c",
+  "exec target/release/ampoule-toolchain-catalog --json $(echo $1 | cut -d_ -f1) $(echo $1 | cut -d_ -f2) x86_64",
+  "resolve", "{pack}",
+]
+timeout = "10m"
+repeat = 2
+group = "{pack}"
+
+[conditions]
+machine = "Apple M5 Pro 24GB, 15 cores"
+build = "release"
+what = "ADR 0042: resolve one x86_64 pack (download, assemble, digest) on an aarch64 Mac"
+network = "this Mac's connection, uncontrolled: the spread includes it"
+
+[grid]
+pack = ["node_26.14.0", "go_1.27.4", "rust_1.100.1"]
+
+[[observe]]
+name = "tree_digest"
+kind = "text"
+pointer = "/tree"

@@ -17,4 +17,5 @@ tempfile = "3"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
+jsonschema = "0.64"
 ampoule-testkit = { path = "../ampoule-testkit" }
