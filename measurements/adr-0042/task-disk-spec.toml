@@ -1,0 +1,22 @@
+# ampoule ADR 0042: the task of ADR 0014's spike 1 on the host and with packs, run the same day, to find whether packs as read-only disks close the gap, next to the mount and the copy.
+spec = 1
+measurement = "sandbox-task-disk"
+command = ["/Users/sebastian.pawlak/Documents/dev/chrysopoet/src/repos/ampoule/src/measurements/adr-0042/task/run.sh", "{how}"]
+repeat = 5
+warmup = 1
+timeout = "10m"
+group = "{how}"
+
+[grid]
+how = ["host", "mount-8g", "disk-8g", "ram-8g"]
+
+[conditions]
+tool = "ampoule"
+project = "ampoule/src f5d6102, a copy without target or .git, vendored crates (314 MB) read-only at /vendor in the guest"
+task = "clone the copy; append a line to lib.rs and add spike.rs (in the guest for sandbox); cargo test --workspace --offline --locked; the changeset must be exactly those two changes"
+target = "cold for each run: a new target folder on the host; /tmp (tmpfs) in the guest"
+guest = "ampoule vm run, base c5441fb9 (Wolfi, glibc), packs rust 1.100.1 and zig 0.17.1 (ADR 0034), 4096 MiB, 14 vCPU"
+host = "Rust 1.100 (Homebrew), all processors"
+build = "target/release/ampoule built 2026-12-06 before the ADR 0042 branch, same machine and day for both groups"
+day = "2026-12-06"
+what = "host; mount-8g = packs mounted over virtio-fs; disk-8g = packs as read-only ext4 disks (spike); ram-8g = packs copied to /tmp/tc first, copy time included. All guests 8 GiB, 14 vCPU"
