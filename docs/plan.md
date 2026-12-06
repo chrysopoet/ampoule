@@ -1,6 +1,6 @@
 # Plan: what comes next for ampoule
 
-Written on 2026-12-05 from four lists of unbuilt work that were kept as ADRs, which are removed: what ampoule needs next, less friction for an agent loop, one list of what comes next, and what remains of the list. Their history is in version control. This plan holds all of their content once, with one order. Topics are the numbered sections 1 to 9. The work is **steps 1 to 23**, in the order to build them. A step that is built names the ADR that decided it, and an ADR still comes before each step that is not built, with a field check first, measured with ledgerbook.
+Written on 2026-12-05, and brought up to date on 2026-12-06 for ADRs 0039 to 0045 (section 1.1, step 8, section 1.4), from four lists of unbuilt work that were kept as ADRs, which are removed: what ampoule needs next, less friction for an agent loop, one list of what comes next, and what remains of the list. Their history is in version control. This plan holds all of their content once, with one order. Topics are the numbered sections 1 to 9. The work is **steps 1 to 23**, in the order to build them. A step that is built names the ADR that decided it, and an ADR still comes before each step that is not built, with a field check first, measured with ledgerbook.
 
 ## 1. Where it stands
 
@@ -17,12 +17,17 @@ The supervisor; the command sandbox (a libkrun microVM over a copy-on-write work
 | Step 5: a command never waits for input | [0027](adr/0027-a-command-never-waits-for-input.md) |
 | Step 6: a denied host names the policy line to add (not a denied folder) | [0028](adr/0028-a-denial-names-the-policy-line.md) |
 | Step 7: the libc measured; a glibc base from Wolfi; the agent as the first process | [0029](adr/0029-a-glibc-base-image.md) |
-| Step 8: toolchain packs (Node, Go, Rust) and the C compiler pack (Zig); ADR 0014's criteria met again | [0022](adr/0022-toolchain-packs.md), [0030](adr/0030-toolchain-packs-as-built.md), [0031](adr/0031-the-c-compiler-pack.md) |
+| Step 8: toolchain packs (Node, Go, Rust) and the C compiler pack (first Zig, now gcc); ADR 0014's criteria met again | [0022](adr/0022-toolchain-packs.md), [0030](adr/0030-toolchain-packs-as-built.md), [0031](adr/0031-the-c-compiler-pack.md), amended by 0042 to 0045 below |
 | Step 9: the image fetched on first use, through the packs' mechanism (the release is not published) | [0032](adr/0032-the-image-fetched-on-first-use.md) |
 | Step 11: a terminal in the guest, `ampoule vm shell`; a whole harness runs in the guest, with ampoule as the sandbox only | [0033](adr/0033-a-terminal-in-the-guest.md), [0038](adr/0038-a-whole-harness-in-the-guest.md) |
 | Step 12: a host port as a grant | [0034](adr/0034-a-host-port-as-a-grant.md) |
 | The guest's proxy port off 8080: 27631 by default, set by the policy's `proxy_port`, given to the guest at boot | [0037](adr/0037-the-proxy-port-as-a-setting.md) |
 | Host patterns (`*.name`), and `*` for a user who takes the risk; a plain HTTP request goes to port 80 only; a name that resolves to a private address is refused | [0035](adr/0035-host-patterns-through-the-relay.md), [0036](adr/0036-any-host-pattern.md), [0010](adr/0010-https-through-the-relay.md) |
+| Many worlds at once: measured before anything is added; a VM run reports the memory its world held; concurrent builds measured | [0039](adr/0039-many-worlds-at-once.md), [0040](adr/0040-a-vm-run-reports-its-worlds-memory.md), [0041](adr/0041-many-worlds-at-once-building.md) |
+| Toolchain versions resolved on the user's machine and pinned in a lock beside the policy: `ampoule toolchain lock` (node, go, rust); the receipt says whether a pack was resolved here | [0042](adr/0042-toolchain-versions-resolved-on-the-users-machine.md) |
+| A pack is a read-only erofs disk image in the store (written by `ampoule-erofs`, stamped, checked against its SHA-256), attached to the guest as a block device the agent mounts; the receipt names the image digest. The task of ADR 0014's spike 1 went from 57% slower than the host with a virtio-fs mount to faster | [0043](adr/0043-toolchain-packs-as-read-only-disks.md) |
+| A read-only grant of at least 1,000 files averaging under 256 KiB is a disk, written when the run starts and removed when it ends; the receipt says `share` or `disk` | [0044](adr/0044-read-only-grants-as-disks.md) |
+| The C compiler pack is gcc from Wolfi's packages (an `apk` layout, an `omit` row, wrapper scripts), in place of Zig: the task takes 20 s, not 27 s | [0045](adr/0045-a-gcc-pack-in-place-of-zig.md) |
 | Step 1: the organisation's plan's facts about ampoule brought up to date | (organisation) |
 
 ### 1.2 What the organisation's plan and positioning note ask of ampoule
@@ -39,7 +44,26 @@ Read on 2026-12-05 (`docs/design/chrysopoet_plan.md` and `docs/design/positionin
 - The VM sandbox on Linux and on Windows (`crosscheck` builds and lints Windows, and runs the Linux tests in a container without KVM).
 - The fetch of the image from the release (not published).
 - x86-64 (nothing pinned for it).
+- The disks (packs and grants) on a Linux host and on Windows: the writer is pure Rust and builds and lints on Windows, and its tests run on Linux in a container, but no guest with a disk was run there. The non-UTF-8 name cases run on Linux only, since APFS refuses such names.
+- A cold read of an image from a slower disk than this Mac's SSD (ADR 0043).
 - The local test groups' time limits were not measured when steps 3 to 12 were built: the workspace's tests take about a minute, the real-VM tests about two (more when the packs are fetched from the network, which belongs to the 1-hour group).
+
+### 1.4 What is left of ADRs 0042 to 0045
+
+All four are built and approved. What they leave, in the order it would be done:
+
+| # | What is left | Why | Needs |
+|---|---|---|---|
+| 1.4.1 | **Publish the image release** `image-d74179314fc4` (item 5.1.1). The agent changed with the disks, so the image has a new digest and archive in `image/lock`; the URL it names is not published | A machine without the image needs Docker and `image/build` until then | The owner |
+| 1.4.2 | **Resolve `gcc` on the user's machine.** `toolchain lock gcc@X` answers `toolchain_unknown`; only `gcc@16.2.0` of the shipped catalog works. ADR 0045 said the lock command would resolve it | It needs a resolver of Wolfi's package index (the dependencies of a package, each file's SHA-256), or `apk` itself | An ADR amending 0045, and a decision on whether a resolver is written or `apk` is run |
+| 1.4.3 | **A kept tool for the gcc pack's rows.** They were made with one-off commands (`apk fetch --recursive` in the image's resolver container, a SHA-256 of each file, the tree digest) | A new gcc version means doing it again by hand | The owner's go-ahead to keep a tool, with tests |
+| 1.4.4 | **Cache the image of a read-only grant** by a fingerprint of its folder, as the guest image's stamp does ([ADR 0015](adr/0015-the-image-check-with-a-stamp.md)) | The real writer took 2.1 s for the 314 MB of vendored crates, against 0.2 s for `mkfs.erofs`, which cuts the net saving of the disk from 5.9 s to about 3.8 s a run. ADR 0044 deferred a cache until measured to matter; this is the measurement | A measurement of where the writer's time goes, and an ADR |
+| 1.4.5 | **The root of the guest as a disk.** The task reads the image's files over virtio-fs; a disk root could win more | Named as an open question in ADR 0043 | A measurement and an ADR |
+| 1.4.6 | **Thresholds of the grants rule** (1,000 files, 256 KiB on average) rest on three measurements on one Mac | The break-even sits near 400 KiB a file | More folders, and another disk |
+| 1.4.7 | **Disks on Linux and Windows hosts** | libkrun has the same call on Linux, which was not tried; Windows has no libkrun path in ampoule | Step 2 and step 22's machines |
+| 1.4.8 | **The default memory of a guest.** The task needed 3 GiB and failed with 2; the default policy's 512 MiB is the policy's, not read from the work | Named in ADR 0044 | A decision of the owner |
+| 1.4.9 | **Whether a read-only grant is a snapshot or live in the native sandbox.** A disk is a snapshot as the run started; a share, and the native sandbox, are live | Named in ADR 0044 | The owner |
+| 1.4.10 | **The spike branch** `pack-disk-spike` (local, unmerged) holds the runner hook that the older measurement specs of `measurements/adr-0042/` use (`AMPOULE_SPIKE_DISKS`, `AMPOULE_SPIKE_SHM`). The product's runner now attaches disks itself | Only the old specs need it | The owner: delete it, or push it |
 
 ## 2. What stops a developer today
 
@@ -144,7 +168,7 @@ The order is the owner's (3.1.17). It differs from the earlier lists in four pla
 
 **Step 7. The libc measured, before an image is published.** Built ([ADR 0029](adr/0029-a-glibc-base-image.md)): the base moved to a glibc distribution from Wolfi, and the agent is the guest's first process.
 
-**Step 8. Toolchain packs.** Built ([ADR 0022](adr/0022-toolchain-packs.md), [ADR 0030](adr/0030-toolchain-packs-as-built.md), [ADR 0031](adr/0031-the-c-compiler-pack.md)). The first catalog is Rust, Node, Go and a C compiler pack (3.1.6), for aarch64. [ADR 0014](adr/0014-image-variants-and-a-rust-toolchain.md)'s criteria are measured again on the Rust pack. x86-64 packs wait for an x86-64 machine.
+**Step 8. Toolchain packs.** Built ([ADR 0022](adr/0022-toolchain-packs.md), [ADR 0030](adr/0030-toolchain-packs-as-built.md), [ADR 0031](adr/0031-the-c-compiler-pack.md)), and changed by [ADR 0042](adr/0042-toolchain-versions-resolved-on-the-users-machine.md), [ADR 0043](adr/0043-toolchain-packs-as-read-only-disks.md) and [ADR 0045](adr/0045-a-gcc-pack-in-place-of-zig.md). The shipped catalog is Rust, Node, Go and a gcc pack (3.1.6), for aarch64; other versions are resolved on the user's machine and pinned in a lock. A pack is a read-only disk image, and the C compiler is gcc from Wolfi's packages, not Zig. [ADR 0014](adr/0014-image-variants-and-a-rust-toolchain.md)'s criteria are met again with the disks: the task of its spike 1 takes 17.3 s through the product (the host, 31 to 33 s in the sittings before, 41.9 s in that one). x86-64 packs wait for an x86-64 machine.
 
 **Step 9. The image fetched on first use.** Built, with the release not published ([ADR 0032](adr/0032-the-image-fetched-on-first-use.md)). `vm run` downloads the image that this build's `image/lock` pins, from a release asset (3.1.7), and checks it against the digest that a run already checks ([ADR 0011](adr/0011-the-image-of-a-run.md)). The digest is the trust, so a download adds no new trust. `image/build` stays for whoever wants to build it. It uses the mechanism of step 8. The download is an exception to "no network in tests": it has a test double that can fail on demand (principles, testing). While this repository is private, fetching its release assets needs GitHub authentication, and until the release is published a machine without the image needs Docker and `image/build`.
 
@@ -183,7 +207,7 @@ The order is the owner's (3.1.17). It differs from the earlier lists in four pla
 
 **Step 16. `policy suggest`.** Open. `ampoule policy suggest` reads the project (`Cargo.toml`, `package.json`) and prints a policy file: the `toolchains` list ([ADR 0022](adr/0022-toolchain-packs.md), where the sources of a version are), the registry hosts and the git host. The user reads and saves it. Deny by default holds: a policy is proposed from the project, never granted from it, and nothing is granted that the user did not write down. A git token is a placeholder secret bound to the git host ([ADR 0010](adr/0010-https-through-the-relay.md)); SSH remotes do not pass through an HTTP relay, so it proposes the HTTPS form of a project's remote.
 
-**Step 17. The package cache.** Open. A per-user cache for the common registries, cargo and npm first (3.1.13), filled through the relay and mounted read-only in the guest, so dependencies are fetched once, and a later sandbox session needs no registry host in its policy. It has a size cap and least-recently-used eviction, in `~/.chrysopoet/ampoule/`. A cache holds only what the relay allowed ([ADR 0010](adr/0010-https-through-the-relay.md), [ADR 0020](adr/0020-https-inspection.md)), and the receipt names a cache hit.
+**Step 17. The package cache.** Open. A per-user cache for the common registries, cargo and npm first (3.1.13), filled through the relay and mounted read-only in the guest (a folder of many small files is given as a disk by [ADR 0044](adr/0044-read-only-grants-as-disks.md)'s rule, which the measurements show to be faster than a share), so dependencies are fetched once, and a later sandbox session needs no registry host in its policy. It has a size cap and least-recently-used eviction, in `~/.chrysopoet/ampoule/`. A cache holds only what the relay allowed ([ADR 0010](adr/0010-https-through-the-relay.md), [ADR 0020](adr/0020-https-inspection.md)), and the receipt names a cache hit.
 
 **Step 18. The build cache.** Open. A per-workspace folder for build output, from workroom, is mounted in the copy, so a second sandbox session builds incrementally. It is outside the changeset by the rule of step 3.
 
@@ -201,6 +225,7 @@ The order is the owner's (3.1.17). It differs from the earlier lists in four pla
 
 ### 4.1 The order of what remains (recommended)
 
+0. **The leftovers of ADRs 0042 to 0045** (section 1.4): publishing the image release first, then resolving `gcc` on the user's machine, a kept tool for its rows, and a cache of a grant's image.
 1. **Step 11:** built ([ADR 0038](adr/0038-a-whole-harness-in-the-guest.md), proposed).
 2. **Steps 13 to 15:** a changeset as a patch or a branch; the outbox; checkpoints.
 3. **Steps 16 to 21:** `policy suggest`; the package cache; the build cache; a denied host asked about once; a guest port on the host; requests by method.
