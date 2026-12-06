@@ -72,7 +72,7 @@ fn vm_run_output() -> Json {
     let list = json!({"type": "array", "items": {"type": "string"}});
     json!({
         "type": "object",
-        "required": ["outcome", "changeset", "receipt", "signature", "applied", "policy_line"],
+        "required": ["outcome", "changeset", "receipt", "signature", "applied", "policy_line", "usage"],
         "additionalProperties": false,
         "properties": {
             "outcome": {"type": "object", "required": ["exit", "stdout", "stderr", "truncated"], "additionalProperties": false, "properties": {
@@ -84,6 +84,14 @@ fn vm_run_output() -> Json {
             "changeset": {"type": "object", "required": ["added", "changed", "deleted"], "additionalProperties": false, "properties": {
                 "added": list, "changed": list, "deleted": list
             }},
+            "usage": {"type": "object", "required": ["peak_memory_bytes", "peak_footprint_bytes", "group_peak_memory_bytes", "group_peak_footprint_bytes"], "additionalProperties": false,
+                "description": "The memory the world held, from its boot until it was stopped, read from the process that holds it (ADR 0040). Not in the receipt.",
+                "properties": {
+                    "peak_memory_bytes": {"type": "integer", "minimum": 0, "description": "The largest resident memory of the process that holds the world."},
+                    "peak_footprint_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "macOS: its lifetime peak physical footprint, which counts the guest's memory that resident memory leaves out. Null elsewhere."},
+                    "group_peak_memory_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "Linux and Windows: the sum of the peak resident memory of its group's processes at the stop. Null on macOS."},
+                    "group_peak_footprint_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "macOS: the sum of the lifetime peak footprints of its group's processes at the stop. Null elsewhere."}
+                }},
             "receipt": {"type": "object", "additionalProperties": false, "properties": {
                 "image_digest": {"type": "string"},
                 "grants": {"type": "array"},

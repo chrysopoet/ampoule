@@ -2,7 +2,7 @@
 number: 0038
 title: "A whole harness in the guest: ampoule is the sandbox, and a harness is a program it runs"
 type: decision
-status: Proposed
+status: Approved
 date: 2026-12-06
 amends: []
 needs: [0005, 0019, 0034, 0037]

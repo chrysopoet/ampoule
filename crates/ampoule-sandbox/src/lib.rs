@@ -32,7 +32,7 @@ pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{
     boot_checked, host_port_allowed, is_guest_path, verify_start, Access, Grant, Guest,
     GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink, Stream,
-    TerminalEvent, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
+    TerminalEvent, Usage, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
 };
 pub use ignore::{IgnoreFile, IgnoreRules};
 pub use image::Images;

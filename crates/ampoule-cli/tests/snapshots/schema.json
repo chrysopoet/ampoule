@@ -608,6 +608,48 @@
             "value"
           ],
           "type": "object"
+        },
+        "usage": {
+          "additionalProperties": false,
+          "description": "The memory the world held, from its boot until it was stopped, read from the process that holds it (ADR 0040). Not in the receipt.",
+          "properties": {
+            "group_peak_footprint_bytes": {
+              "description": "macOS: the sum of the lifetime peak footprints of its group's processes at the stop. Null elsewhere.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "group_peak_memory_bytes": {
+              "description": "Linux and Windows: the sum of the peak resident memory of its group's processes at the stop. Null on macOS.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "peak_footprint_bytes": {
+              "description": "macOS: its lifetime peak physical footprint, which counts the guest's memory that resident memory leaves out. Null elsewhere.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "peak_memory_bytes": {
+              "description": "The largest resident memory of the process that holds the world.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "peak_memory_bytes",
+            "peak_footprint_bytes",
+            "group_peak_memory_bytes",
+            "group_peak_footprint_bytes"
+          ],
+          "type": "object"
         }
       },
       "required": [
@@ -616,7 +658,8 @@
         "receipt",
         "signature",
         "applied",
-        "policy_line"
+        "policy_line",
+        "usage"
       ],
       "type": "object"
     },
@@ -903,6 +946,48 @@
                 "value"
               ],
               "type": "object"
+            },
+            "usage": {
+              "additionalProperties": false,
+              "description": "The memory the world held, from its boot until it was stopped, read from the process that holds it (ADR 0040). Not in the receipt.",
+              "properties": {
+                "group_peak_footprint_bytes": {
+                  "description": "macOS: the sum of the lifetime peak footprints of its group's processes at the stop. Null elsewhere.",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "group_peak_memory_bytes": {
+                  "description": "Linux and Windows: the sum of the peak resident memory of its group's processes at the stop. Null on macOS.",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "peak_footprint_bytes": {
+                  "description": "macOS: its lifetime peak physical footprint, which counts the guest's memory that resident memory leaves out. Null elsewhere.",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "peak_memory_bytes": {
+                  "description": "The largest resident memory of the process that holds the world.",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "peak_memory_bytes",
+                "peak_footprint_bytes",
+                "group_peak_memory_bytes",
+                "group_peak_footprint_bytes"
+              ],
+              "type": "object"
             }
           },
           "required": [
@@ -911,6 +996,7 @@
             "signature",
             "applied",
             "policy_line",
+            "usage",
             "event"
           ],
           "type": "object"

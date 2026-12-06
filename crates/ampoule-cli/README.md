@@ -27,7 +27,8 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 | The copies | `~/.chrysopoet/workspaces/<name>/ampoule/copies/`, removed when the run ends |
 | A refused host | `policy_line` in the JSON document, and a line on standard error without `--json`: the policy's `hosts` line with every host the run refused added ([ADR 0028](../../docs/adr/0028-a-denial-names-the-policy-line.md)). `vm session` gives it in each `exited` event and in `finished` |
 | The review | The changes the project's ignore files cover are left out, and not applied, unless the policy's `review` names them; the report and the receipt's `ignored` count them ([ADR 0025](../../docs/adr/0025-ignored-paths-out-of-the-review.md)) |
-| Output | Without `--json`: the command's output on standard output and standard error as it comes, then a report on standard error. With `--json`: one document, `outcome`, `changeset`, `receipt`, `applied` |
+| Output | Without `--json`: the command's output on standard output and standard error as it comes, then a report on standard error. With `--json`: one document, `outcome`, `changeset`, `receipt`, `applied`, `usage` |
+| The world's memory | `usage` in the JSON document and in `vm session`'s `finished` event, and the world's peak memory in the report: the figures of the process that holds the VM, with the names `native run` uses. Not in the receipt ([ADR 0040](../../docs/adr/0040-a-vm-run-reports-its-worlds-memory.md)) |
 | Interrupted (Ctrl-C) | The copy is discarded, and the command exits 130 with an `interrupted` error |
 
 ## `vm session`
