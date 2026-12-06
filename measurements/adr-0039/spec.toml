@@ -1,0 +1,47 @@
+# ampoule ADR 0039: the cost of N worlds at once. Each copy is one `ampoule vm run` of `true`
+# over a workspace of one file, under policy.toml. Run from this repository, so the runs are
+# kept in ampoule's workspace:
+#   ledgerbook spec run measurements/adr-0039/spec.toml
+spec = 1
+measurement = "many-worlds"
+command = [
+  "/Users/sebastian.pawlak/Documents/dev/chrysopoet/src/repos/ampoule/src/target/release/ampoule",
+  "vm", "run", "--json",
+  "--policy", "/Users/sebastian.pawlak/Documents/dev/chrysopoet/src/repos/ampoule/src/measurements/adr-0039/policy.toml",
+  "--workspace", "/tmp/ampoule-0039-world",
+  "--", "true",
+]
+timeout = "2m"
+repeat = 10
+warmup = 1
+group = "{copies}"
+
+[conditions]
+machine = "Apple M5 Pro 24GB, 15 cores"
+build = "release, branch world-usage (ADR 0040)"
+image = "base 3aeb9e5a (glibc, Wolfi)"
+guest = "512 MiB, 2 cpus, no hosts, no grants"
+workspace = "one file"
+what = "ADR 0039: N concurrent vm run of true, end to end through the command"
+
+[grid]
+copies = [1, 2, 4, 8]
+
+# The world's memory: the runner's lifetime peak footprint on macOS (ADR 0040).
+[[observe]]
+name = "world_peak_footprint"
+pointer = "/usage/peak_footprint_bytes"
+unit = "bytes"
+better = "lower"
+
+[[observe]]
+name = "world_peak_memory"
+pointer = "/usage/peak_memory_bytes"
+unit = "bytes"
+better = "lower"
+
+# The guest command's exit code; 0 for every copy.
+[[observe]]
+name = "guest_exit"
+pointer = "/outcome/exit/code"
+unit = "code"

@@ -588,6 +588,12 @@ mod vm {
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
         assert_matches("vm_run", &value);
+        // The world held at least the guest's kernel and agent (ADR 0040).
+        let usage = &value["usage"];
+        let held = usage["peak_footprint_bytes"]
+            .as_u64()
+            .or(usage["peak_memory_bytes"].as_u64());
+        assert!(held.unwrap_or(0) > 16 << 20, "{usage}");
         assert_eq!(value["applied"], Json::Bool(false));
         assert_eq!(
             fs::read_to_string(real.project.join("notes.txt")).unwrap(),
@@ -1569,6 +1575,12 @@ mod receipt {
             "receipt": receipt,
             "applied": false,
             "policy_line": null,
+            "usage": {
+                "peak_memory_bytes": 1048576,
+                "peak_footprint_bytes": null,
+                "group_peak_memory_bytes": null,
+                "group_peak_footprint_bytes": null
+            },
         })
     }
 

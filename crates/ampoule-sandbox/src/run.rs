@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use crate::{
     boot_checked, Changeset, Cloner, CommandRecord, Decision, Egress, EgressRules, Error, Grant,
     Guest, GuestCommand, GuestOutcome, GuestReport, IgnoreRules, Images, Machine, Receipt, Relay,
-    Workspace, World,
+    Usage, Workspace, World,
 };
 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
@@ -97,6 +97,8 @@ pub struct Run {
     pub ignored: Changeset,
     /// The copy the commands ran in.
     pub workspace: Box<dyn Workspace>,
+    /// The memory the world held (ADR 0040).
+    pub usage: Usage,
 }
 
 impl Run {
@@ -127,10 +129,17 @@ struct Open {
     workspace: Box<dyn Workspace>,
 }
 
+/// What a closed sandbox session leaves: the relay's decisions, the copy, and the world's usage.
+struct Closed {
+    decisions: Vec<Decision>,
+    workspace: Box<dyn Workspace>,
+    usage: Usage,
+}
+
 impl Open {
-    /// Stops the guest, closes the relay and removes the image's clone. Returns the relay's
-    /// decisions and the workspace, or the first error, with the workspace discarded.
-    fn close(self) -> Result<(Vec<Decision>, Box<dyn Workspace>), Error> {
+    /// Stops the guest, closes the relay and removes the image's clone. Returns what is left, or
+    /// the first error, with the workspace discarded.
+    fn close(self) -> Result<Closed, Error> {
         let Open {
             guest,
             relay,
@@ -146,7 +155,11 @@ impl Open {
         // What a command wrote outside its grants goes with the image's clone, whatever happened.
         let removed = image.discard();
         match (stopped, decisions, removed) {
-            (Ok(()), Ok(decisions), Ok(())) => Ok((decisions, workspace)),
+            (Ok(usage), Ok(decisions), Ok(())) => Ok(Closed {
+                decisions,
+                workspace,
+                usage,
+            }),
             (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => {
                 let _ = workspace.discard();
                 Err(error)
@@ -157,7 +170,7 @@ impl Open {
     /// Ends everything and removes both copies. Errors are dropped: this is the path of a failure
     /// that is already being reported, or of a sandbox session nobody finished.
     fn discard(self) {
-        if let Ok((_, workspace)) = self.close() {
+        if let Ok(Closed { workspace, .. }) = self.close() {
             let _ = workspace.discard();
         }
     }
@@ -268,7 +281,11 @@ impl Session {
     /// returns one receipt for every command and the workspace to apply or discard.
     pub fn finish(mut self) -> Result<Run, Error> {
         let open = self.open.take().ok_or_else(ended)?;
-        let (decisions, workspace) = open.close()?;
+        let Closed {
+            decisions,
+            workspace,
+            usage,
+        } = open.close()?;
         let changes = match workspace.changes() {
             Ok(changes) => changes,
             Err(error) => {
@@ -304,6 +321,7 @@ impl Session {
             receipt,
             ignored,
             workspace,
+            usage,
         })
     }
 }

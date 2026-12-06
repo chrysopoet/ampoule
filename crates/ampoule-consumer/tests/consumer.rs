@@ -302,6 +302,45 @@ mod vm_run {
     }
 
     #[test]
+    fn a_run_and_a_sandbox_session_report_the_memory_their_world_held() {
+        let place = place();
+        let usage = ampoule_sandbox::Usage {
+            peak_memory: 300 << 20,
+            peak_footprint: Some(520 << 20),
+            group_peak_memory: None,
+            group_peak_footprint: Some(530 << 20),
+        };
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine {
+                usage,
+                ..FakeMachine::default()
+            },
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
+        let ask = request(&place, &["write", "/work/a.txt", "a"]);
+        let (_, run) = sandbox.run(ask.request, ask.command).unwrap();
+        assert_eq!(run.usage, usage, "a run reports what its guest held");
+
+        let mut session = sandbox.open(world(&place)).unwrap();
+        session
+            .exec(GuestCommand::new(["write", "/work/b.txt", "b"]))
+            .unwrap();
+        let run = session.finish().unwrap();
+        assert_eq!(
+            run.usage, usage,
+            "a sandbox session reports it at its finish"
+        );
+    }
+
+    #[test]
     fn discarding_the_run_leaves_the_project_as_it_was_and_removes_the_copy() {
         let place = place();
         let (cloner, machine, egress) = (

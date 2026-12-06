@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use ampoule::{NotStarted, Program, Service, ServiceState, Start, Stderr};
 use ampoule_sandbox::{
     Error, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink,
-    World, OUTPUT_LIMIT,
+    Usage, World, OUTPUT_LIMIT,
 };
 use ampoule_wire::{
     read_response, write_request, Exit, Refusal, Request, Response, RunRequest, Stream, WireError,
@@ -329,10 +329,10 @@ impl Guest for KrunGuest {
         outcome
     }
 
-    fn stop(mut self: Box<Self>) -> Result<(), Error> {
+    fn stop(mut self: Box<Self>) -> Result<Usage, Error> {
         self.service
             .stop()
-            .map(|_| ())
+            .map(Usage::from)
             .map_err(|error| Error::GuestLost(io::Error::other(error.to_string())))
     }
 }

@@ -6,7 +6,7 @@ use std::io;
 use ampoule::NotStarted;
 use ampoule_sandbox::{
     Access, Error, Grant, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine,
-    Mount, Stream, World, OUTPUT_LIMIT,
+    Mount, Stream, Usage, World, OUTPUT_LIMIT,
 };
 
 /// The build the fake's agent reports.
@@ -38,6 +38,8 @@ pub struct FakeMachine {
     pub cannot_boot: bool,
     /// The guest is lost at its first command.
     pub loses_guest: bool,
+    /// What the guest reports, when it stops, of the memory its world held.
+    pub usage: Usage,
 }
 
 impl Machine for FakeMachine {
@@ -281,8 +283,8 @@ impl Guest for FakeGuest {
         })
     }
 
-    fn stop(self: Box<Self>) -> Result<(), Error> {
-        Ok(())
+    fn stop(self: Box<Self>) -> Result<Usage, Error> {
+        Ok(self.machine.usage)
     }
 }
 

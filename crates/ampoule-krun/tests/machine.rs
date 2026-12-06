@@ -146,6 +146,31 @@ fn a_guest_has_no_network_device_and_no_other_mount() {
 
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_stopped_guest_reports_the_memory_its_world_held() {
+    let machine = Real.machine();
+    let world = Real.world(vec![]);
+    let (mut guest, _) =
+        ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
+    // Touch 64 MiB in the guest, so the world's memory is more than the runner's own.
+    let outcome = guest
+        .exec(&command(&[
+            "sh",
+            "-c",
+            "head -c 67108864 /dev/zero > /dev/shm/fill",
+        ]))
+        .unwrap();
+    assert_eq!(outcome.exit, ampoule_sandbox::GuestExit::Code(0));
+    let usage = guest.stop().unwrap();
+    let held = usage.peak_footprint.unwrap_or(usage.peak_memory);
+    assert!(
+        held >= 64 << 20,
+        "the world's memory counts the guest's: {usage:?}"
+    );
+    assert_eq!(usage.peak_footprint.is_some(), cfg!(target_os = "macos"));
+}
+
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_guest_killed_under_a_command_is_lost() {
     let machine = Real.machine();
     let world = Real.world(vec![]);

@@ -290,8 +290,35 @@ pub trait Guest {
         events: std::sync::mpsc::Receiver<TerminalEvent>,
     ) -> Result<GuestOutcome, Error>;
 
-    /// Ends the guest, and with it everything that runs in it.
-    fn stop(self: Box<Self>) -> Result<(), Error>;
+    /// Ends the guest, and with it everything that runs in it, and returns the memory it held
+    /// (ADR 0040).
+    fn stop(self: Box<Self>) -> Result<Usage, Error>;
+}
+
+/// The memory a guest's world held, from its boot until it was stopped (ADR 0040), in bytes. Each
+/// figure means what the supervisor's [`ampoule::Stopped`] says of the process that holds the world,
+/// and is `None` where the system gives none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usage {
+    /// The largest resident memory of the process that holds the world.
+    pub peak_memory: u64,
+    /// On macOS, its lifetime peak physical footprint.
+    pub peak_footprint: Option<u64>,
+    /// On Linux and Windows, the sum of the peak resident memory of its group's processes.
+    pub group_peak_memory: Option<u64>,
+    /// On macOS, the sum of the lifetime peak footprints of its group's processes.
+    pub group_peak_footprint: Option<u64>,
+}
+
+impl From<ampoule::Stopped> for Usage {
+    fn from(stopped: ampoule::Stopped) -> Usage {
+        Usage {
+            peak_memory: stopped.peak_memory,
+            peak_footprint: stopped.peak_footprint,
+            group_peak_memory: stopped.group_peak_memory,
+            group_peak_footprint: stopped.group_peak_footprint,
+        }
+    }
 }
 
 /// Decides whether a guest's report is what the policy allows: no network interface, mounts that are

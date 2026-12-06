@@ -406,21 +406,22 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
             // Without --apply the copy is dropped at the end, which discards it.
             let line = policy_line(&rules, &run.receipt.decisions);
             let mut report = format!(
-                "ampoule: {}; changes: {}; {}\n",
+                "ampoule: {}; changes: {}; {}; {}\n",
                 ended(&outcome.exit),
                 changes(&run.receipt),
                 if applied {
                     "applied to the project"
                 } else {
                     "not applied"
-                }
+                },
+                usage_text(&run.usage)
             );
             if let Some(line) = &line {
                 report.push_str(&format!(
                 "ampoule: requests to hosts the policy does not allow were refused; to allow them, put this line in the policy: {line}\n"
             ));
             }
-            let mut json = document(Some(&outcome), &run.receipt, applied, key)?;
+            let mut json = document(Some(&outcome), &run, applied, key)?;
             json["policy_line"] = json!(line);
             Ok(Answer {
                 // The output was written as it came.
@@ -554,7 +555,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
             } else {
                 false
             };
-            let mut finished = document(None, &run.receipt, applied, key)?;
+            let mut finished = document(None, &run, applied, key)?;
             finished["policy_line"] = json!(policy_line(&rules, &run.receipt.decisions));
             finished["event"] = json!("finished");
             emit(&out, &finished)?;
@@ -614,17 +615,18 @@ fn changes(receipt: &Receipt) -> String {
 /// crate's form, and its signature with the user's key (ADR 0019).
 fn document(
     outcome: Option<&ampoule_sandbox::GuestOutcome>,
-    receipt: &Receipt,
+    run: &ampoule_sandbox::Run,
     applied: bool,
     key: &ampoule_receipt::ReceiptKey,
 ) -> Result<Json, CliError> {
-    let receipt = ampoule_receipt::receipt_json(receipt);
+    let receipt = ampoule_receipt::receipt_json(&run.receipt);
     let signature = key.sign(&receipt)?;
     let mut document = json!({
         "changeset": receipt["changeset"].clone(),
         "receipt": receipt,
         "signature": signature,
         "applied": applied,
+        "usage": usage_json(&run.usage),
     });
     if let Some(outcome) = outcome {
         document["outcome"] = json!({
@@ -635,6 +637,23 @@ fn document(
         });
     }
     Ok(document)
+}
+
+/// The world's usage in a run's `--json` document (ADR 0040), with the names `native run` uses.
+fn usage_json(usage: &ampoule_sandbox::Usage) -> Json {
+    json!({
+        "peak_memory_bytes": usage.peak_memory,
+        "peak_footprint_bytes": usage.peak_footprint,
+        "group_peak_memory_bytes": usage.group_peak_memory,
+        "group_peak_footprint_bytes": usage.group_peak_footprint,
+    })
+}
+
+/// The world's peak memory for the report on standard error (ADR 0040): its footprint where the
+/// system gives one, which counts what resident memory leaves out.
+fn usage_text(usage: &ampoule_sandbox::Usage) -> String {
+    let bytes = usage.peak_footprint.unwrap_or(usage.peak_memory);
+    format!("world peak memory {:.1} MiB", bytes as f64 / 1048576.0)
 }
 
 /// What `vm shell` was given (ADR 0033).
@@ -787,21 +806,22 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
             };
             let line = policy_line(&rules, &run.receipt.decisions);
             let mut report = format!(
-                "\nampoule: {}; changes: {}; {}\n",
+                "\nampoule: {}; changes: {}; {}; {}\n",
                 ended(&outcome.exit),
                 changes(&run.receipt),
                 if applied {
                     "applied to the project"
                 } else {
                     "not applied"
-                }
+                },
+                usage_text(&run.usage)
             );
             if let Some(line) = &line {
                 report.push_str(&format!(
                 "ampoule: requests to hosts the policy does not allow were refused; to allow them, put this line in the policy: {line}\n"
             ));
             }
-            let mut json = document(Some(&outcome), &run.receipt, applied, key)?;
+            let mut json = document(Some(&outcome), &run, applied, key)?;
             json["policy_line"] = json!(line);
             Ok(Answer {
                 text: String::new(),
