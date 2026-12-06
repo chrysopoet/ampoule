@@ -92,8 +92,26 @@ fn command(start: &Start, service: bool) -> Result<(Command, Outputs), Error> {
             command.stderr(stdio);
             Some(file)
         }
+        Stderr::Append(path) => {
+            let file = appending(&path).map_err(Error::Machine)?;
+            command.stderr(Stdio::from(file.try_clone().map_err(Error::Machine)?));
+            Some(file)
+        }
     };
     Ok((command, Outputs { stdout, stderr }))
+}
+
+/// The caller's file at `path`, opened to append to and to read its tail, made owner-only if it is
+/// not there (ADR 0048).
+fn appending(path: &std::path::Path) -> io::Result<File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true).read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
 }
 
 /// The whole of a file a program wrote.
@@ -189,6 +207,13 @@ struct Ended {
 const FOOTPRINT: bool = true;
 
 impl Service for Running {
+    fn pid(&mut self) -> Option<u32> {
+        match self.state() {
+            Ok(ServiceState::Running) => Some(self.child.id()),
+            _ => None,
+        }
+    }
+
     fn state(&mut self) -> Result<ServiceState, Error> {
         if self.ended.is_none() {
             self.ended = platform::try_reap(&mut self.child, FOOTPRINT).map_err(Error::Machine)?;

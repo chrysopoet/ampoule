@@ -38,7 +38,11 @@ pub use guest::{
 };
 pub use ignore::{IgnoreFile, IgnoreRules};
 pub use image::Images;
-pub use native::{Confiner, GpuGrant, NativeFile, NativeRequest, FILES_PLACEHOLDER};
+pub use native::{
+    check_socket_path, private_dir, Confiner, GpuGrant, NativeFile, NativeRequest, NativeRun,
+    SocketGrant, SocketLink, FILES_PLACEHOLDER, MAX_SOCKET_NAME_BYTES, MAX_SOCKET_PATH_BYTES,
+    SOCKET_PLACEHOLDER,
+};
 pub use workspace::{Cloner, Workspace};
 
 pub use receipt::{

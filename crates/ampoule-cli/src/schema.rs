@@ -12,7 +12,7 @@ pub fn document() -> Json {
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ampoule JSON interface",
-        "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `vm run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `vm session` reads its policy from --policy, and one command per line of standard input (input.vm_session_command); it writes one event per line (outputs.vm_session_event), always as JSON. `native run` starts the program given after --, a path inside --folder, in the native sandbox. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
+        "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `vm run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `vm session` reads its policy from --policy, and one command per line of standard input (input.vm_session_command); it writes one event per line (outputs.vm_session_event), always as JSON. `native run` starts the program given after --, a path inside --folder, in the native sandbox; with --socket NAME it may serve on a Unix socket, which it binds at the path `{socket}` stands for in its arguments, and the path to connect to is printed on standard error as it starts. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
         "input": {
             "vm_run_policy": ampoule_policy::schema(),
             "receipt_verify_document": { "$ref": "#/outputs/vm_run", "description": "What `receipt verify` reads: a run's document, as `vm run --json` prints it, or the finished event of `vm session`." },
@@ -47,8 +47,8 @@ pub fn document() -> Json {
             "toolchain_lock": lock_schema(),
             "receipt_key": { "type": "object", "required": ["public_key"], "additionalProperties": false,
                 "properties": { "public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "This user's ed25519 public key, in hex." } } },
-            "native_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail", "gpu"], "additionalProperties": false,
-                "description": "How a program run by `native run` ended (ADR 0017, ADR 0018, ADR 0021).",
+            "native_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail", "gpu", "socket"], "additionalProperties": false,
+                "description": "How a program run by `native run` ended (ADR 0017, ADR 0018, ADR 0021, ADR 0046).",
                 "properties": {
                     "exit_code": { "type": ["integer", "null"], "description": "The program's exit code; null when a signal ended it." },
                     "peak_memory_bytes": { "type": "integer", "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes: the helper becomes the program." },
@@ -61,6 +61,13 @@ pub fn document() -> Json {
                         "properties": {
                             "granted": { "type": "boolean", "description": "Whether the caller granted the GPU, with --gpu." },
                             "enforced": { "type": "boolean", "description": "Whether the system can withhold the GPU, so the grant holds: true on Linux, false on macOS, whose App Sandbox gives every program the GPU." },
+                        } },
+                    "socket": { "type": "object", "required": ["granted", "enforced", "path"], "additionalProperties": false,
+                        "description": "The socket grant (ADR 0046): a grant, whether a program without one is kept from making one, and the path a caller connected to.",
+                        "properties": {
+                            "granted": { "type": "boolean", "description": "Whether the caller named a socket, with --socket." },
+                            "enforced": { "type": "boolean", "description": "Whether the system keeps a program without --socket from making a socket in its own folder: true on Linux, false on macOS." },
+                            "path": { "type": ["string", "null"], "description": "The path a caller connects to: a link in an owner-only folder to the socket the program binds. Null without --socket." },
                         } },
                 } },
             "error": { "$ref": "#/$defs/error" },

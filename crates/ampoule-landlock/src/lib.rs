@@ -1,9 +1,10 @@
 //! The native sandbox of ampoule on Linux (ADR 0018, ADR 0021): [`Landlock`] implements the core's
 //! [`Confiner`] with the helper `ampoule-confine`, which confines itself with Landlock and seccomp
 //! and becomes the program. Nothing is copied: the program runs from its folder and reads its files
-//! in place. A run has a folder of its own, removed when the program stops. The GPU's devices are
-//! granted only when the request asks for the GPU. On other systems every start is refused as
-//! unsupported.
+//! in place. A run has a folder of its own, owner-only, removed when the program stops; the program
+//! works in it. The GPU's devices are granted only when the request asks for the GPU, and a socket
+//! can be made in the run's folder only when the request names one (ADR 0046), whose link the caller
+//! connects to. On other systems every start is refused as unsupported.
 //!
 //! The helper is started through the supervisor's [`Program`] port, so this crate starts no process
 //! of its own.
@@ -19,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ampoule::{Error as RunError, Program, Reading, Service, ServiceState, Start, Stderr, Stopped};
-use ampoule_sandbox::{Confiner, Error, NativeRequest};
+use ampoule_sandbox::{private_dir, Confiner, Error, NativeRequest, NativeRun, SocketLink};
 
 use helper::{Policy, LOWEST_ABI};
 
@@ -57,21 +58,25 @@ pub struct Landlock {
     program: Box<dyn Program>,
     helper: PathBuf,
     runs: PathBuf,
+    sockets: PathBuf,
     abi: u8,
 }
 
 impl Landlock {
     /// A confiner that starts the helper `helper` through `program`, with each run's folder under
-    /// `runs` (`~/.chrysopoet/ampoule/native-runs`).
+    /// `runs` (`~/.chrysopoet/ampoule/native-runs`) and the links to sockets in `sockets`
+    /// (`~/.chrysopoet/ampoule/sockets`).
     pub fn new(
         program: Box<dyn Program>,
         helper: impl Into<PathBuf>,
         runs: impl Into<PathBuf>,
+        sockets: impl Into<PathBuf>,
     ) -> Landlock {
         Landlock {
             program,
             helper: helper.into(),
             runs: runs.into(),
+            sockets: sockets.into(),
             abi: LOWEST_ABI,
         }
     }
@@ -114,12 +119,14 @@ impl Landlock {
             write: vec![text(run)],
             devices,
             listen: request.listen,
+            socket: request.socket.is_some(),
             program: text(&request.folder.join(&request.program)),
-            args: request.args_with_files(&run.join("files")),
+            args: request.program_args(&run.join("files")),
         }
     }
 
-    /// Makes a folder for one run, with `files` (a link to each file, under its name) and `home`.
+    /// Makes a folder for one run, owner-only like the folder of runs, with `files` (a link to each
+    /// file, under its name) and `home`.
     fn make_run(&self, request: &NativeRequest) -> io::Result<PathBuf> {
         static COUNT: AtomicU64 = AtomicU64::new(0);
         let run = self.runs.join(format!(
@@ -130,6 +137,8 @@ impl Landlock {
         if run.exists() {
             fs::remove_dir_all(&run)?;
         }
+        private_dir(&self.runs)?;
+        private_dir(&run)?;
         fs::create_dir_all(run.join("files"))?;
         fs::create_dir_all(run.join("home/tmp"))?;
         for file in &request.files {
@@ -150,7 +159,7 @@ fn link(_target: &Path, _at: &Path) -> io::Result<()> {
 }
 
 impl Confiner for Landlock {
-    fn start(&self, request: &NativeRequest) -> Result<Box<dyn Service>, Error> {
+    fn start(&self, request: &NativeRequest) -> Result<NativeRun, Error> {
         request.validate()?;
         if !cfg!(target_os = "linux") {
             return Err(Error::SandboxUnsupported {
@@ -158,17 +167,38 @@ impl Confiner for Landlock {
             });
         }
         let run = self.make_run(request).map_err(Error::WorkspaceFailed)?;
+        let socket = match &request.socket {
+            Some(name) => {
+                let link_name = format!("{}.sock", file_name(&run));
+                match SocketLink::make(&self.sockets, &link_name, &run.join(name)) {
+                    Ok(link) => Some(link),
+                    Err(error) => {
+                        let _ = fs::remove_dir_all(&run);
+                        return Err(error);
+                    }
+                }
+            }
+            None => None,
+        };
         let policy = self.policy(request, &run);
         let home = run.join("home");
         let start = Start::new(self.helper.as_os_str())
             .args(policy.to_args())
+            .dir(&run)
             .clear_env()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", home.as_os_str())
             .env("TMPDIR", home.join("tmp").as_os_str())
-            .stderr(Stderr::Tail);
+            .stderr(stderr(request));
         match self.program.start(&start) {
-            Ok(service) => Ok(Box::new(Confined { service, run })),
+            Ok(service) => Ok(NativeRun {
+                socket: socket.as_ref().map(|link| link.path().to_path_buf()),
+                service: Box::new(Confined {
+                    service,
+                    run,
+                    socket,
+                }),
+            }),
             Err(error) => {
                 let _ = fs::remove_dir_all(&run);
                 Err(Error::SandboxUnavailable {
@@ -182,15 +212,39 @@ impl Confiner for Landlock {
     fn can_withhold_gpu(&self) -> bool {
         true
     }
+
+    fn can_withhold_socket(&self) -> bool {
+        true
+    }
 }
 
-/// A program running confined. Stopping or dropping it removes the run's folder.
+/// Where the program's standard error goes: the caller's file, or a file ampoule keeps (ADR 0048).
+fn stderr(request: &NativeRequest) -> Stderr {
+    match &request.stderr {
+        Some(file) => Stderr::Append(file.clone()),
+        None => Stderr::Tail,
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// A program running confined. Stopping or dropping it removes the run's folder and the link to its
+/// socket.
 struct Confined {
     service: Box<dyn Service>,
     run: PathBuf,
+    socket: Option<SocketLink>,
 }
 
 impl Service for Confined {
+    fn pid(&mut self) -> Option<u32> {
+        self.service.pid()
+    }
+
     fn state(&mut self) -> Result<ServiceState, RunError> {
         self.service.state()
     }
@@ -205,6 +259,7 @@ impl Service for Confined {
 
     fn stop(&mut self) -> Result<Stopped, RunError> {
         let stopped = self.service.stop();
+        self.socket = None;
         let _ = fs::remove_dir_all(&self.run);
         stopped
     }
@@ -240,8 +295,15 @@ mod tests {
             read_only: vec![PathBuf::from("/opt/lib")],
             listen: false,
             gpu: false,
+            socket: None,
+            stderr: None,
         };
-        let landlock = Landlock::new(Box::new(ampoule_testkit::Fake::default()), "/h", "/runs");
+        let landlock = Landlock::new(
+            Box::new(ampoule_testkit::Fake::default()),
+            "/h",
+            "/runs",
+            "/sockets",
+        );
         let run = Path::new("/runs/1");
         let policy = landlock.policy(&request, run);
         assert!(policy.exec.contains(&folder.display().to_string()));
@@ -256,6 +318,7 @@ mod tests {
             .iter()
             .any(|path| path == "/tmp" || path == "/proc"));
         assert!(!policy.listen);
+        assert!(!policy.socket, "no socket unless the request names one");
         assert_eq!(policy.program, folder.join("serve").display().to_string());
         assert_eq!(policy.args, ["/runs/1/files/model"]);
         assert!(policy
@@ -278,8 +341,15 @@ mod tests {
             read_only: vec![],
             listen: false,
             gpu: false,
+            socket: None,
+            stderr: None,
         };
-        let landlock = Landlock::new(Box::new(ampoule_testkit::Fake::default()), "/h", "/runs");
+        let landlock = Landlock::new(
+            Box::new(ampoule_testkit::Fake::default()),
+            "/h",
+            "/runs",
+            "/sockets",
+        );
         let run = Path::new("/runs/1");
         let without = landlock.policy(&request, run).devices;
         let gpu = gpu_devices();
@@ -290,8 +360,41 @@ mod tests {
     }
 
     #[test]
-    fn landlock_withholds_the_gpu() {
-        let landlock = Landlock::new(Box::new(ampoule_testkit::Fake::default()), "/h", "/runs");
+    fn a_socket_lets_the_program_make_one_and_its_placeholder_is_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("folder")).unwrap();
+        let request = NativeRequest {
+            folder: dir.path().join("folder"),
+            program: PathBuf::from("serve"),
+            args: vec!["--host".into(), "{socket}".into()],
+            files: vec![],
+            read_only: vec![],
+            listen: false,
+            gpu: false,
+            socket: Some("server.sock".into()),
+            stderr: None,
+        };
+        let landlock = Landlock::new(
+            Box::new(ampoule_testkit::Fake::default()),
+            "/h",
+            "/runs",
+            "/sockets",
+        );
+        let policy = landlock.policy(&request, Path::new("/runs/1"));
+        assert!(policy.socket);
+        assert!(!policy.listen);
+        assert_eq!(policy.args, ["--host", "server.sock"]);
+    }
+
+    #[test]
+    fn landlock_withholds_the_gpu_and_the_socket() {
+        let landlock = Landlock::new(
+            Box::new(ampoule_testkit::Fake::default()),
+            "/h",
+            "/runs",
+            "/sockets",
+        );
         assert!(landlock.can_withhold_gpu());
+        assert!(landlock.can_withhold_socket());
     }
 }

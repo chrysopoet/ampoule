@@ -293,6 +293,15 @@ impl Locations {
             .join(PRODUCT)
             .join("native-runs")
     }
+
+    /// The folder of the links a caller connects to for native programs' sockets:
+    /// `<home>/.chrysopoet/ampoule/sockets` (ADR 0046). Owner-only; each link goes when its program
+    /// stops.
+    pub fn sockets_dir(&self) -> PathBuf {
+        workroom_fs::products_root(&self.home)
+            .join(PRODUCT)
+            .join("sockets")
+    }
 }
 
 impl Locations {

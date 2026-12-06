@@ -30,6 +30,7 @@ fn sandbox() -> AppSandbox {
         env!("CARGO_BIN_EXE_ampoule-cell"),
         std::env::temp_dir().join("ampoule-appsandbox-test-cells"),
         real_home(),
+        std::env::temp_dir().join("ampoule-appsandbox-test-sockets"),
     )
     .with_pool_name("test")
 }
@@ -61,6 +62,8 @@ fn program(dir: &Path, script: &str) -> NativeRequest {
         read_only: vec![],
         listen: false,
         gpu: false,
+        socket: None,
+        stderr: None,
     }
 }
 
@@ -93,7 +96,10 @@ touch "$1/written" && echo "files: allowed" >&2 || echo "files: denied" >&2
 /bin/sh -c 'nc -z -w 3 1.1.1.1 80' >/dev/null 2>&1 && echo "connect: allowed" >&2 || echo "connect: denied" >&2"#,
         outside = outside.display()
     );
-    let mut service = sandbox().start(&program(dir.path(), &script)).unwrap();
+    let mut service = sandbox()
+        .start(&program(dir.path(), &script))
+        .unwrap()
+        .service;
     let report = report(&mut service);
     assert!(report.contains("the model's words"), "{report}");
     for line in [
@@ -126,7 +132,7 @@ touch {lib}/new 2>/dev/null && echo "write: allowed" >&2 || echo "write: denied"
     );
     let mut request = program(dir.path(), &script);
     request.read_only = vec![library];
-    let mut service = sandbox().start(&request).unwrap();
+    let mut service = sandbox().start(&request).unwrap().service;
     let report = report(&mut service);
     assert!(report.contains("read: allowed"), "{report}");
     assert!(report.contains("write: denied"), "{report}");
@@ -140,7 +146,7 @@ fn a_program_that_listens_on_the_loopback_may_and_one_that_does_not_cannot() {
     let script = format!("echo listening >&2; echo done >&2; exec /usr/bin/nc -l 127.0.0.1 {port}");
     let mut listening = program(dir.path(), &script);
     listening.listen = true;
-    let mut service = sandbox().start(&listening).unwrap();
+    let mut service = sandbox().start(&listening).unwrap().service;
     report(&mut service);
     let until = Instant::now() + Duration::from_secs(10);
     while TcpStream::connect(("127.0.0.1", port)).is_err() {
@@ -158,7 +164,7 @@ fn a_program_that_listens_on_the_loopback_may_and_one_that_does_not_cannot() {
         &format!("/usr/bin/nc -l 127.0.0.1 {} 2>&1 >&2 &\nsleep 1", port + 1),
     );
     silent.listen = false;
-    let mut service = sandbox().start(&silent).unwrap();
+    let mut service = sandbox().start(&silent).unwrap().service;
     report(&mut service);
     assert!(
         TcpStream::connect(("127.0.0.1", port + 1)).is_err(),
@@ -174,8 +180,8 @@ fn the_pool_keeps_four_containers_and_each_run_starts_with_an_empty_one() {
     let request = program(dir.path(), script);
     let sandbox = sandbox();
     for _ in 0..10 {
-        let mut one = sandbox.start(&request).unwrap();
-        let mut two = sandbox.start(&request).unwrap();
+        let mut one = sandbox.start(&request).unwrap().service;
+        let mut two = sandbox.start(&request).unwrap().service;
         for service in [&mut one, &mut two] {
             let report = report(service);
             assert!(
@@ -264,6 +270,31 @@ impl ampoule_testkit::native::Subject for Real {
     fn request(&self, dir: &Path) -> NativeRequest {
         ampoule_testkit::native::sleeping_program(dir)
     }
+    /// A script that serves on its socket with `nc`, which writes what the script pipes into it.
+    fn serving(&self, dir: &Path) -> Option<NativeRequest> {
+        let mut request = program(dir, r#"printf 'served\n' | /usr/bin/nc -lU "$3" &"#);
+        request.socket = Some("contract.sock".into());
+        request.args.push("{socket}".into());
+        Some(request)
+    }
+}
+
+#[test]
+#[ignore = "makes and signs App Sandbox helpers, whose containers stay"]
+fn a_socket_outside_the_container_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = std::env::temp_dir().join(format!("ampoule-outside-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&outside);
+    let script = format!("/usr/bin/nc -lU {} 2>&1 >&2 &\nsleep 1", outside.display());
+    let mut run = sandbox()
+        .start(&program(dir.path(), &script))
+        .unwrap()
+        .service;
+    report(&mut run);
+    assert!(
+        std::fs::symlink_metadata(&outside).is_err(),
+        "a program made a socket outside its container"
+    );
 }
 
 ampoule_testkit::native_contract!(Real, #[ignore = "makes and signs App Sandbox helpers, whose containers stay"]);

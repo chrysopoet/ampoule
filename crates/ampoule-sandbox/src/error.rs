@@ -45,6 +45,7 @@ codes! {
     ImageMismatch => "image_mismatch", Error::ImageMismatch { expected: "0".repeat(64), found: "1".repeat(64) };
     GrantImageFailed => "grant_image_failed", Error::GrantImageFailed(io::Error::other("example"));
     GrantEntryUnsupported => "grant_entry_unsupported", Error::GrantEntryUnsupported { grant: "/vendor".to_string(), entry: PathBuf::from("a\u{fffd}b") };
+    SocketPathTooLong => "socket_path_too_long", Error::SocketPathTooLong { path: PathBuf::from("/a/long/path/server.sock"), limit: 103 };
 }
 
 /// What is wrong with a policy, or with a world made from it.
@@ -95,6 +96,10 @@ pub enum PolicyProblem {
     NativeProgram(PathBuf),
     /// A native sandbox's file name that is not letters, digits, `.`, `_` and `-`, or is used twice.
     NativeFileName(String),
+    /// A native sandbox's socket name that is not letters, digits, `.`, `_` and `-`, is longer than
+    /// [`crate::MAX_SOCKET_NAME_BYTES`], or `{socket}` in an argument of a request without a socket
+    /// (ADR 0046).
+    NativeSocketName(String),
     /// A secret bound to a host that the rules do not allow.
     BindingOutsideHosts {
         /// The secret.
@@ -182,6 +187,14 @@ pub enum Error {
         /// The entry, relative to the grant's folder.
         entry: PathBuf,
     },
+    /// The path a caller would connect to for a native program's socket is longer than the system
+    /// allows for a Unix socket (ADR 0046). Nothing was started.
+    SocketPathTooLong {
+        /// The path.
+        path: PathBuf,
+        /// The most bytes the system allows.
+        limit: usize,
+    },
 }
 
 impl Error {
@@ -201,6 +214,7 @@ impl Error {
             Error::ImageMismatch { .. } => ErrorCode::ImageMismatch,
             Error::GrantImageFailed(_) => ErrorCode::GrantImageFailed,
             Error::GrantEntryUnsupported { .. } => ErrorCode::GrantEntryUnsupported,
+            Error::SocketPathTooLong { .. } => ErrorCode::SocketPathTooLong,
         }
     }
 }
@@ -250,6 +264,12 @@ impl fmt::Display for Error {
                 "the read-only grant {grant} holds {}, which a disk image cannot hold",
                 entry.display()
             ),
+            Error::SocketPathTooLong { path, limit } => write!(
+                f,
+                "the socket's path {} is {} bytes, more than the {limit} this system allows",
+                path.display(),
+                path.as_os_str().len()
+            ),
         }
     }
 }
@@ -269,6 +289,7 @@ impl std::error::Error for Error {
             | Error::StartCheckFailed(_)
             | Error::SecretMissing { .. }
             | Error::GrantEntryUnsupported { .. }
+            | Error::SocketPathTooLong { .. }
             | Error::ImageMismatch { .. } => None,
         }
     }

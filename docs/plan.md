@@ -29,6 +29,7 @@ The supervisor; the command sandbox (a libkrun microVM over a copy-on-write work
 | A read-only grant of at least 1,000 files averaging under 256 KiB is a disk, written when the run starts and removed when it ends; the receipt says `share` or `disk` | [0044](adr/0044-read-only-grants-as-disks.md) |
 | The C compiler pack is gcc from Wolfi's packages (an `apk` layout, an `omit` row, wrapper scripts), in place of Zig: the task takes 20 s, not 27 s | [0045](adr/0045-a-gcc-pack-in-place-of-zig.md) |
 | Step 1: the organisation's plan's facts about ampoule brought up to date | (organisation) |
+| Step 24: a Unix socket in the native sandbox, a socket-only program has no TCP; Linux run folders owner-only; a service's process id | [0046](adr/0046-a-unix-socket-in-the-native-sandbox.md), [0047](adr/0047-a-service-names-its-process.md), [0048](adr/0048-standard-error-to-the-callers-file.md) |
 
 ### 1.2 What the organisation's plan and positioning note ask of ampoule
 
@@ -223,7 +224,11 @@ The order is the owner's (3.1.17). It differs from the earlier lists in four pla
 
 **Step 23. Secrets and the receipt key in the system's keychain.** Open. One port, one adapter for each system (3.1.14): Keychain on macOS, Secret Service on Linux, Credential Manager on Windows. macOS first, which this machine can test.
 
+**Step 24. A Unix socket in the native sandbox.** Built ([ADR 0046](adr/0046-a-unix-socket-in-the-native-sandbox.md), with [ADR 0047](adr/0047-a-service-names-its-process.md) for a service's process id). A program serves on a socket in an owner-only folder and nothing else; Linux run folders are owner-only. Verified on this Mac and in the Linux container; Windows has no native sandbox.
+
 ### 4.1 The order of what remains (recommended)
+
+00. **Step 24:** built.
 
 0. **The leftovers of ADRs 0042 to 0045** (section 1.4): publishing the image release first, then resolving `gcc` on the user's machine, a kept tool for its rows, and a cache of a grant's image.
 1. **Step 11:** built ([ADR 0038](adr/0038-a-whole-harness-in-the-guest.md), proposed).

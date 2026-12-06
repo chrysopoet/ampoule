@@ -297,10 +297,10 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .as_array()
         .unwrap()
         .len();
-    // Six of the command's own, then the sandbox's thirteen (ADR 0011 adds `image_mismatch`, ADR 0044 the
-    // two of a grant's image), the
-    // locations' three (ADR 0009), the receipt's three (ADR 0019) and the toolchains' seven (ADR 0030, ADR 0042).
-    assert_eq!(codes, 32);
+    // Six of the command's own, then the sandbox's fourteen (ADR 0011 adds `image_mismatch`, ADR 0044
+    // the two of a grant's image, ADR 0046 `socket_path_too_long`), the locations' three (ADR 0009),
+    // the receipt's three (ADR 0019) and the toolchains' seven (ADR 0030, ADR 0042).
+    assert_eq!(codes, 33);
 }
 
 /// `ampoule vm run` (ADR 0009, ADR 0021). The refusals need no machine; the real run is opt-in below.

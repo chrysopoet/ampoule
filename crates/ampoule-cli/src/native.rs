@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use ampoule::ServiceState;
 use ampoule_process::System;
-use ampoule_sandbox::{Confiner, GpuGrant, NativeFile, NativeRequest};
+use ampoule_sandbox::{Confiner, GpuGrant, NativeFile, NativeRequest, SocketGrant};
 use serde_json::json;
 
 use crate::error::CliError;
@@ -24,6 +24,7 @@ pub struct Args {
     pub files: Vec<String>,
     pub read_only: Vec<PathBuf>,
     pub listen: bool,
+    pub socket: Option<String>,
     pub gpu: bool,
     pub argv: Vec<OsString>,
 }
@@ -55,6 +56,8 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
         read_only: args.read_only,
         listen: args.listen,
         gpu: args.gpu,
+        socket: args.socket,
+        stderr: None,
     };
     let locations = ampoule_data::Locations::here()?;
     let exe = std::env::current_exe()
@@ -67,6 +70,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
             program,
             ampoule_data::confine_beside(&exe),
             locations.native_runs_dir(),
+            locations.sockets_dir(),
         ))
     } else {
         Box::new(ampoule_appsandbox::AppSandbox::new(
@@ -74,10 +78,17 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
             ampoule_data::cell_beside(&exe),
             locations.cells_dir(),
             locations.home(),
+            locations.sockets_dir(),
         ))
     };
     let gpu = GpuGrant::of(&request, confiner.as_ref());
-    let mut service = confiner.start(&request)?;
+    let socket = SocketGrant::of(&request, confiner.as_ref());
+    let run = confiner.start(&request)?;
+    let socket_path = run.socket.clone();
+    let mut service = run.service;
+    if let Some(path) = &socket_path {
+        eprintln!("ampoule: the program's socket is {}", path.display());
+    }
     let code = loop {
         if interrupted.load(Ordering::SeqCst) {
             let _ = service.stop();
@@ -106,9 +117,10 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
     Ok(Answer {
         text: String::new(),
         report: Some(format!(
-            "{tail}ampoule: the program ended: {ended}, peak memory {}{group}\n{}",
+            "{tail}ampoule: the program ended: {ended}, peak memory {}{group}\n{}{}",
             mib(own),
-            gpu_report(gpu)
+            gpu_report(gpu),
+            socket_report(socket)
         )),
         json: json!({
             "exit_code": code,
@@ -118,6 +130,11 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
             "group_peak_memory_bytes": stopped.group_peak_memory,
             "stderr_tail": tail,
             "gpu": { "granted": gpu.granted, "enforced": gpu.enforced },
+            "socket": {
+                "granted": socket.granted,
+                "enforced": socket.enforced,
+                "path": socket_path.map(|path| path.display().to_string()),
+            },
         }),
     })
 }
@@ -132,10 +149,28 @@ fn gpu_report(gpu: GpuGrant) -> &'static str {
     }
 }
 
+/// The report's line on the socket, when there is something to say: a program without one that could
+/// still make one in its own folder.
+fn socket_report(socket: SocketGrant) -> &'static str {
+    match (socket.granted, socket.enforced) {
+        (false, false) => "ampoule: the program could make a socket in its own folder without --socket: this system's sandbox cannot withhold it\n",
+        _ => "",
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{file, gpu_report};
-    use ampoule_sandbox::GpuGrant;
+    use super::{file, gpu_report, socket_report};
+    use ampoule_sandbox::{GpuGrant, SocketGrant};
+
+    #[test]
+    fn the_report_says_plainly_when_a_socket_could_not_be_withheld() {
+        let grant = |granted, enforced| SocketGrant { granted, enforced };
+        assert!(socket_report(grant(false, false)).contains("cannot withhold"));
+        assert_eq!(socket_report(grant(false, true)), "");
+        assert_eq!(socket_report(grant(true, false)), "");
+        assert_eq!(socket_report(grant(true, true)), "");
+    }
 
     #[test]
     fn the_report_says_plainly_when_the_gpu_could_not_be_withheld() {

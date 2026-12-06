@@ -25,7 +25,7 @@ pub enum Stdout {
 }
 
 /// Where a program's standard error goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Stderr {
     /// To the caller's standard error, as it is written.
     #[default]
@@ -33,6 +33,10 @@ pub enum Stderr {
     /// To a file, whose last [`TAIL_BYTES`] can be read ([`crate::Service::tail`],
     /// [`crate::Execution::stderr_tail`]).
     Tail,
+    /// To the end of the caller's file at this path, as it is written, made owner-only if it is
+    /// not there (ADR 0048). Its last [`TAIL_BYTES`] can be read as with [`Stderr::Tail`]; what
+    /// the file held before is kept.
+    Append(PathBuf),
 }
 
 /// A program to run: its command line, and how it is run. It is started directly, with no shell,
@@ -163,7 +167,7 @@ impl Start {
 
     /// Where standard error goes.
     pub fn stderr_to(&self) -> Stderr {
-        self.stderr
+        self.stderr.clone()
     }
 
     /// The grace time of a stop.

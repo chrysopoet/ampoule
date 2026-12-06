@@ -28,6 +28,7 @@
                 "image_mismatch",
                 "grant_image_failed",
                 "grant_entry_unsupported",
+                "socket_path_too_long",
                 "no_workspace",
                 "secret_unreadable",
                 "data",
@@ -62,7 +63,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `vm run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `vm session` reads its policy from --policy, and one command per line of standard input (input.vm_session_command); it writes one event per line (outputs.vm_session_event), always as JSON. `native run` starts the program given after --, a path inside --folder, in the native sandbox. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
+  "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `vm run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `vm session` reads its policy from --policy, and one command per line of standard input (input.vm_session_command); it writes one event per line (outputs.vm_session_event), always as JSON. `native run` starts the program given after --, a path inside --folder, in the native sandbox; with --socket NAME it may serve on a Unix socket, which it binds at the path `{socket}` stands for in its arguments, and the path to connect to is printed on standard error as it starts. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
   "input": {
     "receipt_verify_document": {
       "$ref": "#/outputs/vm_run",
@@ -272,7 +273,7 @@
     },
     "native_run": {
       "additionalProperties": false,
-      "description": "How a program run by `native run` ended (ADR 0017, ADR 0018, ADR 0021).",
+      "description": "How a program run by `native run` ended (ADR 0017, ADR 0018, ADR 0021, ADR 0046).",
       "properties": {
         "exit_code": {
           "description": "The program's exit code; null when a signal ended it.",
@@ -329,6 +330,33 @@
           "minimum": 0,
           "type": "integer"
         },
+        "socket": {
+          "additionalProperties": false,
+          "description": "The socket grant (ADR 0046): a grant, whether a program without one is kept from making one, and the path a caller connected to.",
+          "properties": {
+            "enforced": {
+              "description": "Whether the system keeps a program without --socket from making a socket in its own folder: true on Linux, false on macOS.",
+              "type": "boolean"
+            },
+            "granted": {
+              "description": "Whether the caller named a socket, with --socket.",
+              "type": "boolean"
+            },
+            "path": {
+              "description": "The path a caller connects to: a link in an owner-only folder to the socket the program binds. Null without --socket.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "granted",
+            "enforced",
+            "path"
+          ],
+          "type": "object"
+        },
         "stderr_tail": {
           "description": "The last 64 KiB at most of the program's standard error, as UTF-8 with invalid bytes replaced.",
           "type": "string"
@@ -341,7 +369,8 @@
         "group_peak_footprint_bytes",
         "group_peak_memory_bytes",
         "stderr_tail",
-        "gpu"
+        "gpu",
+        "socket"
       ],
       "type": "object"
     },
