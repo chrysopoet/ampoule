@@ -609,7 +609,7 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
     );
     assert_eq!(
         run.receipt.changeset.changed,
-        [std::path::PathBuf::from("notes.txt")]
+        [ampoule_sandbox::Change::file("notes.txt")]
     );
     assert_eq!(
         std::fs::read_to_string(project.join("notes.txt")).unwrap(),
@@ -876,7 +876,7 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
     assert_eq!(run.receipt.decisions[0].substitutions, 1);
     assert_eq!(
         run.receipt.changeset.added,
-        [std::path::PathBuf::from("answer.txt")]
+        [ampoule_sandbox::Change::file("answer.txt")]
     );
 }
 
@@ -1032,4 +1032,78 @@ fn a_granted_host_port_is_reached_at_the_guests_loopback() {
     );
     let run = session.finish().unwrap();
     assert_eq!(run.receipt.ports, [port]);
+}
+
+/// Folders a guest makes, empties and removes are in the changeset, and an apply leaves the
+/// project's folders as the guest left them (ADR 0052).
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn folders_a_guest_makes_and_removes_are_applied() {
+    use ampoule_clone::DiskCloner;
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::{Change, EgressRules, Request, Sandbox};
+
+    let scratch = tempfile::tempdir().unwrap();
+    let project = scratch.path().join("project");
+    std::fs::create_dir_all(project.join("old/sub")).unwrap();
+    std::fs::write(project.join("old/f"), "x").unwrap();
+    std::fs::create_dir_all(project.join("src/a")).unwrap();
+    std::fs::write(project.join("src/a/lib.rs"), "fn f() {}").unwrap();
+    let cloner = DiskCloner::new(scratch.path().join("copies"));
+    let egress = RelayEgress::new(scratch.path().join("relays"));
+    let machine = KrunMachine::new(Box::<System>::default(), runner());
+    let sandbox = Sandbox::new(
+        &cloner,
+        &machine,
+        &egress,
+        &ampoule_image::TreeImages,
+        ampoule_agent_build(),
+    );
+    let mut session = sandbox
+        .open(Request {
+            source: project.clone(),
+            image: image(),
+            image_digest: image_digest(),
+            grants: vec![],
+            rules: EgressRules::new(vec![], vec![], vec![]).unwrap(),
+            memory_mib: 512,
+            cpus: 2,
+            review: vec![],
+            toolchains: vec![],
+            ports: vec![],
+            proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+        })
+        .unwrap();
+    let outcome = session
+        .exec(sh(
+            "mkdir build && rm -r old && mv src/a src/b && mkdir -p x/y && touch x/y/f",
+            &[],
+        ))
+        .unwrap();
+    assert_eq!(
+        outcome.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&outcome.stderr)
+    );
+    let mut run = session.finish().unwrap();
+    let changes = &run.receipt.changeset;
+    for directory in ["build", "src/b", "x", "x/y"] {
+        assert!(
+            changes.added.contains(&Change::directory(directory)),
+            "{directory} not added: {changes:?}"
+        );
+    }
+    for directory in ["old", "old/sub", "src/a"] {
+        assert!(
+            changes.deleted.contains(&Change::directory(directory)),
+            "{directory} not deleted: {changes:?}"
+        );
+    }
+    run.apply().unwrap();
+    assert!(project.join("build").is_dir());
+    assert!(!project.join("old").exists());
+    assert!(!project.join("src/a").exists());
+    assert!(project.join("src/b/lib.rs").is_file());
+    assert!(project.join("x/y/f").is_file());
 }

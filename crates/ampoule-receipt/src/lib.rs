@@ -15,12 +15,12 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use ampoule_sandbox::{Access, GrantRecord, GrantTransport, GuestExit, Receipt};
+use ampoule_sandbox::{Access, Change, GrantRecord, GrantTransport, GuestExit, Receipt};
 use aws_lc_rs::signature::{UnparsedPublicKey, ED25519, ML_DSA_65};
 use serde_json::{json, Value as Json};
 
 /// The line the signed bytes start with, which names the version of their form.
-pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-10\n";
+pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-11\n";
 
 /// The algorithm a signature names: Ed25519 and ML-DSA-65 together (ADR 0051).
 pub const ALGORITHM: &str = "ed25519+ml-dsa-65";
@@ -93,6 +93,20 @@ pub fn paths(list: &[PathBuf]) -> Json {
         .into()
 }
 
+/// A list of changes as JSON: each `{"path", "kind"}`, the kind `file`, `symlink` or `directory`
+/// (ADR 0052).
+pub fn changes(list: &[Change]) -> Json {
+    list.iter()
+        .map(|change| {
+            json!({
+                "path": change.path.to_string_lossy(),
+                "kind": change.kind.as_str(),
+            })
+        })
+        .collect::<Vec<_>>()
+        .into()
+}
+
 /// How a command ended, as JSON.
 pub fn exit_json(exit: &GuestExit) -> Json {
     match exit {
@@ -153,9 +167,9 @@ pub fn receipt_json(receipt: &Receipt) -> Json {
             "substitutions": decision.substitutions,
         })).collect::<Vec<_>>(),
         "changeset": {
-            "added": paths(&receipt.changeset.added),
-            "changed": paths(&receipt.changeset.changed),
-            "deleted": paths(&receipt.changeset.deleted),
+            "added": changes(&receipt.changeset.added),
+            "changed": changes(&receipt.changeset.changed),
+            "deleted": changes(&receipt.changeset.deleted),
         },
         "checks": {
             "build": receipt.checks.build,

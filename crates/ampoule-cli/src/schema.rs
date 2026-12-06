@@ -26,6 +26,14 @@ pub fn document() -> Json {
                         "code": { "enum": all_codes(), "description": "Stable. Scripts match this, never the message." },
                         "message": { "type": "string", "description": "For people; its wording may change." },
                     } } } },
+            "change": {
+                "type": "object", "required": ["path", "kind"], "additionalProperties": false,
+                "description": "One path of a changeset and what it is: after the change when added or changed, before it when deleted (ADR 0052).",
+                "properties": {
+                    "path": {"type": "string"},
+                    "kind": {"enum": ["file", "symlink", "directory"]}
+                }
+            },
         },
         "outputs": {
             "run": { "type": "object", "required": ["exit_code", "timed_out", "elapsed_ms", "peak_memory_bytes"], "additionalProperties": false,
@@ -78,7 +86,7 @@ pub fn document() -> Json {
 /// The `--json` output of `vm run` (ADR 0009, ADR 0021): the outcome, the changes, the receipt (ADR 0008),
 /// and whether they were applied. The receipt holds no secret value.
 fn vm_run_output() -> Json {
-    let list = json!({"type": "array", "items": {"type": "string"}});
+    let list = json!({"type": "array", "items": {"$ref": "#/$defs/change"}});
     json!({
         "type": "object",
         "required": ["outcome", "changeset", "receipt", "signature", "applied", "policy_line", "usage"],

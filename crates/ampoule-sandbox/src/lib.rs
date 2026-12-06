@@ -24,7 +24,7 @@ mod receipt;
 mod run;
 mod workspace;
 
-pub use changeset::{Changeset, Entry, Kind, Snapshot, Stamp};
+pub use changeset::{Change, Changeset, Entry, Kind, Snapshot, Stamp};
 pub use disk::{DiskImage, DiskWriter, FolderStats, DISK_MAX_AVERAGE_FILE_BYTES, DISK_MIN_FILES};
 pub use egress::{
     egress_failed, is_public, placeholder_for, Decision, Egress, EgressRules, Host, HostRule,

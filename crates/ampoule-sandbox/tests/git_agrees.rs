@@ -146,7 +146,7 @@ fn the_core_ignores_what_git_ignores() {
             .collect();
         let by_core: BTreeSet<String> = every
             .into_iter()
-            .filter(|file| rules.ignores(Path::new(file)))
+            .filter(|file| rules.ignores(Path::new(file), ampoule_sandbox::Kind::File))
             .collect();
         assert_eq!(by_core, by_git, "case {number}");
     }

@@ -824,7 +824,7 @@ mod vm {
         assert_eq!(finished["event"], "finished");
         assert_eq!(
             finished["changeset"]["added"],
-            serde_json::json!(["made.txt"])
+            serde_json::json!([{"path": "made.txt", "kind": "file"}])
         );
         assert_eq!(finished["receipt"]["commands"].as_array().unwrap().len(), 4);
         assert!(
@@ -1398,7 +1398,7 @@ mod vm {
         assert_eq!(value["applied"], Json::Bool(false));
         assert_eq!(
             value["changeset"]["changed"],
-            serde_json::json!(["notes.txt"])
+            serde_json::json!([{"path": "notes.txt", "kind": "file"}])
         );
         assert_eq!(
             fs::read_to_string(real.project.join("notes.txt")).unwrap(),

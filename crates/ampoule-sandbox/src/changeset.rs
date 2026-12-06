@@ -16,17 +16,30 @@ pub struct Stamp {
     pub nanoseconds: u32,
 }
 
-/// What kind of entry a path is. Directories are not entries: a directory exists while a file in it
-/// does, and an empty one is not tracked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What kind of entry a path is (ADR 0052).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     /// A regular file, empty or not.
     File,
     /// A symbolic link, which is not followed.
     Symlink,
+    /// A directory, empty or not. It is added or deleted, never changed: its change time moves
+    /// whenever an entry in it is added or removed, so it is compared by being there and by kind.
+    Directory,
 }
 
-/// One file or link of a folder, as a [`Snapshot`] records it.
+impl Kind {
+    /// The name of the kind in JSON: `file`, `symlink` or `directory`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::File => "file",
+            Kind::Symlink => "symlink",
+            Kind::Directory => "directory",
+        }
+    }
+}
+
+/// One file, link or directory of a folder, as a [`Snapshot`] records it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
     /// What it is.
@@ -35,7 +48,16 @@ pub struct Entry {
     pub changed: Stamp,
 }
 
-/// The files and links of a folder at one moment, by path relative to the folder.
+impl Entry {
+    /// Whether `self` and `other` are the same entry for a changeset: the same kind, and for a file
+    /// or a link the same change time. A directory's change time is not compared (ADR 0052).
+    pub fn same_as(&self, other: &Entry) -> bool {
+        self.kind == other.kind && (self.kind == Kind::Directory || self.changed == other.changed)
+    }
+}
+
+/// The files, links and directories of a folder at one moment, by path relative to the folder. The
+/// folder itself is not an entry.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Snapshot {
     entries: BTreeMap<PathBuf, Entry>,
@@ -57,6 +79,15 @@ impl Snapshot {
         self.entries.get(path)
     }
 
+    /// Every entry strictly below the directory `path`, in path order.
+    pub fn below<'a>(&'a self, path: &'a Path) -> impl Iterator<Item = (&'a Path, &'a Entry)> + 'a {
+        self.entries
+            .range::<Path, _>((std::ops::Bound::Excluded(path), std::ops::Bound::Unbounded))
+            .take_while(move |(entry, _)| entry.starts_with(path))
+            .filter(move |(entry, _)| entry.as_path() != path)
+            .map(|(entry, value)| (entry.as_path(), value))
+    }
+
     /// Every entry, in path order.
     pub fn iter(&self) -> impl Iterator<Item = (&Path, &Entry)> {
         self.entries
@@ -75,44 +106,88 @@ impl Snapshot {
     }
 }
 
-/// The files a run added, changed and deleted, each list in path order. A rename is a delete and an
-/// add.
+/// One path of a changeset and what it is: after the change for an added or changed path, before it
+/// for a deleted one (ADR 0052).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Change {
+    /// The path, relative to the folder.
+    pub path: PathBuf,
+    /// What the path is.
+    pub kind: Kind,
+}
+
+impl Change {
+    /// A change of `path`, which is of kind `kind`.
+    pub fn new(path: impl Into<PathBuf>, kind: Kind) -> Change {
+        Change {
+            path: path.into(),
+            kind,
+        }
+    }
+
+    /// A change of the file `path`.
+    pub fn file(path: impl Into<PathBuf>) -> Change {
+        Change::new(path, Kind::File)
+    }
+
+    /// A change of the directory `path`.
+    pub fn directory(path: impl Into<PathBuf>) -> Change {
+        Change::new(path, Kind::Directory)
+    }
+}
+
+/// The files, links and directories a run added, changed and deleted, each list in path order. A
+/// rename is a delete and an add.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Changeset {
     /// Paths that are there now and were not before.
-    pub added: Vec<PathBuf>,
+    pub added: Vec<Change>,
     /// Paths that were there and changed (or became another kind).
-    pub changed: Vec<PathBuf>,
+    pub changed: Vec<Change>,
     /// Paths that were there and are gone.
-    pub deleted: Vec<PathBuf>,
+    pub deleted: Vec<Change>,
 }
 
 impl Changeset {
-    /// What changed from `before` to `after`. A path is changed when its kind or its change time
-    /// differs, never by its content or modification time, which a program can put back.
+    /// What changed from `before` to `after`. A file or link is changed when its kind or its change
+    /// time differs, never by its content or modification time, which a program can put back. A
+    /// directory is changed only when it becomes another kind ([`Entry::same_as`]).
     pub fn between(before: &Snapshot, after: &Snapshot) -> Changeset {
         let mut set = Changeset::default();
         for (path, entry) in after.iter() {
             match before.get(path) {
-                None => set.added.push(path.to_path_buf()),
-                Some(was) if was != entry => set.changed.push(path.to_path_buf()),
+                None => set.added.push(Change::new(path, entry.kind)),
+                Some(was) if !was.same_as(entry) => set.changed.push(Change::new(path, entry.kind)),
                 Some(_) => {}
             }
         }
-        for (path, _) in before.iter() {
+        for (path, entry) in before.iter() {
             if after.get(path).is_none() {
-                set.deleted.push(path.to_path_buf());
+                set.deleted.push(Change::new(path, entry.kind));
             }
         }
         set
     }
 
-    /// The changes that are both in `self` and in `wanted`. Both are in path order, as every
-    /// changeset is.
+    /// Every path it lists, added, changed and deleted.
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.added
+            .iter()
+            .chain(&self.changed)
+            .chain(&self.deleted)
+            .map(|change| change.path.as_path())
+    }
+
+    /// The changes that are both in `self` and in `wanted`, by path; the kind is `self`'s. Both are
+    /// in path order, as every changeset is.
     pub fn only(&self, wanted: &Changeset) -> Changeset {
-        let keep = |mine: &[PathBuf], theirs: &[PathBuf]| -> Vec<PathBuf> {
+        let keep = |mine: &[Change], theirs: &[Change]| -> Vec<Change> {
             mine.iter()
-                .filter(|path| theirs.binary_search(path).is_ok())
+                .filter(|change| {
+                    theirs
+                        .binary_search_by(|other| other.path.cmp(&change.path))
+                        .is_ok()
+                })
                 .cloned()
                 .collect()
         };
@@ -135,19 +210,45 @@ impl Changeset {
 
     /// Whether this changeset may still be applied to a folder. `recorded` is that folder when the
     /// copy was made, and `current` is it now. It may not when a path it touches is not as it was:
-    /// something else added, changed or deleted it meanwhile. The first such path is in the error.
+    /// something else added, changed or deleted it meanwhile. Nor when a directory it deletes, or
+    /// turns into a file or a link, holds in `current` anything this changeset does not delete
+    /// (ADR 0052): an apply never removes what the copy did not see. The first such path is in the
+    /// error.
     pub fn check_applicable(&self, recorded: &Snapshot, current: &Snapshot) -> Result<(), Error> {
-        let untouched = |path: &PathBuf| recorded.get(path) == current.get(path);
-        match self
-            .added
-            .iter()
-            .chain(&self.changed)
-            .chain(&self.deleted)
-            .find(|path| !untouched(path))
-        {
-            None => Ok(()),
-            Some(path) => Err(Error::WorkspaceChanged { path: path.clone() }),
+        let untouched = |path: &Path| match (recorded.get(path), current.get(path)) {
+            (None, None) => true,
+            (Some(was), Some(now)) => was.same_as(now),
+            _ => false,
+        };
+        if let Some(path) = self.paths().find(|path| !untouched(path)) {
+            return Err(Error::WorkspaceChanged {
+                path: path.to_path_buf(),
+            });
         }
+        let deleted = |path: &Path| {
+            self.deleted
+                .binary_search_by(|change| change.path.as_path().cmp(path))
+                .is_ok()
+        };
+        let emptied = self.deleted.iter().chain(
+            self.changed
+                .iter()
+                .filter(|change| change.kind != Kind::Directory),
+        );
+        for change in emptied {
+            let was_directory = current
+                .get(&change.path)
+                .is_some_and(|entry| entry.kind == Kind::Directory);
+            if !was_directory {
+                continue;
+            }
+            if let Some((left, _)) = current.below(&change.path).find(|(path, _)| !deleted(path)) {
+                return Err(Error::WorkspaceChanged {
+                    path: left.to_path_buf(),
+                });
+            }
+        }
+        Ok(())
     }
 }
 
@@ -173,8 +274,15 @@ mod tests {
         snapshot
     }
 
-    fn paths(list: &[&str]) -> Vec<PathBuf> {
-        list.iter().map(PathBuf::from).collect()
+    fn paths(list: &[&str]) -> Vec<Change> {
+        list.iter().map(|path| Change::file(*path)).collect()
+    }
+
+    fn dir() -> Entry {
+        Entry {
+            kind: Kind::Directory,
+            ..at(1)
+        }
     }
 
     #[test]
@@ -200,7 +308,7 @@ mod tests {
             ..at(1)
         };
         let set = Changeset::between(&snapshot(&[("a", at(1))]), &snapshot(&[("a", link)]));
-        assert_eq!(set.changed, paths(&["a"]));
+        assert_eq!(set.changed, vec![Change::new("a", Kind::Symlink)]);
     }
 
     #[test]
@@ -260,5 +368,102 @@ mod tests {
             ..Changeset::default()
         };
         assert!(set.check_applicable(&recorded, &current).is_ok());
+    }
+
+    #[test]
+    fn an_empty_directory_made_or_removed_is_a_change() {
+        let before = snapshot(&[("old", dir())]);
+        let after = snapshot(&[("build", dir())]);
+        let set = Changeset::between(&before, &after);
+        assert_eq!(set.added, vec![Change::directory("build")]);
+        assert_eq!(set.deleted, vec![Change::directory("old")]);
+    }
+
+    #[test]
+    fn a_directory_is_never_changed_because_an_entry_in_it_changed() {
+        let mut later = dir();
+        later.changed.seconds = 9;
+        let before = snapshot(&[("src", dir()), ("src/a", at(1))]);
+        let after = snapshot(&[("src", later), ("src/a", at(2)), ("src/b", at(3))]);
+        let set = Changeset::between(&before, &after);
+        assert_eq!(set.changed, paths(&["src/a"]));
+        assert_eq!(set.added, paths(&["src/b"]));
+    }
+
+    #[test]
+    fn a_directory_that_becomes_a_file_is_changed_with_its_new_kind() {
+        let set = Changeset::between(&snapshot(&[("a", dir())]), &snapshot(&[("a", at(1))]));
+        assert_eq!(set.changed, paths(&["a"]));
+        let set = Changeset::between(&snapshot(&[("a", at(1))]), &snapshot(&[("a", dir())]));
+        assert_eq!(set.changed, vec![Change::directory("a")]);
+    }
+
+    #[test]
+    fn a_removed_tree_lists_its_directories_and_files() {
+        let before = snapshot(&[("old", dir()), ("old/f", at(1)), ("old/sub", dir())]);
+        let set = Changeset::between(&before, &Snapshot::new());
+        assert_eq!(
+            set.deleted,
+            vec![
+                Change::directory("old"),
+                Change::file("old/f"),
+                Change::directory("old/sub")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_deleted_directory_that_holds_what_the_copy_did_not_see_is_refused() {
+        let recorded = snapshot(&[("old", dir()), ("old/f", at(1))]);
+        let set = Changeset {
+            deleted: vec![Change::directory("old"), Change::file("old/f")],
+            ..Changeset::default()
+        };
+        assert!(set.check_applicable(&recorded, &recorded.clone()).is_ok());
+        let mut current = recorded.clone();
+        current.insert("old/mine", at(5));
+        match set.check_applicable(&recorded, &current) {
+            Err(Error::WorkspaceChanged { path }) => assert_eq!(path, PathBuf::from("old/mine")),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_deleted_directory_whose_files_are_left_out_of_the_apply_is_refused() {
+        let recorded = snapshot(&[("old", dir()), ("old/f", at(1))]);
+        let set = Changeset {
+            deleted: vec![Change::directory("old")],
+            ..Changeset::default()
+        };
+        match set.check_applicable(&recorded, &recorded.clone()) {
+            Err(Error::WorkspaceChanged { path }) => assert_eq!(path, PathBuf::from("old/f")),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn below_lists_only_what_is_inside_a_directory() {
+        let shot = snapshot(&[
+            ("a", dir()),
+            ("a b", at(1)),
+            ("a/x", at(1)),
+            ("a/y/z", at(1)),
+            ("ab", at(1)),
+        ]);
+        let inside: Vec<&Path> = shot.below(Path::new("a")).map(|(path, _)| path).collect();
+        assert_eq!(inside, vec![Path::new("a/x"), Path::new("a/y/z")]);
+    }
+
+    #[test]
+    fn only_keeps_by_path() {
+        let set = Changeset {
+            added: vec![Change::directory("d"), Change::file("d/f")],
+            ..Changeset::default()
+        };
+        let wanted = Changeset {
+            added: paths(&["d/f"]),
+            ..Changeset::default()
+        };
+        assert_eq!(set.only(&wanted).added, paths(&["d/f"]));
     }
 }
