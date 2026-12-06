@@ -1,0 +1,41 @@
+# ampoule ADR 0041: N concurrent builds in the VM sandbox. Each copy is one `ampoule vm run`
+# of a release build of measurements/adr-0041/crate, over its own copy of the crate, under
+# policy.toml. Run from this repository:
+#   ledgerbook spec run measurements/adr-0041/spec.toml
+spec = 1
+measurement = "many-worlds-build"
+command = [
+  "/Users/sebastian.pawlak/Documents/dev/chrysopoet/src/repos/ampoule/src/target/release/ampoule",
+  "vm", "run", "--init", "--json",
+  "--policy", "/Users/sebastian.pawlak/Documents/dev/chrysopoet/src/repos/ampoule/src/measurements/adr-0041/policy.toml",
+  "--workspace", "/Users/sebastian.pawlak/Documents/dev/chrysopoet/src/repos/ampoule/src/measurements/adr-0041/crate",
+  "--timeout", "5m",
+  "--", "sh", "-c", "cargo build --release -q --offline --target-dir /tmp/target && /tmp/target/release/workload",
+]
+timeout = "6m"
+repeat = 10
+warmup = 1
+group = "{copies}"
+
+[conditions]
+machine = "Apple M5 Pro 24GB, 15 cores"
+build = "release, ampoule branch measure-build-world"
+image = "base 3aeb9e5a (glibc, Wolfi)"
+packs = "rust 1.100.1, zig 0.17.1"
+guest = "2 GiB, 2 cpus, no hosts, no grants"
+workspace = "a 400-function crate, no dependencies"
+what = "ADR 0041: N concurrent release builds, end to end through the command"
+
+[grid]
+copies = [1, 2, 4]
+
+[[observe]]
+name = "world_peak_footprint"
+pointer = "/usage/peak_footprint_bytes"
+unit = "bytes"
+better = "lower"
+
+[[observe]]
+name = "guest_exit"
+pointer = "/outcome/exit/code"
+unit = "code"
