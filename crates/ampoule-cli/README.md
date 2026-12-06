@@ -42,17 +42,6 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 | A failure | Ends the session, discards the copy, and is the command's error, as for `vm run` |
 | Interrupted (Ctrl-C) | The running command is stopped, the copy discarded, and the command exits 130 |
 
-## An agent harness in the guest
-
-The whole agent runs in the guest, with its approvals off, since the guest is the boundary ([ADR 0038](../../docs/adr/0038-the-harness-in-the-guest.md)). Crush is the harness pack, and a local model server is reached on a granted host port. In the policy:
-
-```toml
-toolchains = ["crush@0.105.0"]
-ports = ["127.0.0.1:9931"]   # llama-server's default port; mlx_lm.server's is 8080
-```
-
-In the guest, Crush's configuration goes in `/root/.config/crush/crush.json` (an `openai-compat` provider whose `base_url` is `http://127.0.0.1:9931/v1`), and it runs as `crush run -q -yy -D /tmp/crush 'PROMPT'` in `/work`, with `CRUSH_DISABLE_METRICS=1` and `CRUSH_DISABLE_PROVIDER_AUTO_UPDATE=1`. The configuration and its data are outside `/work`, so only what the agent changed in the project is reviewed. `tests/cli.rs` (`the_harness_runs_a_tool_call_from_a_model_on_a_granted_port`) is the complete example.
-
 ## `native run`
 
 | | |

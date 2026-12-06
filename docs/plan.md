@@ -19,7 +19,7 @@ The supervisor; the command sandbox (a libkrun microVM over a copy-on-write work
 | Step 7: the libc measured; a glibc base from Wolfi; the agent as the first process | [0029](adr/0029-a-glibc-base-image.md) |
 | Step 8: toolchain packs (Node, Go, Rust) and the C compiler pack (Zig); ADR 0014's criteria met again | [0022](adr/0022-toolchain-packs.md), [0030](adr/0030-toolchain-packs-as-built.md), [0031](adr/0031-the-c-compiler-pack.md) |
 | Step 9: the image fetched on first use, through the packs' mechanism (the release is not published) | [0032](adr/0032-the-image-fetched-on-first-use.md) |
-| Step 11: a terminal in the guest, `ampoule vm shell`; the harness in the guest, Crush as a pack with its approvals off, on a local model through a granted port | [0033](adr/0033-a-terminal-in-the-guest.md), [0038](adr/0038-the-harness-in-the-guest.md) |
+| Step 11: a terminal in the guest, `ampoule vm shell`; a whole harness runs in the guest, with ampoule as the sandbox only | [0033](adr/0033-a-terminal-in-the-guest.md), [0038](adr/0038-a-whole-harness-in-the-guest.md) |
 | Step 12: a host port as a grant | [0034](adr/0034-a-host-port-as-a-grant.md) |
 | The guest's proxy port off 8080: 27631 by default, set by the policy's `proxy_port`, given to the guest at boot | [0037](adr/0037-the-proxy-port-as-a-setting.md) |
 | Host patterns (`*.name`), and `*` for a user who takes the risk; a plain HTTP request goes to port 80 only; a name that resolves to a private address is refused | [0035](adr/0035-host-patterns-through-the-relay.md), [0036](adr/0036-any-host-pattern.md), [0010](adr/0010-https-through-the-relay.md) |
@@ -152,20 +152,20 @@ The order is the owner's (3.1.17). It differs from the earlier lists in four pla
 
 ### Phase 3: the agent in the guest
 
-**Step 11. The whole agent in the guest.** Built: the terminal ([ADR 0033](adr/0033-a-terminal-in-the-guest.md)), and the harness as a pack with its approvals off ([ADR 0038](adr/0038-the-harness-in-the-guest.md)).
+**Step 11. The whole agent in the guest.** Built: the terminal ([ADR 0033](adr/0033-a-terminal-in-the-guest.md)). A whole harness runs in the guest as any program does ([ADR 0038](adr/0038-a-whole-harness-in-the-guest.md), proposed); ampoule provides the sandbox and no harness.
 
 *Where the agent runs.* Two designs fit a harness that starts a process for each command. The owner chose the second (3.1.9).
 
 - **The agent runs on the host and each of its commands runs in the sandbox session's guest.** It needs something that outlives one process: a sandbox session server on a socket, an MCP server, or a shell shim the harness uses in place of its shell. It reopens the rejected daemon, for the harness case only. Rejected by the owner: safety would depend on every tool of the harness being routed into the sandbox session. Reopened only for a harness that cannot run in a guest.
-- **The whole agent runs in the guest.** It needs a PTY, the agent's runtime as a pack, and a way to reach a model. A remote model's key is a secret the relay replaces with a placeholder, so the key never enters the guest. A local model needs a grant to the host's loopback (step 12), which is why the first model is local (3.1.10). Its advantage over a sandbox that only confines commands: no secret in the guest, and one receipt for the agent's whole sandbox session.
+- **The whole agent runs in the guest.** It needs a PTY, the program in the guest (a read-only grant of its folder, or a pack for its runtime), and a way to reach a model. A remote model's key is a secret the relay replaces with a placeholder, so the key never enters the guest. A local model needs a grant to the host's loopback (step 12), which is why the first model is local (3.1.10). Its advantage over a sandbox that only confines commands: no secret in the guest, and one receipt for the agent's whole sandbox session.
 
 *The harness stops asking* (3.1.16). The sandbox is the boundary, so a question per file write, command or request adds friction and no safety. What is left for the user is what leaves the world, and that is decided once: the policy before, the changeset after.
 
 - **Only for what goes through ampoule.** A harness's own file tools write to the host directly, not through its shell. On the host they would act on the real project with no question and no sandbox, so approvals could be turned off only if every tool (files, shell, network) went to the sandbox session; a tool that cannot is left asking, or removed. In the guest every tool runs there, so the harness runs with its approvals off, and nothing is left on the host to bypass.
 - **This is the stronger case for the whole agent in the guest.** On the host, running without questions is safe only if every tool of the harness is routed into the sandbox session, which depends on what each harness lets a caller replace, and a tool missed or added in a later release writes to the real project unasked. In the guest the safety does not depend on the harness at all: the boundary is the guest, whatever tools the harness has or gains.
-- **How each harness is told** (its own setting or flag for running without approvals) is part of the step's ADR, with a test that a tool not routed to ampoule is refused or still asks.
+- **How a harness is told to run without approvals** is the harness product's, not ampoule's ([ADR 0038](adr/0038-a-whole-harness-in-the-guest.md)). What ampoule provides is the guest as the boundary, so a harness that asks nothing is safe in it.
 
-*As built.* The field check overturned the recommendation of Codex CLI: it speaks only the Responses API, which `mlx_lm.server` does not serve. The harness is Crush, a pack run as `crush run -yy`, on a local model through a granted host port, and a real-VM test with a fake model server checks the loop without a model ([ADR 0038](adr/0038-the-harness-in-the-guest.md)). The guest's proxy port is no longer 8080, where `mlx_lm.server` listens by default ([ADR 0037](adr/0037-the-proxy-port-as-a-setting.md)).
+*As built.* ampoule is the sandbox only: a harness is a program of another product, and ampoule provides what any program needs in the guest, all already built: a read-only grant for the program, a granted host port for a local model ([ADR 0034](adr/0034-a-host-port-as-a-grant.md)), the relay and placeholders for a remote one, one changeset and one receipt ([ADR 0038](adr/0038-a-whole-harness-in-the-guest.md)). A real-VM test runs a generic program from a read-only grant. Crush was tried as the harness, with a fake model server and with a real model on llama.cpp and on MLX (Qwen3.6-35B-A3B on both), to show that it works; it is not part of ampoule. The guest's proxy port is no longer 8080, where `mlx_lm.server` listens by default ([ADR 0037](adr/0037-the-proxy-port-as-a-setting.md)).
 
 **Step 12. A host port as a grant.** Built ([ADR 0034](adr/0034-a-host-port-as-a-grant.md)). A policy may name a host port (`ports = ["127.0.0.1:5432"]`), such as a development database or a local model server, which the guest reaches over its connection to the host. Nothing on the host's loopback is reachable without it. The guest's own loopback needs nothing: a server the agent starts in the guest is reached by its tests there. A port is a grant of everything that listens there, and a database's port is its data, so the service must be able to bear it. The relay's host rules ([ADR 0035](adr/0035-host-patterns-through-the-relay.md), [ADR 0036](adr/0036-any-host-pattern.md)) do not apply to it: a granted port is carried as a socket to the host's loopback, not through the relay, so it is granted only by its `ports` line.
 
@@ -201,7 +201,7 @@ The order is the owner's (3.1.17). It differs from the earlier lists in four pla
 
 ### 4.1 The order of what remains (recommended)
 
-1. **Step 11:** built ([ADR 0038](adr/0038-the-harness-in-the-guest.md)).
+1. **Step 11:** built ([ADR 0038](adr/0038-a-whole-harness-in-the-guest.md), proposed).
 2. **Steps 13 to 15:** a changeset as a patch or a branch; the outbox; checkpoints.
 3. **Steps 16 to 21:** `policy suggest`; the package cache; the build cache; a denied host asked about once; a guest port on the host; requests by method.
 4. **Step 23:** secrets and the receipt key in the keychain.
@@ -292,8 +292,8 @@ For the owner:
 
 Decided in each step's ADR:
 
-- 9.2. **The field check is not done.** The alternatives were named from memory, not checked against their current releases: Docker's sandboxes for agents and Dagger's container-use are the nearest, and each harness's own sandbox is the one users already have. Each step's ADR does the check and says what could not be verified.
-- 9.3. **Which harness the agent in the guest serves first** (step 11). Answered: Crush, after the field check ([ADR 0038](adr/0038-the-harness-in-the-guest.md)).
+- 9.2. **The field check of the sandbox's alternatives is not done.** The alternatives were named from memory, not checked against their current releases: Docker's sandboxes for agents and Dagger's container-use are the nearest, and each harness's own sandbox is the one users already have. Each step's ADR does the check and says what could not be verified. A field check of the harnesses is the harness product's.
+- 9.3. **Which harness the agent in the guest serves first** (step 11). Not ampoule's: it is the sandbox and provides none ([ADR 0038](adr/0038-a-whole-harness-in-the-guest.md)). The harness product decides.
 - 9.4. **How the tests reach the Linux machine** (step 2), and whether its group fits the local time limits.
 - 9.5. **Whether libkrun can add a shared folder to a running guest** (step 6, a denied folder). Not checked.
 - 9.6. **The bounds** of checkpoints (step 15) and of the package cache (step 17).
