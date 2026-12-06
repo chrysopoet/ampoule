@@ -12,6 +12,9 @@ ampoule = { path = "../ampoule" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 sha2 = { version = "0.11", default-features = false }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["process"] }
+
 [dev-dependencies]
 ampoule-process = { path = "../ampoule-process" }
 ampoule-testkit = { path = "../ampoule-testkit" }

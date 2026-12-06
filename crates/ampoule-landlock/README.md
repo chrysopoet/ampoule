@@ -16,6 +16,8 @@ Depends on [`ampoule`](../ampoule/README.md) (the helper starts through the `Pro
 
 ## What a program may do
 
+Before a start, the program's folder is checked by the core's `check_in_place` for the user's id ([ADR 0049](../../docs/adr/0049-the-native-sandbox-runs-a-folder-in-place.md)).
+
 | Access | Allowed |
 |---|---|
 | Read and execute | The program's folder; `/usr`, `/lib`, `/lib64`, `/bin`, `/sbin` |

@@ -2,13 +2,14 @@
 //! [`Confiner`] with a pool of App Sandbox helpers that it makes, signs ad hoc and reuses. Each slot
 //! of a pool is a folder with a copy of the helper `ampoule-cell`, whose embedded bundle identifier
 //! is the slot's, signed with the entitlements the program needs. A start empties the slot's
-//! container, clones the program's folder beside the helper and its files into the container, and
-//! starts the helper, which becomes the program, working in its container. The App Sandbox cannot
+//! container, links each file into it, and starts the helper, which becomes the program, working in
+//! its container. Nothing is copied: the program's folder and its files are read in place (ADR 0049),
+//! granted read-only. The App Sandbox cannot
 //! withhold the GPU: a program opens Metal whatever it is signed with. Nor can it withhold a socket
 //! in the container (ADR 0046): a request's socket is bound there, and the caller connects through a
 //! link in an owner-only folder. On other systems every start is refused as unsupported.
 //!
-//! Every program it needs (`codesign`, `cp`, the helper) is started through the supervisor's
+//! Every program it needs (`codesign`, the helper) is started through the supervisor's
 //! [`Program`] port, so this crate starts no process of its own.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
@@ -21,7 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ampoule::{Error as RunError, Program, Reading, Service, ServiceState, Start, Stderr, Stopped};
-use ampoule_sandbox::{Confiner, Error, NativeRequest, NativeRun, SocketLink};
+use ampoule_sandbox::{check_in_place, Confiner, Error, NativeRequest, NativeRun, SocketLink};
 use sha2::{Digest, Sha256};
 
 /// The bundle identifier embedded in the built helper, which each slot's copy replaces with its own
@@ -110,29 +111,6 @@ impl AppSandbox {
         }
     }
 
-    fn copy(&self, from: &Path, to: &Path) -> Result<(), Error> {
-        let done = self
-            .program
-            .execute(
-                &Start::new("/bin/cp")
-                    .args(["-c", "-R", "-p"])
-                    .arg(from.as_os_str())
-                    .arg(to.as_os_str())
-                    .stderr(Stderr::Tail),
-                Some(Duration::from_secs(600)),
-            )
-            .map_err(|error| Error::WorkspaceCloneFailed(io::Error::other(error.to_string())))?;
-        if done.code == Some(0) {
-            Ok(())
-        } else {
-            Err(Error::WorkspaceCloneFailed(io::Error::other(format!(
-                "{} could not be cloned: {}",
-                from.display(),
-                String::from_utf8_lossy(&done.stderr_tail).trim()
-            ))))
-        }
-    }
-
     /// Takes a free slot of the profile, waiting up to [`WAIT_FOR_SLOT`] for one.
     fn take_slot(&self, profile_dir: &Path) -> Result<(usize, PathBuf, File), Error> {
         let failed = |source| Error::SandboxUnavailable {
@@ -201,6 +179,19 @@ impl AppSandbox {
     }
 }
 
+/// The user's id, which a run in place must own its folder by (ADR 0049). Windows has none, and its
+/// adapter refuses every start before this is asked.
+fn owner() -> u32 {
+    #[cfg(unix)]
+    {
+        rustix::process::getuid().as_raw()
+    }
+    #[cfg(not(unix))]
+    {
+        0
+    }
+}
+
 impl Confiner for AppSandbox {
     fn start(&self, request: &NativeRequest) -> Result<NativeRun, Error> {
         request.validate()?;
@@ -209,6 +200,7 @@ impl Confiner for AppSandbox {
                 reason: "the App Sandbox native sandbox is macOS only",
             });
         }
+        check_in_place(request, owner())?;
         let entitlements = entitlements(request);
         let profile_dir = self.cells.join(profile(&self.pool, &entitlements));
         let (slot, dir, lock) = self.take_slot(&profile_dir)?;
@@ -224,15 +216,20 @@ impl Confiner for AppSandbox {
             )?),
             None => None,
         };
-        let folder = dir.join("folder");
+        // The program runs where its folder is (ADR 0049): the caller's folder is read in place and
+        // never removed. A copy an earlier start left in the slot is removed.
         let failed = Error::WorkspaceFailed;
+        let folder = fs::canonicalize(&request.folder).map_err(failed)?;
         empty(&container).map_err(failed)?;
-        remove(&folder).map_err(failed)?;
-        self.copy(&request.folder, &folder)?;
+        remove(&dir.join("folder")).map_err(failed)?;
         let files = container.join("files");
         fs::create_dir_all(&files).map_err(failed)?;
+        // Each file is a link to the caller's file, read in place (ADR 0049) under the read-only
+        // exception the helper is signed with. Emptying the container removes the link, never
+        // what it points at.
         for file in &request.files {
-            self.copy(&file.host, &files.join(&file.name))?;
+            let target = fs::canonicalize(&file.host).map_err(failed)?;
+            link(&target, &files.join(&file.name)).map_err(failed)?;
         }
         let start = Start::new(dir.join("ampoule-cell").as_os_str())
             .arg("--denied")
@@ -259,7 +256,6 @@ impl Confiner for AppSandbox {
             service: Box::new(Confined {
                 service,
                 container,
-                folder,
                 socket,
                 _lock: lock,
             }),
@@ -286,7 +282,6 @@ const CELL_PREFIX: &str = "org.chrysopoet.ampoule.cell.";
 struct Confined {
     service: Box<dyn Service>,
     container: PathBuf,
-    folder: PathBuf,
     socket: Option<SocketLink>,
     _lock: File,
 }
@@ -295,7 +290,6 @@ impl Confined {
     fn clean(&mut self) {
         self.socket = None;
         let _ = empty(&self.container);
-        let _ = remove(&self.folder);
     }
 }
 
@@ -331,28 +325,38 @@ impl Drop for Confined {
 }
 
 /// The entitlements of a helper for `request`, as a property list: the App Sandbox, serving on the
-/// network when the program listens, and a read-only exception for each read-only folder, by its path
-/// and, when it differs, its real path.
+/// network when the program listens, and a read-only exception for what is read in place (ADR 0049):
+/// the program's folder, each read-only folder and each file, by its path and, when it differs, its
+/// real path.
 pub fn entitlements(request: &NativeRequest) -> String {
     let mut keys = String::from("<key>com.apple.security.app-sandbox</key><true/>\n");
     if request.listen {
         keys.push_str("<key>com.apple.security.network.server</key><true/>\n");
     }
-    if !request.read_only.is_empty() {
+    {
         keys.push_str(
             "<key>com.apple.security.temporary-exception.files.absolute-path.read-only</key><array>",
         );
-        for folder in &request.read_only {
-            // The sandbox matches the real path, so a folder reached through a link (as `/var` is
-            // on macOS) is granted by both its paths.
-            let real = fs::canonicalize(folder).unwrap_or_else(|_| folder.clone());
-            let mut paths = vec![folder.clone()];
-            if real != *folder {
+        // A folder is granted with what is in it, and a file as that file alone, the least the
+        // program needs. A request's file may be a folder.
+        let folders = std::iter::once(&request.folder)
+            .chain(&request.read_only)
+            .map(|folder| (folder, true));
+        let files = request
+            .files
+            .iter()
+            .map(|file| (&file.host, file.host.is_dir()));
+        for (granted, folder) in folders.chain(files) {
+            // The sandbox matches the real path, so a path reached through a link (as `/var` is on
+            // macOS) is granted by both its paths.
+            let real = fs::canonicalize(granted).unwrap_or_else(|_| granted.clone());
+            let mut paths = vec![granted.clone()];
+            if real != *granted {
                 paths.push(real);
             }
             for path in paths {
                 let mut path = escape(&path.display().to_string());
-                if !path.ends_with('/') {
+                if folder && !path.ends_with('/') {
                     path.push('/');
                 }
                 keys.push_str(&format!("<string>{path}</string>"));
@@ -438,6 +442,17 @@ fn remove(path: &Path) -> io::Result<()> {
 }
 
 #[cfg(unix)]
+fn link(target: &Path, at: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, at)
+}
+
+/// Not reached: a start on a system other than macOS is refused before any file is linked.
+#[cfg(not(unix))]
+fn link(_target: &Path, _at: &Path) -> io::Result<()> {
+    Err(io::Error::from(io::ErrorKind::Unsupported))
+}
+
+#[cfg(unix)]
 fn set_executable(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(0o755))
@@ -451,6 +466,7 @@ fn set_executable(_path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ampoule_sandbox::NativeFile;
 
     #[test]
     fn the_placeholder_is_replaced_once_and_only_by_an_identifier_of_its_length() {
@@ -538,11 +554,53 @@ mod tests {
         assert!(plain.contains("com.apple.security.app-sandbox"));
         assert!(!plain.contains("network.server"));
         assert!(!plain.contains("network.client"));
-        assert!(!plain.contains("read-only"));
+        // The program's own folder is read in place (ADR 0049), so it is always granted read-only.
+        assert!(plain.contains("<string>/e/</string>"));
+        assert!(!plain.contains("/opt/py"));
         let serving = entitlements(&request(true, vec![PathBuf::from("/opt/py<3>")]));
         assert!(serving.contains("com.apple.security.network.server"));
         assert!(serving.contains("<string>/opt/py&lt;3&gt;/</string>"));
+        assert!(serving.contains("<string>/e/</string>"));
         assert!(!serving.contains("network.client"));
+    }
+
+    #[test]
+    fn a_file_is_granted_as_itself_and_a_folder_of_files_with_what_is_in_it() {
+        let dir = std::env::temp_dir().join(format!("ampoule-grant-{}", std::process::id()));
+        fs::create_dir_all(dir.join("weights")).unwrap();
+        fs::write(dir.join("model.gguf"), "").unwrap();
+        let real = fs::canonicalize(&dir).unwrap();
+        let mut asked = request(false, vec![]);
+        asked.files = vec![
+            NativeFile {
+                name: "model".into(),
+                host: dir.join("model.gguf"),
+            },
+            NativeFile {
+                name: "weights".into(),
+                host: dir.join("weights"),
+            },
+        ];
+        let signed = entitlements(&asked);
+        fs::remove_dir_all(&dir).unwrap();
+        let model = real.join("model.gguf").display().to_string();
+        let weights = real.join("weights").display().to_string();
+        assert!(
+            signed.contains(&format!("<string>{model}</string>")),
+            "{signed}"
+        );
+        assert!(
+            !signed.contains(&format!("<string>{model}/</string>")),
+            "{signed}"
+        );
+        assert!(
+            signed.contains(&format!("<string>{weights}/</string>")),
+            "{signed}"
+        );
+        assert!(
+            !signed.contains(&format!("<string>{}/</string>", real.display())),
+            "{signed}"
+        );
     }
 
     #[test]

@@ -264,6 +264,62 @@ impl NativeRequest {
     }
 }
 
+/// Checks that a program can run in place (ADR 0049): its folder and the program are owned by
+/// `owner` and not writable by group or others, and every folder above the folder, after links are
+/// followed, is owned by `owner` or by root and is not writable by group or others, unless it is
+/// sticky (as `/tmp` is: another user cannot rename or remove an entry the owner made in it). Returns
+/// the first path that fails, or `None`. The adapter gives `owner` as its user's id.
+///
+/// Not checked: the files inside the folder other than the program. A file of another owner inside
+/// an owned, private folder is not seen; the folder's entries cannot be replaced by another user.
+#[cfg(unix)]
+pub fn in_place_problem(folder: &Path, program: &Path, owner: u32) -> io::Result<Option<PathBuf>> {
+    use std::os::unix::fs::MetadataExt;
+    let folder = std::fs::canonicalize(folder)?;
+    let private = |meta: &std::fs::Metadata| meta.uid() == owner && meta.mode() & 0o022 == 0;
+    let program_path = folder.join(program);
+    if !private(&std::fs::metadata(&program_path)?) {
+        return Ok(Some(program_path));
+    }
+    if !private(&std::fs::metadata(&folder)?) {
+        return Ok(Some(folder));
+    }
+    for above in folder.ancestors().skip(1) {
+        let meta = std::fs::metadata(above)?;
+        let trusted = meta.uid() == owner || meta.uid() == 0;
+        let shared = meta.mode() & 0o022 != 0;
+        let sticky = meta.mode() & 0o1000 != 0;
+        if !trusted || (shared && !sticky) {
+            return Ok(Some(above.to_path_buf()));
+        }
+    }
+    Ok(None)
+}
+
+/// On systems without Unix permissions, a folder cannot be checked, so a run in place is refused as a
+/// failure of the workspace: the native sandboxes that run in place are Unix only.
+#[cfg(not(unix))]
+pub fn in_place_problem(
+    folder: &Path,
+    _program: &Path,
+    _owner: u32,
+) -> io::Result<Option<PathBuf>> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!("running {} in place needs unix", folder.display()),
+    ))
+}
+
+/// Refuses a request that runs in place when [`in_place_problem`] finds a path another user could
+/// change, as [`Error::PolicyInvalid`]; a check that cannot be made is a failure of the workspace.
+pub fn check_in_place(request: &NativeRequest, owner: u32) -> Result<(), Error> {
+    match in_place_problem(&request.folder, &request.program, owner) {
+        Ok(None) => Ok(()),
+        Ok(Some(path)) => Err(Error::PolicyInvalid(PolicyProblem::NativeNotPrivate(path))),
+        Err(error) => Err(Error::WorkspaceFailed(error)),
+    }
+}
+
 fn is_file_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."
@@ -386,6 +442,62 @@ mod tests {
         assert!(matches!(problem(&logged), PolicyProblem::BadGrantPath(_)));
         logged.stderr = Some(dir.path().join("none/server.log"));
         assert!(matches!(problem(&logged), PolicyProblem::FolderMissing(_)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_runs_in_place_only_from_a_path_no_other_user_can_change() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let set = |path: &Path, mode: u32| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+        let dir = tempfile_dir();
+        let folder = dir.path().join("folder");
+        let program = Path::new("bin/serve");
+        std::fs::create_dir_all(folder.join("bin")).unwrap();
+        std::fs::write(folder.join(program), "").unwrap();
+        let owner = std::fs::metadata(&folder).unwrap().uid();
+        let check = |folder: &Path| in_place_problem(folder, program, owner).unwrap();
+        assert_eq!(check(&folder), None, "a private folder is accepted");
+
+        set(&folder.join(program), 0o666);
+        assert_eq!(
+            check(&folder),
+            Some(std::fs::canonicalize(&folder).unwrap().join(program)),
+            "a program others can write, by the path it resolves to"
+        );
+        set(&folder.join(program), 0o755);
+
+        set(&folder, 0o770);
+        assert!(check(&folder).is_some(), "a folder the group can write");
+        set(&folder, 0o755);
+
+        set(dir.path(), 0o777);
+        assert!(
+            check(&folder).is_some(),
+            "a folder above that others can write"
+        );
+        set(dir.path(), 0o700);
+        assert_eq!(check(&folder), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_under_a_sticky_shared_folder_is_accepted() {
+        use std::os::unix::fs::MetadataExt;
+        // /tmp is shared and sticky: another user cannot rename or remove an entry made by its owner.
+        let dir = tempfile::Builder::new()
+            .prefix("ampoule-in-place-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let folder = dir.path().join("folder");
+        std::fs::create_dir_all(folder.join("bin")).unwrap();
+        std::fs::write(folder.join("bin/serve"), "").unwrap();
+        let owner = std::fs::metadata(&folder).unwrap().uid();
+        assert_eq!(
+            in_place_problem(&folder, Path::new("bin/serve"), owner).unwrap(),
+            None
+        );
     }
 
     #[test]
