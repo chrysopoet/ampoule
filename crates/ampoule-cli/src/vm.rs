@@ -234,6 +234,7 @@ fn fetch_image(image: &Path, digest: &str) -> Result<(), CliError> {
     };
     ampoule_toolchain::fetch_into(
         &[part],
+        &[],
         digest,
         image,
         &ampoule_download::HttpDownload::new(),

@@ -208,6 +208,43 @@ fn write_entry<R: Read>(
             _ => store(e),
         });
     }
+    if kind.is_hard_link() {
+        // A hard link is a copy of a file the archive wrote before, under a plain name inside the
+        // pack: the pack keeps no hard links, so the store's image holds a file under each name.
+        let from = entry
+            .link_name()
+            .map_err(|e| invalid(format!("a link cannot be read ({e})")))?
+            .ok_or_else(|| invalid(format!("{} is a link to nothing", target.display())))?
+            .into_owned();
+        let from_names = plain(&from)
+            .filter(|n| !n.is_empty())
+            .ok_or_else(|| invalid(format!("{} links to {}", target.display(), from.display())))?;
+        no_link_above(root, &from_names)?;
+        let source: PathBuf = from_names.iter().collect();
+        let source = root.join(source);
+        let meta = fs::symlink_metadata(&source).map_err(|_| {
+            invalid(format!(
+                "{} is a hard link to {}, which is not there",
+                target.display(),
+                from.display()
+            ))
+        })?;
+        if !meta.is_file() {
+            return Err(invalid(format!(
+                "{} is a hard link to {}, which is not a file",
+                target.display(),
+                from.display()
+            )));
+        }
+        if dest.exists() {
+            return Err(invalid(format!(
+                "{} is in the archive twice",
+                target.display()
+            )));
+        }
+        fs::copy(&source, &dest).map_err(store)?;
+        return set_mode(&dest, mode | 0o600).map_err(store);
+    }
     if !(kind.is_file() || kind == tar::EntryType::Continuous) {
         return Err(invalid(format!(
             "{} is not a file, a folder or a link",
@@ -229,11 +266,57 @@ fn write_entry<R: Read>(
     set_mode(&dest, mode | 0o600).map_err(store)
 }
 
-/// Unpacks one part into the pack at `into`, by its layout.
-pub(crate) fn unpack(archive: &Path, layout: Layout, into: &Path) -> Result<(), ToolchainError> {
+/// Unpacks the Wolfi package `archive` (ADR 0045) into `into`, as a root: its gzip members are read
+/// as one tar, the entries named with a leading dot are skipped (the signature, `.PKGINFO`, the
+/// install scripts: nothing in them is used or run), and the others are written under the rules of
+/// any archive of a pack. Several packages unpack into one folder; a file that two of them hold is
+/// refused.
+fn unpack_apk(archive: &Path, into: &Path, omits: &[String]) -> Result<(), ToolchainError> {
+    let file = fs::File::open(archive).map_err(store)?;
+    let mut tar = tar::Archive::new(flate2::read::MultiGzDecoder::new(file));
+    fs::create_dir_all(into).map_err(store)?;
+    for entry in tar
+        .entries()
+        .map_err(|e| invalid(format!("not an apk ({e})")))?
+    {
+        let mut entry = entry.map_err(|e| invalid(format!("an entry cannot be read ({e})")))?;
+        let path = entry
+            .path()
+            .map_err(|e| invalid(format!("a path cannot be read ({e})")))?
+            .into_owned();
+        let names =
+            plain(&path).ok_or_else(|| invalid(format!("{} leaves the pack", path.display())))?;
+        if names.first().is_none_or(|first| first.starts_with('.')) {
+            continue;
+        }
+        if omitted(&names, omits) {
+            continue;
+        }
+        write_entry(&mut entry, into, &names, true)?;
+    }
+    Ok(())
+}
+
+/// Whether the entry at `names` is one of the pack's omitted paths, or under one.
+fn omitted(names: &[String], omits: &[String]) -> bool {
+    let path = names.join("/");
+    omits
+        .iter()
+        .any(|omit| path == *omit || path.starts_with(&format!("{omit}/")))
+}
+
+/// Unpacks one part into the pack at `into`, by its layout. `omits` are the pack's omitted paths,
+/// which an `apk` does not write.
+pub(crate) fn unpack(
+    archive: &Path,
+    layout: Layout,
+    into: &Path,
+    omits: &[String],
+) -> Result<(), ToolchainError> {
     match layout {
         Layout::Top => unpack_top(archive, into),
         Layout::Root => unpack_tar(archive, into, false),
+        Layout::Apk => unpack_apk(archive, into, omits),
         Layout::Rust => {
             let staging = tempfile::tempdir_in(into.parent().unwrap_or(into)).map_err(store)?;
             unpack_top(archive, staging.path())?;
@@ -415,7 +498,7 @@ mod tests {
         );
         let into = dir.path().join("root");
         fs::create_dir_all(&into).unwrap();
-        unpack(&a, Layout::Root, &into).unwrap();
+        unpack(&a, Layout::Root, &into, &[]).unwrap();
         assert_eq!(
             fs::read_link(into.join("usr/bin/ls")).unwrap(),
             Path::new("/usr/bin/busybox")
@@ -432,7 +515,7 @@ mod tests {
         let other = dir.path().join("other");
         fs::create_dir_all(&other).unwrap();
         assert_eq!(
-            unpack(&b, Layout::Root, &other).unwrap_err().code(),
+            unpack(&b, Layout::Root, &other, &[]).unwrap_err().code(),
             "toolchain_invalid"
         );
     }
@@ -512,7 +595,7 @@ mod tests {
         );
         let into = dir.path().join("pack");
         fs::create_dir_all(&into).unwrap();
-        unpack(&a, Layout::Rust, &into).unwrap();
+        unpack(&a, Layout::Rust, &into, &[]).unwrap();
         assert_eq!(fs::read_to_string(into.join("bin/rustc")).unwrap(), "rustc");
         assert_eq!(
             fs::read_to_string(into.join("lib/rustlib/etc/a")).unwrap(),
@@ -522,5 +605,160 @@ mod tests {
             !into.join("install.sh").exists(),
             "the script is not part of the pack"
         );
+    }
+
+    /// A gzip member holding the tar of `entries`, without the tar's end marker, as the control part
+    /// of an apk has it; `with_end` adds the marker, as the data part has it.
+    fn member(entries: &[(&str, char, &str)], with_end: bool) -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        for (name, kind, body) in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(0o755);
+            match kind {
+                'd' => {
+                    header.set_entry_type(tar::EntryType::Directory);
+                    header.set_size(0);
+                    builder.append_data(&mut header, name, io::empty()).unwrap();
+                }
+                'l' | 'h' => {
+                    header.set_entry_type(if *kind == 'l' {
+                        tar::EntryType::Symlink
+                    } else {
+                        tar::EntryType::Link
+                    });
+                    header.set_size(0);
+                    builder.append_link(&mut header, name, body).unwrap();
+                }
+                _ => {
+                    header.set_entry_type(tar::EntryType::Regular);
+                    header.set_size(body.len() as u64);
+                    builder
+                        .append_data(&mut header, name, body.as_bytes())
+                        .unwrap();
+                }
+            }
+        }
+        let bytes = if with_end {
+            builder.into_inner().unwrap()
+        } else {
+            let written = builder.get_ref().clone();
+            drop(builder);
+            written
+        };
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        io::Write::write_all(&mut gz, &bytes).unwrap();
+        gz.finish().unwrap()
+    }
+
+    /// An apk: the control member, then the data member, as one file.
+    fn apk(dir: &Path, name: &str, data: &[(&str, char, &str)]) -> PathBuf {
+        let control = member(
+            &[
+                (".SIGN.RSA.key.rsa.pub", 'f', "signature"),
+                (".PKGINFO", 'f', "pkgname = x"),
+                (".post-install", 'f', "#!/bin/sh\ntouch /pwned"),
+            ],
+            false,
+        );
+        let mut bytes = control;
+        bytes.extend(member(data, true));
+        let path = dir.join(name);
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    #[test]
+    fn an_apk_is_a_root_without_its_signature_its_info_and_its_scripts() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = apk(
+            dir.path(),
+            "gcc.apk",
+            &[
+                ("usr/", 'd', ""),
+                ("usr/bin/", 'd', ""),
+                ("usr/bin/gcc", 'f', "compiler"),
+                ("usr/bin/cc", 'l', "gcc"),
+                ("usr/bin/g++", 'h', "usr/bin/gcc"),
+                ("lib64", 'l', "/usr/lib"),
+            ],
+        );
+        let into = dir.path().join("pack");
+        unpack(&a, Layout::Apk, &into, &[]).unwrap();
+        assert_eq!(
+            fs::read_to_string(into.join("usr/bin/gcc")).unwrap(),
+            "compiler"
+        );
+        assert_eq!(
+            fs::read_link(into.join("usr/bin/cc")).unwrap(),
+            Path::new("gcc")
+        );
+        assert_eq!(
+            fs::read_link(into.join("lib64")).unwrap(),
+            Path::new("/usr/lib"),
+            "an absolute link is kept, as in a root"
+        );
+        assert_eq!(
+            fs::read_to_string(into.join("usr/bin/g++")).unwrap(),
+            "compiler",
+            "a hard link is a file with the same content"
+        );
+        assert!(!fs::symlink_metadata(into.join("usr/bin/g++"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        let names: Vec<_> = fs::read_dir(&into)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            names.iter().all(|n| !n.starts_with('.')),
+            "no signature, info or script: {names:?}"
+        );
+    }
+
+    #[test]
+    fn several_apks_make_one_tree_and_a_file_in_two_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = apk(
+            dir.path(),
+            "a.apk",
+            &[("usr/bin/", 'd', ""), ("usr/bin/one", 'f', "1")],
+        );
+        let b = apk(
+            dir.path(),
+            "b.apk",
+            &[("usr/bin/", 'd', ""), ("usr/bin/two", 'f', "2")],
+        );
+        let into = dir.path().join("pack");
+        unpack(&a, Layout::Apk, &into, &[]).unwrap();
+        unpack(&b, Layout::Apk, &into, &[]).unwrap();
+        assert!(into.join("usr/bin/one").is_file() && into.join("usr/bin/two").is_file());
+        let again = apk(dir.path(), "c.apk", &[("usr/bin/one", 'f', "other")]);
+        let error = unpack(&again, Layout::Apk, &into, &[]).unwrap_err();
+        assert_eq!(error.code(), "toolchain_invalid");
+    }
+
+    #[test]
+    fn an_apk_that_leaves_the_pack_or_links_to_what_is_not_there_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let cases: [(&str, char, &str); 3] = [
+            ("usr/ln", 'h', "usr/missing"),
+            ("usr/outside", 'h', "../x"),
+            ("usr/up", 'l', "../../../etc"),
+        ];
+        for (n, entry) in cases.iter().enumerate() {
+            let a = apk(
+                dir.path(),
+                &format!("bad{n}.apk"),
+                &[("usr/", 'd', ""), *entry],
+            );
+            let error =
+                unpack(&a, Layout::Apk, &dir.path().join(format!("pack{n}")), &[]).unwrap_err();
+            assert_eq!(error.code(), "toolchain_invalid", "{entry:?}");
+        }
+        // A path with `..`, which the tar builder will not write, patched into an archive.
+        let raw = raw_archive(dir.path(), "../escape");
+        let error = unpack(&raw, Layout::Apk, &dir.path().join("packraw"), &[]).unwrap_err();
+        assert_eq!(error.code(), "toolchain_invalid");
     }
 }

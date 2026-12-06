@@ -32,6 +32,7 @@ fn pack_json(pack: &ampoule_toolchain::Pack, source: &str) -> Json {
                 ampoule_toolchain::Layout::Top => "top",
                 ampoule_toolchain::Layout::Rust => "rust",
                 ampoule_toolchain::Layout::Root => "root",
+                ampoule_toolchain::Layout::Apk => "apk",
             },
             "url": part.url,
             "sha256": part.sha256,
@@ -105,7 +106,7 @@ pub fn lock_schema() -> Json {
                         "required": ["layout", "url", "sha256"],
                         "additionalProperties": false,
                         "properties": {
-                            "layout": {"enum": ["top", "rust", "root"]},
+                            "layout": {"enum": ["top", "rust", "root", "apk"]},
                             "url": {"type": "string"},
                             "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
                         }

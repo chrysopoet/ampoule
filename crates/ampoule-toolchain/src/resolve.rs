@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use crate::{Download, Layout, Pack, Part, Script, Store, ToolchainError, ToolchainRef};
+use crate::{Download, Layout, Pack, Part, Store, ToolchainError, ToolchainRef};
 
 /// Fetches the text at `url`: a vendor's list of releases or checksums.
 fn fetch_text(download: &dyn Download, url: &str) -> Result<String, ToolchainError> {
@@ -41,7 +41,7 @@ fn parts(
         arch: arch.to_string(),
     };
     let version = &reference.version;
-    if matches!(reference.tool.as_str(), "node" | "go" | "rust" | "zig") {
+    if matches!(reference.tool.as_str(), "node" | "go" | "rust") {
         progress(&format!(
             "reading the vendor's list for {reference} ({arch})"
         ));
@@ -112,21 +112,6 @@ fn parts(
                 })
                 .collect()
         }
-        "zig" => {
-            let url = "https://ziglang.org/download/index.json";
-            let index: serde_json::Value = serde_json::from_str(&fetch_text(download, url)?)
-                .map_err(|_| malformed(url, "the index is not JSON"))?;
-            let entry = &index[version.as_str()][format!("{arch}-linux")];
-            let tarball = entry["tarball"].as_str().ok_or_else(unknown)?;
-            let sha = entry["shasum"]
-                .as_str()
-                .ok_or_else(|| malformed(url, "an entry has no checksum"))?;
-            Ok(vec![part(
-                Layout::Top,
-                tarball.to_string(),
-                sha.to_string(),
-            )])
-        }
         _ => Err(unknown()),
     }
 }
@@ -145,30 +130,13 @@ pub fn resolve(
     progress: &dyn Fn(&str),
 ) -> Result<Pack, ToolchainError> {
     let parts = parts(download, reference, arch, progress)?;
-    // The C compiler pack's scripts (ADR 0031).
-    let scripts: Vec<Script> = if reference.tool == "zig" {
-        [
-            ("bin/cc", "zig-cc"),
-            ("bin/c++", "zig-c++"),
-            ("bin/ar", "zig-ar"),
-            ("bin/ranlib", "zig-ranlib"),
-            ("bin/zig", "zig"),
-        ]
-        .iter()
-        .map(|(path, name)| Script {
-            path: (*path).to_string(),
-            name: (*name).to_string(),
-        })
-        .collect()
-    } else {
-        vec![]
-    };
     let mut pack = Pack {
         tool: reference.tool.clone(),
         version: reference.version.clone(),
         arch: arch.to_string(),
         parts,
-        scripts,
+        scripts: vec![],
+        omits: vec![],
         tree: String::new(),
         resolved: true,
     };

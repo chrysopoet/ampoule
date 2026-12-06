@@ -127,7 +127,7 @@ enum ToolchainCommand {
         #[arg(long, value_name = "FILE")]
         policy: PathBuf,
         /// The packs to lock, each TOOL@VERSION with an exact version, such as go@1.27.5. The
-        /// tools it can resolve are node, go, rust and zig.
+        /// tools it can resolve are node, go and rust.
         #[arg(required = true, value_name = "TOOL@VERSION")]
         refs: Vec<String>,
     },

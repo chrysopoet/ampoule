@@ -7,10 +7,10 @@ Toolchain packs ([ADR 0022](../../docs/adr/0022-toolchain-packs.md), [ADR 0030](
 | Item | Is |
 |---|---|
 | `Catalog` | The packs that can be fetched: `builtin()` (this build's [`toolchains/catalog`](../../toolchains/catalog)), `parse`, `find(reference, arch)`, `packs` |
-| `Pack`, `Part`, `Layout`, `Script` | One tool, version and architecture: its downloads (each with its URL, SHA-256 and layout: `Top` or `Rust`), the scripts written after them ([ADR 0031](../../docs/adr/0031-the-c-compiler-pack.md)), and the digest of its tree |
+| `Pack`, `Part`, `Layout`, `Script` | One tool, version and architecture: its downloads (each with its URL, SHA-256 and layout: `Top`, `Rust`, `Root` or `Apk`), the scripts written after them ([ADR 0045](../../docs/adr/0045-a-gcc-pack-in-place-of-zig.md)), the omitted paths, and the digest of its tree |
 | `ToolchainRef`, `REFERENCE_PATTERN` | A pack as a policy names it, `TOOL@VERSION`, and the pattern of one for a schema |
 | `Store`, `PackImage` | The packs on this machine, `<store>/<tree digest>/pack.img` with its stamp `pack.img.sha256` ([ADR 0043](../../docs/adr/0043-toolchain-packs-as-read-only-disks.md)): `ensure` fetches, checks and unpacks a pack the first time, writes its tree as a read-only disk image through a `DiskWriter`, stamps the image's SHA-256 and removes the tree; every time after it reads the image once and checks it against the stamp; `assemble` builds one without a known digest, for the catalog's maintainer |
-| `resolve`, `read_lock`, `add_to_lock`, `lock_path`, `Catalog::with_lock` | Versions resolved on the user's machine ([ADR 0042](../../docs/adr/0042-toolchain-versions-resolved-on-the-users-machine.md)): `resolve` finds a pack's parts in the vendor's published lists (node, go, rust, zig), downloads and checks them, and returns the pack with the digest of its tree; `add_to_lock` writes its rows to the lock; `read_lock` reads it (no file is an empty lock); `with_lock` adds a lock's packs to the shipped catalog, marked `resolved`, and refuses a row that differs from a shipped one (`toolchain_lock_conflict`) |
+| `resolve`, `read_lock`, `add_to_lock`, `lock_path`, `Catalog::with_lock` | Versions resolved on the user's machine ([ADR 0042](../../docs/adr/0042-toolchain-versions-resolved-on-the-users-machine.md)): `resolve` finds a pack's parts in the vendor's published lists (node, go, rust), downloads and checks them, and returns the pack with the digest of its tree; `add_to_lock` writes its rows to the lock; `read_lock` reads it (no file is an empty lock); `with_lock` adds a lock's packs to the shipped catalog, marked `resolved`, and refuses a row that differs from a shipped one (`toolchain_lock_conflict`) |
 | `fetch_into` | The one fetch for a pack and for the guest image ([ADR 0032](../../docs/adr/0032-the-image-fetched-on-first-use.md)): parts downloaded and checked, unpacked beside the destination, the tree checked, one rename; nothing kept from a failure |
 | `Download` | The port that fetches a URL into a file; [`ampoule-download`](../ampoule-download/README.md) is the adapter |
 | `ToolchainError` | `toolchain_unknown`, `toolchain_fetch_failed`, `toolchain_mismatch`, `toolchain_invalid`, `toolchain_store_failed`, `toolchain_catalog_invalid`, `toolchain_lock_conflict`, from `code()`; `CODES` lists them |
@@ -24,6 +24,7 @@ Toolchain packs ([ADR 0022](../../docs/adr/0022-toolchain-packs.md), [ADR 0030](
 | `top` | the content of the archive's one top folder (Node, Go) |
 | `rust` | the files a Rust component installer's `manifest.in` lists, where its `install.sh` would put them; the script is never run |
 | `root` | a whole root, as the guest image's archive: no top folder, and links may be absolute (they are resolved in the guest) |
+| `apk` | a Wolfi package ([ADR 0045](../../docs/adr/0045-a-gcc-pack-in-place-of-zig.md)): its gzip members are one tar, written as a root; the entries with a leading dot (signature, `.PKGINFO`, install scripts) are skipped and never run; a hard link becomes a copy; several packages make one tree, and a file in two of them is refused |
 
 ## The lock
 
@@ -31,10 +32,15 @@ The lock of a policy file is the same path with the extension `lock` (`lock_path
 
 ## The scripts
 
+The gcc pack is Wolfi's packages unpacked where they are mounted, so its compiler needs two things at its new place: `--sysroot` at the pack, for the C library's headers and files, and `LD_LIBRARY_PATH` at the pack's `usr/lib`, for the libraries its own programs are linked against. A script sets them for its call only, so what the compiler builds does not inherit them, and keeps the caller's own library path.
+
 | Script | Is |
 |---|---|
-| `zig-cc`, `zig-c++` | `zig cc` and `zig c++` as `cc` and `c++`, for the guest: they drop `--target=…` (rustc's form, which `cc-rs` passes) and `-Wl,--fix-cortex-a53-843419`, and take `-lgcc_s` as `-lunwind`, as cargo-zigbuild does |
-| `zig-ar`, `zig-ranlib`, `zig` | `zig ar`, `zig ranlib`, and `zig` itself on `PATH` |
+| `gcc-cc`, `gcc-gcc` | `gcc` as `cc` and `gcc`, with the sysroot and the library path |
+| `gcc-c++`, `gcc-g++` | `g++` as `c++` and `g++`, the same |
+| `gcc-ar`, `gcc-ranlib` | `ar` and `ranlib` with the library path, and no sysroot |
+
+The catalog may also hold `omit TOOL VERSION ARCH PATH` rows: a path, a file or a folder, that unpacking does not write, a reviewed omission such as the files that a case-insensitive file system cannot hold beside another that differs in case only. The gcc pack omits eight kernel netfilter headers for that, and the `bin` and `sbin` links of `wolfi-baselayout`, whose `lib` and `lib64` links the C library's linker script needs.
 
 ## Rules it owns
 

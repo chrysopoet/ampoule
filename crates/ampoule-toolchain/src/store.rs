@@ -64,12 +64,13 @@ fn sha256_of(path: &Path) -> io::Result<String> {
         .collect())
 }
 
-/// Fetches `parts`, each checked against its SHA-256, unpacks them into a folder of its own beside
-/// `dest`, lets `finish` add to the tree, checks the tree against `tree`, and moves it to `dest` in
+/// Fetches `parts`, each checked against its SHA-256, unpacks them (leaving out the paths `omits`
+/// names) into a folder of its own beside `dest`, lets `finish` add to the tree, checks the tree against `tree`, and moves it to `dest` in
 /// one rename (ADR 0030, ADR 0032: the same for a pack and for the guest image). On any failure
 /// nothing is kept. A `dest` another run put there first is taken as done.
 pub fn fetch_into(
     parts: &[crate::Part],
+    omits: &[String],
     tree: &str,
     dest: &Path,
     download: &dyn Download,
@@ -79,7 +80,8 @@ pub fn fetch_into(
     let parent = dest.parent().expect("a destination has a parent");
     let made_parent = !parent.exists();
     fs::create_dir_all(parent).map_err(ToolchainError::StoreFailed)?;
-    let result = assemble_beside(parts, tree, dest, parent, download, finish, progress);
+    let what = Assembly { parts, omits, tree };
+    let result = assemble_beside(&what, dest, parent, download, finish, progress);
     if result.is_err() && made_parent {
         // The folder this fetch made for the destination goes too, when nothing else is in it.
         let _ = fs::remove_dir(parent);
@@ -87,10 +89,16 @@ pub fn fetch_into(
     result
 }
 
+/// What [`fetch_into`] assembles: the parts, the paths left out, and the digest the tree must have.
+struct Assembly<'a> {
+    parts: &'a [crate::Part],
+    omits: &'a [String],
+    tree: &'a str,
+}
+
 /// The body of [`fetch_into`], in a work folder in `parent` that is removed when it returns.
 fn assemble_beside(
-    parts: &[crate::Part],
-    tree: &str,
+    what: &Assembly<'_>,
     dest: &Path,
     parent: &Path,
     download: &dyn Download,
@@ -104,11 +112,11 @@ fn assemble_beside(
         .map_err(store)?;
     let assembled = work.path().join("tree");
     fs::create_dir_all(&assembled).map_err(store)?;
-    for (index, part) in parts.iter().enumerate() {
+    for (index, part) in what.parts.iter().enumerate() {
         progress(&format!(
             "part {} of {}: {}",
             index + 1,
-            parts.len(),
+            what.parts.len(),
             part.url
         ));
         let file = work.path().join(format!("part-{index}"));
@@ -126,15 +134,15 @@ fn assemble_beside(
                 found,
             });
         }
-        unpack(&file, part.layout, &assembled)?;
+        unpack(&file, part.layout, &assembled, what.omits)?;
         fs::remove_file(&file).map_err(store)?;
     }
     finish(&assembled)?;
     let found = ampoule_image::tree_digest(&assembled).map_err(store)?;
-    if found != tree {
+    if found != what.tree {
         return Err(ToolchainError::Mismatch {
             what: format!("the tree assembled for {}", dest.display()),
-            expected: tree.to_string(),
+            expected: what.tree.to_string(),
             found,
         });
     }
@@ -318,6 +326,7 @@ impl Store {
         let result = (|| {
             fetch_into(
                 &pack.parts,
+                &pack.omits,
                 &pack.tree,
                 &tree,
                 download,
@@ -386,7 +395,7 @@ impl Store {
                     found,
                 });
             }
-            unpack(&file, part.layout, into)?;
+            unpack(&file, part.layout, into, &pack.omits)?;
         }
         write_scripts(pack, into)?;
         ampoule_image::tree_digest(into).map_err(store)

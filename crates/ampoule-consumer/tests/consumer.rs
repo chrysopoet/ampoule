@@ -1382,6 +1382,7 @@ mod toolchains {
         let zero = "0".repeat(64);
         let error = fetch_into(
             &[part(&sha)],
+            &[],
             &zero,
             &probe,
             &download,
@@ -1397,6 +1398,7 @@ mod toolchains {
         let image = home.path().join("images").join(&digest).join("rootfs");
         fetch_into(
             &[part(&sha)],
+            &[],
             &digest,
             &image,
             &download,
@@ -1412,6 +1414,7 @@ mod toolchains {
         let other = home.path().join("other/rootfs");
         let error = fetch_into(
             &[part(&zero)],
+            &[],
             &digest,
             &other,
             &download,

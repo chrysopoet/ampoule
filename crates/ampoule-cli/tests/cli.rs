@@ -988,16 +988,13 @@ mod vm {
         let theirs = real.home.join(".chrysopoet/ampoule/toolchains");
         fs::create_dir_all(&theirs).unwrap();
         for pack in catalog.packs() {
-            let have = mine.join(&pack.tree).join("pack");
-            if have.is_dir() {
+            // A pack this user's store has, as an image and its stamp, is copied to spare the network.
+            let have = mine.join(&pack.tree);
+            if have.join("pack.img").is_file() && have.join("pack.img.sha256").is_file() {
                 fs::create_dir_all(theirs.join(&pack.tree)).unwrap();
-                let cloned = Command::new("cp")
-                    .args(["-c", "-R", "-p"])
-                    .arg(&have)
-                    .arg(theirs.join(&pack.tree))
-                    .status()
-                    .unwrap();
-                assert!(cloned.success());
+                for name in ["pack.img", "pack.img.sha256"] {
+                    fs::copy(have.join(name), theirs.join(&pack.tree).join(name)).unwrap();
+                }
             }
         }
         let policy = real.home.join("packs.toml");
@@ -1121,7 +1118,7 @@ mod vm {
         fs::write(
             &policy,
             format!(
-                "toolchains = [\"zig@0.17.1\", \"rust@1.100.1\", \"go@1.27.4\"]\n{}",
+                "toolchains = [\"gcc@16.2.0\", \"rust@1.100.1\", \"go@1.27.4\"]\n{}",
                 text.replace("memory_mib = 512", "memory_mib = 4096")
             ),
         )
@@ -1137,6 +1134,7 @@ mod vm {
                 r#"{"argv":["sh","-c","cd /tmp && printf '#include <stdio.h>\\nint main(){puts(\"hello c\");return 0;}\\n' > h.c && cc h.c -o h && ./h"],"timeout_ms":300000}"#,
                 r#"{"argv":["sh","-c","cd /work/withc && CARGO_HOME=/tmp/cargo cargo run --offline -q"],"timeout_ms":600000}"#,
                 r#"{"argv":["sh","-c","cd /work && GOCACHE=/tmp/gocache CGO_ENABLED=1 CC=cc go run cg.go"],"timeout_ms":600000}"#,
+                r#"{"argv":["sh","-c","cd /tmp && printf '#include <iostream>\\nint main(){std::cout<<\"hello c++\"<<std::endl;return 0;}\\n' > h.cpp && c++ h.cpp -o hpp && ./hpp"],"timeout_ms":300000}"#,
             ],
         );
         let text_of = |n: u64| -> String {
@@ -1151,10 +1149,11 @@ mod vm {
             .filter(|e| e["event"] == "exited")
             .map(|e| e["exit"].clone())
             .collect();
-        assert_eq!(exits, vec![serde_json::json!({"code": 0}); 3], "{events:?}");
+        assert_eq!(exits, vec![serde_json::json!({"code": 0}); 4], "{events:?}");
         assert!(text_of(0).contains("hello c"), "{}", text_of(0));
         assert!(text_of(1).contains("sum 5"), "{}", text_of(1));
         assert!(text_of(2).contains("cgo 42"), "{}", text_of(2));
+        assert!(text_of(3).contains("hello c++"), "{}", text_of(3));
     }
 
     /// A program the caller keeps on the host runs in the guest from a read-only grant, as a whole
@@ -1230,16 +1229,13 @@ mod vm {
         let theirs = real.home.join(".chrysopoet/ampoule/toolchains");
         fs::create_dir_all(&theirs).unwrap();
         for pack in catalog.packs() {
-            let have = mine.join(&pack.tree).join("pack");
-            if have.is_dir() {
+            // A pack this user's store has, as an image and its stamp, is copied to spare the network.
+            let have = mine.join(&pack.tree);
+            if have.join("pack.img").is_file() && have.join("pack.img.sha256").is_file() {
                 fs::create_dir_all(theirs.join(&pack.tree)).unwrap();
-                let cloned = Command::new("cp")
-                    .args(["-c", "-R", "-p"])
-                    .arg(&have)
-                    .arg(theirs.join(&pack.tree))
-                    .status()
-                    .unwrap();
-                assert!(cloned.success());
+                for name in ["pack.img", "pack.img.sha256"] {
+                    fs::copy(have.join(name), theirs.join(&pack.tree).join(name)).unwrap();
+                }
             }
         }
     }
