@@ -136,6 +136,7 @@ version = "0.1.0"
 dependencies = [
  "ampoule-testkit",
  "ampoule-toolchain",
+ "jsonschema",
  "serde_json",
  "tempfile",
  "ureq",
