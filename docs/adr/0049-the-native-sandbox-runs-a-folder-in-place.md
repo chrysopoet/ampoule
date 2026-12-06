@@ -2,7 +2,7 @@
 number: 0049
 title: "The native sandbox reads a program's folder and its files in place, not from a copy"
 type: piece
-status: Proposed
+status: Approved
 date: 2026-12-06
 amends: [0017, 0018]
 needs: [0017, 0018, 0021, 0044]

@@ -1,5 +1,5 @@
 //! Embeds the helper's `Info.plist` in the `ampoule-cell` binary on macOS, with a placeholder bundle
-//! identifier that each slot's copy replaces (ADR 0017). The App Sandbox reads a bare binary's
+//! identifier that each container's copy replaces (ADR 0017, ADR 0050). The App Sandbox reads a bare binary's
 //! bundle identifier from this section.
 
 fn main() {
@@ -20,7 +20,7 @@ fn main() {
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 "#,
-            "org.chrysopoet.ampoule.cell.00000000.00"
+            "org.chrysopoet.ampoule.cell.00000000.00000000"
         ),
     )
     .expect("write Info.plist");
