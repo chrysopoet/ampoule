@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ampoule::{Service, ServiceState};
-use ampoule_appsandbox::{entitlements, with_identifier, AppSandbox, PLACEHOLDER_IDENTIFIER};
+use ampoule_appsandbox::{with_identifier, AppSandbox, PLACEHOLDER_IDENTIFIER};
 use ampoule_process::System;
 use ampoule_sandbox::{Confiner, Error, ErrorCode, NativeFile, NativeRequest, PolicyProblem};
 
@@ -174,36 +174,79 @@ fn a_program_that_listens_on_the_loopback_may_and_one_that_does_not_cannot() {
 
 #[test]
 #[ignore = "makes and signs App Sandbox helpers, whose containers stay"]
-fn the_pool_keeps_four_containers_and_each_run_starts_with_an_empty_one() {
+fn programs_of_different_profiles_share_containers_and_never_at_once() {
+    // ADR 0050: a container is taken from the pool's free list by any profile, and is
+    // different for programs running at once. Each run starts empty.
     let dir = tempfile::tempdir().unwrap();
-    let script = r#"ls "$1" | tr '\n' ' ' >&2; echo >&2; touch "$1/left-by-a-run""#;
-    let request = program(dir.path(), script);
+    let library = dir.path().join("library");
+    std::fs::create_dir_all(&library).unwrap();
+    let script =
+        r#"pwd >&2; ls "$(pwd)" | tr '\n' ' ' >&2; echo >&2; touch "$(pwd)/left-by-a-run""#;
+    let plain = program(dir.path(), script);
+    let mut granted = program(dir.path(), script);
+    granted.read_only = vec![library];
     let sandbox = sandbox();
-    for _ in 0..10 {
-        let mut one = sandbox.start(&request).unwrap().service;
-        let mut two = sandbox.start(&request).unwrap().service;
-        for service in [&mut one, &mut two] {
-            let report = report(service);
-            assert!(
-                !report.contains("left-by-a-run"),
-                "a run saw the one before it: {report}"
-            );
-        }
-    }
-    let id = sandbox.identifier(&entitlements(&request), 0);
-    let prefix = &id[..id.len() - 2];
-    let containers = std::fs::read_dir(real_home().join("Library/Containers"))
-        .unwrap()
-        .filter(|entry| {
-            entry
-                .as_ref()
-                .is_ok_and(|entry| entry.file_name().to_string_lossy().starts_with(prefix))
-        })
-        .count();
-    assert!(
-        containers <= ampoule_appsandbox::SLOTS,
-        "{containers} containers"
+    let mut one = sandbox.start(&plain).unwrap().service;
+    let mut two = sandbox.start(&granted).unwrap().service;
+    let first = report(&mut one);
+    let second = report(&mut two);
+    let container_of = |report: &str| {
+        report
+            .lines()
+            .find(|line| line.contains("/Library/Containers/"))
+            .unwrap()
+            .to_string()
+    };
+    assert_ne!(
+        container_of(&first),
+        container_of(&second),
+        "two programs at once must not share a container"
     );
+    one.stop().unwrap();
+    two.stop().unwrap();
+    // The next program takes an idle container, which starts empty.
+    let mut again = sandbox.start(&granted).unwrap().service;
+    let third = report(&mut again);
+    assert!(
+        third.contains(&container_of(&first)) || third.contains(&container_of(&second)),
+        "a program after both stopped reuses one of the pool's containers: {third}"
+    );
+    assert!(
+        !third.contains("left-by-a-run"),
+        "a run saw the one before it: {third}"
+    );
+    again.stop().unwrap();
+}
+
+#[test]
+#[ignore = "makes and signs App Sandbox helpers, whose containers stay"]
+fn four_programs_of_four_profiles_at_once_each_have_a_container() {
+    // ADR 0050: concurrent programs never share a container, and each profile's helper runs in
+    // whichever container the free list gives it.
+    let dir = tempfile::tempdir().unwrap();
+    let script = r#"pwd >&2; echo >&2"#;
+    let mut services = Vec::new();
+    for i in 0..4 {
+        let library = dir.path().join(format!("library-{i}"));
+        std::fs::create_dir_all(&library).unwrap();
+        let mut request = program(dir.path(), script);
+        request.read_only = vec![library];
+        services.push(sandbox().start(&request).unwrap().service);
+    }
+    let containers: std::collections::BTreeSet<String> = services
+        .iter_mut()
+        .map(|service| {
+            report(service)
+                .lines()
+                .find(|line| line.contains("/Library/Containers/"))
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(containers.len(), 4, "{containers:?}");
+    for mut service in services {
+        service.stop().unwrap();
+    }
 }
 
 #[test]
@@ -214,7 +257,7 @@ fn a_helper_without_the_app_sandbox_refuses_to_run() {
     let helper = dir.path().join("ampoule-cell");
     std::fs::write(
         &helper,
-        with_identifier(&built, "org.chrysopoet.ampoule.cell.ffffffff.99").unwrap(),
+        with_identifier(&built, "org.chrysopoet.ampoule.cell.ffffffff.000000ff").unwrap(),
     )
     .unwrap();
     assert!(Command::new("chmod")

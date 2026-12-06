@@ -11,17 +11,17 @@ Depends on [`ampoule`](../ampoule/README.md) (it starts `codesign`, `cp` and the
 | `AppSandbox::new(program, cell, cells, real_home, sockets)` | A confiner whose helpers are copies of the built helper `cell`, kept under `cells` (`~/.chrysopoet/ampoule/cells`), with the links to sockets in `sockets` (`~/.chrysopoet/ampoule/sockets`) |
 | `AppSandbox::with_pool_name` | Keeps a pool's identifiers and containers apart from others; the tests use `test` |
 | `entitlements(request)` | The helper's entitlements: the App Sandbox, `network.server` when the program listens, and a read-only exception for the program's folder, each `read_only` folder and each file (a file alone, a folder with what is in it), by its path and its real path |
-| `with_identifier(binary, identifier)` | The built helper with a slot's bundle identifier in place of its placeholder |
+| `with_identifier(binary, identifier)` | The built helper with a container's bundle identifier in place of its placeholder |
 | `ampoule-cell` | The helper: `ampoule-cell --denied HOME -- PROGRAM [ARGS...]`. It refuses to run (exit 125) unless a listing of `HOME` is refused, then becomes `PROGRAM` |
 
 ## How a start goes
 
 1. The request is checked by the core's rules, and its program's folder and folders above it by `check_in_place` for the user's id (ADR 0049).
-2. Its entitlements name a profile (eight hex digits of their SHA-256, with the pool's name); a pool has four slots in `cells/<profile>/<slot>/`, taken by locking a file, waiting up to 30 s.
-3. A slot's helper is made once: the built helper with the slot's identifier `org.chrysopoet.ampoule.cell.<profile>.<slot>` patched into its embedded `Info.plist`, signed with the entitlements, and run once so macOS makes its container.
+2. A container is taken from the pool's free list, `cells/containers/<pool>/<index>`, by locking its file: the lowest idle index, or the next one when all are busy. There is no cap and no waiting. Containers are shared by every profile, and grow only with the programs running at once ([ADR 0050](../../docs/adr/0050-containers-from-a-free-list.md)).
+3. The helper of the request's profile in that container, `cells/<profile>/<index>/`, is made once: the built helper with the container's identifier `org.chrysopoet.ampoule.cell.<pool>.<index>` patched into its embedded `Info.plist`, signed with the entitlements, and run once so macOS makes its container.
 4. The container (`~/Library/Containers/<identifier>/Data`) is emptied, and each file is a link in its `files` folder to the caller's file. Nothing is copied: the program's folder and its files are read in place, under the read-only exceptions the helper is signed with ([ADR 0049](../../docs/adr/0049-the-native-sandbox-runs-a-folder-in-place.md)). Emptying the container removes the links, never what they point at.
-5. With a socket, its link `sockets/<profile>.<slot>.sock` is made to `<container>/<name>`, checked against the length limit first.
-6. The helper starts in the container, with the program, `{files}` and `{socket}` in its arguments replaced, an environment of `PATH` only, and its standard error kept as a tail. Stopping or dropping the service empties the container and frees the slot.
+5. With a socket, its link `sockets/<pool>.<index>.sock` is made to `<container>/<name>`, checked against the length limit first.
+6. The helper starts in the container, with the program, `{files}` and `{socket}` in its arguments replaced, an environment of `PATH` only, and its standard error kept as a tail. Stopping or dropping the service empties the container and frees it for the next program.
 
 ## Tests
 

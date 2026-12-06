@@ -15,26 +15,18 @@
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
 
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ampoule::{Error as RunError, Program, Reading, Service, ServiceState, Start, Stderr, Stopped};
 use ampoule_sandbox::{check_in_place, Confiner, Error, NativeRequest, NativeRun, SocketLink};
 use sha2::{Digest, Sha256};
 
-/// The bundle identifier embedded in the built helper, which each slot's copy replaces with its own
-/// of the same length.
-pub const PLACEHOLDER_IDENTIFIER: &str = "org.chrysopoet.ampoule.cell.00000000.00";
-
-/// The slots of a pool: the most programs of one profile that run at once, and the most containers
-/// the profile leaves.
-pub const SLOTS: usize = 4;
-
-/// How long a start waits for a free slot.
-pub const WAIT_FOR_SLOT: Duration = Duration::from_secs(30);
+/// The bundle identifier embedded in the built helper, which each container's copy replaces with its
+/// own of the same length (ADR 0017, ADR 0050).
+pub const PLACEHOLDER_IDENTIFIER: &str = "org.chrysopoet.ampoule.cell.00000000.00000000";
 
 /// Runs programs under the App Sandbox, from pools of helpers in a folder of its own.
 pub struct AppSandbox {
@@ -75,12 +67,10 @@ impl AppSandbox {
         self
     }
 
-    /// The bundle identifier of a slot of the profile with these entitlements.
-    pub fn identifier(&self, entitlements: &str, slot: usize) -> String {
-        format!(
-            "{CELL_PREFIX}{}.{slot:02}",
-            profile(&self.pool, entitlements)
-        )
+    /// The bundle identifier of container `index` of the pool. It names the pool and the index, not a
+    /// profile, so the helpers of every profile run in the same containers (ADR 0050).
+    pub fn identifier(&self, index: usize) -> String {
+        format!("{CELL_PREFIX}{}.{index:08x}", pool_hash(&self.pool))
     }
 
     /// The container of a bundle identifier, where its sandbox lets it write.
@@ -111,35 +101,33 @@ impl AppSandbox {
         }
     }
 
-    /// Takes a free slot of the profile, waiting up to [`WAIT_FOR_SLOT`] for one.
-    fn take_slot(&self, profile_dir: &Path) -> Result<(usize, PathBuf, File), Error> {
+    /// Takes an idle container of the pool, or the next one when all are busy (ADR 0050). The list has
+    /// no cap, so a start never waits: it grows with the programs running at once, and a container
+    /// is reused by any profile once its program has stopped.
+    fn take_container(&self) -> Result<(usize, File), Error> {
         let failed = |source| Error::SandboxUnavailable {
-            missing: "a slot of the helpers' pool".to_string(),
+            missing: "a container of the pool".to_string(),
             source,
         };
-        let until = Instant::now() + WAIT_FOR_SLOT;
+        let dir = self.cells.join("containers").join(pool_hash(&self.pool));
+        fs::create_dir_all(&dir).map_err(failed)?;
+        let mut index = 0;
         loop {
-            for slot in 0..SLOTS {
-                let dir = profile_dir.join(format!("{slot:02}"));
-                fs::create_dir_all(&dir).map_err(failed)?;
-                let lock = File::create(dir.join("lock")).map_err(failed)?;
-                match lock.try_lock() {
-                    Ok(()) => return Ok((slot, dir, lock)),
-                    Err(fs::TryLockError::WouldBlock) => continue,
-                    Err(fs::TryLockError::Error(error)) => return Err(failed(error)),
-                }
+            let lock = OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(false)
+                .open(dir.join(format!("{index:08x}")))
+                .map_err(failed)?;
+            match lock.try_lock() {
+                Ok(()) => return Ok((index, lock)),
+                Err(fs::TryLockError::WouldBlock) => index += 1,
+                Err(fs::TryLockError::Error(error)) => return Err(failed(error)),
             }
-            if Instant::now() >= until {
-                return Err(failed(io::Error::other(format!(
-                    "all {SLOTS} slots stayed busy for {}s",
-                    WAIT_FOR_SLOT.as_secs()
-                ))));
-            }
-            thread::sleep(Duration::from_millis(100));
         }
     }
 
-    /// Makes the slot's helper, unless it is there with this identifier and these entitlements: a
+    /// Makes the container's helper, unless it is there with this identifier and these entitlements: a
     /// copy of the built helper with the identifier in place of the placeholder, signed, and run once
     /// so the system makes its container.
     fn make_helper(&self, dir: &Path, identifier: &str, entitlements: &str) -> Result<(), Error> {
@@ -202,12 +190,20 @@ impl Confiner for AppSandbox {
         }
         check_in_place(request, owner())?;
         let entitlements = entitlements(request);
-        let profile_dir = self.cells.join(profile(&self.pool, &entitlements));
-        let (slot, dir, lock) = self.take_slot(&profile_dir)?;
-        let identifier = self.identifier(&entitlements, slot);
+        let (index, lock) = self.take_container()?;
+        let identifier = self.identifier(index);
+        // The helper of this profile in this container: it carries the container's identifier.
+        let dir = self
+            .cells
+            .join(profile(&self.pool, &entitlements))
+            .join(format!("{index:08x}"));
+        fs::create_dir_all(&dir).map_err(|source| Error::SandboxUnavailable {
+            missing: "the App Sandbox helper".to_string(),
+            source,
+        })?;
         self.make_helper(&dir, &identifier, &entitlements)?;
         let container = self.container(&identifier);
-        // The link is named for the slot, which one run holds at a time.
+        // The link is named for the container, which one run holds at a time (ADR 0050).
         let socket = match &request.socket {
             Some(name) => Some(SocketLink::make(
                 &self.sockets,
@@ -217,11 +213,10 @@ impl Confiner for AppSandbox {
             None => None,
         };
         // The program runs where its folder is (ADR 0049): the caller's folder is read in place and
-        // never removed. A copy an earlier start left in the slot is removed.
+        // never removed.
         let failed = Error::WorkspaceFailed;
         let folder = fs::canonicalize(&request.folder).map_err(failed)?;
         empty(&container).map_err(failed)?;
-        remove(&dir.join("folder")).map_err(failed)?;
         let files = container.join("files");
         fs::create_dir_all(&files).map_err(failed)?;
         // Each file is a link to the caller's file, read in place (ADR 0049) under the read-only
@@ -257,7 +252,7 @@ impl Confiner for AppSandbox {
                 service,
                 container,
                 socket,
-                _lock: lock,
+                lock: Some(lock),
             }),
         })
     }
@@ -274,22 +269,24 @@ impl Confiner for AppSandbox {
     }
 }
 
-/// What every slot's bundle identifier starts with.
+/// What every container's bundle identifier starts with.
 const CELL_PREFIX: &str = "org.chrysopoet.ampoule.cell.";
 
-/// A program running in a slot. Stopping or dropping it removes what the run left, and frees the
-/// slot when the lock is dropped.
+/// A program running in a container. Stopping or dropping it empties the container, and frees it for
+/// the next program when the lock is dropped (ADR 0050).
 struct Confined {
     service: Box<dyn Service>,
     container: PathBuf,
     socket: Option<SocketLink>,
-    _lock: File,
+    /// The container's lock, given back to the free list when the program has stopped.
+    lock: Option<File>,
 }
 
 impl Confined {
     fn clean(&mut self) {
         self.socket = None;
         let _ = empty(&self.container);
+        self.lock = None;
     }
 }
 
@@ -377,6 +374,17 @@ fn escape(text: &str) -> String {
 
 /// The name of a profile: the first eight hex digits of the SHA-256 of the pool's name and the
 /// entitlements.
+/// The eight hex digits that name a pool in its bundle identifiers and its container list.
+fn pool_hash(pool: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"pool\0");
+    hasher.update(pool.as_bytes());
+    hasher.finalize()[..4]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 fn profile(pool: &str, entitlements: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(pool.as_bytes());
@@ -433,14 +441,6 @@ fn empty(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Removes `path` and everything in it, if it is there.
-fn remove(path: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        other => other,
-    }
-}
-
 #[cfg(unix)]
 fn link(target: &Path, at: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(target, at)
@@ -476,7 +476,7 @@ mod tests {
             b" tail",
         ]
         .concat();
-        let identifier = "org.chrysopoet.ampoule.cell.0123abcd.03";
+        let identifier = "org.chrysopoet.ampoule.cell.0123abcd.00000003";
         let patched = with_identifier(&binary, identifier).unwrap();
         assert_eq!(
             patched,
@@ -604,7 +604,7 @@ mod tests {
     }
 
     #[test]
-    fn an_identifier_has_the_placeholders_length_and_names_its_profile_and_slot() {
+    fn an_identifier_has_the_placeholders_length_and_names_its_pool_and_index() {
         let sandbox = AppSandbox::new(
             Box::new(ampoule_testkit::Fake::default()),
             "/cell",
@@ -612,14 +612,10 @@ mod tests {
             "/Users/u",
             "/sockets",
         );
-        let plain = entitlements(&request(false, vec![]));
-        let id = sandbox.identifier(&plain, 3);
+        let id = sandbox.identifier(3);
         assert_eq!(id.len(), PLACEHOLDER_IDENTIFIER.len());
-        assert!(id.ends_with(".03"));
-        assert_ne!(
-            id,
-            sandbox.identifier(&entitlements(&request(true, vec![])), 3)
-        );
+        assert!(id.ends_with(".00000003"), "{id}");
+        assert_ne!(id, sandbox.identifier(4));
         let test_pool = AppSandbox::new(
             Box::new(ampoule_testkit::Fake::default()),
             "/cell",
@@ -628,10 +624,36 @@ mod tests {
             "/sockets",
         )
         .with_pool_name("test");
-        assert_ne!(id, test_pool.identifier(&plain, 3));
+        assert_ne!(id, test_pool.identifier(3));
         assert_eq!(
             sandbox.container(&id),
             PathBuf::from(format!("/Users/u/Library/Containers/{id}/Data"))
         );
+    }
+
+    #[test]
+    fn the_free_list_gives_the_lowest_idle_container_and_grows_only_when_all_are_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let sandbox = AppSandbox::new(
+            Box::new(ampoule_testkit::Fake::default()),
+            "/cell",
+            dir.path(),
+            "/Users/u",
+            "/sockets",
+        );
+        let (zero, held_zero) = sandbox.take_container().unwrap();
+        let (one, held_one) = sandbox.take_container().unwrap();
+        assert_eq!(
+            (zero, one),
+            (0, 1),
+            "two programs at once take two containers"
+        );
+        drop(held_zero);
+        let (again, _held) = sandbox.take_container().unwrap();
+        assert_eq!(
+            again, 0,
+            "an idle container is reused before a new one is made"
+        );
+        drop(held_one);
     }
 }
