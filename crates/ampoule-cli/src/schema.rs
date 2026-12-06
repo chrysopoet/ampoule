@@ -17,7 +17,7 @@ pub fn document() -> Json {
             "vm_run_policy": ampoule_policy::schema(),
             "receipt_verify_document": { "$ref": "#/outputs/vm_run", "description": "What `receipt verify` reads: a run's document, as `vm run --json` prints it, or the finished event of `vm session`." },
             "vm_session_command": crate::session::line_schema(),
-            "toolchain_lock_file": crate::toolchain::lock_file_schema(),
+            "toolchain_lock_file": lock_file_schema(),
         },
         "$defs": {
             "error": { "type": "object", "required": ["error"], "additionalProperties": false,
@@ -44,7 +44,7 @@ pub fn document() -> Json {
                     "public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The ed25519 public key that signed it, in hex." },
                     "this_users_key": { "type": "boolean", "description": "Whether that key is this user's. Whether to trust another key is the verifier's to decide." },
                 } },
-            "toolchain_lock": crate::toolchain::lock_schema(),
+            "toolchain_lock": lock_schema(),
             "receipt_key": { "type": "object", "required": ["public_key"], "additionalProperties": false,
                 "properties": { "public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "This user's ed25519 public key, in hex." } } },
             "native_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail", "gpu"], "additionalProperties": false,
@@ -96,7 +96,14 @@ fn vm_run_output() -> Json {
                 }},
             "receipt": {"type": "object", "additionalProperties": false, "properties": {
                 "image_digest": {"type": "string"},
-                "grants": {"type": "array"},
+                "grants": {"type": "array", "description": "The folders the guest had, the workspace first. A read-only grant of many small files is a disk, an image written when the run started; the others are shares (ADR 0044).", "items": {"type": "object", "required": ["host", "guest", "access", "transport"], "additionalProperties": false, "properties": {
+                    "host": {"type": "string"},
+                    "guest": {"type": "string"},
+                    "access": {"enum": ["ro", "rw"]},
+                    "transport": {"enum": ["share", "disk"], "description": "share: a live virtio-fs share of the folder. disk: a read-only image of it as it was when the run started."},
+                    "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "A disk's image: the SHA-256 of what the guest saw. A share has none."},
+                    "skipped": {"type": "integer", "minimum": 0, "description": "A disk's entries that the image does not hold: sockets, devices and pipes."}
+                }}},
                 "hosts": {"type": "array", "items": {"type": "string"}},
                 "bindings": {"type": "array"},
                 "decisions": {"type": "array"},
@@ -132,5 +139,48 @@ fn vm_run_output() -> Json {
             "applied": {"type": "boolean"},
             "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0028)."}
         }
+    })
+}
+
+/// The schema of the answer, for `ampoule schema`.
+fn lock_schema() -> Json {
+    json!({
+        "type": "object",
+        "required": ["lock", "packs"],
+        "additionalProperties": false,
+        "description": "What `toolchain lock` did (ADR 0042): the lock file beside the policy, and each pack asked for.",
+        "properties": {
+            "lock": {"type": "string", "description": "The lock file's path: the policy file's, with the extension `lock`."},
+            "packs": {"type": "array", "items": {
+                "type": "object",
+                "required": ["tool", "version", "arch", "tree", "source", "parts"],
+                "additionalProperties": false,
+                "properties": {
+                    "tool": {"type": "string"},
+                    "version": {"type": "string"},
+                    "arch": {"enum": ["aarch64", "x86_64"]},
+                    "tree": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The digest of the pack's tree."},
+                    "source": {"enum": ["resolved", "reviewed"], "description": "resolved: found on this machine and written to the lock; reviewed: the shipped catalog has it, so nothing was locked."},
+                    "parts": {"type": "array", "items": {
+                        "type": "object",
+                        "required": ["layout", "url", "sha256"],
+                        "additionalProperties": false,
+                        "properties": {
+                            "layout": {"enum": ["top", "rust", "root", "apk"]},
+                            "url": {"type": "string"},
+                            "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                        }
+                    }}
+                }
+            }}
+        }
+    })
+}
+
+/// The lock file as an input, for `ampoule schema`: what a run reads beside the policy.
+fn lock_file_schema() -> Json {
+    json!({
+        "type": "string",
+        "description": "The lock file beside a policy file (its path with the extension `lock`), written by `toolchain lock` and never by hand. Lines `part TOOL VERSION ARCH LAYOUT URL SHA256`, `script TOOL VERSION ARCH PATH SCRIPT` and `tree TOOL VERSION ARCH DIGEST`, as the shipped catalog has them, and `#` comments. A run reads the policy's exact versions and takes each pack's rows from this file or from the shipped catalog; it resolves and downloads nothing for that.",
     })
 }

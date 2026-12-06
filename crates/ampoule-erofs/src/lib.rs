@@ -18,10 +18,9 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use ampoule_sandbox::{DiskImage, DiskWriter, Error};
+use ampoule_sandbox::{DiskImage, DiskWriter, Error, FolderStats};
 use fs_erofs::mkfs::{build_image_to, BuildOptions, Content, Node, NodeMeta};
 use sha2::{Digest, Sha256};
 
@@ -42,7 +41,7 @@ fn entry(root: &Path, path: &Path, skipped: &mut u64) -> Result<Option<Node<'sta
     let failed = Error::GrantImageFailed;
     let meta = fs::symlink_metadata(path).map_err(failed)?;
     let kind = meta.file_type();
-    let mode = (meta.permissions().mode() & 0o7777) as u16;
+    let mode = mode_of(&meta);
     let none = NodeMeta::default();
     if kind.is_symlink() {
         let target = fs::read_link(path).map_err(Error::GrantImageFailed)?;
@@ -90,6 +89,38 @@ fn entry(root: &Path, path: &Path, skipped: &mut u64) -> Result<Option<Node<'sta
     Ok(None)
 }
 
+/// The permission bits of an entry. Windows has none to give, so a folder is 0755, an entry that is
+/// read-only 0444 and any other file 0644.
+#[cfg(unix)]
+fn mode_of(meta: &fs::Metadata) -> u16 {
+    use std::os::unix::fs::PermissionsExt;
+    (meta.permissions().mode() & 0o7777) as u16
+}
+
+#[cfg(not(unix))]
+fn mode_of(meta: &fs::Metadata) -> u16 {
+    if meta.is_dir() {
+        0o755
+    } else if meta.permissions().readonly() {
+        0o444
+    } else {
+        0o644
+    }
+}
+
+/// Creates the file the image is written to, readable by its owner only where the system has
+/// permission bits: it holds a copy of a granted folder.
+fn create_private(path: &Path) -> io::Result<File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
 /// The error for an entry whose name is not UTF-8, naming it relative to the folder.
 fn unsupported(root: &Path, path: &Path) -> Error {
     Error::GrantEntryUnsupported {
@@ -127,7 +158,28 @@ fn sha256_of(path: &Path) -> io::Result<String> {
         .collect())
 }
 
+/// Adds the files under `dir` to `stats`: regular files and their sizes, links not followed.
+fn count(dir: &Path, stats: &mut FolderStats) -> io::Result<()> {
+    for child in fs::read_dir(dir)? {
+        let child = child?;
+        let meta = fs::symlink_metadata(child.path())?;
+        if meta.is_dir() {
+            count(&child.path(), stats)?;
+        } else if meta.is_file() {
+            stats.files += 1;
+            stats.bytes += meta.len();
+        }
+    }
+    Ok(())
+}
+
 impl DiskWriter for ErofsWriter {
+    fn measure(&self, folder: &Path) -> Result<FolderStats, Error> {
+        let mut stats = FolderStats { files: 0, bytes: 0 };
+        count(folder, &mut stats).map_err(Error::GrantImageFailed)?;
+        Ok(stats)
+    }
+
     fn write(&self, source: &Path, image: &Path) -> Result<DiskImage, Error> {
         let mut skipped = 0;
         let meta = fs::symlink_metadata(source).map_err(Error::GrantImageFailed)?;
@@ -142,7 +194,7 @@ impl DiskWriter for ErofsWriter {
         })?;
         let part = part_path(image);
         let written = (|| -> io::Result<()> {
-            let mut out = File::create(&part)?;
+            let mut out = create_private(&part)?;
             build_image_to(root, BLOCK_BITS, BuildOptions::default(), &mut out)
                 .map_err(|error| io::Error::other(error.to_string()))?;
             out.sync_all()

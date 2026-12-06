@@ -606,6 +606,48 @@
               "type": "array"
             },
             "grants": {
+              "description": "The folders the guest had, the workspace first. A read-only grant of many small files is a disk, an image written when the run started; the others are shares (ADR 0044).",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "access": {
+                    "enum": [
+                      "ro",
+                      "rw"
+                    ]
+                  },
+                  "guest": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "image_digest": {
+                    "description": "A disk's image: the SHA-256 of what the guest saw. A share has none.",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "skipped": {
+                    "description": "A disk's entries that the image does not hold: sockets, devices and pipes.",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "transport": {
+                    "description": "share: a live virtio-fs share of the folder. disk: a read-only image of it as it was when the run started.",
+                    "enum": [
+                      "share",
+                      "disk"
+                    ]
+                  }
+                },
+                "required": [
+                  "host",
+                  "guest",
+                  "access",
+                  "transport"
+                ],
+                "type": "object"
+              },
               "type": "array"
             },
             "hosts": {
@@ -956,6 +998,48 @@
                   "type": "array"
                 },
                 "grants": {
+                  "description": "The folders the guest had, the workspace first. A read-only grant of many small files is a disk, an image written when the run started; the others are shares (ADR 0044).",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "access": {
+                        "enum": [
+                          "ro",
+                          "rw"
+                        ]
+                      },
+                      "guest": {
+                        "type": "string"
+                      },
+                      "host": {
+                        "type": "string"
+                      },
+                      "image_digest": {
+                        "description": "A disk's image: the SHA-256 of what the guest saw. A share has none.",
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "skipped": {
+                        "description": "A disk's entries that the image does not hold: sockets, devices and pipes.",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "transport": {
+                        "description": "share: a live virtio-fs share of the folder. disk: a read-only image of it as it was when the run started.",
+                        "enum": [
+                          "share",
+                          "disk"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "host",
+                      "guest",
+                      "access",
+                      "transport"
+                    ],
+                    "type": "object"
+                  },
                   "type": "array"
                 },
                 "hosts": {

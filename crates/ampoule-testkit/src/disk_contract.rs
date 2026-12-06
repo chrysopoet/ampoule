@@ -3,9 +3,7 @@
 //! same bytes, the digest is the SHA-256 of the file, symlinks are kept, special files are skipped
 //! and counted, a name that is not UTF-8 is refused, and a failure leaves nothing.
 
-use std::ffi::OsStr;
 use std::fs;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use ampoule_sandbox::{DiskWriter, Error};
@@ -45,16 +43,19 @@ macro_rules! disk_contract {
             }
 
             #[test]
+            #[cfg(unix)]
             fn symlinks_and_nested_folders_are_kept_without_error() {
                 $crate::disk_contract::symlinks_and_nested_folders_are_kept_without_error(&subject());
             }
 
             #[test]
+            #[cfg(unix)]
             fn a_special_file_is_skipped_and_counted() {
                 $crate::disk_contract::a_special_file_is_skipped_and_counted(&subject());
             }
 
             #[test]
+            #[cfg(unix)]
             fn a_name_that_is_not_utf8_is_refused() {
                 $crate::disk_contract::a_name_that_is_not_utf8_is_refused(&subject());
             }
@@ -62,6 +63,23 @@ macro_rules! disk_contract {
             #[test]
             fn a_failure_leaves_no_image() {
                 $crate::disk_contract::a_failure_leaves_no_image(&subject());
+            }
+
+            #[test]
+            #[cfg(unix)]
+            fn a_folder_is_measured_by_its_files_and_their_sizes() {
+                $crate::disk_contract::a_folder_is_measured_by_its_files_and_their_sizes(&subject());
+            }
+
+            #[test]
+            fn an_unreadable_folder_cannot_be_measured() {
+                $crate::disk_contract::an_unreadable_folder_cannot_be_measured(&subject());
+            }
+
+            #[test]
+            #[cfg(unix)]
+            fn an_image_is_readable_by_its_owner_only() {
+                $crate::disk_contract::an_image_is_readable_by_its_owner_only(&subject());
             }
 
             #[test]
@@ -135,6 +153,7 @@ pub fn the_digest_is_the_sha256_of_the_file_and_the_size_is_its_length(subject: 
 }
 
 /// A symlink (also a dangling one) and nested folders are accepted and nothing is skipped.
+#[cfg(unix)]
 pub fn symlinks_and_nested_folders_are_kept_without_error(subject: &dyn Subject) {
     let writer = subject.writer();
     let source = folder(&[("bin/tool", "x"), ("lib/deep/er/file", "y")]);
@@ -148,6 +167,7 @@ pub fn symlinks_and_nested_folders_are_kept_without_error(subject: &dyn Subject)
 }
 
 /// A named pipe is left out and counted.
+#[cfg(unix)]
 pub fn a_special_file_is_skipped_and_counted(subject: &dyn Subject) {
     let writer = subject.writer();
     let source = folder(&[("a.txt", "one")]);
@@ -164,7 +184,10 @@ pub fn a_special_file_is_skipped_and_counted(subject: &dyn Subject) {
 }
 
 /// A name that is not UTF-8 is [`Error::GrantEntryUnsupported`], and no image is left.
+#[cfg(unix)]
 pub fn a_name_that_is_not_utf8_is_refused(subject: &dyn Subject) {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
     let writer = subject.writer();
     let source = folder(&[("a.txt", "one")]);
     // Some file systems (APFS) refuse such a name: the case then has nothing to check.
@@ -217,4 +240,41 @@ pub fn an_image_that_is_there_is_replaced(subject: &dyn Subject) {
     fs::write(image, "old").expect("an old file");
     let made = writer.write(source.path(), image).expect("an image");
     assert_eq!(made.digest, sha256_hex(&fs::read(image).expect("read")));
+}
+
+/// `measure` counts the regular files at any depth and adds their sizes; links, folders and pipes
+/// are not files.
+#[cfg(unix)]
+pub fn a_folder_is_measured_by_its_files_and_their_sizes(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let source = folder(&[("a.txt", "12345"), ("sub/b.txt", "123"), ("sub/deep/c", "")]);
+    std::os::unix::fs::symlink("a.txt", source.path().join("link")).expect("a link");
+    let stats = writer.measure(source.path()).expect("stats");
+    assert_eq!((stats.files, stats.bytes), (3, 8));
+    let empty = tempfile::tempdir().expect("a folder");
+    let stats = writer.measure(empty.path()).expect("stats");
+    assert_eq!((stats.files, stats.bytes), (0, 0));
+}
+
+/// A folder that is not there is [`Error::GrantImageFailed`].
+pub fn an_unreadable_folder_cannot_be_measured(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let out = tempfile::tempdir().expect("a folder");
+    assert!(matches!(
+        writer.measure(&out.path().join("not-there")),
+        Err(Error::GrantImageFailed(_))
+    ));
+}
+
+/// The image holds a copy of a granted folder, so no other user may read it.
+#[cfg(unix)]
+pub fn an_image_is_readable_by_its_owner_only(subject: &dyn Subject) {
+    use std::os::unix::fs::PermissionsExt;
+    let writer = subject.writer();
+    let source = folder(&[("a.txt", "secret")]);
+    let out = tempfile::tempdir().expect("a folder");
+    let image = out.path().join("1.img");
+    writer.write(source.path(), &image).expect("an image");
+    let mode = fs::metadata(&image).expect("meta").permissions().mode() & 0o777;
+    assert_eq!(mode & 0o077, 0, "the image's mode is {mode:o}");
 }

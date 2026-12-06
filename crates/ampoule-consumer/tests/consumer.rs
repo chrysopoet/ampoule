@@ -1046,6 +1046,316 @@ mod native {
     }
 }
 
+/// What a product gets when it asks for a read-only grant of a folder (ADR 0044): a folder of many
+/// small files reaches the guest as a disk, written when the run starts and removed when it ends, and
+/// any other grant stays a share. The writer is the fake; the real one is `ampoule-erofs`.
+mod grant_disks {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use ampoule_clone::DiskCloner;
+    use ampoule_image::{tree_digest, TreeImages};
+    use ampoule_sandbox::{
+        Access, EgressRules, Grant, GrantTransport, GuestCommand, Request, Sandbox,
+    };
+    use ampoule_testkit::{FakeDiskWriter, FakeEgress, FakeMachine};
+
+    struct Place {
+        _dir: tempfile::TempDir,
+        project: PathBuf,
+        image: PathBuf,
+        copies: PathBuf,
+        scratch: PathBuf,
+    }
+
+    fn place() -> Place {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (project, image, copies, scratch) = (
+            root.join("project"),
+            root.join("image"),
+            root.join("copies"),
+            root.join("scratch"),
+        );
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(image.join("etc")).unwrap();
+        fs::write(image.join("etc/os-release"), "a test image").unwrap();
+        fs::create_dir_all(&scratch).unwrap();
+        Place {
+            _dir: dir,
+            project,
+            image,
+            copies,
+            scratch,
+        }
+    }
+
+    /// A folder with `count` files of `size` bytes each.
+    fn folder_of(place: &Place, name: &str, count: usize, size: usize) -> PathBuf {
+        let folder = place._dir.path().join(name);
+        fs::create_dir_all(&folder).unwrap();
+        for n in 0..count {
+            fs::write(folder.join(format!("f{n:05}")), vec![b'x'; size]).unwrap();
+        }
+        folder
+    }
+
+    fn grant(host: &Path, guest: &str, access: Access) -> Grant {
+        Grant {
+            host: host.to_path_buf(),
+            guest: guest.to_string(),
+            access,
+        }
+    }
+
+    fn request(place: &Place, grants: Vec<Grant>) -> Request {
+        Request {
+            source: place.project.clone(),
+            image: place.image.clone(),
+            image_digest: tree_digest(&place.image).unwrap(),
+            grants,
+            rules: EgressRules::new(vec![], vec![], vec![]).unwrap(),
+            memory_mib: 256,
+            cpus: 1,
+            review: vec![],
+            toolchains: vec![],
+            ports: vec![],
+            proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+        }
+    }
+
+    fn entries(dir: &Path) -> usize {
+        fs::read_dir(dir).map(|d| d.count()).unwrap_or(0)
+    }
+
+    #[test]
+    fn a_read_only_grant_of_many_small_files_is_a_disk_and_the_others_are_shares() {
+        let place = place();
+        let many = folder_of(&place, "many", 1200, 20);
+        let few = folder_of(&place, "few", 3, 20);
+        let writable = folder_of(&place, "writable", 1200, 20);
+        let (cloner, machine, egress, writer) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+            FakeDiskWriter::default(),
+        );
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        )
+        .with_disks(&writer, &place.scratch);
+        let request = request(
+            &place,
+            vec![
+                grant(&many, "/vendor", Access::ReadOnly),
+                grant(&few, "/few", Access::ReadOnly),
+                grant(&writable, "/writable", Access::ReadWrite),
+            ],
+        );
+        let (_, run) = sandbox
+            .run(request, GuestCommand::new(["exit", "0"]))
+            .unwrap();
+        let by_guest = |guest: &str| {
+            run.receipt
+                .grants
+                .iter()
+                .find(|g| g.guest == guest)
+                .unwrap_or_else(|| panic!("no grant {guest}"))
+                .clone()
+        };
+        let vendor = by_guest("/vendor");
+        assert_eq!(vendor.transport, GrantTransport::Disk);
+        assert_eq!(vendor.image_digest.as_ref().map(String::len), Some(64));
+        assert_eq!(vendor.skipped, 0);
+        for share in ["/work", "/few", "/writable"] {
+            let record = by_guest(share);
+            assert_eq!(record.transport, GrantTransport::Share, "{share}");
+            assert_eq!(record.image_digest, None, "{share}");
+        }
+        // The guest reports the disk as a read-only mount at the grant's path, which the start checks
+        // required, and the receipt keeps the order of the request.
+        assert!(run
+            .receipt
+            .checks
+            .mounts
+            .iter()
+            .any(|(path, read_only)| path == "/vendor" && *read_only));
+        let order: Vec<&str> = run
+            .receipt
+            .grants
+            .iter()
+            .map(|g| g.guest.as_str())
+            .collect();
+        assert_eq!(order, ["/work", "/vendor", "/few", "/writable"]);
+        assert_eq!(
+            entries(&place.scratch),
+            0,
+            "the image is removed when the run ends"
+        );
+    }
+
+    #[test]
+    fn a_sandbox_without_a_disk_writer_gives_every_grant_as_a_share() {
+        let place = place();
+        let many = folder_of(&place, "many", 1200, 20);
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
+        let (_, run) = sandbox
+            .run(
+                request(&place, vec![grant(&many, "/vendor", Access::ReadOnly)]),
+                GuestCommand::new(["exit", "0"]),
+            )
+            .unwrap();
+        assert!(run
+            .receipt
+            .grants
+            .iter()
+            .all(|g| g.transport == GrantTransport::Share));
+    }
+
+    #[test]
+    fn the_image_is_removed_when_the_guest_cannot_boot_when_the_session_is_dropped_and_when_it_ends(
+    ) {
+        let place = place();
+        let many = folder_of(&place, "many", 1200, 20);
+        let (cloner, egress, writer) = (
+            DiskCloner::new(&place.copies),
+            FakeEgress::default(),
+            FakeDiskWriter::default(),
+        );
+        let ask = || request(&place, vec![grant(&many, "/vendor", Access::ReadOnly)]);
+
+        // The guest cannot boot: nothing is left, neither an image nor a copy.
+        let broken = FakeMachine {
+            cannot_boot: true,
+            ..FakeMachine::default()
+        };
+        let sandbox = Sandbox::new(
+            &cloner,
+            &broken,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        )
+        .with_disks(&writer, &place.scratch);
+        assert!(sandbox.open(ask()).is_err());
+        assert_eq!(entries(&place.scratch), 0);
+        assert_eq!(entries(&place.copies), 0);
+
+        // A session that is open holds the image; dropping it removes it.
+        let machine = FakeMachine::default();
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        )
+        .with_disks(&writer, &place.scratch);
+        let session = sandbox.open(ask()).unwrap();
+        assert_eq!(
+            entries(&place.scratch),
+            1,
+            "the guest has its image while it runs"
+        );
+        drop(session);
+        assert_eq!(entries(&place.scratch), 0);
+
+        // A session that is finished removes it too, before the receipt is read.
+        let mut session = sandbox.open(ask()).unwrap();
+        session.exec(GuestCommand::new(["exit", "0"])).unwrap();
+        let _run = session.finish().unwrap();
+        assert_eq!(entries(&place.scratch), 0);
+    }
+
+    #[test]
+    fn an_image_that_cannot_be_written_stops_the_request_before_anything_is_copied() {
+        let place = place();
+        let many = folder_of(&place, "many", 1200, 20);
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let full = FakeDiskWriter { disk_full: true };
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        )
+        .with_disks(&full, &place.scratch);
+        let error = sandbox
+            .open(request(
+                &place,
+                vec![grant(&many, "/vendor", Access::ReadOnly)],
+            ))
+            .err()
+            .expect("an error");
+        assert_eq!(error.code(), ampoule_sandbox::ErrorCode::GrantImageFailed);
+        assert_eq!(entries(&place.copies), 0, "nothing was copied");
+        assert_eq!(entries(&place.scratch), 0);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_name_that_is_not_utf8_refuses_the_run_and_names_the_grant() {
+        use ampoule_sandbox::Error;
+        use std::os::unix::ffi::OsStrExt;
+        let place = place();
+        let many = folder_of(&place, "many", 1200, 20);
+        // Some file systems (APFS) refuse such a name: there is then nothing to refuse.
+        let bad = many.join(std::ffi::OsStr::from_bytes(b"bad-\xff-name"));
+        if fs::write(&bad, "x").is_err() {
+            return;
+        }
+        let (cloner, machine, egress, writer) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+            FakeDiskWriter::default(),
+        );
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        )
+        .with_disks(&writer, &place.scratch);
+        let error = sandbox
+            .open(request(
+                &place,
+                vec![grant(&many, "/vendor", Access::ReadOnly)],
+            ))
+            .err()
+            .expect("an error");
+        match error {
+            Error::GrantEntryUnsupported { grant, entry } => {
+                assert_eq!(grant, "/vendor");
+                assert!(entry.as_os_str().as_bytes().ends_with(b"bad-\xff-name"));
+            }
+            other => panic!("expected GrantEntryUnsupported, got {other:?}"),
+        }
+        assert_eq!(entries(&place.scratch), 0);
+    }
+}
+
 /// What a product does to give a guest a toolchain (ADR 0030): find the pack in a catalog, have the
 /// store fetch it through a download, and mount it. The download is the fake, serving an archive
 /// built here; the real one is `ampoule-download`.

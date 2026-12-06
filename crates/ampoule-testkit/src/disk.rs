@@ -3,10 +3,9 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use ampoule_sandbox::{DiskImage, DiskWriter, Error};
+use ampoule_sandbox::{DiskImage, DiskWriter, Error, FolderStats};
 use sha2::{Digest, Sha256};
 
 /// A [`DiskWriter`] whose "image" is a text listing of the folder: each entry's path, kind, mode and,
@@ -16,6 +15,17 @@ use sha2::{Digest, Sha256};
 pub struct FakeDiskWriter {
     /// Writing fails as a full disk does, with [`Error::GrantImageFailed`].
     pub disk_full: bool,
+}
+
+#[cfg(unix)]
+fn mode_of(meta: &fs::Metadata) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o7777
+}
+
+#[cfg(not(unix))]
+fn mode_of(_meta: &fs::Metadata) -> u32 {
+    0o644
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -35,7 +45,7 @@ fn list(root: &Path, dir: &Path, lines: &mut Vec<String>, skipped: &mut u64) -> 
     for entry in entries {
         let path = entry.path();
         let relative = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-        if std::str::from_utf8(relative.as_os_str().as_bytes()).is_err() {
+        if relative.to_str().is_none() {
             return Err(Error::GrantEntryUnsupported {
                 grant: String::new(),
                 entry: relative,
@@ -43,8 +53,7 @@ fn list(root: &Path, dir: &Path, lines: &mut Vec<String>, skipped: &mut u64) -> 
         }
         let meta = fs::symlink_metadata(&path).map_err(Error::GrantImageFailed)?;
         let kind = meta.file_type();
-        use std::os::unix::fs::PermissionsExt;
-        let mode = meta.permissions().mode() & 0o7777;
+        let mode = mode_of(&meta);
         let name = relative.display();
         if kind.is_symlink() {
             let target = fs::read_link(&path).map_err(Error::GrantImageFailed)?;
@@ -67,6 +76,25 @@ fn list(root: &Path, dir: &Path, lines: &mut Vec<String>, skipped: &mut u64) -> 
 }
 
 impl DiskWriter for FakeDiskWriter {
+    fn measure(&self, folder: &Path) -> Result<FolderStats, Error> {
+        fn count(dir: &Path, stats: &mut FolderStats) -> io::Result<()> {
+            for child in fs::read_dir(dir)? {
+                let child = child?;
+                let meta = fs::symlink_metadata(child.path())?;
+                if meta.is_dir() {
+                    count(&child.path(), stats)?;
+                } else if meta.is_file() {
+                    stats.files += 1;
+                    stats.bytes += meta.len();
+                }
+            }
+            Ok(())
+        }
+        let mut stats = FolderStats { files: 0, bytes: 0 };
+        count(folder, &mut stats).map_err(Error::GrantImageFailed)?;
+        Ok(stats)
+    }
+
     fn write(&self, source: &Path, image: &Path) -> Result<DiskImage, Error> {
         if self.disk_full {
             return Err(Error::GrantImageFailed(io::Error::other("no space left")));
@@ -76,7 +104,20 @@ impl DiskWriter for FakeDiskWriter {
         list(source, source, &mut lines, &mut skipped)?;
         let text = lines.join("\n") + "\n";
         let temp: PathBuf = image.with_extension("part");
-        fs::write(&temp, text.as_bytes()).map_err(Error::GrantImageFailed)?;
+        {
+            use std::io::Write;
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            options
+                .open(&temp)
+                .and_then(|mut file| file.write_all(text.as_bytes()))
+                .map_err(Error::GrantImageFailed)?;
+        }
         fs::rename(&temp, image).map_err(|source| {
             let _ = fs::remove_file(&temp);
             Error::GrantImageFailed(source)

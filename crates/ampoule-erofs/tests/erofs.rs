@@ -1,5 +1,6 @@
 //! The erofs writer: the contract of the port, and what the image holds, read back with the library's
-//! own reader.
+//! own reader. The cases use symlinks, modes and hard links, so they run where the system has them.
+#![cfg(unix)]
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

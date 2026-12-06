@@ -355,13 +355,17 @@ fn with_sandbox<T>(
     let egress = RelayEgress::new(folder.join("ampoule-relays"));
     let machine =
         KrunMachine::new(Box::new(System::new(interrupted)), runner).with_socket_folder(folder);
+    // A read-only grant of many small files is given as a disk (ADR 0044), written in a folder of the
+    // workspace that only the user can read, and removed as the run ends.
+    let writer = ampoule_erofs::ErofsWriter;
     let sandbox = Sandbox::new(
         &cloner,
         &machine,
         &egress,
         &ampoule_image::StampedImages,
         ampoule_agent::BUILD,
-    );
+    )
+    .with_disks(&writer, locations.disks_dir(&workspace)?);
     let request = Request {
         source,
         image,

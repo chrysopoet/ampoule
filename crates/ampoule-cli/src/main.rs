@@ -8,6 +8,7 @@ mod output;
 mod receipt;
 mod schema;
 mod session;
+#[cfg(unix)]
 mod toolchain;
 #[cfg(unix)]
 mod vm;
@@ -520,7 +521,21 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
         } => receipt::show_key(),
         Command::Toolchain {
             command: ToolchainCommand::Lock { policy, refs },
-        } => toolchain::lock(toolchain::LockArgs { policy, refs }),
+        } => {
+            #[cfg(unix)]
+            {
+                toolchain::lock(toolchain::LockArgs { policy, refs })
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (policy, refs);
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
+                    },
+                ))
+            }
+        }
         Command::Run { timeout, argv } => {
             // Without --json the program's output is ours, as it is written. With --json it is kept
             // and copied to standard error, so standard output carries only the report.

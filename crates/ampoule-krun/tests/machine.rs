@@ -277,6 +277,106 @@ fn disks_are_mounted_read_only_at_their_paths_in_the_order_given() {
     guest.stop().unwrap();
 }
 
+/// ADR 0044 on a real machine, through the whole sandbox: a read-only grant of many small files is
+/// written as an image by the erofs adapter, mounted read-only in the guest at the grant's path, read
+/// there, refused a write, named in the receipt as a disk with its image's digest, and its image is
+/// gone when the run ends. A grant of a few files stays a share.
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_read_only_grant_of_many_small_files_is_a_disk_in_the_guest_and_its_image_is_removed() {
+    use ampoule_clone::DiskCloner;
+    use ampoule_erofs::ErofsWriter;
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::{EgressRules, GrantTransport, Request, Sandbox};
+
+    let scratch = tempfile::tempdir().unwrap();
+    let project = scratch.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("notes.txt"), "before").unwrap();
+    let many = scratch.path().join("many");
+    std::fs::create_dir_all(many.join("sub")).unwrap();
+    for n in 0..1100 {
+        std::fs::write(many.join(format!("sub/f{n:04}")), format!("file {n}")).unwrap();
+    }
+    std::os::unix::fs::symlink("sub/f0001", many.join("link")).unwrap();
+    let few = scratch.path().join("few");
+    std::fs::create_dir(&few).unwrap();
+    std::fs::write(few.join("a"), "few").unwrap();
+    let disks = scratch.path().join("disks");
+    std::fs::create_dir(&disks).unwrap();
+
+    let cloner = DiskCloner::new(scratch.path().join("copies"));
+    let egress = RelayEgress::new(scratch.path().join("relays"));
+    let machine = KrunMachine::new(Box::<System>::default(), runner());
+    let writer = ErofsWriter;
+    let sandbox = Sandbox::new(
+        &cloner,
+        &machine,
+        &egress,
+        &ampoule_image::TreeImages,
+        ampoule_agent_build(),
+    )
+    .with_disks(&writer, &disks);
+    let script = concat!(
+        "ls /many/sub | wc -l; cat /many/link; echo; cat /few/a; echo; ",
+        "if echo x > /many/new 2>/dev/null; then echo wrote; else echo refused; fi"
+    );
+    let (outcome, run) = sandbox
+        .run(
+            Request {
+                source: project,
+                image: image(),
+                image_digest: image_digest(),
+                grants: vec![
+                    Grant {
+                        host: many,
+                        guest: "/many".into(),
+                        access: Access::ReadOnly,
+                    },
+                    Grant {
+                        host: few,
+                        guest: "/few".into(),
+                        access: Access::ReadOnly,
+                    },
+                ],
+                rules: EgressRules::default(),
+                memory_mib: 512,
+                cpus: 2,
+                review: vec![],
+                toolchains: vec![],
+                ports: vec![],
+                proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            },
+            sh(script, &[]),
+        )
+        .unwrap();
+    assert_eq!(outcome.exit, GuestExit::Code(0));
+    let text = String::from_utf8_lossy(&outcome.stdout);
+    assert_eq!(
+        text.lines().collect::<Vec<_>>(),
+        ["1100", "file 1", "few", "refused"],
+        "{text}"
+    );
+    let record = |guest: &str| {
+        run.receipt
+            .grants
+            .iter()
+            .find(|g| g.guest == guest)
+            .unwrap()
+    };
+    assert_eq!(record("/many").transport, GrantTransport::Disk);
+    assert_eq!(
+        record("/many").image_digest.as_ref().map(String::len),
+        Some(64)
+    );
+    assert_eq!(record("/few").transport, GrantTransport::Share);
+    assert_eq!(
+        std::fs::read_dir(&disks).unwrap().count(),
+        0,
+        "the image is gone when the run ends"
+    );
+}
+
 /// The whole path of a request from a command in a guest: its HTTP client goes to the guest's proxy,
 /// the agent carries it to the relay, the relay sends an allowed host's request on to a stand-in on
 /// this machine with the real secret in place of the placeholder, and refuses any other host.

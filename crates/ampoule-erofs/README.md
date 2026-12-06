@@ -15,7 +15,7 @@ It depends on `ampoule-sandbox` and on the library of `rust-fs-erofs`, pinned to
 | Socket, device, pipe | Left out, and counted in `DiskImage::skipped` |
 | A name that is not UTF-8 | Refused: `Error::GrantEntryUnsupported`, naming the entry |
 
-Every entry is owned by root and has no time, so the same folder gives the same bytes. The block size is 4096. The image is written beside its final name and renamed into place, so a failure (`Error::GrantImageFailed`) leaves nothing at the image's path. `DiskImage::digest` is the SHA-256 of the file.
+Every entry is owned by root and has no time, so the same folder gives the same bytes. The block size is 4096. The image is written beside its final name and renamed into place, so a failure (`Error::GrantImageFailed`) leaves nothing at the image's path. `DiskImage::digest` is the SHA-256 of the file. The image is readable by its owner only (mode 0600), since it holds a copy of a granted folder. `measure` counts the regular files of a folder and their sizes, which the core's rule for a read-only grant needs ([ADR 0044](../../docs/adr/0044-read-only-grants-as-disks.md)).
 
 ## Example
 
