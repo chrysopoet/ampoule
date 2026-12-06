@@ -31,8 +31,9 @@ ampoule run --json --timeout 1s -- sleep 5             # stopped at its limit: "
 | [`ampoule-data`](crates/ampoule-data/README.md) | Where ampoule keeps its files: a project's copies and secrets, and the guest image |
 | [`ampoule-appsandbox`](crates/ampoule-appsandbox/README.md) | The native sandbox on macOS: a pool of App Sandbox helpers that ampoule makes, signs and reuses |
 | [`ampoule-landlock`](crates/ampoule-landlock/README.md) | The native sandbox on Linux: Landlock and seccomp, in a helper that becomes the program |
-| [`ampoule-toolchain`](crates/ampoule-toolchain/README.md) | Toolchain packs: the catalog, a checked download, safe unpacking, and the store of packs a guest mounts read-only |
+| [`ampoule-toolchain`](crates/ampoule-toolchain/README.md) | Toolchain packs: the catalog, a checked download, safe unpacking, and the store of packs, each a read-only disk image that a guest mounts |
 | [`ampoule-download`](crates/ampoule-download/README.md) | The download adapter: fetches a file over HTTPS |
+| [`ampoule-erofs`](crates/ampoule-erofs/README.md) | The disk image adapter: writes a folder as a read-only erofs image, the same bytes for the same folder |
 | [`ampoule-walk`](crates/ampoule-walk/README.md) | Walks a folder tree with one thread per processor |
 | [`ampoule-receipt`](crates/ampoule-receipt/README.md) | A run's receipt as JSON, its canonical bytes, and its ed25519 signature |
 | [`ampoule-cli`](crates/ampoule-cli/README.md) | The `ampoule` command |

@@ -45,11 +45,36 @@ pub fn parse_mounts(text: &str) -> Result<Vec<MountSpec>, String> {
         .collect()
 }
 
+/// Reads `AMPOULE_DISKS`: the guest paths of the read-only disks, separated by commas, in the order
+/// the host attached them. The first disk is `/dev/vda`, the second `/dev/vdb`, and so on. A path
+/// that is not absolute, or more disks than there are letters, is an error that names it.
+pub fn parse_disks(text: &str) -> Result<Vec<(String, String)>, String> {
+    let paths: Vec<&str> = text.split(',').filter(|entry| !entry.is_empty()).collect();
+    if paths.len() > 26 {
+        return Err(format!(
+            "{} disks, and the names run out at 26",
+            paths.len()
+        ));
+    }
+    paths
+        .iter()
+        .enumerate()
+        .map(|(n, path)| {
+            if !path.starts_with('/') {
+                return Err(format!("the disk path '{path}' is not absolute"));
+            }
+            let letter = char::from(b'a' + u8::try_from(n).map_err(|e| e.to_string())?);
+            Ok((format!("/dev/vd{letter}"), (*path).to_string()))
+        })
+        .collect()
+}
+
 /// The guest's first steps: the system's folders, the host folders of `mounts` (the value of
-/// `AMPOULE_MOUNTS`), and `dummy0` removed. Each failure is said on standard error; none stops the
-/// agent, so the host's start checks give the reason a guest is refused.
+/// `AMPOULE_MOUNTS`), the read-only disks of `disks` (the value of `AMPOULE_DISKS`), and `dummy0`
+/// removed. Each failure is said on standard error; none stops the agent, so the host's start checks
+/// give the reason a guest is refused.
 #[cfg(target_os = "linux")]
-pub fn start(mounts: &str) {
+pub fn start(mounts: &str, disks: &str) {
     use crate::sys;
     let say = |what: &str, error: std::io::Error| eprintln!("ampoule-agent: {what}: {error}");
     for (fstype, target) in [
@@ -68,6 +93,16 @@ pub fn start(mounts: &str) {
                 if let Err(error) = sys::mount_fs("virtiofs", &spec.tag, &spec.path, spec.read_only)
                 {
                     say(&format!("cannot mount {}", spec.path), error);
+                }
+            }
+        }
+        Err(problem) => eprintln!("ampoule-agent: {problem}"),
+    }
+    match parse_disks(disks) {
+        Ok(found) => {
+            for (device, path) in found {
+                if let Err(error) = sys::mount_fs("erofs", &device, &path, true) {
+                    say(&format!("cannot mount {device} at {path}"), error);
                 }
             }
         }
@@ -110,5 +145,24 @@ mod tests {
             let error = parse_mounts(bad).unwrap_err();
             assert!(error.contains(bad), "{bad}: {error}");
         }
+    }
+
+    #[test]
+    fn disks_are_named_in_the_order_they_are_attached() {
+        assert_eq!(
+            parse_disks("/toolchains/rust,/toolchains/gcc").unwrap(),
+            [
+                ("/dev/vda".to_string(), "/toolchains/rust".to_string()),
+                ("/dev/vdb".to_string(), "/toolchains/gcc".to_string()),
+            ]
+        );
+        assert_eq!(parse_disks("").unwrap(), []);
+    }
+
+    #[test]
+    fn a_disk_path_that_is_not_absolute_or_too_many_disks_are_refused() {
+        assert!(parse_disks("relative").unwrap_err().contains("relative"));
+        let many = vec!["/a"; 27].join(",");
+        assert!(parse_disks(&many).is_err());
     }
 }

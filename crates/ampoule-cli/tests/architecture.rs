@@ -35,6 +35,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-policy" => &["ampoule-sandbox", "ampoule-toolchain"],
         "ampoule-toolchain" => &["ampoule-sandbox", "ampoule-image"],
         "ampoule-download" => &["ampoule-toolchain"],
+        // ADR 0043: the adapter of the core's `DiskWriter` port, on the library of an erofs writer.
+        "ampoule-erofs" => &["ampoule-sandbox"],
         "ampoule-cli" => &[
             "ampoule",
             "ampoule-process",
@@ -51,6 +53,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-receipt",
             "ampoule-toolchain",
             "ampoule-download",
+            "ampoule-erofs",
         ],
         other => panic!("crate '{other}' has no dependency rule; add one with its ADR"),
     }
@@ -98,7 +101,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 20, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 21, "every crate in crates/ must have a rule");
 }
 
 #[test]

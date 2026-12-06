@@ -13,6 +13,7 @@
 #![warn(missing_docs)]
 
 mod changeset;
+mod disk;
 mod egress;
 mod error;
 mod guest;
@@ -24,13 +25,14 @@ mod run;
 mod workspace;
 
 pub use changeset::{Changeset, Entry, Kind, Snapshot, Stamp};
+pub use disk::{DiskImage, DiskWriter, FolderStats, DISK_MAX_AVERAGE_FILE_BYTES, DISK_MIN_FILES};
 pub use egress::{
     egress_failed, is_public, placeholder_for, Decision, Egress, EgressRules, Host, HostRule,
     PortLink, Relay, Secret, SecretBinding, Tunnel, DEFAULT_PROXY_PORT, PLAIN_PORT, TUNNEL_PORT,
 };
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{
-    boot_checked, host_port_allowed, is_guest_path, verify_start, Access, Grant, Guest,
+    boot_checked, host_port_allowed, is_guest_path, verify_start, Access, Disk, Grant, Guest,
     GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink, Stream,
     TerminalEvent, Usage, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
 };
@@ -40,7 +42,8 @@ pub use native::{Confiner, GpuGrant, NativeFile, NativeRequest, FILES_PLACEHOLDE
 pub use workspace::{Cloner, Workspace};
 
 pub use receipt::{
-    ChecksRecord, CommandRecord, GrantRecord, IgnoredCount, Receipt, ToolchainRecord,
+    ChecksRecord, CommandRecord, GrantRecord, GrantTransport, IgnoredCount, Receipt,
+    ToolchainRecord,
 };
 pub use run::{
     PackMount, Request, Run, Sandbox, Session, DEFAULT_PATH, NON_INTERACTIVE, WORKSPACE_GUEST_PATH,

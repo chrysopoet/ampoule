@@ -6,9 +6,9 @@
 use std::path::PathBuf;
 
 use crate::{
-    boot_checked, Changeset, Cloner, CommandRecord, Decision, Egress, EgressRules, Error, Grant,
-    Guest, GuestCommand, GuestOutcome, GuestReport, IgnoreRules, Images, Machine, Receipt, Relay,
-    Usage, Workspace, World,
+    boot_checked, Changeset, Cloner, CommandRecord, Decision, DiskWriter, Egress, EgressRules,
+    Error, Grant, GrantRecord, GrantTransport, Guest, GuestCommand, GuestOutcome, GuestReport,
+    IgnoreRules, Images, Machine, Receipt, Relay, Usage, Workspace, World,
 };
 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
@@ -18,18 +18,24 @@ pub const WORKSPACE_GUEST_PATH: &str = "/work";
 /// image's own.
 pub const DEFAULT_PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
-/// A toolchain pack a run mounts (ADR 0030): read-only at `/toolchains/<tool>`, with its `bin`
-/// folder first on `PATH`. The caller has checked the folder against its digest.
+/// A toolchain pack a run mounts (ADR 0030, ADR 0043): a read-only disk, mounted at
+/// `/toolchains/<tool>`, with its `bin` folder first on `PATH`. The caller has checked the image
+/// against its digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackMount {
     /// The tool: a name of lowercase letters, digits and `-`.
     pub tool: String,
     /// Its exact version.
     pub version: String,
-    /// The digest of its tree.
+    /// The digest of its tree, which the catalog and the lock name.
     pub digest: String,
-    /// The folder on the host.
-    pub folder: PathBuf,
+    /// The image file on the host.
+    pub image: PathBuf,
+    /// The SHA-256 of the image file: what the guest runs.
+    pub image_digest: String,
+    /// Whether the pack's rows were resolved on this machine and pinned in a lock, and not reviewed
+    /// and shipped with the build (ADR 0042). The receipt says which.
+    pub resolved: bool,
 }
 
 impl PackMount {
@@ -57,6 +63,20 @@ pub struct Sandbox<'a> {
     egress: &'a dyn Egress,
     images: &'a dyn Images,
     expected_build: String,
+    disks: Option<(&'a dyn DiskWriter, PathBuf)>,
+}
+
+/// The disk images a run wrote for its read-only grants (ADR 0044). They are removed when this is
+/// dropped, so a run that ends, fails or is dropped leaves none behind.
+#[derive(Default)]
+struct TempImages(Vec<PathBuf>);
+
+impl Drop for TempImages {
+    fn drop(&mut self) {
+        for image in &self.0 {
+            let _ = std::fs::remove_file(image);
+        }
+    }
 }
 
 /// What a run, or a sandbox session, is asked to work in: the folder, the image, the grants and
@@ -115,7 +135,7 @@ impl Run {
 pub struct Session {
     open: Option<Open>,
     request: Request,
-    grants: Vec<Grant>,
+    grants: Vec<GrantRecord>,
     report: GuestReport,
     commands: Vec<CommandRecord>,
 }
@@ -127,6 +147,8 @@ struct Open {
     links: Vec<Box<dyn crate::PortLink>>,
     image: Box<dyn Workspace>,
     workspace: Box<dyn Workspace>,
+    /// The grants' images, removed after the guest is stopped.
+    grant_images: TempImages,
 }
 
 /// What a closed sandbox session leaves: the relay's decisions, the copy, and the world's usage.
@@ -146,8 +168,11 @@ impl Open {
             links,
             image,
             workspace,
+            grant_images,
         } = self;
         let stopped = guest.stop();
+        // The guest is stopped, so nothing reads the images any more.
+        drop(grant_images);
         for link in links {
             link.close();
         }
@@ -299,7 +324,7 @@ impl Session {
         let (changeset, ignored) = rules.split(changes);
         let mut receipt = Receipt::new(
             request.image_digest.clone(),
-            &self.grants,
+            self.grants.clone(),
             &request.rules,
             decisions,
             changeset,
@@ -315,6 +340,8 @@ impl Session {
                 tool: pack.tool.clone(),
                 version: pack.version.clone(),
                 digest: pack.digest.clone(),
+                image_digest: pack.image_digest.clone(),
+                resolved: pack.resolved,
             })
             .collect();
         Ok(Run {
@@ -349,7 +376,79 @@ impl<'a> Sandbox<'a> {
             egress,
             images,
             expected_build: expected_build.into(),
+            disks: None,
         }
+    }
+
+    /// This sandbox, giving a read-only grant of many small files as a disk (ADR 0044): `writer`
+    /// measures a grant's folder and, when [`crate::FolderStats::prefers_disk`] says so, writes it as
+    /// an image in `scratch`, a folder only the user can read, which the run empties as it ends. A
+    /// sandbox without this gives every grant as a share.
+    pub fn with_disks(
+        mut self,
+        writer: &'a dyn DiskWriter,
+        scratch: impl Into<PathBuf>,
+    ) -> Sandbox<'a> {
+        self.disks = Some((writer, scratch.into()));
+        self
+    }
+
+    /// The request's grants as the guest gets them (ADR 0044): each read-only grant whose folder
+    /// prefers a disk is written as an image, and the others stay shares. Returns the shares, the
+    /// disks, the record of each grant for the receipt, and the images to remove.
+    #[allow(clippy::type_complexity)]
+    fn give_grants(
+        &self,
+        request: &Request,
+    ) -> Result<(Vec<Grant>, Vec<crate::Disk>, Vec<GrantRecord>, TempImages), Error> {
+        let mut shares = vec![];
+        let mut disks = vec![];
+        let mut records = vec![];
+        let mut images = TempImages::default();
+        let record = |grant: &Grant, transport, image_digest, skipped| GrantRecord {
+            host: grant.host.clone(),
+            guest: grant.guest.clone(),
+            access: grant.access,
+            transport,
+            image_digest,
+            skipped,
+        };
+        for (n, grant) in request.grants.iter().enumerate() {
+            if let (crate::Access::ReadOnly, Some((writer, scratch))) = (grant.access, &self.disks)
+            {
+                if writer.measure(&grant.host)?.prefers_disk() {
+                    let image = scratch.join(format!("grant-{}-{n}.img", std::process::id()));
+                    // The image is the guest's from here on: it is removed whatever happens next.
+                    images.0.push(image.clone());
+                    let written =
+                        writer
+                            .write(&grant.host, &image)
+                            .map_err(|error| match error {
+                                Error::GrantEntryUnsupported { entry, .. } => {
+                                    Error::GrantEntryUnsupported {
+                                        grant: grant.guest.clone(),
+                                        entry,
+                                    }
+                                }
+                                other => other,
+                            })?;
+                    records.push(record(
+                        grant,
+                        GrantTransport::Disk,
+                        Some(written.digest),
+                        written.skipped,
+                    ));
+                    disks.push(crate::Disk {
+                        image,
+                        guest: grant.guest.clone(),
+                    });
+                    continue;
+                }
+            }
+            shares.push(grant.clone());
+            records.push(record(grant, GrantTransport::Share, None, 0));
+        }
+        Ok((shares, disks, records, images))
     }
 
     /// Checks that the request's image has the request's digest, clones it, and checks it again
@@ -400,6 +499,9 @@ impl<'a> Sandbox<'a> {
                 crate::PolicyProblem::DuplicateGuestPath(WORKSPACE_GUEST_PATH.to_string()),
             ));
         }
+        // The grants come first: an image that cannot be written stops the request before anything is
+        // copied or started, and the images are removed on every way out of this function.
+        let (shares, grant_disks, mut records, grant_images) = self.give_grants(&request)?;
         let workspace = self.cloner.clone_workspace(&request.source)?;
         let image = match self.clone_image(&request) {
             Ok(image) => image,
@@ -431,22 +533,39 @@ impl<'a> Sandbox<'a> {
                 }
             }
         }
-        let mut grants = vec![Grant {
+        let workspace_grant = Grant {
             host: workspace.root().to_path_buf(),
             guest: WORKSPACE_GUEST_PATH.to_string(),
             access: crate::Access::ReadWrite,
-        }];
-        grants.extend(request.grants.iter().cloned());
-        // Each pack is a read-only grant, which the start checks see like any other (ADR 0030).
-        grants.extend(request.toolchains.iter().map(|pack| Grant {
-            host: pack.folder.clone(),
-            guest: pack.guest_path(),
-            access: crate::Access::ReadOnly,
-        }));
+        };
+        records.insert(
+            0,
+            GrantRecord {
+                host: workspace_grant.host.clone(),
+                guest: workspace_grant.guest.clone(),
+                access: workspace_grant.access,
+                transport: GrantTransport::Share,
+                image_digest: None,
+                skipped: 0,
+            },
+        );
+        let mut grants = vec![workspace_grant];
+        grants.extend(shares);
+        // Each pack is a read-only disk, which the start checks see as a mount like any other (ADR 0043).
+        let disks: Vec<crate::Disk> = request
+            .toolchains
+            .iter()
+            .map(|pack| crate::Disk {
+                image: pack.image.clone(),
+                guest: pack.guest_path(),
+            })
+            .chain(grant_disks)
+            .collect();
         let world = World {
             image: image.root().to_path_buf(),
             image_digest: request.image_digest.clone(),
-            grants: grants.clone(),
+            grants,
+            disks,
             memory_mib: request.memory_mib,
             cpus: request.cpus,
             relay: Some(relay.address().to_path_buf()),
@@ -467,9 +586,10 @@ impl<'a> Sandbox<'a> {
                     links,
                     image,
                     workspace,
+                    grant_images,
                 }),
                 request,
-                grants,
+                grants: records,
                 report,
                 commands: vec![],
             }),

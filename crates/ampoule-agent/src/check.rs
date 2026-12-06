@@ -16,8 +16,10 @@ pub fn interfaces_from<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Stri
     found
 }
 
-/// The host folders mounted in the guest, from the text of `/proc/mounts`: the lines whose file
-/// system is `virtiofs`, except the root, which is the image and not a host folder. A path is written with octal escapes (`\040` for a space), which are read.
+/// The host folders and disks mounted in the guest, from the text of `/proc/mounts`: the lines whose
+/// file system is `virtiofs` (a host folder) or `erofs` (a read-only disk, ADR 0043), except the
+/// root, which is the image and not a host folder. A path is written with octal escapes (`\040` for a
+/// space), which are read.
 pub fn mounts_from(proc_mounts: &str) -> Vec<Mount> {
     let mut found: Vec<Mount> = proc_mounts
         .lines()
@@ -29,7 +31,7 @@ pub fn mounts_from(proc_mounts: &str) -> Vec<Mount> {
                 fields.next()?,
                 fields.next()?,
             );
-            (kind == "virtiofs" && unescape(path) != "/").then(|| Mount {
+            ((kind == "virtiofs" || kind == "erofs") && unescape(path) != "/").then(|| Mount {
                 path: unescape(path),
                 read_only: options.split(',').any(|option| option == "ro"),
             })
@@ -86,16 +88,22 @@ mod tests {
     }
 
     #[test]
-    fn only_virtiofs_mounts_are_host_folders() {
+    fn only_virtiofs_and_erofs_mounts_are_host_folders_and_disks() {
         let text = "root / virtiofs rw 0 0\n\
                     proc /proc proc rw,nosuid 0 0\n\
                     work /work virtiofs rw,relatime 0 0\n\
                     ro /vendor virtiofs ro,relatime 0 0\n\
+                    /dev/vda /toolchains/rust erofs ro,relatime 0 0\n\
+                    /dev/vdb /toolchains/ext ext4 ro 0 0\n\
                     tmp /tmp tmpfs rw 0 0\n";
         let mounts = mounts_from(text);
         assert_eq!(
             mounts,
             [
+                Mount {
+                    path: "/toolchains/rust".into(),
+                    read_only: true
+                },
                 Mount {
                     path: "/vendor".into(),
                     read_only: true

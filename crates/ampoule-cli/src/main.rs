@@ -9,6 +9,8 @@ mod receipt;
 mod schema;
 mod session;
 #[cfg(unix)]
+mod toolchain;
+#[cfg(unix)]
 mod vm;
 
 use std::ffi::OsString;
@@ -103,9 +105,33 @@ enum Command {
         #[command(subcommand)]
         command: ReceiptCommand,
     },
+    /// Toolchain packs: pin, on this machine, the versions a policy names.
+    Toolchain {
+        #[command(subcommand)]
+        command: ToolchainCommand,
+    },
     /// Print the JSON Schema of every --json output, with every error code. Always JSON, so a script
     /// or a model can read the interface from the program itself.
     Schema,
+}
+
+#[derive(Subcommand)]
+enum ToolchainCommand {
+    /// Resolve each pack on this machine, from its vendor's published checksums: download it, check
+    /// it, assemble it and take the digest of its tree, then pin its rows in the lock beside the
+    /// policy file (its path with the extension `lock`). A run reads only the policy's exact
+    /// versions and the lock, and downloads nothing for them. A pack that the shipped catalog has
+    /// is reviewed already and is not locked. The answer's schema is `toolchain_lock` in `ampoule
+    /// schema`.
+    Lock {
+        /// The policy file whose lock is written.
+        #[arg(long, value_name = "FILE")]
+        policy: PathBuf,
+        /// The packs to lock, each TOOL@VERSION with an exact version, such as go@1.27.5. The
+        /// tools it can resolve are node, go and rust.
+        #[arg(required = true, value_name = "TOOL@VERSION")]
+        refs: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -493,6 +519,23 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
         Command::Receipt {
             command: ReceiptCommand::Key,
         } => receipt::show_key(),
+        Command::Toolchain {
+            command: ToolchainCommand::Lock { policy, refs },
+        } => {
+            #[cfg(unix)]
+            {
+                toolchain::lock(toolchain::LockArgs { policy, refs })
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (policy, refs);
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
+                    },
+                ))
+            }
+        }
         Command::Run { timeout, argv } => {
             // Without --json the program's output is ours, as it is written. With --json it is kept
             // and copied to standard error, so standard output carries only the report.

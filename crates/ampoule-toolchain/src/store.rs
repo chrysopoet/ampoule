@@ -1,11 +1,12 @@
-//! The store of packs (ADR 0030): `<store>/<tree digest>/pack`, fetched the first time a policy
-//! names it, and checked by its stamped digest every time after.
+//! The store of packs (ADR 0030, ADR 0043): `<store>/<tree digest>/pack.img`, a read-only disk image
+//! written from the pack's checked tree the first time a policy names it, and checked against the
+//! SHA-256 in its stamp, `pack.img.sha256`, every time after. The tree is not kept.
 
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use ampoule_sandbox::Images;
+use ampoule_sandbox::DiskWriter;
 use sha2::{Digest, Sha256};
 
 use crate::unpack::unpack;
@@ -63,12 +64,13 @@ fn sha256_of(path: &Path) -> io::Result<String> {
         .collect())
 }
 
-/// Fetches `parts`, each checked against its SHA-256, unpacks them into a folder of its own beside
-/// `dest`, lets `finish` add to the tree, checks the tree against `tree`, and moves it to `dest` in
+/// Fetches `parts`, each checked against its SHA-256, unpacks them (leaving out the paths `omits`
+/// names) into a folder of its own beside `dest`, lets `finish` add to the tree, checks the tree against `tree`, and moves it to `dest` in
 /// one rename (ADR 0030, ADR 0032: the same for a pack and for the guest image). On any failure
 /// nothing is kept. A `dest` another run put there first is taken as done.
 pub fn fetch_into(
     parts: &[crate::Part],
+    omits: &[String],
     tree: &str,
     dest: &Path,
     download: &dyn Download,
@@ -78,7 +80,8 @@ pub fn fetch_into(
     let parent = dest.parent().expect("a destination has a parent");
     let made_parent = !parent.exists();
     fs::create_dir_all(parent).map_err(ToolchainError::StoreFailed)?;
-    let result = assemble_beside(parts, tree, dest, parent, download, finish, progress);
+    let what = Assembly { parts, omits, tree };
+    let result = assemble_beside(&what, dest, parent, download, finish, progress);
     if result.is_err() && made_parent {
         // The folder this fetch made for the destination goes too, when nothing else is in it.
         let _ = fs::remove_dir(parent);
@@ -86,10 +89,16 @@ pub fn fetch_into(
     result
 }
 
+/// What [`fetch_into`] assembles: the parts, the paths left out, and the digest the tree must have.
+struct Assembly<'a> {
+    parts: &'a [crate::Part],
+    omits: &'a [String],
+    tree: &'a str,
+}
+
 /// The body of [`fetch_into`], in a work folder in `parent` that is removed when it returns.
 fn assemble_beside(
-    parts: &[crate::Part],
-    tree: &str,
+    what: &Assembly<'_>,
     dest: &Path,
     parent: &Path,
     download: &dyn Download,
@@ -103,11 +112,11 @@ fn assemble_beside(
         .map_err(store)?;
     let assembled = work.path().join("tree");
     fs::create_dir_all(&assembled).map_err(store)?;
-    for (index, part) in parts.iter().enumerate() {
+    for (index, part) in what.parts.iter().enumerate() {
         progress(&format!(
             "part {} of {}: {}",
             index + 1,
-            parts.len(),
+            what.parts.len(),
             part.url
         ));
         let file = work.path().join(format!("part-{index}"));
@@ -125,15 +134,15 @@ fn assemble_beside(
                 found,
             });
         }
-        unpack(&file, part.layout, &assembled)?;
+        unpack(&file, part.layout, &assembled, what.omits)?;
         fs::remove_file(&file).map_err(store)?;
     }
     finish(&assembled)?;
     let found = ampoule_image::tree_digest(&assembled).map_err(store)?;
-    if found != tree {
+    if found != what.tree {
         return Err(ToolchainError::Mismatch {
             what: format!("the tree assembled for {}", dest.display()),
-            expected: tree.to_string(),
+            expected: what.tree.to_string(),
             found,
         });
     }
@@ -168,60 +177,120 @@ fn write_scripts(pack: &Pack, tree: &Path) -> Result<(), ToolchainError> {
     Ok(())
 }
 
+/// A pack that is ready to mount (ADR 0043): its image file, and the SHA-256 of that file, which the
+/// stamp holds and a run's receipt names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackImage {
+    /// The image file in the store.
+    pub path: PathBuf,
+    /// The SHA-256 of the image, as 64 lowercase hex digits.
+    pub digest: String,
+}
+
+/// Makes `path` and everything under it removable, then removes it: a vendor's folder may be
+/// read-only, and a read-only folder cannot be emptied.
+fn remove_tree(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    fn open_up(path: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return;
+        };
+        if meta.is_dir() {
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+            if let Ok(entries) = fs::read_dir(path) {
+                for entry in entries.flatten() {
+                    open_up(&entry.path());
+                }
+            }
+        }
+    }
+    #[cfg(unix)]
+    open_up(path);
+    match fs::remove_dir_all(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
 impl Store {
     /// The store under `root`, made when first written.
     pub fn new(root: impl Into<PathBuf>) -> Store {
         Store { root: root.into() }
     }
 
-    /// The folder `pack` has, or will have, in the store.
-    pub fn folder(&self, pack: &Pack) -> PathBuf {
-        self.root.join(&pack.tree).join("pack")
+    /// The image file `pack` has, or will have, in the store.
+    pub fn image(&self, pack: &Pack) -> PathBuf {
+        self.root.join(&pack.tree).join("pack.img")
     }
 
-    /// The folder of `pack`, ready to mount: fetched, unpacked and checked the first time; checked
-    /// by `images` (the stamped digest) every time after. A pack that is there and is not its tree
-    /// is [`ToolchainError::Mismatch`]: it is not used, and not removed, so its change can be
-    /// looked at.
+    /// The stamp of `pack`'s image: a file holding the image's SHA-256, written after the image.
+    fn stamp(&self, pack: &Pack) -> PathBuf {
+        self.root.join(&pack.tree).join("pack.img.sha256")
+    }
+
+    /// The stamped digest of the pack's image, if the stamp is there and is a digest.
+    fn stamped(&self, pack: &Pack) -> Option<String> {
+        let text = fs::read_to_string(self.stamp(pack)).ok()?;
+        let digest = text.trim();
+        (digest.len() == 64
+            && digest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        .then(|| digest.to_string())
+    }
+
+    /// The image of `pack`, ready to mount: fetched, written and stamped the first time, and checked
+    /// against its stamp every time after. An image that is there and is not its stamp is
+    /// [`ToolchainError::Mismatch`]: it is not used, and not removed, so its change can be looked at.
     pub fn ensure(
         &self,
         pack: &Pack,
         download: &dyn Download,
-        images: &dyn Images,
+        writer: &dyn DiskWriter,
         progress: Progress<'_>,
-    ) -> Result<PathBuf, ToolchainError> {
-        let folder = self.fetch_missing(pack, download, progress)?;
-        self.check(pack, images)?;
-        Ok(folder)
+    ) -> Result<PackImage, ToolchainError> {
+        let image = self.fetch_missing(pack, download, writer, progress)?;
+        self.check(pack)?;
+        Ok(image)
     }
 
-    /// The folder of `pack`, fetched and checked against the catalog if this machine does not have
-    /// it yet. A pack that is already there is not checked here: call [`Store::check`] (or
-    /// [`Store::check_in_background`]) before any command uses it.
+    /// The image of `pack`, fetched, written and stamped if this machine does not have it yet. An
+    /// image that is already there is not checked here: call [`Store::check`] (or
+    /// [`Store::check_in_background`]) before any command uses it. An image with no stamp is not
+    /// trusted: it is removed and made again from the checked parts.
     pub fn fetch_missing(
         &self,
         pack: &Pack,
         download: &dyn Download,
+        writer: &dyn DiskWriter,
         progress: Progress<'_>,
-    ) -> Result<PathBuf, ToolchainError> {
-        let folder = self.folder(pack);
-        if !folder.is_dir() {
-            self.fetch(pack, download, progress)?;
+    ) -> Result<PackImage, ToolchainError> {
+        let path = self.image(pack);
+        if path.is_file() {
+            if let Some(digest) = self.stamped(pack) {
+                return Ok(PackImage { path, digest });
+            }
+            fs::remove_file(&path).map_err(ToolchainError::StoreFailed)?;
         }
-        Ok(folder)
+        self.fetch(pack, download, writer, progress)
     }
 
-    /// Checks the pack that is there against its tree, by `images` (the stamped digest). A pack that
-    /// is not its tree is [`ToolchainError::Mismatch`].
-    pub fn check(&self, pack: &Pack, images: &dyn Images) -> Result<(), ToolchainError> {
-        let folder = self.folder(pack);
-        let found = images
-            .digest(&folder)
-            .map_err(|error| ToolchainError::StoreFailed(io::Error::other(error.to_string())))?;
-        if found != pack.tree {
+    /// Checks the pack's image against its stamp: the SHA-256 of the file is read once. An image that
+    /// is not its stamp is [`ToolchainError::Mismatch`].
+    pub fn check(&self, pack: &Pack) -> Result<(), ToolchainError> {
+        let path = self.image(pack);
+        let expected = self.stamped(pack).ok_or_else(|| {
+            ToolchainError::StoreFailed(io::Error::other(format!(
+                "the image {} has no stamp",
+                path.display()
+            )))
+        })?;
+        let found = sha256_of(&path).map_err(ToolchainError::StoreFailed)?;
+        if found != expected {
             return Err(ToolchainError::Mismatch {
-                what: folder.display().to_string(),
-                expected: pack.tree.clone(),
+                what: path.display().to_string(),
+                expected,
                 found,
             });
         }
@@ -230,37 +299,68 @@ impl Store {
 
     /// Checks `packs` on threads of their own, while the caller goes on (such as booting a guest),
     /// and returns the check to wait for before any command uses them (ADR 0030).
-    pub fn check_in_background<I>(&self, packs: &[Pack], images: I) -> PackCheck
-    where
-        I: Images + Clone + Send + 'static,
-    {
+    pub fn check_in_background(&self, packs: &[Pack]) -> PackCheck {
         let handles = packs
             .iter()
             .map(|pack| {
-                let (store, pack, images) = (self.clone(), pack.clone(), images.clone());
-                std::thread::spawn(move || store.check(&pack, &images))
+                let (store, pack) = (self.clone(), pack.clone());
+                std::thread::spawn(move || store.check(&pack))
             })
             .collect();
         PackCheck { handles }
     }
 
-    /// Fetches, checks and unpacks every part into a folder of its own, checks the tree, and moves
-    /// it into place in one rename. On any failure nothing is kept.
+    /// Fetches, checks and unpacks every part into a folder of its own, checks the tree, writes the
+    /// tree as an image and its stamp, and removes the tree. On any failure nothing is kept.
     fn fetch(
         &self,
         pack: &Pack,
         download: &dyn Download,
+        writer: &dyn DiskWriter,
         progress: Progress<'_>,
-    ) -> Result<(), ToolchainError> {
+    ) -> Result<PackImage, ToolchainError> {
         let label = format!("{}@{}", pack.tool, pack.version);
-        fetch_into(
-            &pack.parts,
-            &pack.tree,
-            &self.folder(pack),
-            download,
-            &|tree| write_scripts(pack, tree),
-            &|line| progress(&format!("fetching {label} for the guest, {line}")),
-        )
+        let dir = self.root.join(&pack.tree);
+        let me = std::process::id();
+        let tree = dir.join(format!(".tree-{me}"));
+        let result = (|| {
+            fetch_into(
+                &pack.parts,
+                &pack.omits,
+                &pack.tree,
+                &tree,
+                download,
+                &|tree| write_scripts(pack, tree),
+                &|line| progress(&format!("fetching {label} for the guest, {line}")),
+            )?;
+            progress(&format!("writing the disk image of {label}"));
+            let part = dir.join(format!(".pack-{me}.img"));
+            let written = writer.write(&tree, &part).map_err(|error| match error {
+                ampoule_sandbox::Error::GrantEntryUnsupported { entry, .. } => {
+                    ToolchainError::Invalid {
+                        detail: format!("{} has a name a disk image cannot hold", entry.display()),
+                    }
+                }
+                other => ToolchainError::StoreFailed(io::Error::other(other.to_string())),
+            })?;
+            let image = self.image(pack);
+            let stamp_part = dir.join(format!(".stamp-{me}"));
+            fs::write(&stamp_part, format!("{}\n", written.digest))
+                .and_then(|()| fs::rename(&part, &image))
+                .and_then(|()| fs::rename(&stamp_part, self.stamp(pack)))
+                .map_err(ToolchainError::StoreFailed)?;
+            Ok(PackImage {
+                path: image,
+                digest: written.digest,
+            })
+        })();
+        let _ = remove_tree(&tree);
+        if result.is_err() {
+            let _ = fs::remove_file(dir.join(format!(".pack-{me}.img")));
+            let _ = fs::remove_file(dir.join(format!(".stamp-{me}")));
+            let _ = fs::remove_dir(&dir);
+        }
+        result
     }
 
     /// Assembles `pack` from its parts into `into`, which must not exist, without checking the tree:
@@ -295,7 +395,7 @@ impl Store {
                     found,
                 });
             }
-            unpack(&file, part.layout, into)?;
+            unpack(&file, part.layout, into, &pack.omits)?;
         }
         write_scripts(pack, into)?;
         ampoule_image::tree_digest(into).map_err(store)

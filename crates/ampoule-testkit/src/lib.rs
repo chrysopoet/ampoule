@@ -5,6 +5,7 @@
 #![warn(missing_docs)]
 
 pub mod contract;
+pub mod disk_contract;
 pub mod download;
 pub mod download_contract;
 pub mod egress;
@@ -13,9 +14,11 @@ pub mod machine_contract;
 pub mod native;
 pub mod workspace_contract;
 
+mod disk;
 mod images;
 mod machine;
 
+pub use disk::FakeDiskWriter;
 pub use download::{FakeDownload, ServedFiles};
 pub use egress::FakeEgress;
 pub use images::FakeImages;

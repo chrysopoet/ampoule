@@ -14,12 +14,12 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use ampoule_sandbox::{Access, GuestExit, Receipt};
+use ampoule_sandbox::{Access, GrantRecord, GrantTransport, GuestExit, Receipt};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde_json::{json, Value as Json};
 
 /// The line the signed bytes start with, which names the version of their form.
-pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-6\n";
+pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-9\n";
 
 /// The algorithm a signature names.
 pub const ALGORITHM: &str = "ed25519";
@@ -94,18 +94,34 @@ pub fn exit_json(exit: &GuestExit) -> Json {
     }
 }
 
+/// One grant as JSON (ADR 0044): how it reached the guest, and for a disk the digest of its image
+/// and the entries the image left out. A share has no image, so it has neither key: a receipt holds
+/// no null.
+fn grant_json(grant: &GrantRecord) -> Json {
+    let mut json = json!({
+        "host": grant.host.to_string_lossy(),
+        "guest": grant.guest,
+        "access": match grant.access {
+            Access::ReadOnly => "ro",
+            Access::ReadWrite => "rw",
+        },
+        "transport": match grant.transport {
+            GrantTransport::Share => "share",
+            GrantTransport::Disk => "disk",
+        },
+    });
+    if let Some(digest) = &grant.image_digest {
+        json["image_digest"] = json!(digest);
+        json["skipped"] = json!(grant.skipped);
+    }
+    json
+}
+
 /// The receipt as JSON, in the shape `ampoule schema` describes. It holds no secret value.
 pub fn receipt_json(receipt: &Receipt) -> Json {
     json!({
         "image_digest": receipt.image_digest,
-        "grants": receipt.grants.iter().map(|grant| json!({
-            "host": grant.host.to_string_lossy(),
-            "guest": grant.guest,
-            "access": match grant.access {
-                Access::ReadOnly => "ro",
-                Access::ReadWrite => "rw",
-            },
-        })).collect::<Vec<_>>(),
+        "grants": receipt.grants.iter().map(grant_json).collect::<Vec<_>>(),
         "hosts": receipt.hosts.iter().map(|host| host.text()).collect::<Vec<_>>(),
         "bindings": receipt.bindings.iter().map(|binding| json!({
             "name": binding.name,
@@ -143,6 +159,8 @@ pub fn receipt_json(receipt: &Receipt) -> Json {
             "tool": pack.tool,
             "version": pack.version,
             "digest": pack.digest,
+            "image_digest": pack.image_digest,
+            "resolved": pack.resolved,
         })).collect::<Vec<_>>(),
         "commands": receipt.commands.iter().map(|command| json!({
             "argv": command.argv,

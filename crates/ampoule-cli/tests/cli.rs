@@ -64,6 +64,119 @@ fn json_error(output: &Output, exit: i32) -> String {
     value["error"]["code"].as_str().unwrap().to_string()
 }
 
+/// `ampoule toolchain lock` (ADR 0042). What needs the network, resolving a pack that the shipped
+/// catalog lacks, is checked in the consumer's tests with a fake download; here the command's shape.
+mod toolchain {
+    use super::*;
+
+    #[test]
+    fn a_pack_the_shipped_catalog_has_is_reviewed_and_nothing_is_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let policy = dir.path().join("ampoule.toml");
+        let policy_arg = policy.to_str().unwrap();
+        let shipped = ampoule_toolchain::Catalog::builtin().unwrap();
+        let arch = std::env::consts::ARCH;
+        let pack = shipped
+            .packs()
+            .iter()
+            .find(|p| p.arch == arch)
+            .expect("the shipped catalog has a pack for this machine");
+        let reference = format!("{}@{}", pack.tool, pack.version);
+        let output = ampoule(&[
+            "--json",
+            "toolchain",
+            "lock",
+            "--policy",
+            policy_arg,
+            &reference,
+        ]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+        assert_matches("toolchain_lock", &value);
+        assert_eq!(value["packs"][0]["source"], "reviewed");
+        assert_eq!(value["packs"][0]["tree"], pack.tree.as_str());
+        assert_eq!(
+            value["lock"].as_str().unwrap(),
+            dir.path().join("ampoule.lock").to_str().unwrap()
+        );
+        assert!(
+            !dir.path().join("ampoule.lock").exists(),
+            "a reviewed pack is not locked"
+        );
+    }
+
+    #[test]
+    fn a_pack_that_cannot_be_named_or_resolved_is_refused_before_anything_is_fetched() {
+        let dir = tempfile::tempdir().unwrap();
+        let policy = dir.path().join("ampoule.toml");
+        let policy_arg = policy.to_str().unwrap();
+        // Not TOOL@VERSION.
+        let output = ampoule(&["--json", "toolchain", "lock", "--policy", policy_arg, "go"]);
+        assert_eq!(json_error(&output, 2), "toolchain_unknown");
+        // A tool no vendor list is known for: refused with no download.
+        let output = ampoule(&[
+            "--json",
+            "toolchain",
+            "lock",
+            "--policy",
+            policy_arg,
+            "nothing@1.0",
+        ]);
+        assert_eq!(json_error(&output, 2), "toolchain_unknown");
+        assert!(!dir.path().join("ampoule.lock").exists());
+    }
+
+    /// A pack the shipped catalog lacks is resolved from its vendor, and pinned in the lock beside the
+    /// policy. It needs the network, so it is in the local 1-hour group.
+    #[test]
+    #[ignore = "needs the network"]
+    fn a_pack_the_catalog_lacks_is_resolved_from_its_vendor_and_pinned() {
+        let dir = tempfile::tempdir().unwrap();
+        let policy = dir.path().join("ampoule.toml");
+        let args = [
+            "--json",
+            "toolchain",
+            "lock",
+            "--policy",
+            policy.to_str().unwrap(),
+            "node@26.13.1",
+        ];
+        let output = ampoule(&args);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+        assert_matches("toolchain_lock", &value);
+        assert_eq!(value["packs"][0]["source"], "resolved");
+        let lock = fs::read_to_string(dir.path().join("ampoule.lock")).unwrap();
+        assert!(lock.contains("tree node 26.13.1"), "{lock}");
+        // Resolving it again pins the same rows.
+        let again = ampoule(&args);
+        assert_eq!(again.status.code(), Some(0));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("ampoule.lock")).unwrap(),
+            lock
+        );
+    }
+
+    #[test]
+    fn the_arguments_are_required() {
+        let output = ampoule(&["--json", "toolchain", "lock", "go@1.0"]);
+        assert_eq!(json_error(&output, 2), "usage");
+        let output = ampoule(&["--json", "toolchain", "lock", "--policy", "p.toml"]);
+        assert_eq!(json_error(&output, 2), "usage");
+    }
+
+    #[test]
+    fn the_lock_file_and_the_answer_are_in_the_schema() {
+        let document = schema();
+        assert!(!document["outputs"]["toolchain_lock"].is_null());
+        assert!(!document["input"]["toolchain_lock_file"].is_null());
+        let help = ampoule(&["toolchain", "lock", "--help"]);
+        let text = String::from_utf8_lossy(&help.stdout).into_owned();
+        assert!(text.contains("toolchain_lock"), "{text}");
+        assert!(text.contains("lock"), "{text}");
+    }
+}
+
 #[cfg(unix)]
 mod runs {
     use super::*;
@@ -184,9 +297,10 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .as_array()
         .unwrap()
         .len();
-    // Six of the command's own, then the sandbox's eleven (ADR 0011 adds `image_mismatch`), the
-    // locations' three (ADR 0009), the receipt's three (ADR 0019) and the toolchains' six (ADR 0030).
-    assert_eq!(codes, 29);
+    // Six of the command's own, then the sandbox's thirteen (ADR 0011 adds `image_mismatch`, ADR 0044 the
+    // two of a grant's image), the
+    // locations' three (ADR 0009), the receipt's three (ADR 0019) and the toolchains' seven (ADR 0030, ADR 0042).
+    assert_eq!(codes, 32);
 }
 
 /// `ampoule vm run` (ADR 0009, ADR 0021). The refusals need no machine; the real run is opt-in below.
@@ -874,16 +988,13 @@ mod vm {
         let theirs = real.home.join(".chrysopoet/ampoule/toolchains");
         fs::create_dir_all(&theirs).unwrap();
         for pack in catalog.packs() {
-            let have = mine.join(&pack.tree).join("pack");
-            if have.is_dir() {
+            // A pack this user's store has, as an image and its stamp, is copied to spare the network.
+            let have = mine.join(&pack.tree);
+            if have.join("pack.img").is_file() && have.join("pack.img.sha256").is_file() {
                 fs::create_dir_all(theirs.join(&pack.tree)).unwrap();
-                let cloned = Command::new("cp")
-                    .args(["-c", "-R", "-p"])
-                    .arg(&have)
-                    .arg(theirs.join(&pack.tree))
-                    .status()
-                    .unwrap();
-                assert!(cloned.success());
+                for name in ["pack.img", "pack.img.sha256"] {
+                    fs::copy(have.join(name), theirs.join(&pack.tree).join(name)).unwrap();
+                }
             }
         }
         let policy = real.home.join("packs.toml");
@@ -1007,7 +1118,7 @@ mod vm {
         fs::write(
             &policy,
             format!(
-                "toolchains = [\"zig@0.17.1\", \"rust@1.100.1\", \"go@1.27.4\"]\n{}",
+                "toolchains = [\"gcc@16.2.0\", \"rust@1.100.1\", \"go@1.27.4\"]\n{}",
                 text.replace("memory_mib = 512", "memory_mib = 4096")
             ),
         )
@@ -1023,6 +1134,7 @@ mod vm {
                 r#"{"argv":["sh","-c","cd /tmp && printf '#include <stdio.h>\\nint main(){puts(\"hello c\");return 0;}\\n' > h.c && cc h.c -o h && ./h"],"timeout_ms":300000}"#,
                 r#"{"argv":["sh","-c","cd /work/withc && CARGO_HOME=/tmp/cargo cargo run --offline -q"],"timeout_ms":600000}"#,
                 r#"{"argv":["sh","-c","cd /work && GOCACHE=/tmp/gocache CGO_ENABLED=1 CC=cc go run cg.go"],"timeout_ms":600000}"#,
+                r#"{"argv":["sh","-c","cd /tmp && printf '#include <iostream>\\nint main(){std::cout<<\"hello c++\"<<std::endl;return 0;}\\n' > h.cpp && c++ h.cpp -o hpp && ./hpp"],"timeout_ms":300000}"#,
             ],
         );
         let text_of = |n: u64| -> String {
@@ -1037,10 +1149,11 @@ mod vm {
             .filter(|e| e["event"] == "exited")
             .map(|e| e["exit"].clone())
             .collect();
-        assert_eq!(exits, vec![serde_json::json!({"code": 0}); 3], "{events:?}");
+        assert_eq!(exits, vec![serde_json::json!({"code": 0}); 4], "{events:?}");
         assert!(text_of(0).contains("hello c"), "{}", text_of(0));
         assert!(text_of(1).contains("sum 5"), "{}", text_of(1));
         assert!(text_of(2).contains("cgo 42"), "{}", text_of(2));
+        assert!(text_of(3).contains("hello c++"), "{}", text_of(3));
     }
 
     /// A program the caller keeps on the host runs in the guest from a read-only grant, as a whole
@@ -1116,16 +1229,13 @@ mod vm {
         let theirs = real.home.join(".chrysopoet/ampoule/toolchains");
         fs::create_dir_all(&theirs).unwrap();
         for pack in catalog.packs() {
-            let have = mine.join(&pack.tree).join("pack");
-            if have.is_dir() {
+            // A pack this user's store has, as an image and its stamp, is copied to spare the network.
+            let have = mine.join(&pack.tree);
+            if have.join("pack.img").is_file() && have.join("pack.img.sha256").is_file() {
                 fs::create_dir_all(theirs.join(&pack.tree)).unwrap();
-                let cloned = Command::new("cp")
-                    .args(["-c", "-R", "-p"])
-                    .arg(&have)
-                    .arg(theirs.join(&pack.tree))
-                    .status()
-                    .unwrap();
-                assert!(cloned.success());
+                for name in ["pack.img", "pack.img.sha256"] {
+                    fs::copy(have.join(name), theirs.join(&pack.tree).join(name)).unwrap();
+                }
             }
         }
     }

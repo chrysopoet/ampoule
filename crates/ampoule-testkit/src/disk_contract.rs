@@ -1,0 +1,280 @@
+//! The contract of the [`DiskWriter`] port (ADR 0043, ADR 0044): the cases every adapter passes. They
+//! check what any image writer promises and need no reader of the image: the same folder gives the
+//! same bytes, the digest is the SHA-256 of the file, symlinks are kept, special files are skipped
+//! and counted, a name that is not UTF-8 is refused, and a failure leaves nothing.
+
+use std::fs;
+use std::path::Path;
+
+use ampoule_sandbox::{DiskWriter, Error};
+use sha2::{Digest, Sha256};
+
+/// How to make, for one adapter, the writer under test.
+pub trait Subject {
+    /// The writer under test.
+    fn writer(&self) -> Box<dyn DiskWriter>;
+}
+
+/// Writes one `#[test]` for each case of the contract, in a module `disk_contract`.
+#[macro_export]
+macro_rules! disk_contract {
+    ($subject:expr) => {
+        mod disk_contract {
+            #[allow(unused_imports)]
+            use super::*;
+
+            fn subject() -> impl $crate::disk_contract::Subject {
+                $subject
+            }
+
+            #[test]
+            fn the_same_folder_gives_the_same_bytes() {
+                $crate::disk_contract::the_same_folder_gives_the_same_bytes(&subject());
+            }
+
+            #[test]
+            fn another_folder_gives_another_digest() {
+                $crate::disk_contract::another_folder_gives_another_digest(&subject());
+            }
+
+            #[test]
+            fn the_digest_is_the_sha256_of_the_file_and_the_size_is_its_length() {
+                $crate::disk_contract::the_digest_is_the_sha256_of_the_file_and_the_size_is_its_length(&subject());
+            }
+
+            #[test]
+            #[cfg(unix)]
+            fn symlinks_and_nested_folders_are_kept_without_error() {
+                $crate::disk_contract::symlinks_and_nested_folders_are_kept_without_error(&subject());
+            }
+
+            #[test]
+            #[cfg(unix)]
+            fn a_special_file_is_skipped_and_counted() {
+                $crate::disk_contract::a_special_file_is_skipped_and_counted(&subject());
+            }
+
+            #[test]
+            #[cfg(unix)]
+            fn a_name_that_is_not_utf8_is_refused() {
+                $crate::disk_contract::a_name_that_is_not_utf8_is_refused(&subject());
+            }
+
+            #[test]
+            fn a_failure_leaves_no_image() {
+                $crate::disk_contract::a_failure_leaves_no_image(&subject());
+            }
+
+            #[test]
+            #[cfg(unix)]
+            fn a_folder_is_measured_by_its_files_and_their_sizes() {
+                $crate::disk_contract::a_folder_is_measured_by_its_files_and_their_sizes(&subject());
+            }
+
+            #[test]
+            fn an_unreadable_folder_cannot_be_measured() {
+                $crate::disk_contract::an_unreadable_folder_cannot_be_measured(&subject());
+            }
+
+            #[test]
+            #[cfg(unix)]
+            fn an_image_is_readable_by_its_owner_only() {
+                $crate::disk_contract::an_image_is_readable_by_its_owner_only(&subject());
+            }
+
+            #[test]
+            fn an_image_that_is_there_is_replaced() {
+                $crate::disk_contract::an_image_that_is_there_is_replaced(&subject());
+            }
+        }
+    };
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn folder(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("a folder");
+    for (path, text) in files {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().expect("a parent")).expect("folders");
+        fs::write(path, text).expect("a file");
+    }
+    dir
+}
+
+/// The same folder written twice gives the same bytes and the same digest.
+pub fn the_same_folder_gives_the_same_bytes(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let source = folder(&[("a.txt", "one"), ("sub/b.txt", "two")]);
+    let out = tempfile::tempdir().expect("a folder");
+    let first = writer
+        .write(source.path(), &out.path().join("1.img"))
+        .expect("a first image");
+    let second = writer
+        .write(source.path(), &out.path().join("2.img"))
+        .expect("a second image");
+    assert_eq!(first, second);
+    assert_eq!(
+        fs::read(out.path().join("1.img")).expect("read"),
+        fs::read(out.path().join("2.img")).expect("read")
+    );
+}
+
+/// A folder that differs in one byte of one file gives another digest.
+pub fn another_folder_gives_another_digest(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let (one, two) = (folder(&[("a.txt", "one")]), folder(&[("a.txt", "two")]));
+    let out = tempfile::tempdir().expect("a folder");
+    let a = writer
+        .write(one.path(), &out.path().join("1.img"))
+        .expect("image");
+    let b = writer
+        .write(two.path(), &out.path().join("2.img"))
+        .expect("image");
+    assert_ne!(a.digest, b.digest);
+}
+
+/// `digest` is the SHA-256 of the image file and `bytes` its length.
+pub fn the_digest_is_the_sha256_of_the_file_and_the_size_is_its_length(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let source = folder(&[("a.txt", "one")]);
+    let out = tempfile::tempdir().expect("a folder");
+    let image = out.path().join("1.img");
+    let made = writer.write(source.path(), &image).expect("an image");
+    let bytes = fs::read(&image).expect("read");
+    assert_eq!(made.digest, sha256_hex(&bytes));
+    assert_eq!(made.bytes, bytes.len() as u64);
+    assert_eq!(made.digest.len(), 64);
+}
+
+/// A symlink (also a dangling one) and nested folders are accepted and nothing is skipped.
+#[cfg(unix)]
+pub fn symlinks_and_nested_folders_are_kept_without_error(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let source = folder(&[("bin/tool", "x"), ("lib/deep/er/file", "y")]);
+    std::os::unix::fs::symlink("tool", source.path().join("bin/link")).expect("a link");
+    std::os::unix::fs::symlink("/nowhere", source.path().join("dangling")).expect("a link");
+    let out = tempfile::tempdir().expect("a folder");
+    let made = writer
+        .write(source.path(), &out.path().join("1.img"))
+        .expect("an image");
+    assert_eq!(made.skipped, 0);
+}
+
+/// A named pipe is left out and counted.
+#[cfg(unix)]
+pub fn a_special_file_is_skipped_and_counted(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let source = folder(&[("a.txt", "one")]);
+    let status = std::process::Command::new("mkfifo")
+        .arg(source.path().join("pipe"))
+        .status()
+        .expect("mkfifo");
+    assert!(status.success());
+    let out = tempfile::tempdir().expect("a folder");
+    let made = writer
+        .write(source.path(), &out.path().join("1.img"))
+        .expect("an image");
+    assert_eq!(made.skipped, 1);
+}
+
+/// A name that is not UTF-8 is [`Error::GrantEntryUnsupported`], and no image is left.
+#[cfg(unix)]
+pub fn a_name_that_is_not_utf8_is_refused(subject: &dyn Subject) {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let writer = subject.writer();
+    let source = folder(&[("a.txt", "one")]);
+    // Some file systems (APFS) refuse such a name: the case then has nothing to check.
+    if fs::write(source.path().join(OsStr::from_bytes(b"bad-\xff-name")), "x").is_err() {
+        return;
+    }
+    let out = tempfile::tempdir().expect("a folder");
+    let image = out.path().join("1.img");
+    match writer.write(source.path(), &image) {
+        Err(Error::GrantEntryUnsupported { entry, .. }) => {
+            assert!(entry.as_os_str().as_bytes().ends_with(b"bad-\xff-name"));
+        }
+        other => panic!("expected GrantEntryUnsupported, got {other:?}"),
+    }
+    assert!(!image.exists());
+}
+
+/// A folder that cannot be read and an image path that cannot be made are
+/// [`Error::GrantImageFailed`], and nothing is left at the image's path.
+pub fn a_failure_leaves_no_image(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let source = folder(&[("a.txt", "one")]);
+    let out = tempfile::tempdir().expect("a folder");
+    let image = out.path().join("no-such-folder").join("1.img");
+    assert!(matches!(
+        writer.write(source.path(), &image),
+        Err(Error::GrantImageFailed(_))
+    ));
+    assert!(!image.exists());
+    let missing = out.path().join("not-there");
+    let image = out.path().join("2.img");
+    assert!(matches!(
+        writer.write(&missing, &image),
+        Err(Error::GrantImageFailed(_))
+    ));
+    assert!(!image.exists());
+    assert_eq!(
+        fs::read_dir(out.path()).expect("list").count(),
+        0,
+        "no half-written file is left"
+    );
+}
+
+/// An image file that is there is replaced.
+pub fn an_image_that_is_there_is_replaced(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let source = folder(&[("a.txt", "one")]);
+    let out = tempfile::tempdir().expect("a folder");
+    let image: &Path = &out.path().join("1.img");
+    fs::write(image, "old").expect("an old file");
+    let made = writer.write(source.path(), image).expect("an image");
+    assert_eq!(made.digest, sha256_hex(&fs::read(image).expect("read")));
+}
+
+/// `measure` counts the regular files at any depth and adds their sizes; links, folders and pipes
+/// are not files.
+#[cfg(unix)]
+pub fn a_folder_is_measured_by_its_files_and_their_sizes(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let source = folder(&[("a.txt", "12345"), ("sub/b.txt", "123"), ("sub/deep/c", "")]);
+    std::os::unix::fs::symlink("a.txt", source.path().join("link")).expect("a link");
+    let stats = writer.measure(source.path()).expect("stats");
+    assert_eq!((stats.files, stats.bytes), (3, 8));
+    let empty = tempfile::tempdir().expect("a folder");
+    let stats = writer.measure(empty.path()).expect("stats");
+    assert_eq!((stats.files, stats.bytes), (0, 0));
+}
+
+/// A folder that is not there is [`Error::GrantImageFailed`].
+pub fn an_unreadable_folder_cannot_be_measured(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let out = tempfile::tempdir().expect("a folder");
+    assert!(matches!(
+        writer.measure(&out.path().join("not-there")),
+        Err(Error::GrantImageFailed(_))
+    ));
+}
+
+/// The image holds a copy of a granted folder, so no other user may read it.
+#[cfg(unix)]
+pub fn an_image_is_readable_by_its_owner_only(subject: &dyn Subject) {
+    use std::os::unix::fs::PermissionsExt;
+    let writer = subject.writer();
+    let source = folder(&[("a.txt", "secret")]);
+    let out = tempfile::tempdir().expect("a folder");
+    let image = out.path().join("1.img");
+    writer.write(source.path(), &image).expect("an image");
+    let mode = fs::metadata(&image).expect("meta").permissions().mode() & 0o777;
+    assert_eq!(mode & 0o077, 0, "the image's mode is {mode:o}");
+}

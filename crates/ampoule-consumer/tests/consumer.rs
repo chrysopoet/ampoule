@@ -1046,6 +1046,316 @@ mod native {
     }
 }
 
+/// What a product gets when it asks for a read-only grant of a folder (ADR 0044): a folder of many
+/// small files reaches the guest as a disk, written when the run starts and removed when it ends, and
+/// any other grant stays a share. The writer is the fake; the real one is `ampoule-erofs`.
+mod grant_disks {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use ampoule_clone::DiskCloner;
+    use ampoule_image::{tree_digest, TreeImages};
+    use ampoule_sandbox::{
+        Access, EgressRules, Grant, GrantTransport, GuestCommand, Request, Sandbox,
+    };
+    use ampoule_testkit::{FakeDiskWriter, FakeEgress, FakeMachine};
+
+    struct Place {
+        _dir: tempfile::TempDir,
+        project: PathBuf,
+        image: PathBuf,
+        copies: PathBuf,
+        scratch: PathBuf,
+    }
+
+    fn place() -> Place {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (project, image, copies, scratch) = (
+            root.join("project"),
+            root.join("image"),
+            root.join("copies"),
+            root.join("scratch"),
+        );
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(image.join("etc")).unwrap();
+        fs::write(image.join("etc/os-release"), "a test image").unwrap();
+        fs::create_dir_all(&scratch).unwrap();
+        Place {
+            _dir: dir,
+            project,
+            image,
+            copies,
+            scratch,
+        }
+    }
+
+    /// A folder with `count` files of `size` bytes each.
+    fn folder_of(place: &Place, name: &str, count: usize, size: usize) -> PathBuf {
+        let folder = place._dir.path().join(name);
+        fs::create_dir_all(&folder).unwrap();
+        for n in 0..count {
+            fs::write(folder.join(format!("f{n:05}")), vec![b'x'; size]).unwrap();
+        }
+        folder
+    }
+
+    fn grant(host: &Path, guest: &str, access: Access) -> Grant {
+        Grant {
+            host: host.to_path_buf(),
+            guest: guest.to_string(),
+            access,
+        }
+    }
+
+    fn request(place: &Place, grants: Vec<Grant>) -> Request {
+        Request {
+            source: place.project.clone(),
+            image: place.image.clone(),
+            image_digest: tree_digest(&place.image).unwrap(),
+            grants,
+            rules: EgressRules::new(vec![], vec![], vec![]).unwrap(),
+            memory_mib: 256,
+            cpus: 1,
+            review: vec![],
+            toolchains: vec![],
+            ports: vec![],
+            proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+        }
+    }
+
+    fn entries(dir: &Path) -> usize {
+        fs::read_dir(dir).map(|d| d.count()).unwrap_or(0)
+    }
+
+    #[test]
+    fn a_read_only_grant_of_many_small_files_is_a_disk_and_the_others_are_shares() {
+        let place = place();
+        let many = folder_of(&place, "many", 1200, 20);
+        let few = folder_of(&place, "few", 3, 20);
+        let writable = folder_of(&place, "writable", 1200, 20);
+        let (cloner, machine, egress, writer) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+            FakeDiskWriter::default(),
+        );
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        )
+        .with_disks(&writer, &place.scratch);
+        let request = request(
+            &place,
+            vec![
+                grant(&many, "/vendor", Access::ReadOnly),
+                grant(&few, "/few", Access::ReadOnly),
+                grant(&writable, "/writable", Access::ReadWrite),
+            ],
+        );
+        let (_, run) = sandbox
+            .run(request, GuestCommand::new(["exit", "0"]))
+            .unwrap();
+        let by_guest = |guest: &str| {
+            run.receipt
+                .grants
+                .iter()
+                .find(|g| g.guest == guest)
+                .unwrap_or_else(|| panic!("no grant {guest}"))
+                .clone()
+        };
+        let vendor = by_guest("/vendor");
+        assert_eq!(vendor.transport, GrantTransport::Disk);
+        assert_eq!(vendor.image_digest.as_ref().map(String::len), Some(64));
+        assert_eq!(vendor.skipped, 0);
+        for share in ["/work", "/few", "/writable"] {
+            let record = by_guest(share);
+            assert_eq!(record.transport, GrantTransport::Share, "{share}");
+            assert_eq!(record.image_digest, None, "{share}");
+        }
+        // The guest reports the disk as a read-only mount at the grant's path, which the start checks
+        // required, and the receipt keeps the order of the request.
+        assert!(run
+            .receipt
+            .checks
+            .mounts
+            .iter()
+            .any(|(path, read_only)| path == "/vendor" && *read_only));
+        let order: Vec<&str> = run
+            .receipt
+            .grants
+            .iter()
+            .map(|g| g.guest.as_str())
+            .collect();
+        assert_eq!(order, ["/work", "/vendor", "/few", "/writable"]);
+        assert_eq!(
+            entries(&place.scratch),
+            0,
+            "the image is removed when the run ends"
+        );
+    }
+
+    #[test]
+    fn a_sandbox_without_a_disk_writer_gives_every_grant_as_a_share() {
+        let place = place();
+        let many = folder_of(&place, "many", 1200, 20);
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        );
+        let (_, run) = sandbox
+            .run(
+                request(&place, vec![grant(&many, "/vendor", Access::ReadOnly)]),
+                GuestCommand::new(["exit", "0"]),
+            )
+            .unwrap();
+        assert!(run
+            .receipt
+            .grants
+            .iter()
+            .all(|g| g.transport == GrantTransport::Share));
+    }
+
+    #[test]
+    fn the_image_is_removed_when_the_guest_cannot_boot_when_the_session_is_dropped_and_when_it_ends(
+    ) {
+        let place = place();
+        let many = folder_of(&place, "many", 1200, 20);
+        let (cloner, egress, writer) = (
+            DiskCloner::new(&place.copies),
+            FakeEgress::default(),
+            FakeDiskWriter::default(),
+        );
+        let ask = || request(&place, vec![grant(&many, "/vendor", Access::ReadOnly)]);
+
+        // The guest cannot boot: nothing is left, neither an image nor a copy.
+        let broken = FakeMachine {
+            cannot_boot: true,
+            ..FakeMachine::default()
+        };
+        let sandbox = Sandbox::new(
+            &cloner,
+            &broken,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        )
+        .with_disks(&writer, &place.scratch);
+        assert!(sandbox.open(ask()).is_err());
+        assert_eq!(entries(&place.scratch), 0);
+        assert_eq!(entries(&place.copies), 0);
+
+        // A session that is open holds the image; dropping it removes it.
+        let machine = FakeMachine::default();
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        )
+        .with_disks(&writer, &place.scratch);
+        let session = sandbox.open(ask()).unwrap();
+        assert_eq!(
+            entries(&place.scratch),
+            1,
+            "the guest has its image while it runs"
+        );
+        drop(session);
+        assert_eq!(entries(&place.scratch), 0);
+
+        // A session that is finished removes it too, before the receipt is read.
+        let mut session = sandbox.open(ask()).unwrap();
+        session.exec(GuestCommand::new(["exit", "0"])).unwrap();
+        let _run = session.finish().unwrap();
+        assert_eq!(entries(&place.scratch), 0);
+    }
+
+    #[test]
+    fn an_image_that_cannot_be_written_stops_the_request_before_anything_is_copied() {
+        let place = place();
+        let many = folder_of(&place, "many", 1200, 20);
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let full = FakeDiskWriter { disk_full: true };
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        )
+        .with_disks(&full, &place.scratch);
+        let error = sandbox
+            .open(request(
+                &place,
+                vec![grant(&many, "/vendor", Access::ReadOnly)],
+            ))
+            .err()
+            .expect("an error");
+        assert_eq!(error.code(), ampoule_sandbox::ErrorCode::GrantImageFailed);
+        assert_eq!(entries(&place.copies), 0, "nothing was copied");
+        assert_eq!(entries(&place.scratch), 0);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_name_that_is_not_utf8_refuses_the_run_and_names_the_grant() {
+        use ampoule_sandbox::Error;
+        use std::os::unix::ffi::OsStrExt;
+        let place = place();
+        let many = folder_of(&place, "many", 1200, 20);
+        // Some file systems (APFS) refuse such a name: there is then nothing to refuse.
+        let bad = many.join(std::ffi::OsStr::from_bytes(b"bad-\xff-name"));
+        if fs::write(&bad, "x").is_err() {
+            return;
+        }
+        let (cloner, machine, egress, writer) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+            FakeDiskWriter::default(),
+        );
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        )
+        .with_disks(&writer, &place.scratch);
+        let error = sandbox
+            .open(request(
+                &place,
+                vec![grant(&many, "/vendor", Access::ReadOnly)],
+            ))
+            .err()
+            .expect("an error");
+        match error {
+            Error::GrantEntryUnsupported { grant, entry } => {
+                assert_eq!(grant, "/vendor");
+                assert!(entry.as_os_str().as_bytes().ends_with(b"bad-\xff-name"));
+            }
+            other => panic!("expected GrantEntryUnsupported, got {other:?}"),
+        }
+        assert_eq!(entries(&place.scratch), 0);
+    }
+}
+
 /// What a product does to give a guest a toolchain (ADR 0030): find the pack in a catalog, have the
 /// store fetch it through a download, and mount it. The download is the fake, serving an archive
 /// built here; the real one is `ampoule-download`.
@@ -1054,8 +1364,7 @@ mod toolchains {
     use std::path::Path;
     use std::sync::atomic::Ordering;
 
-    use ampoule_image::StampedImages;
-    use ampoule_testkit::FakeDownload;
+    use ampoule_testkit::{FakeDiskWriter, FakeDownload};
     use ampoule_toolchain::{Catalog, Store, ToolchainRef};
 
     /// A gzip tar with one top folder holding `bin/tool`, and its SHA-256.
@@ -1127,12 +1436,13 @@ mod toolchains {
         let home = tempfile::tempdir().unwrap();
         let store = Store::new(home.path().join("toolchains"));
         let before = download.fetches.load(Ordering::SeqCst);
-        let folder = store
-            .ensure(pack, &download, &StampedImages, &|_| {})
+        let packed = store
+            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
             .unwrap();
-        assert!(folder.join("bin/tool").is_file());
+        assert!(packed.path.is_file());
+        assert_eq!(packed.digest.len(), 64);
         store
-            .ensure(pack, &download, &StampedImages, &|_| {})
+            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
             .unwrap();
         assert_eq!(
             download.fetches.load(Ordering::SeqCst) - before,
@@ -1170,7 +1480,9 @@ mod toolchains {
                 tool: "tool".into(),
                 version: "1.0".into(),
                 digest: tree.clone(),
-                folder: folder.clone(),
+                image: packed.path.clone(),
+                image_digest: packed.digest.clone(),
+                resolved: false,
             }],
         };
         let (outcome, run) = sandbox.run(request, GuestCommand::new(["env"])).unwrap();
@@ -1180,14 +1492,161 @@ mod toolchains {
                 .any(|l| l.starts_with("PATH=/toolchains/tool/bin:")),
             "{env}"
         );
-        let grant = run
+        // The pack is a disk: the guest reports it as a read-only mount, and the receipt names both
+        // digests, the tree's and the image's (ADR 0043).
+        assert!(run
             .receipt
-            .grants
+            .checks
+            .mounts
             .iter()
-            .find(|g| g.guest == "/toolchains/tool")
-            .expect("the pack is a grant");
-        assert_eq!(grant.access, ampoule_sandbox::Access::ReadOnly);
+            .any(|(path, read_only)| path == "/toolchains/tool" && *read_only));
         assert_eq!(run.receipt.toolchains[0].digest, tree);
+        assert_eq!(run.receipt.toolchains[0].image_digest, packed.digest);
+        assert!(!run.receipt.toolchains[0].resolved);
+    }
+
+    /// What a download serves for `node@1.0.0` on aarch64: the vendor's checksum list, and the archive.
+    fn node_vendor(download: &FakeDownload) -> String {
+        let (bytes, sha) = archive();
+        download.serve(
+            "/dist/v1.0.0/SHASUMS256.txt",
+            format!("{sha}  node-v1.0.0-linux-arm64.tar.gz\n").into_bytes(),
+        );
+        download.serve("/dist/v1.0.0/node-v1.0.0-linux-arm64.tar.gz", bytes);
+        sha
+    }
+
+    /// A product resolves a pack on its user's machine (ADR 0042), pins it in a lock beside the
+    /// policy, and finds it again through a catalog made of the shipped one and the lock.
+    #[test]
+    fn a_pack_is_resolved_pinned_in_a_lock_and_found_through_the_catalog() {
+        use ampoule_toolchain::{add_to_lock, lock_path, read_lock, resolve};
+        let download = FakeDownload::default();
+        let sha = node_vendor(&download);
+        let reference = ToolchainRef::parse("node@1.0.0").unwrap();
+        let pack = resolve(&download, &reference, "aarch64", &|_| {}).unwrap();
+        assert!(pack.resolved);
+        assert_eq!(pack.parts.len(), 1);
+        assert_eq!(pack.parts[0].sha256, sha);
+        assert_eq!(
+            pack.parts[0].url,
+            "https://nodejs.org/dist/v1.0.0/node-v1.0.0-linux-arm64.tar.gz"
+        );
+        assert_eq!(pack.tree.len(), 64);
+
+        // The lock is beside the policy file, named from it, and made on first use.
+        let dir = tempfile::tempdir().unwrap();
+        let policy = dir.path().join("ampoule.toml");
+        let lock = lock_path(&policy);
+        assert_eq!(lock, dir.path().join("ampoule.lock"));
+        assert!(
+            read_lock(&lock).unwrap().packs().is_empty(),
+            "no lock, no packs"
+        );
+        add_to_lock(&lock, &pack).unwrap();
+        let first = fs::read_to_string(&lock).unwrap();
+        add_to_lock(&lock, &pack).unwrap();
+        assert_eq!(
+            fs::read_to_string(&lock).unwrap(),
+            first,
+            "the same pack, the same file"
+        );
+
+        // A run's catalog: the shipped rows, and the lock's, which are resolved here.
+        let catalog = Catalog::builtin()
+            .unwrap()
+            .with_lock(&read_lock(&lock).unwrap())
+            .unwrap();
+        let found = catalog.find(&reference, "aarch64").unwrap();
+        assert!(found.resolved);
+        assert_eq!(found.tree, pack.tree);
+        let shipped = ToolchainRef::parse("node@26.14.0").unwrap();
+        assert!(!catalog.find(&shipped, "aarch64").unwrap().resolved);
+    }
+
+    #[test]
+    fn a_lock_keeps_its_other_packs_and_orders_them() {
+        use ampoule_toolchain::{add_to_lock, read_lock, resolve};
+        let download = FakeDownload::default();
+        node_vendor(&download);
+        let pack = resolve(
+            &download,
+            &ToolchainRef::parse("node@1.0.0").unwrap(),
+            "aarch64",
+            &|_| {},
+        )
+        .unwrap();
+        let other = ampoule_toolchain::Pack {
+            tool: "go".into(),
+            version: "1.0".into(),
+            ..pack.clone()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join("p.lock");
+        add_to_lock(&lock, &pack).unwrap();
+        add_to_lock(&lock, &other).unwrap();
+        let tools: Vec<String> = read_lock(&lock)
+            .unwrap()
+            .packs()
+            .iter()
+            .map(|p| p.tool.clone())
+            .collect();
+        assert_eq!(tools, ["go", "node"], "ordered, and both kept");
+    }
+
+    #[test]
+    fn a_lock_row_that_differs_from_a_reviewed_one_is_a_conflict_and_the_same_row_is_reviewed() {
+        let (_, sha) = archive();
+        let one = catalog(&sha, &"1".repeat(64));
+        let same = catalog(&sha, &"1".repeat(64));
+        let other = catalog(&sha, &"2".repeat(64));
+        let reference = ToolchainRef::parse("tool@1.0").unwrap();
+        let arch = std::env::consts::ARCH;
+        let merged = one.with_lock(&same).unwrap();
+        assert!(!merged.find(&reference, arch).unwrap().resolved);
+        let error = one.with_lock(&other).unwrap_err();
+        assert_eq!(error.code(), "toolchain_lock_conflict");
+    }
+
+    #[test]
+    fn a_tool_or_version_that_cannot_be_resolved_is_unknown_and_a_dead_host_is_a_fetch_failure() {
+        use ampoule_toolchain::resolve;
+        let download = FakeDownload::default();
+        node_vendor(&download);
+        let ask = |text: &str, download: &FakeDownload| {
+            resolve(
+                download,
+                &ToolchainRef::parse(text).unwrap(),
+                "aarch64",
+                &|_| {},
+            )
+            .unwrap_err()
+        };
+        // A tool with no way to resolve it.
+        assert_eq!(ask("nothing@1.0", &download).code(), "toolchain_unknown");
+        // A version the vendor's list does not have.
+        download.serve(
+            "/dist/v9.9.9/SHASUMS256.txt",
+            b"abc  something-else.tar.gz\n".to_vec(),
+        );
+        assert_eq!(ask("node@9.9.9", &download).code(), "toolchain_unknown");
+        // A vendor that cannot be reached.
+        let dead = FakeDownload {
+            unreachable: true,
+            ..FakeDownload::default()
+        };
+        assert_eq!(ask("node@1.0.0", &dead).code(), "toolchain_fetch_failed");
+    }
+
+    #[test]
+    fn a_lock_row_that_cannot_be_read_is_refused_with_its_line() {
+        use ampoule_toolchain::read_lock;
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join("p.lock");
+        fs::write(&lock, "# a comment\nnot a row\n").unwrap();
+        let error = read_lock(&lock).unwrap_err();
+        assert_eq!(error.code(), "toolchain_catalog_invalid");
+        assert!(error.to_string().contains("line 2"), "{error}");
     }
 
     /// A product fetches a guest image as a pack is fetched (ADR 0032): a root archive, its absolute
@@ -1233,6 +1692,7 @@ mod toolchains {
         let zero = "0".repeat(64);
         let error = fetch_into(
             &[part(&sha)],
+            &[],
             &zero,
             &probe,
             &download,
@@ -1248,6 +1708,7 @@ mod toolchains {
         let image = home.path().join("images").join(&digest).join("rootfs");
         fetch_into(
             &[part(&sha)],
+            &[],
             &digest,
             &image,
             &download,
@@ -1263,6 +1724,7 @@ mod toolchains {
         let other = home.path().join("other/rootfs");
         let error = fetch_into(
             &[part(&zero)],
+            &[],
             &digest,
             &other,
             &download,
@@ -1292,7 +1754,7 @@ mod toolchains {
             .ensure(
                 wrong.find(&reference, arch).unwrap(),
                 &download,
-                &StampedImages,
+                &FakeDiskWriter::default(),
                 &|_| {},
             )
             .unwrap_err();
@@ -1305,7 +1767,7 @@ mod toolchains {
             .ensure(
                 wrong.find(&reference, arch).unwrap(),
                 &download,
-                &StampedImages,
+                &FakeDiskWriter::default(),
                 &|_| {},
             )
             .unwrap_err();
@@ -1315,17 +1777,17 @@ mod toolchains {
         // A pack changed on this machine after it was fetched is refused.
         let right = catalog(&sha, &tree);
         let pack = right.find(&reference, arch).unwrap();
-        let folder = store
-            .ensure(pack, &download, &StampedImages, &|_| {})
+        let image = store
+            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
             .unwrap();
-        fs::write(folder.join("bin/tool"), "changed").unwrap();
+        fs::write(&image.path, "changed").unwrap();
         let error = store
-            .ensure(pack, &download, &StampedImages, &|_| {})
+            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
             .unwrap_err();
         assert_eq!(error.code(), "toolchain_mismatch");
         // The same in the background, as a run checks packs while its guest boots.
         let error = store
-            .check_in_background(std::slice::from_ref(pack), StampedImages)
+            .check_in_background(std::slice::from_ref(pack))
             .wait()
             .unwrap_err();
         assert_eq!(error.code(), "toolchain_mismatch");
@@ -1337,7 +1799,7 @@ mod toolchains {
         };
         let other = tempfile::tempdir().unwrap();
         let error = Store::new(other.path())
-            .ensure(pack, &unreachable, &StampedImages, &|_| {})
+            .ensure(pack, &unreachable, &FakeDiskWriter::default(), &|_| {})
             .unwrap_err();
         assert_eq!(error.code(), "toolchain_fetch_failed");
     }

@@ -153,12 +153,24 @@ struct Prepared {
 
 /// The catalog's packs for a policy's `toolchains` (ADR 0030), found before anything is made, so a
 /// pack the catalog does not have stops the request at once.
-fn catalog_packs(file: &PolicyFile) -> Result<Vec<ampoule_toolchain::Pack>, CliError> {
+fn catalog_packs(
+    file: &PolicyFile,
+    policy_file: Option<&Path>,
+) -> Result<Vec<ampoule_toolchain::Pack>, CliError> {
     let refs = ampoule_policy::toolchains_of(&file.toolchains)?;
     if refs.is_empty() {
         return Ok(vec![]);
     }
-    let catalog = ampoule_toolchain::Catalog::builtin()?;
+    // The shipped catalog, and the lock beside the policy file (ADR 0042). A policy read from
+    // standard input or the default has no file, and so no lock.
+    let shipped = ampoule_toolchain::Catalog::builtin()?;
+    let catalog = match policy_file {
+        Some(path) => {
+            let lock = ampoule_toolchain::read_lock(&ampoule_toolchain::lock_path(path))?;
+            shipped.with_lock(&lock)?
+        }
+        None => shipped,
+    };
     let arch = std::env::consts::ARCH;
     Ok(refs
         .iter()
@@ -186,16 +198,18 @@ fn ensure_packs(
     let mounts = packs
         .iter()
         .map(|pack| {
-            let folder = store.fetch_missing(pack, &download, &say)?;
+            let image = store.fetch_missing(pack, &download, &ampoule_erofs::ErofsWriter, &say)?;
             Ok(ampoule_sandbox::PackMount {
                 tool: pack.tool.clone(),
                 version: pack.version.clone(),
                 digest: pack.tree.clone(),
-                folder,
+                image: image.path,
+                image_digest: image.digest,
+                resolved: pack.resolved,
             })
         })
         .collect::<Result<Vec<_>, CliError>>()?;
-    let check = store.check_in_background(packs, ampoule_image::StampedImages);
+    let check = store.check_in_background(packs);
     Ok((mounts, check))
 }
 
@@ -220,6 +234,7 @@ fn fetch_image(image: &Path, digest: &str) -> Result<(), CliError> {
     };
     ampoule_toolchain::fetch_into(
         &[part],
+        &[],
         digest,
         image,
         &ampoule_download::HttpDownload::new(),
@@ -243,8 +258,13 @@ fn fetch_image(image: &Path, digest: &str) -> Result<(), CliError> {
 /// Finds the project, checks the policy `file`, finds or makes the workspace, and checks that the
 /// image and the runner are there. The policy is read before this, so a request that fails at once
 /// makes no workspace.
-fn prepare(dir: &Path, init: bool, file: PolicyFile) -> Result<Prepared, CliError> {
-    let packs = catalog_packs(&file)?;
+fn prepare(
+    dir: &Path,
+    init: bool,
+    file: PolicyFile,
+    policy_file: Option<&Path>,
+) -> Result<Prepared, CliError> {
+    let packs = catalog_packs(&file, policy_file)?;
     let source = fs::canonicalize(dir)
         .map_err(|error| CliError::Usage(format!("{} cannot be used ({error})", dir.display())))?;
     let locations = ampoule_data::Locations::here()?;
@@ -335,13 +355,17 @@ fn with_sandbox<T>(
     let egress = RelayEgress::new(folder.join("ampoule-relays"));
     let machine =
         KrunMachine::new(Box::new(System::new(interrupted)), runner).with_socket_folder(folder);
+    // A read-only grant of many small files is given as a disk (ADR 0044), written in a folder of the
+    // workspace that only the user can read, and removed as the run ends.
+    let writer = ampoule_erofs::ErofsWriter;
     let sandbox = Sandbox::new(
         &cloner,
         &machine,
         &egress,
         &ampoule_image::StampedImages,
         ampoule_agent::BUILD,
-    );
+    )
+    .with_disks(&writer, locations.disks_dir(&workspace)?);
     let request = Request {
         source,
         image,
@@ -372,7 +396,7 @@ fn passthrough() -> OutputSink {
 /// Runs the command. `interrupted` is the flag Ctrl-C sets.
 pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<Answer, CliError> {
     let file = run_policy(&args.policy)?;
-    let prepared = prepare(&args.workspace, args.init, file)?;
+    let prepared = prepare(&args.workspace, args.init, file, args.policy.as_deref())?;
     let command = GuestCommand {
         argv: args.argv,
         timeout: args.timeout,
@@ -461,7 +485,7 @@ const LINE_POLL: Duration = Duration::from_millis(50);
 /// the answer is empty.
 pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
     let file = session_policy(&args.policy)?;
-    let prepared = prepare(&args.workspace, args.init, file)?;
+    let prepared = prepare(&args.workspace, args.init, file, args.policy.as_deref())?;
     let out = Arc::new(Mutex::new(io::stdout()));
     // Lines are read on a thread of their own, so Ctrl-C is seen while the session waits for one.
     let (lines, incoming) = std::sync::mpsc::channel::<io::Result<String>>();
@@ -719,7 +743,7 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
         ));
     }
     let file = session_policy(&args.policy)?;
-    let prepared = prepare(&args.workspace, args.init, file)?;
+    let prepared = prepare(&args.workspace, args.init, file, args.policy.as_deref())?;
     let argv = if args.argv.is_empty() {
         vec![OsString::from("sh")]
     } else {

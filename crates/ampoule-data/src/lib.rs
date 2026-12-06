@@ -21,6 +21,10 @@ pub const PRODUCT: &str = "ampoule";
 /// The folder, in a workspace's ampoule folder, where a run's copies are made.
 pub const COPIES_FOLDER: &str = "copies";
 
+/// The folder, in a workspace's ampoule folder, where the disk images of a run's read-only grants are
+/// written (ADR 0044).
+pub const DISKS_FOLDER: &str = "disks";
+
 /// The folder, in a workspace's ampoule folder, where the secrets are kept.
 pub const SECRETS_FOLDER: &str = "secrets";
 
@@ -180,6 +184,24 @@ impl Locations {
     /// The folder a run's copies are made in: made when first asked for.
     pub fn copies_dir(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
         let dir = self.product_dir(workspace)?.join(COPIES_FOLDER);
+        fs::create_dir_all(&dir).map_err(DataError::Io)?;
+        Ok(dir)
+    }
+
+    /// The folder the disk images of a run's read-only grants are written in (ADR 0044): made, for its
+    /// owner only, when first asked for. A run removes its images as it ends.
+    pub fn disks_dir(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
+        let dir = self.product_dir(workspace)?.join(DISKS_FOLDER);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&dir)
+                .map_err(DataError::Io)?;
+        }
+        #[cfg(not(unix))]
         fs::create_dir_all(&dir).map_err(DataError::Io)?;
         Ok(dir)
     }

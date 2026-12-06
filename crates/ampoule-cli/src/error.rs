@@ -107,6 +107,7 @@ impl CliError {
                 SandboxError::PolicyInvalid(_)
                 | SandboxError::SecretMissing { .. }
                 | SandboxError::SandboxUnsupported { .. }
+                | SandboxError::GrantEntryUnsupported { .. }
                 | SandboxError::WorkspaceChanged { .. } => 2,
                 _ => 1,
             },
@@ -123,7 +124,10 @@ impl CliError {
             Self::Receipt(ampoule_receipt::Error::Key(_)) => 1,
             // A pack the catalog does not have is a request that cannot be met; the others are
             // failures of the network, the disk or a download.
-            Self::Toolchain(ampoule_toolchain::ToolchainError::Unknown { .. }) => 2,
+            Self::Toolchain(
+                ampoule_toolchain::ToolchainError::Unknown { .. }
+                | ampoule_toolchain::ToolchainError::LockConflict { .. },
+            ) => 2,
             Self::Toolchain(_) => 1,
         }
     }
@@ -160,9 +164,14 @@ impl fmt::Display for CliError {
             ),
             Self::Data(error) => write!(f, "{error}"),
             Self::Receipt(error) => write!(f, "{error}"),
-            Self::Toolchain(error @ ampoule_toolchain::ToolchainError::Unknown { .. }) => {
-                write!(f, "{error}; the policy's toolchains must be in the catalog")
-            }
+            Self::Toolchain(error @ ampoule_toolchain::ToolchainError::Unknown { .. }) => write!(
+                f,
+                "{error}; pin it with `ampoule toolchain lock --policy FILE TOOL@VERSION`, or name a version the shipped catalog has"
+            ),
+            Self::Toolchain(error @ ampoule_toolchain::ToolchainError::LockConflict { .. }) => write!(
+                f,
+                "{error}; remove that row from the lock, or name the reviewed version"
+            ),
             Self::Toolchain(error @ ampoule_toolchain::ToolchainError::Mismatch { .. }) => {
                 write!(f, "{error}; remove the folder named to fetch the pack again")
             }

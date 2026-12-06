@@ -43,6 +43,8 @@ codes! {
     EgressFailed => "egress_failed", Error::EgressFailed(io::Error::other("example"));
     SecretMissing => "secret_missing", Error::SecretMissing { name: "TOKEN".into() };
     ImageMismatch => "image_mismatch", Error::ImageMismatch { expected: "0".repeat(64), found: "1".repeat(64) };
+    GrantImageFailed => "grant_image_failed", Error::GrantImageFailed(io::Error::other("example"));
+    GrantEntryUnsupported => "grant_entry_unsupported", Error::GrantEntryUnsupported { grant: "/vendor".to_string(), entry: PathBuf::from("a\u{fffd}b") };
 }
 
 /// What is wrong with a policy, or with a world made from it.
@@ -55,6 +57,8 @@ pub enum PolicyProblem {
     DuplicateGuestPath(String),
     /// A folder that does not exist.
     FolderMissing(PathBuf),
+    /// A disk image that is not a file (ADR 0043).
+    FileMissing(PathBuf),
     /// An image digest that is not 64 lowercase hex digits.
     BadImageDigest(String),
     /// A host name the rules cannot hold.
@@ -167,6 +171,17 @@ pub enum Error {
         /// The digest of the image.
         found: String,
     },
+    /// The disk image of a read-only grant could not be written, for instance because the disk is
+    /// full (ADR 0044). Nothing was started, and no image was left behind.
+    GrantImageFailed(io::Error),
+    /// A read-only grant's folder holds an entry that a disk image cannot hold: a name that is not
+    /// UTF-8 (ADR 0044). Nothing was started.
+    GrantEntryUnsupported {
+        /// The grant's guest path.
+        grant: String,
+        /// The entry, relative to the grant's folder.
+        entry: PathBuf,
+    },
 }
 
 impl Error {
@@ -184,6 +199,8 @@ impl Error {
             Error::EgressFailed(_) => ErrorCode::EgressFailed,
             Error::SecretMissing { .. } => ErrorCode::SecretMissing,
             Error::ImageMismatch { .. } => ErrorCode::ImageMismatch,
+            Error::GrantImageFailed(_) => ErrorCode::GrantImageFailed,
+            Error::GrantEntryUnsupported { .. } => ErrorCode::GrantEntryUnsupported,
         }
     }
 }
@@ -222,6 +239,17 @@ impl fmt::Display for Error {
                 f,
                 "the image is not the one the policy names: its digest is {found}, not {expected}"
             ),
+            Error::GrantImageFailed(source) => {
+                write!(
+                    f,
+                    "the disk image of a read-only grant could not be written ({source})"
+                )
+            }
+            Error::GrantEntryUnsupported { grant, entry } => write!(
+                f,
+                "the read-only grant {grant} holds {}, which a disk image cannot hold",
+                entry.display()
+            ),
         }
     }
 }
@@ -233,12 +261,14 @@ impl std::error::Error for Error {
             | Error::WorkspaceFailed(source)
             | Error::GuestLost(source)
             | Error::EgressFailed(source)
+            | Error::GrantImageFailed(source)
             | Error::SandboxUnavailable { source, .. } => Some(source),
             Error::WorkspaceChanged { .. }
             | Error::PolicyInvalid(_)
             | Error::SandboxUnsupported { .. }
             | Error::StartCheckFailed(_)
             | Error::SecretMissing { .. }
+            | Error::GrantEntryUnsupported { .. }
             | Error::ImageMismatch { .. } => None,
         }
     }

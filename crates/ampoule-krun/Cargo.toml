@@ -17,6 +17,7 @@ tempfile = "3"
 
 [dev-dependencies]
 ampoule-clone = { path = "../ampoule-clone" }
+ampoule-erofs = { path = "../ampoule-erofs" }
 ampoule-image = { path = "../ampoule-image" }
 ampoule-process = { path = "../ampoule-process" }
 ampoule-relay = { path = "../ampoule-relay", features = ["test-stand-ins"] }

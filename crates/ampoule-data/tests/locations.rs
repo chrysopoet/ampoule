@@ -76,6 +76,22 @@ fn the_copies_are_in_the_workspace_and_made_when_asked_for() {
 }
 
 #[test]
+fn the_disk_images_of_grants_are_in_the_workspace_for_the_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = home();
+    let workspace = create_workspace(&home, &home.project);
+    let disks = locations(&home).disks_dir(&workspace).unwrap();
+    assert!(disks.is_dir());
+    assert!(disks.ends_with("anvil/ampoule/disks"));
+    assert_eq!(
+        fs::metadata(&disks).unwrap().permissions().mode() & 0o077,
+        0
+    );
+    // Asking again is not an error.
+    assert_eq!(locations(&home).disks_dir(&workspace).unwrap(), disks);
+}
+
+#[test]
 fn a_hold_keeps_the_workspace_from_being_deleted() {
     let home = home();
     let workspace = create_workspace(&home, &home.project);
