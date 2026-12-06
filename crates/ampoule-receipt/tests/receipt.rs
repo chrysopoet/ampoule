@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
-use ampoule_receipt::{receipt_json, signed_bytes, verify, ReceiptKey};
+use ampoule_receipt::{
+    receipt_json, signed_bytes, verify, ReceiptKey, ALGORITHM, PUBLIC_KEY_BYTES, SIGNATURE_BYTES,
+};
 use ampoule_sandbox::{
     Access, Changeset, ChecksRecord, CommandRecord, Decision, GrantRecord, GrantTransport,
     GuestExit, Host, IgnoredCount, Receipt, SecretBinding, ToolchainRecord,
@@ -100,7 +102,7 @@ fn the_signed_bytes_of_a_receipt_are_pinned() {
     assert_eq!(
         text,
         format!(
-            "ampoule-receipt-9\n{{\"bindings\":[{{\"hosts\":[\"crates.io\"],\"name\":\"TOKEN\"}}],\"changeset\":{{\"added\":[\"new.txt\"],\"changed\":[],\"deleted\":[]}},\"checks\":{{\"build\":\"ampoule-agent 0.1.0\",\"interfaces\":[],\"mounts\":[{{\"path\":\"/work\",\"read_only\":false}}]}},\"commands\":[{{\"argv\":[\"make\",\"test\"],\"exit\":{{\"code\":0}}}},{{\"argv\":[\"sleep\",\"9\"],\"exit\":{{\"timed_out\":true}}}}],\"decisions\":[{{\"address\":\"93.184.216.34\",\"allowed\":true,\"allowed_by\":\"crates.io\",\"host\":\"crates.io\",\"path\":\"/api\",\"port\":80,\"substitutions\":1}}],\"grants\":[{{\"access\":\"rw\",\"guest\":\"/work\",\"host\":\"/copies/1/root\",\"transport\":\"share\"}},{{\"access\":\"ro\",\"guest\":\"/vendor\",\"host\":\"/home/me/vendor\",\"image_digest\":\"{}\",\"skipped\":2,\"transport\":\"disk\"}}],\"hosts\":[\"crates.io\"],\"ignored\":{{\"added\":2305,\"changed\":0,\"deleted\":1}},\"image_digest\":\"{}\",\"ports\":[11434],\"toolchains\":[{{\"digest\":\"{}\",\"image_digest\":\"{}\",\"resolved\":true,\"tool\":\"go\",\"version\":\"1.27.4\"}}]}}",
+            "ampoule-receipt-10\n{{\"bindings\":[{{\"hosts\":[\"crates.io\"],\"name\":\"TOKEN\"}}],\"changeset\":{{\"added\":[\"new.txt\"],\"changed\":[],\"deleted\":[]}},\"checks\":{{\"build\":\"ampoule-agent 0.1.0\",\"interfaces\":[],\"mounts\":[{{\"path\":\"/work\",\"read_only\":false}}]}},\"commands\":[{{\"argv\":[\"make\",\"test\"],\"exit\":{{\"code\":0}}}},{{\"argv\":[\"sleep\",\"9\"],\"exit\":{{\"timed_out\":true}}}}],\"decisions\":[{{\"address\":\"93.184.216.34\",\"allowed\":true,\"allowed_by\":\"crates.io\",\"host\":\"crates.io\",\"path\":\"/api\",\"port\":80,\"substitutions\":1}}],\"grants\":[{{\"access\":\"rw\",\"guest\":\"/work\",\"host\":\"/copies/1/root\",\"transport\":\"share\"}},{{\"access\":\"ro\",\"guest\":\"/vendor\",\"host\":\"/home/me/vendor\",\"image_digest\":\"{}\",\"skipped\":2,\"transport\":\"disk\"}}],\"hosts\":[\"crates.io\"],\"ignored\":{{\"added\":2305,\"changed\":0,\"deleted\":1}},\"image_digest\":\"{}\",\"ports\":[11434],\"toolchains\":[{{\"digest\":\"{}\",\"image_digest\":\"{}\",\"resolved\":true,\"tool\":\"go\",\"version\":\"1.27.4\"}}]}}",
             "d".repeat(64),
             "a".repeat(64),
             "b".repeat(64),
@@ -147,13 +149,135 @@ fn a_changed_receipt_or_signature_does_not_verify() {
 }
 
 #[test]
+fn a_signature_is_ed25519_and_ml_dsa_65_together_with_exact_lengths() {
+    let (_dir, key) = new_key();
+    let signature = &signed(&key)["signature"];
+    assert_eq!(signature["algorithm"], "ed25519+ml-dsa-65");
+    assert_eq!(ALGORITHM, "ed25519+ml-dsa-65");
+    // Ed25519's 32-byte key and 64-byte signature, then ML-DSA-65's 1952 and 3309 (FIPS 204).
+    assert_eq!(PUBLIC_KEY_BYTES, 32 + 1952);
+    assert_eq!(SIGNATURE_BYTES, 64 + 3309);
+    assert_eq!(
+        signature["public_key"].as_str().unwrap().len(),
+        2 * PUBLIC_KEY_BYTES
+    );
+    assert_eq!(
+        signature["value"].as_str().unwrap().len(),
+        2 * SIGNATURE_BYTES
+    );
+}
+
+#[test]
+fn both_parts_must_verify_so_one_changed_or_stripped_does_not() {
+    let (_dir, key) = new_key();
+    let (_other_dir, other) = new_key();
+    let document = signed(&key);
+    let value = document["signature"]["value"].as_str().unwrap().to_string();
+    let public = document["signature"]["public_key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let theirs = other.public_key();
+    // The hex of the Ed25519 part ends here, in the value and in the key.
+    let (ed_value, ed_key) = (2 * 64, 2 * 32);
+    let flip = |text: &str, at: usize| {
+        let mut bytes = text.as_bytes().to_vec();
+        bytes[at] = if bytes[at] == b'0' { b'1' } else { b'0' };
+        String::from_utf8(bytes).unwrap()
+    };
+    let cases = [
+        (
+            "the ML-DSA-65 signature changed",
+            "value",
+            flip(&value, value.len() - 1),
+        ),
+        (
+            "the ML-DSA-65 signature stripped",
+            "value",
+            value[..ed_value].to_string(),
+        ),
+        (
+            "the Ed25519 signature stripped",
+            "value",
+            value[ed_value..].to_string(),
+        ),
+        (
+            "another ML-DSA-65 key",
+            "public_key",
+            format!("{}{}", &public[..ed_key], &theirs[ed_key..]),
+        ),
+        (
+            "another Ed25519 key",
+            "public_key",
+            format!("{}{}", &theirs[..ed_key], &public[ed_key..]),
+        ),
+    ];
+    for (case, field, text) in cases {
+        let mut changed = document.clone();
+        changed["signature"][field] = json!(text);
+        assert_eq!(
+            verify(&changed).unwrap_err().code(),
+            "receipt_invalid",
+            "{case}"
+        );
+    }
+    let mut ed25519_only = document.clone();
+    ed25519_only["signature"]["algorithm"] = json!("ed25519");
+    assert_eq!(verify(&ed25519_only).unwrap_err().code(), "receipt_invalid");
+}
+
+#[test]
+fn the_ed25519_part_of_the_key_is_the_seeds_key() {
+    // RFC 8032, section 7.1, test 1: the seed and its public key.
+    let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+    let public = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keys/receipt.key");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    write_owner_only(&path, &format!("{seed}{}", "07".repeat(32)));
+    let key = ReceiptKey::load_or_create(&path).unwrap();
+    assert!(key.public_key().starts_with(public));
+    // The same seeds make the same key, so the ML-DSA-65 part is made from its seed too.
+    let again = ReceiptKey::load_or_create(&path).unwrap();
+    assert_eq!(key.public_key(), again.public_key());
+    assert!(verify(&signed(&key)).is_ok());
+}
+
+#[test]
+fn a_key_file_of_the_ed25519_only_form_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keys/receipt.key");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    write_owner_only(&path, &"ab".repeat(32));
+    let error = ReceiptKey::load_or_create(&path).unwrap_err();
+    assert_eq!(error.code(), "receipt_key");
+    // The file is kept: a key is never replaced behind its owner's back.
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "ab".repeat(32));
+}
+
+/// Writes a key file as the crate keeps one: readable by its owner only, in a private folder.
+fn write_owner_only(path: &std::path::Path, text: &str) {
+    std::fs::write(path, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::set_permissions(
+            path.parent().unwrap(),
+            std::fs::Permissions::from_mode(0o700),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
 fn a_document_that_is_not_a_runs_is_malformed() {
     assert_eq!(
         verify(&json!({"x": 1})).unwrap_err().code(),
         "receipt_malformed"
     );
     assert_eq!(
-        verify(&json!({"receipt": {}, "signature": {"algorithm": "ed25519"}}))
+        verify(&json!({"receipt": {}, "signature": {"algorithm": ALGORITHM}}))
             .unwrap_err()
             .code(),
         "receipt_malformed"

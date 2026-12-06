@@ -378,8 +378,8 @@
       "additionalProperties": false,
       "properties": {
         "public_key": {
-          "description": "This user's ed25519 public key, in hex.",
-          "pattern": "^[0-9a-f]{64}$",
+          "description": "This user's public key, in hex: the Ed25519 key, then the ML-DSA-65 key (ADR 0051).",
+          "pattern": "^[0-9a-f]{3968}$",
           "type": "string"
         }
       },
@@ -393,8 +393,8 @@
       "description": "A receipt that verified (ADR 0019). One that does not is an error, receipt_invalid, exit 3.",
       "properties": {
         "public_key": {
-          "description": "The ed25519 public key that signed it, in hex.",
-          "pattern": "^[0-9a-f]{64}$",
+          "description": "The public key that signed it, in hex: the Ed25519 key, then the ML-DSA-65 key (ADR 0051).",
+          "pattern": "^[0-9a-f]{3968}$",
           "type": "string"
         },
         "this_users_key": {
@@ -763,17 +763,19 @@
         },
         "signature": {
           "additionalProperties": false,
-          "description": "The ed25519 signature of the receipt's canonical bytes with the user's key (ADR 0019); `receipt verify` checks it.",
+          "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 0019, ADR 0051); `receipt verify` checks it, and both parts must verify.",
           "properties": {
             "algorithm": {
-              "const": "ed25519"
+              "const": "ed25519+ml-dsa-65"
             },
             "public_key": {
-              "pattern": "^[0-9a-f]{64}$",
+              "description": "The Ed25519 public key, then the ML-DSA-65 public key, in hex.",
+              "pattern": "^[0-9a-f]{3968}$",
               "type": "string"
             },
             "value": {
-              "pattern": "^[0-9a-f]{128}$",
+              "description": "The Ed25519 signature, then the ML-DSA-65 signature, in hex.",
+              "pattern": "^[0-9a-f]{6746}$",
               "type": "string"
             }
           },
@@ -1155,17 +1157,19 @@
             },
             "signature": {
               "additionalProperties": false,
-              "description": "The ed25519 signature of the receipt's canonical bytes with the user's key (ADR 0019); `receipt verify` checks it.",
+              "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 0019, ADR 0051); `receipt verify` checks it, and both parts must verify.",
               "properties": {
                 "algorithm": {
-                  "const": "ed25519"
+                  "const": "ed25519+ml-dsa-65"
                 },
                 "public_key": {
-                  "pattern": "^[0-9a-f]{64}$",
+                  "description": "The Ed25519 public key, then the ML-DSA-65 public key, in hex.",
+                  "pattern": "^[0-9a-f]{3968}$",
                   "type": "string"
                 },
                 "value": {
-                  "pattern": "^[0-9a-f]{128}$",
+                  "description": "The Ed25519 signature, then the ML-DSA-65 signature, in hex.",
+                  "pattern": "^[0-9a-f]{6746}$",
                   "type": "string"
                 }
               },

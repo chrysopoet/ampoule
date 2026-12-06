@@ -14,9 +14,8 @@ use ampoule_sandbox::{Egress, EgressRules, Host, HostRule, Relay, Secret, Secret
 use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
 
-#[allow(deprecated)]
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// A test authority, and a certificate it signed for `host`.
@@ -49,7 +48,22 @@ fn authority(host: &str) -> Authority {
 struct StandIn {
     address: SocketAddr,
     seen: Arc<Mutex<Vec<String>>>,
+    /// For each connection: the key exchange group, and whether the handshake needed a retry.
+    handshakes: Arc<Mutex<Vec<Handshake>>>,
     roots: String,
+}
+
+/// What one side of a TLS connection saw of its handshake.
+type Handshake = (Option<rustls::NamedGroup>, Option<rustls::HandshakeKind>);
+
+/// The key exchange group of a connection, and the kind of its handshake.
+fn handshake(connection: &rustls::CommonState) -> Handshake {
+    (
+        connection
+            .negotiated_key_exchange_group()
+            .map(|group| group.name()),
+        connection.handshake_kind(),
+    )
 }
 
 fn stand_in() -> StandIn {
@@ -66,6 +80,8 @@ fn stand_in() -> StandIn {
     let address = listener.local_addr().unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let recorded = seen.clone();
+    let handshakes = Arc::new(Mutex::new(Vec::new()));
+    let shaken = handshakes.clone();
     thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
@@ -84,6 +100,7 @@ fn stand_in() -> StandIn {
                 continue;
             }
             recorded.lock().unwrap().push(text.clone());
+            shaken.lock().unwrap().push(handshake(&tls.conn));
             let authorization = text
                 .lines()
                 .find_map(|line| line.strip_prefix("Authorization: "))
@@ -101,6 +118,7 @@ fn stand_in() -> StandIn {
     StandIn {
         address,
         seen,
+        handshakes,
         roots: made.pem,
     }
 }
@@ -182,13 +200,9 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAll {
 /// Plays the guest: `CONNECT host:443`, then TLS with `name` as the server name, trusting the
 /// relay's authority (or anything, with `accept_all`), then sends `request`. Returns the answer, or
 /// what went wrong.
-fn guest(
-    relay: &dyn Relay,
-    host: &str,
-    name: &str,
-    accept_all: bool,
-    request: &str,
-) -> Result<String, String> {
+/// Opens a tunnel to `host` through the relay, as a guest does: the relay's answer to the
+/// `CONNECT` when it is not a 200, or the socket to speak TLS on.
+fn tunnel(relay: &dyn Relay, host: &str) -> Result<UnixStream, String> {
     let mut socket = UnixStream::connect(relay.address()).unwrap();
     write!(
         socket,
@@ -207,6 +221,30 @@ fn guest(
     if !answer.starts_with("HTTP/1.1 200") {
         return Err(answer);
     }
+    Ok(socket)
+}
+
+/// The guest's side of a tunnel: TLS to `name` inside it, trusting the relay's authority (or any
+/// certificate), and `request` sent; the reply, or what went wrong.
+fn guest(
+    relay: &dyn Relay,
+    host: &str,
+    name: &str,
+    accept_all: bool,
+    request: &str,
+) -> Result<String, String> {
+    guest_with_handshake(relay, host, name, accept_all, request).map(|(reply, _)| reply)
+}
+
+/// As [`guest`], with what the guest saw of its handshake with the relay.
+fn guest_with_handshake(
+    relay: &dyn Relay,
+    host: &str,
+    name: &str,
+    accept_all: bool,
+    request: &str,
+) -> Result<(String, Handshake), String> {
+    let socket = tunnel(relay, host)?;
     let builder = rustls::ClientConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
         .unwrap();
@@ -234,12 +272,11 @@ fn guest(
         .map_err(|error| error.to_string())?;
     let mut reply = String::new();
     match tls.read_to_string(&mut reply) {
-        Ok(_) => Ok(reply),
-        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof && !reply.is_empty() => {
-            Ok(reply)
-        }
-        Err(error) => Err(error.to_string()),
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof && !reply.is_empty() => {}
+        Err(error) => return Err(error.to_string()),
     }
+    Ok((reply, handshake(&tls.conn)))
 }
 
 const REQUEST: &str = "GET /data?x=1 HTTP/1.1\r\nHost: bound.test\r\nAuthorization: Bearer ampoule-placeholder-TOKEN\r\n\r\n";
@@ -262,6 +299,23 @@ fn a_request_to_a_bound_host_reaches_it_with_the_real_value_and_is_recorded() {
     assert_eq!(decisions[0].path, "/data");
     assert!(decisions[0].allowed);
     assert_eq!(decisions[0].substitutions, 1);
+}
+
+#[test]
+fn both_connections_of_an_inspected_tunnel_use_the_post_quantum_hybrid_key_exchange() {
+    let stand = stand_in();
+    let (_folder, relay) = open(&stand, &stand.roots);
+    let (reply, guest_side) =
+        guest_with_handshake(&*relay, "bound.test", "bound.test", false, REQUEST).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    // A full handshake, without a retry: the first message offered the hybrid group (ADR 0051).
+    let hybrid = (
+        Some(rustls::NamedGroup::X25519MLKEM768),
+        Some(rustls::HandshakeKind::Full),
+    );
+    assert_eq!(guest_side, hybrid, "the relay as the guest's server");
+    let host_side = stand.handshakes.lock().unwrap().clone();
+    assert_eq!(host_side, vec![hybrid], "the relay as the host's client");
 }
 
 #[test]

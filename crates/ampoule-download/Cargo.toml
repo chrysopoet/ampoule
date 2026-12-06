@@ -8,8 +8,13 @@ publish.workspace = true
 
 [dependencies]
 ampoule-toolchain = { path = "../ampoule-toolchain" }
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# 3.6 or later: its rustls feature uses the aws-lc-rs provider, whose key exchange offers the
+# post-quantum hybrid X25519MLKEM768 first (ADR 0051).
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 ampoule-testkit = { path = "../ampoule-testkit" }
 tempfile = "3"
+# A local TLS server for the test of the key exchange a download negotiates (ADR 0051).
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std"] }
