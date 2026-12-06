@@ -99,9 +99,12 @@ fn a_command_runs_in_a_copy_and_what_it_changed_is_read_and_applied() {
     assert_eq!(execution.code, Some(0));
 
     let changes = workspace.changes().unwrap();
-    assert_eq!(changes.added, [std::path::PathBuf::from("added.txt")]);
-    assert_eq!(changes.changed, [std::path::PathBuf::from("notes.txt")]);
-    assert_eq!(changes.deleted, [std::path::PathBuf::from("old.txt")]);
+    assert_eq!(changes.added, [ampoule_sandbox::Change::file("added.txt")]);
+    assert_eq!(
+        changes.changed,
+        [ampoule_sandbox::Change::file("notes.txt")]
+    );
+    assert_eq!(changes.deleted, [ampoule_sandbox::Change::file("old.txt")]);
     assert_eq!(
         std::fs::read_to_string(source.join("notes.txt")).unwrap(),
         "before"
@@ -279,7 +282,10 @@ mod vm_run {
             None,
             "the project is not touched yet"
         );
-        assert_eq!(run.receipt.changeset.added, [PathBuf::from("made.txt")]);
+        assert_eq!(
+            run.receipt.changeset.added,
+            [ampoule_sandbox::Change::file("made.txt")]
+        );
         assert_eq!(run.receipt.image_digest, tree_digest(&place.image).unwrap());
         assert_eq!(run.receipt.grants.len(), 1);
         assert_eq!(run.receipt.grants[0].guest, "/work");
@@ -360,7 +366,10 @@ mod vm_run {
             request(&place, &["write", "/work/notes.txt", "changed"]),
         )
         .unwrap();
-        assert_eq!(run.receipt.changeset.changed, [PathBuf::from("notes.txt")]);
+        assert_eq!(
+            run.receipt.changeset.changed,
+            [ampoule_sandbox::Change::file("notes.txt")]
+        );
         run.workspace.discard().unwrap();
         assert_eq!(
             fs::read_to_string(place.project.join("notes.txt")).unwrap(),
@@ -789,8 +798,14 @@ mod vm_run {
                 .unwrap();
             session.finish().unwrap()
         });
-        assert_eq!(run.receipt.changeset.added, [PathBuf::from("made.txt")]);
-        assert_eq!(run.receipt.changeset.changed, [PathBuf::from("notes.txt")]);
+        assert_eq!(
+            run.receipt.changeset.added,
+            [ampoule_sandbox::Change::file("made.txt")]
+        );
+        assert_eq!(
+            run.receipt.changeset.changed,
+            [ampoule_sandbox::Change::file("notes.txt")]
+        );
         let commands: Vec<(String, GuestExit)> = run
             .receipt
             .commands
@@ -892,8 +907,14 @@ mod vm_run {
             assert_eq!(seen.stdout, b"built", "the next command sees the build");
             session.finish().unwrap()
         });
-        assert_eq!(run.receipt.changeset.added, [PathBuf::from("src.rs")]);
-        assert_eq!(run.ignored.added, [PathBuf::from("target/app")]);
+        assert_eq!(
+            run.receipt.changeset.added,
+            [ampoule_sandbox::Change::file("src.rs")]
+        );
+        assert_eq!(
+            run.ignored.added,
+            [ampoule_sandbox::Change::file("target/app")]
+        );
         assert_eq!(run.receipt.ignored.added, 1);
         run.apply().unwrap();
         assert!(place.project.join("src.rs").exists());
@@ -919,8 +940,14 @@ mod vm_run {
                 .unwrap();
             session.finish().unwrap()
         });
-        assert_eq!(run.receipt.changeset.added, [PathBuf::from("secret.rs")]);
-        assert_eq!(run.receipt.changeset.changed, [PathBuf::from(".gitignore")]);
+        assert_eq!(
+            run.receipt.changeset.added,
+            [ampoule_sandbox::Change::file("secret.rs")]
+        );
+        assert_eq!(
+            run.receipt.changeset.changed,
+            [ampoule_sandbox::Change::file(".gitignore")]
+        );
         assert!(run.ignored.is_empty());
     }
 
@@ -939,7 +966,10 @@ mod vm_run {
                 .unwrap();
             session.finish().unwrap()
         });
-        assert_eq!(run.receipt.changeset.added, [PathBuf::from("dist/app.js")]);
+        assert_eq!(
+            run.receipt.changeset.added,
+            [ampoule_sandbox::Change::file("dist/app.js")]
+        );
         run.apply().unwrap();
         assert!(place.project.join("dist/app.js").exists());
     }

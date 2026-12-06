@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use crate::Changeset;
+use crate::{Change, Changeset, Kind};
 
 /// An ignore file of the project, as the copy was made: the folder it applies to, relative to the
 /// project (empty for the project itself), and its text.
@@ -135,29 +135,38 @@ impl IgnoreRules {
         IgnoreRules { ignored, reviewed }
     }
 
-    /// Whether the project's ignore rules cover `path`, a file or link relative to the project: it,
-    /// or a folder it is in, is ignored. As in git, a file in an ignored folder cannot be included
-    /// again.
-    pub fn ignores(&self, path: &Path) -> bool {
+    /// Whether the project's ignore rules cover `path`, relative to the project, which is of kind
+    /// `kind`: it, or a folder it is in, is ignored. A rule for folders only, such as `target/`,
+    /// matches `path` itself only when it is a directory (ADR 0052). As in git, an entry in an
+    /// ignored folder cannot be included again.
+    pub fn ignores(&self, path: &Path, kind: Kind) -> bool {
         let Some(names) = names(path) else {
             return false;
         };
+        let last_is_folder = kind == Kind::Directory;
         (1..=names.len()).any(|end| {
-            let is_folder = end < names.len();
+            let is_folder = end < names.len() || last_is_folder;
             decide(&self.ignored, &names[..end], is_folder)
         })
     }
 
-    /// Whether `path` stays out of the review: the project ignores it, and no `review` pattern names
-    /// it or a folder it is in.
-    pub fn hides(&self, path: &Path) -> bool {
-        if !self.ignores(path) {
+    /// Whether `path`, of kind `kind`, stays out of the review: the project ignores it, and no
+    /// `review` pattern names it or a folder it is in.
+    pub fn hides(&self, path: &Path, kind: Kind) -> bool {
+        if !self.ignores(path, kind) {
             return false;
         }
         let Some(names) = names(path) else {
             return false;
         };
-        !(1..=names.len()).any(|end| decide(&self.reviewed, &names[..end], end < names.len()))
+        let last_is_folder = kind == Kind::Directory;
+        !(1..=names.len()).any(|end| {
+            decide(
+                &self.reviewed,
+                &names[..end],
+                end < names.len() || last_is_folder,
+            )
+        })
     }
 
     /// Splits `changes` into what is reviewed and what is hidden.
@@ -165,12 +174,12 @@ impl IgnoreRules {
         let mut reviewed = Changeset::default();
         let mut hidden = Changeset::default();
         let sort =
-            |paths: Vec<PathBuf>, to_reviewed: &mut Vec<PathBuf>, to_hidden: &mut Vec<PathBuf>| {
-                for path in paths {
-                    if self.hides(&path) {
-                        to_hidden.push(path);
+            |changes: Vec<Change>, to_reviewed: &mut Vec<Change>, to_hidden: &mut Vec<Change>| {
+                for change in changes {
+                    if self.hides(&change.path, change.kind) {
+                        to_hidden.push(change);
                     } else {
-                        to_reviewed.push(path);
+                        to_reviewed.push(change);
                     }
                 }
             };
@@ -344,10 +353,10 @@ mod tests {
     #[test]
     fn a_folder_ignored_hides_everything_in_it_and_cannot_be_reentered() {
         let rules = rules(&[("", "target/\n!target/keep.txt\n")], &[]);
-        assert!(rules.ignores(Path::new("target/debug/a")));
-        assert!(rules.ignores(Path::new("target/keep.txt")));
+        assert!(rules.ignores(Path::new("target/debug/a"), Kind::File));
+        assert!(rules.ignores(Path::new("target/keep.txt"), Kind::File));
         assert!(
-            !rules.ignores(Path::new("src/target")),
+            !rules.ignores(Path::new("src/target"), Kind::File),
             "a file named target"
         );
     }
@@ -355,11 +364,11 @@ mod tests {
     #[test]
     fn a_deeper_file_wins_and_a_later_line_wins() {
         let rules = rules(&[("", "*.log\n"), ("sub", "!keep.log\n")], &[]);
-        assert!(rules.ignores(Path::new("a.log")));
-        assert!(rules.ignores(Path::new("sub/a.log")));
-        assert!(!rules.ignores(Path::new("sub/keep.log")));
+        assert!(rules.ignores(Path::new("a.log"), Kind::File));
+        assert!(rules.ignores(Path::new("sub/a.log"), Kind::File));
+        assert!(!rules.ignores(Path::new("sub/keep.log"), Kind::File));
         assert!(
-            rules.ignores(Path::new("keep.log")),
+            rules.ignores(Path::new("keep.log"), Kind::File),
             "the sub file speaks only of sub"
         );
     }
@@ -367,35 +376,56 @@ mod tests {
     #[test]
     fn a_review_pattern_brings_an_ignored_path_back() {
         let rules = rules(&[("", "dist/\n.env*\n")], &["dist/", ".env.example"]);
-        assert!(rules.ignores(Path::new("dist/app.js")));
-        assert!(!rules.hides(Path::new("dist/app.js")));
-        assert!(!rules.hides(Path::new(".env.example")));
-        assert!(rules.hides(Path::new(".env")));
-        assert!(!rules.hides(Path::new("src/main.rs")));
+        assert!(rules.ignores(Path::new("dist/app.js"), Kind::File));
+        assert!(!rules.hides(Path::new("dist/app.js"), Kind::File));
+        assert!(!rules.hides(Path::new(".env.example"), Kind::File));
+        assert!(rules.hides(Path::new(".env"), Kind::File));
+        assert!(!rules.hides(Path::new("src/main.rs"), Kind::File));
     }
 
     #[test]
     fn a_split_keeps_what_is_reviewed_and_what_is_hidden_apart() {
         let rules = rules(&[("", "target/\n")], &[]);
         let changes = Changeset {
-            added: vec!["target/a".into(), "src/b.rs".into()],
-            changed: vec!["Cargo.lock".into()],
-            deleted: vec!["target/old".into()],
+            added: vec![
+                Change::directory("target"),
+                Change::file("target/a"),
+                Change::file("src/b.rs"),
+            ],
+            changed: vec![Change::file("Cargo.lock")],
+            deleted: vec![Change::file("target/old")],
         };
         let (reviewed, hidden) = rules.split(changes);
-        assert_eq!(reviewed.added, [PathBuf::from("src/b.rs")]);
-        assert_eq!(reviewed.changed, [PathBuf::from("Cargo.lock")]);
+        assert_eq!(reviewed.added, [Change::file("src/b.rs")]);
+        assert_eq!(reviewed.changed, [Change::file("Cargo.lock")]);
         assert!(reviewed.deleted.is_empty());
-        assert_eq!(hidden.added, [PathBuf::from("target/a")]);
-        assert_eq!(hidden.deleted, [PathBuf::from("target/old")]);
+        assert_eq!(
+            hidden.added,
+            [Change::directory("target"), Change::file("target/a")]
+        );
+        assert_eq!(hidden.deleted, [Change::file("target/old")]);
+    }
+
+    #[test]
+    fn a_rule_for_folders_matches_a_directory_and_not_a_file_of_that_name() {
+        let rules = rules(&[("", "build/\n")], &[]);
+        assert!(rules.ignores(Path::new("build"), Kind::Directory));
+        assert!(!rules.ignores(Path::new("build"), Kind::File));
+        assert!(rules.ignores(Path::new("sub/build"), Kind::Directory));
+        let rules_review = rules_with_review();
+        assert!(!rules_review.hides(Path::new("dist"), Kind::Directory));
+    }
+
+    fn rules_with_review() -> IgnoreRules {
+        rules(&[("", "dist/\n")], &["dist/"])
     }
 
     #[test]
     fn comments_blank_lines_and_escapes_are_read_as_git_reads_them() {
         let rules = rules(&[("", "# a comment\n\n\\#hash\n\\!bang\ntrail   \n")], &[]);
-        assert!(rules.ignores(Path::new("#hash")));
-        assert!(rules.ignores(Path::new("!bang")));
-        assert!(rules.ignores(Path::new("trail")));
-        assert!(!rules.ignores(Path::new("# a comment")));
+        assert!(rules.ignores(Path::new("#hash"), Kind::File));
+        assert!(rules.ignores(Path::new("!bang"), Kind::File));
+        assert!(rules.ignores(Path::new("trail"), Kind::File));
+        assert!(!rules.ignores(Path::new("# a comment"), Kind::File));
     }
 }

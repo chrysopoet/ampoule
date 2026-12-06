@@ -23,14 +23,15 @@ The core of the sandbox ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md),
 | `PackMount`, `DEFAULT_PATH` | A toolchain pack a request mounts ([ADR 0030](../../docs/adr/0030-toolchain-packs-as-built.md), [ADR 0043](../../docs/adr/0043-toolchain-packs-as-read-only-disks.md)): a read-only disk image at `/toolchains/<tool>`, its `bin` first on every command's `PATH` before `DEFAULT_PATH`, and named in the receipt (`ToolchainRecord`) |
 | `EgressRules::hosts_line`, `refused_hosts`, `denied_body` | A denial's policy line ([ADR 0028](../../docs/adr/0028-a-denial-names-the-policy-line.md)): the hosts a run refused that a `hosts` line could allow, the line with them added, and the relay's `403` body that names it |
 | `Receipt` | What a run did and was allowed to do: the image digest, the grants, the host entries (names and `*.` patterns) and secret bindings (names only), the relay's decisions, the changeset (what is reviewed), how many changes were left out (`IgnoredCount`), the start checks, and each command (`CommandRecord`: its arguments and how it ended). No secret value. Its JSON form and its signature are [`ampoule-receipt`](../ampoule-receipt/README.md)'s (ADR 0019) |
-| `Snapshot`, `Entry`, `Kind`, `Stamp` | A folder's files and links at one moment, each with its kind and change time |
-| `Changeset` | `added`, `changed` and `deleted` paths. `between` finds them from two snapshots; `check_applicable` says whether they may still be applied |
+| `Snapshot`, `Entry`, `Kind`, `Stamp` | A folder's files, links and directories at one moment, each with its kind and change time |
+| `Changeset`, `Change` | `added`, `changed` and `deleted` changes, each a path and its kind. `between` finds them from two snapshots; `check_applicable` says whether they may still be applied |
 | `Error`, `ErrorCode` | `WorkspaceCloneFailed`, `WorkspaceChanged`, `WorkspaceFailed`, `PolicyInvalid`, `SocketPathTooLong`, `SandboxUnsupported`, `SandboxUnavailable`, `StartCheckFailed`, `GuestLost`, `EgressFailed`, `SecretMissing`, `ImageMismatch`, `GrantImageFailed`, `GrantEntryUnsupported`. A caller matches the code, whose text `ErrorCode::as_str` gives; the table of codes is in `error.rs` |
 
 ## Rules this crate owns
 
 - **A change is found by change time,** which a program cannot set, and by kind. Content and modification time are never compared, so a file whose modification time was put back is still found.
-- **A rename is a delete and an add.** Directories are not tracked: an empty one is not an entry.
+- **A rename is a delete and an add.**
+- **A directory is an entry, added or deleted, never changed** (ADR 0052): its change time moves with every entry in it, so only its being there and its kind are compared. An apply makes and removes directories, and never removes one that holds anything the apply does not delete.
 - **A guest boots a clone of its image, never the image,** and only a clone of an image whose digest was the request's both before and after the clone was made. What a command wrote outside its grants goes with the clone.
 - **A changeset is applied only if every path it touches is as it was** when the copy was made. Otherwise it is refused with the first such path, before anything is written.
 - **A change the project ignores is not reviewed and not applied,** unless the request's `review` names it. The ignore files are the project's as the copy was made, so a command's change to them hides nothing. The matching follows git's rules, and `tests/git_agrees.rs` checks it against git.

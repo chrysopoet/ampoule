@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ampoule_sandbox::{Cloner, Error, ErrorCode};
+use ampoule_sandbox::{Change, Cloner, Error, ErrorCode, Kind};
 use tempfile::TempDir;
 
 /// How to make, for one adapter, the [`Cloner`] the cases need.
@@ -42,6 +42,10 @@ macro_rules! workspace_contract {
                 apply_writes_only_the_changes_it_is_given
                 the_ignore_files_are_those_of_the_copy_as_it_was_made
                 a_discarded_or_dropped_copy_is_gone
+                directories_made_and_removed_are_found
+                a_directory_is_not_changed_by_what_happens_inside_it
+                apply_makes_and_removes_directories_as_the_copy_holds_them
+                apply_never_removes_a_directory_holding_what_the_copy_did_not_see
                 a_source_that_is_not_a_folder_is_refused
             );
         }
@@ -102,10 +106,42 @@ fn files(root: &Path) -> BTreeMap<String, String> {
     found
 }
 
-fn names(paths: &[PathBuf]) -> Vec<String> {
-    paths
+/// Every file and directory under `root`, by relative path: a file with its content, a directory
+/// as `/` (ADR 0052).
+fn tree(root: &Path) -> BTreeMap<String, String> {
+    fn walk(root: &Path, dir: &Path, found: &mut BTreeMap<String, String>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if path.is_dir() {
+                found.insert(name, "/".to_string());
+                walk(root, &path, found);
+            } else {
+                found.insert(name, fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    let mut found = BTreeMap::new();
+    walk(root, root, &mut found);
+    found
+}
+
+/// The paths of `changes`, a directory's with a `/` after it, so a case reads what it expects.
+fn names(changes: &[Change]) -> Vec<String> {
+    changes
         .iter()
-        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .map(|change| {
+            let name = change.path.to_string_lossy().replace('\\', "/");
+            if change.kind == Kind::Directory {
+                format!("{name}/")
+            } else {
+                name
+            }
+        })
         .collect()
 }
 
@@ -155,7 +191,10 @@ pub fn added_changed_deleted_and_renamed_files_are_found(subject: &dyn Subject) 
     fs::remove_file(root.join("src/main.rs")).unwrap();
     fs::rename(root.join("src/deep/lib.rs"), root.join("src/deep/core.rs")).unwrap();
     let changes = workspace.changes().unwrap();
-    assert_eq!(names(&changes.added), ["docs/new.md", "src/deep/core.rs"]);
+    assert_eq!(
+        names(&changes.added),
+        ["docs/", "docs/new.md", "src/deep/core.rs"]
+    );
     assert_eq!(names(&changes.changed), ["README.md"]);
     assert_eq!(names(&changes.deleted), ["src/deep/lib.rs", "src/main.rs"]);
 }
@@ -274,13 +313,13 @@ pub fn apply_makes_the_source_equal_the_copy(subject: &dyn Subject) {
     fs::remove_file(root.join("src/main.rs")).unwrap();
     let all = workspace.changes().unwrap();
     let applied = workspace.apply(&all).unwrap();
-    assert_eq!(names(&applied.added), ["docs/new.md"]);
-    assert_eq!(files(&scratch.source), files(&root));
+    assert_eq!(names(&applied.added), ["docs/", "docs/new.md"]);
+    assert_eq!(tree(&scratch.source), tree(&root));
     assert!(workspace.changes().unwrap().is_empty());
     write(&root, "again.txt", "more");
     let all = workspace.changes().unwrap();
     workspace.apply(&all).unwrap();
-    assert_eq!(files(&scratch.source), files(&root));
+    assert_eq!(tree(&scratch.source), tree(&root));
 }
 
 /// Apply writes the changes it is given and leaves the others out (ADR 0025); a path that is not a
@@ -293,8 +332,8 @@ pub fn apply_writes_only_the_changes_it_is_given(subject: &dyn Subject) {
     write(&root, "kept.txt", "reviewed");
     write(&root, "left.txt", "not reviewed");
     let wanted = ampoule_sandbox::Changeset {
-        added: vec!["kept.txt".into()],
-        changed: vec!["README.md".into()],
+        added: vec![Change::file("kept.txt")],
+        changed: vec![Change::file("README.md")],
         deleted: vec![],
     };
     let applied = workspace.apply(&wanted).unwrap();
@@ -379,4 +418,98 @@ pub fn a_source_that_is_not_a_folder_is_refused(subject: &dyn Subject) {
     }
     let left = fs::read_dir(&scratch.base).map(|d| d.count()).unwrap_or(0);
     assert_eq!(left, 0);
+}
+
+/// A folder made, emptied and removed, a rename of a folder, and a tree made at once are each found,
+/// folders included (ADR 0052).
+pub fn directories_made_and_removed_are_found(subject: &dyn Subject) {
+    let scratch = scratch(subject);
+    project(&scratch);
+    write(&scratch.source, "old/f", "x");
+    write(&scratch.source, "old/sub/g", "y");
+    let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
+    let root = workspace.root();
+    fs::create_dir(root.join("build")).unwrap();
+    fs::remove_dir_all(root.join("old")).unwrap();
+    fs::rename(root.join("src/deep"), root.join("src/core")).unwrap();
+    write(root, "a/b/f", "z");
+    let changes = workspace.changes().unwrap();
+    assert_eq!(
+        names(&changes.added),
+        [
+            "a/",
+            "a/b/",
+            "a/b/f",
+            "build/",
+            "src/core/",
+            "src/core/lib.rs"
+        ]
+    );
+    assert!(changes.changed.is_empty(), "{:?}", changes.changed);
+    assert_eq!(
+        names(&changes.deleted),
+        [
+            "old/",
+            "old/f",
+            "old/sub/",
+            "old/sub/g",
+            "src/deep/",
+            "src/deep/lib.rs"
+        ]
+    );
+}
+
+/// A folder whose files are added, changed or removed is not itself a change (ADR 0052).
+pub fn a_directory_is_not_changed_by_what_happens_inside_it(subject: &dyn Subject) {
+    let scratch = scratch(subject);
+    project(&scratch);
+    let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
+    let root = workspace.root();
+    write(root, "src/new.rs", "new");
+    write(root, "src/main.rs", "edited");
+    fs::remove_file(root.join("src/deep/lib.rs")).unwrap();
+    let changes = workspace.changes().unwrap();
+    assert_eq!(names(&changes.added), ["src/new.rs"]);
+    assert_eq!(names(&changes.changed), ["src/main.rs"]);
+    assert_eq!(names(&changes.deleted), ["src/deep/lib.rs"]);
+}
+
+/// After an apply of everything, the source holds the copy's folders too: an empty one made, a
+/// removed tree gone, a renamed folder without its old name, a tree made at once (ADR 0052).
+pub fn apply_makes_and_removes_directories_as_the_copy_holds_them(subject: &dyn Subject) {
+    let scratch = scratch(subject);
+    project(&scratch);
+    write(&scratch.source, "old/f", "x");
+    write(&scratch.source, "old/sub/g", "y");
+    let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
+    let root = workspace.root().to_path_buf();
+    fs::create_dir(root.join("build")).unwrap();
+    fs::remove_dir_all(root.join("old")).unwrap();
+    fs::rename(root.join("src/deep"), root.join("src/core")).unwrap();
+    write(&root, "a/b/f", "z");
+    fs::remove_file(root.join("README.md")).unwrap();
+    fs::create_dir(root.join("README.md")).unwrap();
+    let all = workspace.changes().unwrap();
+    workspace.apply(&all).unwrap();
+    assert_eq!(tree(&scratch.source), tree(&root));
+    assert!(workspace.changes().unwrap().is_empty());
+}
+
+/// A folder the copy removed is not removed from the source when the source has something in it the
+/// copy never saw; the whole apply is refused and nothing is written (ADR 0052).
+pub fn apply_never_removes_a_directory_holding_what_the_copy_did_not_see(subject: &dyn Subject) {
+    let scratch = scratch(subject);
+    project(&scratch);
+    write(&scratch.source, "old/f", "x");
+    let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
+    fs::remove_dir_all(workspace.root().join("old")).unwrap();
+    write(workspace.root(), "other.txt", "from the run");
+    write(&scratch.source, "old/mine", "from the user");
+    let before = tree(&scratch.source);
+    let all = workspace.changes().unwrap();
+    match workspace.apply(&all) {
+        Err(Error::WorkspaceChanged { path }) => assert_eq!(path, PathBuf::from("old/mine")),
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+    assert_eq!(tree(&scratch.source), before);
 }

@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use ampoule_sandbox::Changeset;
+use ampoule_sandbox::{Change, Changeset, Kind};
 
 use crate::{sys, Strategy};
 
@@ -47,11 +47,48 @@ fn copy_entry(from: &Path, to: &Path, native: bool) -> io::Result<()> {
     fs::copy(from, to).map(|_| ())
 }
 
-/// Makes `source` equal the changes the copy at `root` holds. Each file is written beside its place
-/// and renamed into it, so a path is never half written.
+/// Makes `source` equal the changes the copy at `root` holds (ADR 0052). Deleted entries go
+/// first, deepest first, a directory only with `rmdir`; then a directory that became a file or a
+/// link; then added directories, parents first, with the copy's permissions; then files and links,
+/// each written beside its place and renamed into it, so a path is never half written. What it may
+/// remove was checked before by `Changeset::check_applicable`.
 pub(crate) fn apply(changes: &Changeset, root: &Path, source: &Path) -> io::Result<()> {
-    for path in changes.added.iter().chain(&changes.changed) {
-        let (from, to) = (root.join(path), source.join(path));
+    let depth = |change: &&Change| change.path.components().count();
+    let mut deleted: Vec<&Change> = changes.deleted.iter().collect();
+    deleted.sort_by_key(|change| std::cmp::Reverse(depth(change)));
+    for change in deleted {
+        remove(&source.join(&change.path))?;
+    }
+    let written: Vec<&Change> = changes.added.iter().chain(&changes.changed).collect();
+    let mut no_longer_directories: Vec<&&Change> = written
+        .iter()
+        .filter(|change| change.kind != Kind::Directory)
+        .filter(|change| is_directory(&source.join(&change.path)))
+        .collect();
+    no_longer_directories.sort_by_key(|change| std::cmp::Reverse(depth(change)));
+    for change in no_longer_directories {
+        fs::remove_dir(source.join(&change.path))?;
+    }
+    let mut directories: Vec<&&Change> = written
+        .iter()
+        .filter(|change| change.kind == Kind::Directory)
+        .collect();
+    directories.sort_by_key(|change| depth(change));
+    for change in directories {
+        let to = source.join(&change.path);
+        if !is_directory(&to) {
+            if fs::symlink_metadata(&to).is_ok() {
+                fs::remove_file(&to)?;
+            }
+            fs::create_dir_all(&to)?;
+        }
+        fs::set_permissions(&to, fs::metadata(root.join(&change.path))?.permissions())?;
+    }
+    for change in written
+        .iter()
+        .filter(|change| change.kind != Kind::Directory)
+    {
+        let (from, to) = (root.join(&change.path), source.join(&change.path));
         if let Some(parent) = to.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -63,8 +100,20 @@ pub(crate) fn apply(changes: &Changeset, root: &Path, source: &Path) -> io::Resu
         copy_entry(&from, &beside, false)?;
         fs::rename(&beside, &to)?;
     }
-    for path in &changes.deleted {
-        fs::remove_file(source.join(path))?;
-    }
     Ok(())
+}
+
+/// Whether `path` is a directory, not following a link.
+fn is_directory(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+}
+
+/// Removes the entry at `path`: a directory with `rmdir`, so one that is not empty is an error and
+/// never removed with what it holds.
+fn remove(path: &Path) -> io::Result<()> {
+    if is_directory(path) {
+        fs::remove_dir(path)
+    } else {
+        fs::remove_file(path)
+    }
 }

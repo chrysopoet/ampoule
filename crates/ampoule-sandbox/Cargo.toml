@@ -10,4 +10,5 @@ publish.workspace = true
 ampoule = { path = "../ampoule" }
 
 [dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"

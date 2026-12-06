@@ -1,5 +1,26 @@
 {
   "$defs": {
+    "change": {
+      "additionalProperties": false,
+      "description": "One path of a changeset and what it is: after the change when added or changed, before it when deleted (ADR 0052).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "file",
+            "symlink",
+            "directory"
+          ]
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "kind"
+      ],
+      "type": "object"
+    },
     "error": {
       "additionalProperties": false,
       "properties": {
@@ -541,19 +562,19 @@
           "properties": {
             "added": {
               "items": {
-                "type": "string"
+                "$ref": "#/$defs/change"
               },
               "type": "array"
             },
             "changed": {
               "items": {
-                "type": "string"
+                "$ref": "#/$defs/change"
               },
               "type": "array"
             },
             "deleted": {
               "items": {
-                "type": "string"
+                "$ref": "#/$defs/change"
               },
               "type": "array"
             }
@@ -956,19 +977,19 @@
               "properties": {
                 "added": {
                   "items": {
-                    "type": "string"
+                    "$ref": "#/$defs/change"
                   },
                   "type": "array"
                 },
                 "changed": {
                   "items": {
-                    "type": "string"
+                    "$ref": "#/$defs/change"
                   },
                   "type": "array"
                 },
                 "deleted": {
                   "items": {
-                    "type": "string"
+                    "$ref": "#/$defs/change"
                   },
                   "type": "array"
                 }
