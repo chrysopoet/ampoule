@@ -48,6 +48,10 @@ pub enum CliError {
     Receipt(ampoule_receipt::Error),
     /// A toolchain pack (ADR 0030). Its code is the toolchain crate's.
     Toolchain(ampoule_toolchain::ToolchainError),
+    /// `policy init` found the workspace's policy there already (ADR 0055). `policy init` is Unix
+    /// only, as the VM sandbox is, but its code is in the schema on every system.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    PolicyExists(std::path::PathBuf),
 }
 
 #[cfg(test)]
@@ -62,6 +66,7 @@ error_codes! {
     CliError::Ampoule(Error::NotStarted { reason: NotStarted::Other, .. }) => "program_not_started", not_started(io::ErrorKind::OutOfMemory);
     CliError::Ampoule(Error::Interrupted) => "interrupted", CliError::Ampoule(Error::Interrupted);
     CliError::Ampoule(Error::Machine(_)) => "machine", CliError::Ampoule(Error::Machine(io::Error::other("x")));
+    CliError::PolicyExists(_) => "policy_exists", CliError::PolicyExists(std::path::PathBuf::from("/policy.toml"));
 }
 
 /// The code of a location error.
@@ -99,7 +104,7 @@ impl CliError {
     /// The exit code: 0 is never an error's.
     pub fn exit_code(&self) -> u8 {
         match self {
-            Self::Usage(_) | Self::Ampoule(Error::NoProgram) => 2,
+            Self::Usage(_) | Self::Ampoule(Error::NoProgram) | Self::PolicyExists(_) => 2,
             Self::Ampoule(Error::NotStarted { .. } | Error::Machine(_)) => 1,
             // Interrupted (Ctrl-C), as every product's command reports it.
             Self::Ampoule(Error::Interrupted) => 130,
@@ -167,9 +172,14 @@ impl fmt::Display for CliError {
             ),
             Self::Data(error) => write!(f, "{error}"),
             Self::Receipt(error) => write!(f, "{error}"),
+            Self::PolicyExists(path) => write!(
+                f,
+                "the workspace has a policy already, {}; edit it, or remove it first",
+                path.display()
+            ),
             Self::Toolchain(error @ ampoule_toolchain::ToolchainError::Unknown { .. }) => write!(
                 f,
-                "{error}; pin it with `ampoule toolchain lock --policy FILE TOOL@VERSION`, or name a version the shipped catalog has"
+                "{error}; pin it with `ampoule toolchain lock TOOL@VERSION` (or with --policy FILE), or name a version the shipped catalog has"
             ),
             Self::Toolchain(error @ ampoule_toolchain::ToolchainError::LockConflict { .. }) => write!(
                 f,

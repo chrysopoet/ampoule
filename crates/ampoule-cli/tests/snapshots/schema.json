@@ -65,6 +65,7 @@
                 "program_not_started",
                 "interrupted",
                 "machine",
+                "policy_exists",
                 "workspace_clone_failed",
                 "workspace_changed",
                 "workspace_failed",
@@ -608,6 +609,40 @@
       ],
       "type": "object"
     },
+    "policy_init": {
+      "additionalProperties": false,
+      "description": "The workspace's policy file (ADR 0055) and whether it is there.",
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "exists"
+      ],
+      "type": "object"
+    },
+    "policy_path": {
+      "additionalProperties": false,
+      "description": "The workspace's policy file (ADR 0055) and whether it is there.",
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "exists"
+      ],
+      "type": "object"
+    },
     "receipt_key": {
       "additionalProperties": false,
       "properties": {
@@ -939,6 +974,16 @@
             },
             "image_digest": {
               "type": "string"
+            },
+            "policy": {
+              "description": "Where the policy was read from (ADR 0055): a file given with --policy, standard input, the workspace's policy, or the default.",
+              "enum": [
+                "file",
+                "standard_input",
+                "workspace",
+                "default",
+                null
+              ]
             },
             "ports": {
               "description": "The host ports the guest could reach (ADR 0034).",
@@ -1388,6 +1433,16 @@
                 },
                 "image_digest": {
                   "type": "string"
+                },
+                "policy": {
+                  "description": "Where the policy was read from (ADR 0055): a file given with --policy, standard input, the workspace's policy, or the default.",
+                  "enum": [
+                    "file",
+                    "standard_input",
+                    "workspace",
+                    "default",
+                    null
+                  ]
                 },
                 "ports": {
                   "description": "The host ports the guest could reach (ADR 0034).",

@@ -159,8 +159,16 @@ mod toolchain {
 
     #[test]
     fn the_arguments_are_required() {
-        let output = ampoule(&["--json", "toolchain", "lock", "go@1.0"]);
-        assert_eq!(json_error(&output, 2), "usage");
+        // Without --policy, the workspace's policy (ADR 0055): a home with no workspace has none.
+        let home = tempfile::tempdir().unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args(["--json", "toolchain", "lock", "go@1.0"])
+            .env("HOME", home.path())
+            .current_dir(home.path())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(json_error(&output, 2), "no_workspace");
         let output = ampoule(&["--json", "toolchain", "lock", "--policy", "p.toml"]);
         assert_eq!(json_error(&output, 2), "usage");
     }
@@ -297,11 +305,11 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .as_array()
         .unwrap()
         .len();
-    // Six of the command's own, then the sandbox's seventeen (ADR 0011 adds `image_mismatch`, ADR
+    // Seven of the command's own, then the sandbox's seventeen (ADR 0011 adds `image_mismatch`, ADR
     // 0044 the two of a grant's image, ADR 0046 `socket_path_too_long`, ADR 0053 `change_moved`,
     // `kept_copy_busy` and `kept_copy_unknown`), the locations' three (ADR 0009), the receipt's
-    // three (ADR 0019) and the toolchains' seven (ADR 0030, ADR 0042).
-    assert_eq!(codes, 36);
+    // three (ADR 0019) and the toolchains' seven (ADR 0030, ADR 0042); and `policy_exists` (ADR 0055).
+    assert_eq!(codes, 37);
 }
 
 /// `ampoule vm run` (ADR 0009, ADR 0021). The refusals need no machine; the real run is opt-in below.
@@ -1898,5 +1906,103 @@ mod kept_commands {
         let id = kept_copy(&home);
         let no_change = kept_in(&home, &["--json", "kept", "apply", &id, "elsewhere"]);
         assert_eq!(json_error(&no_change, 2), "usage");
+    }
+}
+
+/// The workspace's policy (ADR 0055): `policy init` writes it once, `policy path` finds it, a VM
+/// sandbox command with no `--policy` reads it, and `toolchain lock` with none locks it.
+#[cfg(unix)]
+mod workspace_policy {
+    use super::*;
+
+    struct Place {
+        _dir: tempfile::TempDir,
+        home: std::path::PathBuf,
+        project: std::path::PathBuf,
+    }
+
+    fn place() -> Place {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let project = dir.path().join("project");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&project).unwrap();
+        Place {
+            _dir: dir,
+            home,
+            project,
+        }
+    }
+
+    fn run(place: &Place, args: &[&str], terminal: bool) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ampoule"));
+        command
+            .args(args)
+            .env("HOME", &place.home)
+            .current_dir(&place.project)
+            .stdin(Stdio::null());
+        if terminal {
+            command.env("AMPOULE_ASSUME_TERMINAL", "1");
+        }
+        command.output().unwrap()
+    }
+
+    #[test]
+    fn policy_init_writes_the_default_once_and_policy_path_finds_it() {
+        let place = place();
+        let project = place.project.to_str().unwrap();
+        let none = run(
+            &place,
+            &["--json", "policy", "path", "--workspace", project],
+            false,
+        );
+        assert_eq!(json_error(&none, 2), "no_workspace");
+        let made = run(
+            &place,
+            &["--json", "policy", "init", "--workspace", project, "--init"],
+            false,
+        );
+        assert!(made.status.success(), "{}", stderr(&made));
+        let made: Json = serde_json::from_slice(&made.stdout).unwrap();
+        assert_matches("policy_init", &made);
+        let path = std::path::PathBuf::from(made["path"].as_str().unwrap());
+        assert!(path.starts_with(&place.home) && path.ends_with("ampoule/policy.toml"));
+        assert!(ampoule_policy::parse(&fs::read_to_string(&path).unwrap()).is_ok());
+        let again = run(&place, &["--json", "policy", "init"], false);
+        assert_eq!(json_error(&again, 2), "policy_exists");
+        let found = run(&place, &["--json", "policy", "path"], false);
+        let found: Json = serde_json::from_slice(&found.stdout).unwrap();
+        assert_matches("policy_path", &found);
+        assert_eq!(found["exists"], true);
+        assert_eq!(found["path"], made["path"]);
+    }
+
+    #[test]
+    fn a_vm_command_with_no_policy_reads_the_workspaces() {
+        let place = place();
+        let project = place.project.to_str().unwrap();
+        let made = run(
+            &place,
+            &["--json", "policy", "init", "--workspace", project, "--init"],
+            false,
+        );
+        let made: Json = serde_json::from_slice(&made.stdout).unwrap();
+        // A policy that cannot be right shows that it is the one read.
+        fs::write(made["path"].as_str().unwrap(), "memory_mib = 0\n").unwrap();
+        let read = run(
+            &place,
+            &["--json", "vm", "run", "--workspace", project, "--", "true"],
+            true,
+        );
+        assert_eq!(json_error(&read, 2), "policy_invalid");
+        let session = run(&place, &["vm", "session", "--workspace", project], false);
+        assert_eq!(session.status.code(), Some(2), "{}", stderr(&session));
+    }
+
+    #[test]
+    fn toolchain_lock_with_no_policy_needs_a_workspace() {
+        let place = place();
+        let refused = run(&place, &["--json", "toolchain", "lock", "go@1.27.5"], false);
+        assert_eq!(json_error(&refused, 2), "no_workspace");
     }
 }

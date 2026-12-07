@@ -114,6 +114,11 @@ enum Command {
         #[command(subcommand)]
         command: KeptCommand,
     },
+    /// The workspace's policy (ADR 0055): the file the VM sandbox reads when no --policy is given.
+    Policy {
+        #[command(subcommand)]
+        command: PolicyCommand,
+    },
     /// Toolchain packs: pin, on this machine, the versions a policy names.
     Toolchain {
         #[command(subcommand)]
@@ -176,6 +181,27 @@ enum KeptCommand {
 }
 
 #[derive(Subcommand)]
+enum PolicyCommand {
+    /// Write the default policy as the workspace's policy, with a comment on each field, for you to
+    /// edit. Refused when the workspace has one (policy_exists). On a terminal, a folder with no
+    /// workspace is asked about; with no terminal, --init makes it.
+    Init {
+        /// The project folder. Without it, the current folder.
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+        /// Make the workspace of DIR, as workroom proposes it, when it has none.
+        #[arg(long)]
+        init: bool,
+    },
+    /// Print where the workspace's policy is, and whether it is there.
+    Path {
+        /// The project folder. Without it, the current folder.
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
 enum ToolchainCommand {
     /// Resolve each pack on this machine, from its vendor's published checksums: download it, check
     /// it, assemble it and take the digest of its tree, then pin its rows in the lock beside the
@@ -184,9 +210,10 @@ enum ToolchainCommand {
     /// is reviewed already and is not locked. The answer's schema is `toolchain_lock` in `ampoule
     /// schema`.
     Lock {
-        /// The policy file whose lock is written.
+        /// The policy file whose lock is written. Without it, the policy of the workspace of the
+        /// current folder (ADR 0055), as `ampoule policy path` shows it.
         #[arg(long, value_name = "FILE")]
-        policy: PathBuf,
+        policy: Option<PathBuf>,
         /// The packs to lock, each TOOL@VERSION with an exact version, such as go@1.27.5. The
         /// tools it can resolve are node, go and rust.
         #[arg(required = true, value_name = "TOOL@VERSION")]
@@ -619,6 +646,24 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     KeptCommand::Fork { id } => kept::Action::Fork { id },
                     KeptCommand::Discard { id, yes } => kept::Action::Discard { id, yes },
                 })
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = command;
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
+                    },
+                ))
+            }
+        }
+        Command::Policy { command } => {
+            #[cfg(unix)]
+            {
+                match command {
+                    PolicyCommand::Init { workspace, init } => vm::policy_init(workspace, init),
+                    PolicyCommand::Path { workspace } => vm::policy_path(workspace),
+                }
             }
             #[cfg(not(unix))]
             {

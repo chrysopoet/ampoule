@@ -18,6 +18,8 @@ Where ampoule keeps its files ([ADR 0009](../../docs/adr/0009-the-sandbox-comman
 
 No environment variable names a location.
 
+A workspace's policy is `policy.toml` in ampoule's folder of the workspace (`policy_file`), its lock `policy.lock` beside it ([ADR 0055](../../docs/adr/0055-a-policy-for-each-workspace.md)).
+
 Kept copies of the VM sandbox are in `<home>/.chrysopoet/ampoule/kept` (`kept_dir`), not in a workspace: forks of one serve several agents ([ADR 0053](../../docs/adr/0053-a-kept-copy-applied-and-reverted-many-times.md)).
 
 ## Errors

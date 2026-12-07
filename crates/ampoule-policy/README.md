@@ -38,6 +38,8 @@ hosts = ["crates.io"]   # must be allowed hosts
 | `Policy::from_file(file, &Context)` | Checks the file and gives the grants, the network rules, the sizes and the `review` patterns. A secret with no value is `secret_missing`; an empty `review` pattern, or one of more than one line, is `policy_invalid` |
 | `Context` | `home` (for `~/`) and `secret`, a function that gives a secret's value. The crate reads neither the environment nor a file |
 | `default_file(arch, processors)` | The default policy ([ADR 0026](../../docs/adr/0026-the-default-policy.md)): the workspace alone, no host, no secret, the `base` image this build's `image/lock` pins for `arch`, 2048 MiB and half the processors (1 to 8). An architecture with no pinned base is `sandbox_unsupported` |
+| `Source::find(given, standard_input, workspace_file)` | Which policy a run reads ([ADR 0055](../../docs/adr/0055-a-policy-for-each-workspace.md)): a file given, then standard input when it carries one, then the workspace's file when it is there, then the default. `lock` gives the lock beside a file, `name` the word the receipt says |
+| `default_text(arch, processors)` | The default policy as a file for a person to edit, every other field a comment; `parse` reads it as `default_file` |
 | `base_image_digest(arch)` | The digest of the `base` image the lock pins for `arch` |
 | `base_image_asset(arch)` | The archive of that image the lock pins (URL and SHA-256), which a run fetches when the machine has no image ([ADR 0032](../../docs/adr/0032-the-image-fetched-on-first-use.md)) |
 | `schema()` | The JSON Schema of the file. Its properties are the keys `parse` reads, and it refuses the others |

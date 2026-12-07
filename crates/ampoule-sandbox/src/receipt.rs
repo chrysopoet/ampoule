@@ -123,6 +123,9 @@ pub struct Receipt {
     pub checks: ChecksRecord,
     /// The commands, in the order they ran, each with how it ended.
     pub commands: Vec<CommandRecord>,
+    /// Where the policy was read from, as the caller says (ADR 0055): `file`, `standard_input`,
+    /// `workspace` or `default`; `None` when the caller does not say.
+    pub policy: Option<String>,
     /// The paths applied to the caller's folder during the session, in order (ADR 0053).
     pub applied: Vec<crate::Change>,
     /// The paths reverted in the copy during the session, in order (ADR 0053).
@@ -161,6 +164,7 @@ impl Receipt {
             toolchains: vec![],
             ports: vec![],
             sockets: vec![],
+            policy: None,
             applied: vec![],
             reverted: vec![],
         }
