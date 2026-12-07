@@ -118,6 +118,28 @@ pub trait Program {
     /// command leaves running when it ends is stopped too.
     fn execute(&self, start: &Start, limit: Option<Duration>) -> Result<Execution, Error>;
 
+    /// Runs a command as [`Program::execute`] does, and hands what it writes on standard output to
+    /// `stdout` while it runs, in the order written, in pieces of any size (ADR 0061). Every byte
+    /// written before the command ended, was stopped at its limit or was interrupted is handed
+    /// before this returns. The execution's `stdout` is empty: its bytes went to `stdout`. Nothing
+    /// is handed when the start sends the output to the caller's ([`Stdout::Inherit`]).
+    ///
+    /// The default runs [`Program::execute`] and hands its whole output once, at the end, so it hands
+    /// nothing of a command that is stopped. An adapter that can stop a command overrides it.
+    fn execute_streaming(
+        &self,
+        start: &Start,
+        limit: Option<Duration>,
+        stdout: &mut dyn FnMut(&[u8]),
+    ) -> Result<Execution, Error> {
+        let mut execution = self.execute(start, limit)?;
+        if !execution.stdout.is_empty() {
+            stdout(&execution.stdout);
+        }
+        execution.stdout = Vec::new();
+        Ok(execution)
+    }
+
     /// Starts a program that keeps running, and returns without waiting for it.
     fn start(&self, start: &Start) -> Result<Box<dyn Service>, Error>;
 }

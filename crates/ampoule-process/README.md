@@ -5,7 +5,7 @@ The adapter of the [`ampoule`](../ampoule/README.md) `Program` port on this mach
 ## What `System` does
 
 - **No shell, no input.** The program is started directly with its arguments, with empty standard input.
-- **Output goes to files, never to pipes.** A process left holding one cannot hold the caller.
+- **Output goes to files, never to pipes.** A process left holding one cannot hold the caller. A streamed command writes to a named, owner-only temporary file, which ampoule reads through a handle of its own at each poll (every 5 ms) and once after the command ends, and removes ([ADR 0061](../../docs/adr/0061-standard-output-as-it-is-written.md)).
 - **Every program has its own process group** (a job object on Windows). When a command ends, what it left running is stopped. A time limit, a stop or an interruption stops the whole group.
 - **A stop** sends SIGTERM to the group; when its first process has ended, or after the start's grace time (5 s by default), what remains gets SIGKILL. Windows ends the job at once.
 - **An interruption:** `System::new(flag)` takes a flag the caller sets on Ctrl-C. The wait ends, the group is stopped, and the call returns `Error::Interrupted`.

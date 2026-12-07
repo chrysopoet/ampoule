@@ -24,6 +24,9 @@ pub trait Subject {
     /// A program that starts a child, which holds `megabytes` MiB of memory, creates the file
     /// `ready` once it does, and runs until it is stopped. The program waits for its child.
     fn holds_in_a_child(&self, megabytes: u64, ready: &std::path::Path) -> Start;
+    /// A program that writes `stdout`, a plain word, on standard output, and then runs until it is
+    /// stopped, for half a minute at least.
+    fn talks(&self, stdout: &str) -> Start;
 }
 
 /// Writes one `#[test]` for each case of the contract, in a module `contract`, for the subject that
@@ -86,6 +89,16 @@ macro_rules! contract {
             #[test]
             fn an_interruption_stops_a_command() {
                 $crate::contract::an_interruption_stops_a_command(&subject());
+            }
+            #[test]
+            fn a_streamed_command_hands_all_of_its_output() {
+                $crate::contract::a_streamed_command_hands_all_of_its_output(&subject());
+            }
+            #[test]
+            fn a_streamed_command_stopped_at_its_limit_hands_what_it_wrote() {
+                $crate::contract::a_streamed_command_stopped_at_its_limit_hands_what_it_wrote(
+                    &subject(),
+                );
             }
         }
     };
@@ -331,4 +344,32 @@ pub fn an_interruption_stops_a_command(subject: &dyn Subject) {
         .unwrap_err();
     assert!(matches!(error, Error::Interrupted), "{error:?}");
     assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+/// A streamed command hands every byte of its standard output, and the execution keeps none of it
+/// (ADR 0061).
+pub fn a_streamed_command_hands_all_of_its_output(subject: &dyn Subject) {
+    let mut handed = Vec::new();
+    let execution = program(subject)
+        .execute_streaming(&subject.exits(3, "hello", "oops"), None, &mut |bytes| {
+            handed.extend_from_slice(bytes)
+        })
+        .expect("it starts");
+    assert_eq!(execution.code, Some(3));
+    assert!(contains(&handed, "hello"), "{handed:?}");
+    assert!(execution.stdout.is_empty(), "{execution:?}");
+}
+
+/// A streamed command that its time limit stops has handed what it wrote before (ADR 0061).
+pub fn a_streamed_command_stopped_at_its_limit_hands_what_it_wrote(subject: &dyn Subject) {
+    let mut handed = Vec::new();
+    let execution = program(subject)
+        .execute_streaming(
+            &subject.talks("hello"),
+            Some(Duration::from_millis(500)),
+            &mut |bytes| handed.extend_from_slice(bytes),
+        )
+        .expect("it starts");
+    assert!(execution.timed_out, "{execution:?}");
+    assert!(contains(&handed, "hello"), "{handed:?}");
 }
