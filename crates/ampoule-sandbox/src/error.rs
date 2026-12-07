@@ -46,6 +46,9 @@ codes! {
     GrantImageFailed => "grant_image_failed", Error::GrantImageFailed(io::Error::other("example"));
     GrantEntryUnsupported => "grant_entry_unsupported", Error::GrantEntryUnsupported { grant: "/vendor".to_string(), entry: PathBuf::from("a\u{fffd}b") };
     SocketPathTooLong => "socket_path_too_long", Error::SocketPathTooLong { path: PathBuf::from("/a/long/path/server.sock"), limit: 103 };
+    ChangeMoved => "change_moved", Error::ChangeMoved { path: PathBuf::from("src/main.rs") };
+    KeptCopyBusy => "kept_copy_busy", Error::KeptCopyBusy { id: "0123456789abcdef0123456789abcdef".to_string() };
+    KeptCopyUnknown => "kept_copy_unknown", Error::KeptCopyUnknown { id: "0123456789abcdef0123456789abcdef".to_string() };
 }
 
 /// What is wrong with a policy, or with a world made from it.
@@ -104,6 +107,12 @@ pub enum PolicyProblem {
     /// user could change: not owned by the user or by root, or writable by group or others, and
     /// not sticky (ADR 0049).
     NativeNotPrivate(PathBuf),
+    /// A request to open a sandbox session on a kept copy names another source than the copy's
+    /// (ADR 0053).
+    KeptSourceDiffers(PathBuf),
+    /// A sandbox session with sync asked for on a kept copy that is not a fork: sync publishes to a
+    /// parent, and a copy without one would publish into the caller's folder (ADR 0053).
+    SyncWithoutParent(String),
     /// A secret bound to a host that the rules do not allow.
     BindingOutsideHosts {
         /// The secret.
@@ -199,6 +208,23 @@ pub enum Error {
         /// The most bytes the system allows.
         limit: usize,
     },
+    /// A path of the copy changed after it was listed, so what would be applied is not what was
+    /// reviewed (ADR 0053). Nothing was written; the caller lists again.
+    ChangeMoved {
+        /// The first such path, relative to the copy.
+        path: PathBuf,
+    },
+    /// A kept copy is in use: a sandbox session runs on it, or it has forks, so it cannot be opened
+    /// for a second session or discarded (ADR 0053).
+    KeptCopyBusy {
+        /// The kept copy's id.
+        id: String,
+    },
+    /// No kept copy has this id (ADR 0053).
+    KeptCopyUnknown {
+        /// The id asked for.
+        id: String,
+    },
 }
 
 impl Error {
@@ -219,6 +245,9 @@ impl Error {
             Error::GrantImageFailed(_) => ErrorCode::GrantImageFailed,
             Error::GrantEntryUnsupported { .. } => ErrorCode::GrantEntryUnsupported,
             Error::SocketPathTooLong { .. } => ErrorCode::SocketPathTooLong,
+            Error::ChangeMoved { .. } => ErrorCode::ChangeMoved,
+            Error::KeptCopyBusy { .. } => ErrorCode::KeptCopyBusy,
+            Error::KeptCopyUnknown { .. } => ErrorCode::KeptCopyUnknown,
         }
     }
 }
@@ -274,6 +303,16 @@ impl fmt::Display for Error {
                 path.display(),
                 path.as_os_str().len()
             ),
+            Error::ChangeMoved { path } => write!(
+                f,
+                "{} changed in the copy after it was listed; nothing was applied",
+                path.display()
+            ),
+            Error::KeptCopyBusy { id } => write!(
+                f,
+                "the kept copy {id} is in use by a sandbox session, or has forks"
+            ),
+            Error::KeptCopyUnknown { id } => write!(f, "there is no kept copy {id}"),
         }
     }
 }
@@ -294,6 +333,9 @@ impl std::error::Error for Error {
             | Error::SecretMissing { .. }
             | Error::GrantEntryUnsupported { .. }
             | Error::SocketPathTooLong { .. }
+            | Error::ChangeMoved { .. }
+            | Error::KeptCopyBusy { .. }
+            | Error::KeptCopyUnknown { .. }
             | Error::ImageMismatch { .. } => None,
         }
     }

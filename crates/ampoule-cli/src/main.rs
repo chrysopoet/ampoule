@@ -3,6 +3,8 @@
 //! of the principles: `--json` for scripts, errors with stable codes, and the exit codes they name.
 
 mod error;
+#[cfg(unix)]
+mod kept;
 mod native;
 mod output;
 mod receipt;
@@ -105,6 +107,13 @@ enum Command {
         #[command(subcommand)]
         command: ReceiptCommand,
     },
+    /// Kept copies of the VM sandbox (ADR 0053): a copy kept after a sandbox session with `vm
+    /// session --keep`, whose changes are listed, applied and reverted, as often as wanted, and which
+    /// a later session opens with --kept. A fork is a copy of a copy, for agents that share work.
+    Kept {
+        #[command(subcommand)]
+        command: KeptCommand,
+    },
     /// Toolchain packs: pin, on this machine, the versions a policy names.
     Toolchain {
         #[command(subcommand)]
@@ -113,6 +122,57 @@ enum Command {
     /// Print the JSON Schema of every --json output, with every error code. Always JSON, so a script
     /// or a model can read the interface from the program itself.
     Schema,
+}
+
+#[derive(Subcommand)]
+enum KeptCommand {
+    /// List the kept copies: each id, its source, its parent if it is a fork, and how many changes
+    /// it holds.
+    List,
+    /// Show a kept copy's changes: + added, ~ changed, - deleted, a directory with a /.
+    Show {
+        /// The kept copy's id.
+        id: String,
+    },
+    /// Write a kept copy's changes to its source: the project, or for a fork its parent copy. With
+    /// PATHs, only the changes at or below them; without, all of them, after a confirmation (or
+    /// --yes). Refused, writing nothing, when a path changed in the copy since it was listed
+    /// (change_moved) or in the source meanwhile (workspace_changed).
+    Apply {
+        /// The kept copy's id.
+        id: String,
+        /// Paths of the copy, relative to it.
+        paths: Vec<PathBuf>,
+        /// Apply every change without asking.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Put the source's present version back in the copy for its changes at or below each PATH;
+    /// without PATHs, for all of them, after a confirmation (or --yes).
+    Revert {
+        /// The kept copy's id.
+        id: String,
+        /// Paths of the copy, relative to it.
+        paths: Vec<PathBuf>,
+        /// Revert every change without asking.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Make a fork of a kept copy: a new kept copy whose source is that copy, for an agent of its
+    /// own. Prints the fork's id.
+    Fork {
+        /// The kept copy's id.
+        id: String,
+    },
+    /// Remove a kept copy, after the user types its id (or --yes). Refused while a sandbox session
+    /// runs on it or it has forks (kept_copy_busy).
+    Discard {
+        /// The kept copy's id.
+        id: String,
+        /// Remove it without asking.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -259,6 +319,20 @@ enum VmCommand {
         /// nothing, if a file they touched has changed meanwhile.
         #[arg(long)]
         apply: bool,
+        /// Keep the copy at the end of input instead of discarding it (ADR 0053); the finished
+        /// event gives its id, for `ampoule kept` and a later --kept.
+        #[arg(long)]
+        keep: bool,
+        /// Open the sandbox session on this kept copy instead of a new copy of DIR. DIR is the
+        /// project the copy, or the copy it forks, was made from.
+        #[arg(long, value_name = "ID")]
+        kept: Option<String>,
+        /// With --kept on a fork: before each command, take in what the parent copy changed; after
+        /// it, publish its changes to the parent, whole or not at all. A path the parent changed
+        /// that the fork changed too is a conflict, named in the exited event and never written
+        /// over.
+        #[arg(long, requires = "kept")]
+        sync: bool,
     },
 }
 
@@ -440,6 +514,9 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     init,
                     policy,
                     apply,
+                    keep,
+                    kept,
+                    sync,
                 },
         } => {
             #[cfg(unix)]
@@ -450,13 +527,16 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                         init,
                         policy,
                         apply,
+                        keep,
+                        kept,
+                        sync,
                     },
                     interrupt_flag(),
                 )
             }
             #[cfg(not(unix))]
             {
-                let _ = (workspace, init, policy, apply);
+                let _ = (workspace, init, policy, apply, keep, kept, sync);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR 0005)",
@@ -526,6 +606,30 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
         Command::Receipt {
             command: ReceiptCommand::Key,
         } => receipt::show_key(),
+        Command::Kept { command } => {
+            #[cfg(unix)]
+            {
+                kept::run(match command {
+                    KeptCommand::List => kept::Action::List,
+                    KeptCommand::Show { id } => kept::Action::Show { id },
+                    KeptCommand::Apply { id, paths, yes } => kept::Action::Apply { id, paths, yes },
+                    KeptCommand::Revert { id, paths, yes } => {
+                        kept::Action::Revert { id, paths, yes }
+                    }
+                    KeptCommand::Fork { id } => kept::Action::Fork { id },
+                    KeptCommand::Discard { id, yes } => kept::Action::Discard { id, yes },
+                })
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = command;
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
+                    },
+                ))
+            }
+        }
         Command::Toolchain {
             command: ToolchainCommand::Lock { policy, refs },
         } => {

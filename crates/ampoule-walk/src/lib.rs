@@ -84,18 +84,31 @@ fn work(queue: &Queue, visit: &(dyn Fn(PathBuf, Metadata) + Sync)) {
     }
 }
 
-/// Reads one folder: visits every entry, and returns its subfolders.
+/// Reads one folder: visits every entry, and returns its subfolders. A program may remove an entry
+/// while the walk goes on: an entry gone between the read of its folder and its own, or a subfolder
+/// gone before it is read, was not there, and is skipped. Only the walk's own root must be there.
 fn read_folder(
     folder: &Path,
     relative: &Path,
     visit: &(dyn Fn(PathBuf, Metadata) + Sync),
 ) -> io::Result<Vec<(PathBuf, PathBuf)>> {
+    let gone = |error: &io::Error| error.kind() == io::ErrorKind::NotFound;
     let mut subfolders = Vec::new();
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
+    let entries = match fs::read_dir(folder) {
+        Err(error) if gone(&error) && !relative.as_os_str().is_empty() => return Ok(subfolders),
+        other => other?,
+    };
+    for entry in entries {
+        let entry = match entry {
+            Err(error) if gone(&error) => continue,
+            other => other?,
+        };
         let path = entry.path();
         let name = relative.join(entry.file_name());
-        let meta = fs::symlink_metadata(&path)?;
+        let meta = match fs::symlink_metadata(&path) {
+            Err(error) if gone(&error) => continue,
+            other => other?,
+        };
         if meta.is_dir() {
             subfolders.push((path.clone(), name.clone()));
         }

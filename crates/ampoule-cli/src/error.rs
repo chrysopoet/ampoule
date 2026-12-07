@@ -108,7 +108,10 @@ impl CliError {
                 | SandboxError::SecretMissing { .. }
                 | SandboxError::SandboxUnsupported { .. }
                 | SandboxError::GrantEntryUnsupported { .. }
-                | SandboxError::WorkspaceChanged { .. } => 2,
+                | SandboxError::WorkspaceChanged { .. }
+                | SandboxError::ChangeMoved { .. }
+                | SandboxError::KeptCopyBusy { .. }
+                | SandboxError::KeptCopyUnknown { .. } => 2,
                 _ => 1,
             },
             Self::Data(

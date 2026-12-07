@@ -51,6 +51,10 @@ pub struct CommandRecord {
     pub argv: Vec<String>,
     /// How it ended.
     pub exit: GuestExit,
+    /// What it published to its fork's parent, in a session with sync on (ADR 0053).
+    pub published: crate::Changeset,
+    /// The paths that kept it from publishing, in a session with sync on (ADR 0053).
+    pub conflicts: Vec<std::path::PathBuf>,
 }
 
 /// A toolchain pack a run mounted (ADR 0030).
@@ -117,6 +121,10 @@ pub struct Receipt {
     pub checks: ChecksRecord,
     /// The commands, in the order they ran, each with how it ended.
     pub commands: Vec<CommandRecord>,
+    /// The paths applied to the caller's folder during the session, in order (ADR 0053).
+    pub applied: Vec<crate::Change>,
+    /// The paths reverted in the copy during the session, in order (ADR 0053).
+    pub reverted: Vec<crate::Change>,
 }
 
 impl Receipt {
@@ -150,6 +158,8 @@ impl Receipt {
             ignored: IgnoredCount::default(),
             toolchains: vec![],
             ports: vec![],
+            applied: vec![],
+            reverted: vec![],
         }
     }
 }

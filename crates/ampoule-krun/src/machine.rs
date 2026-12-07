@@ -242,6 +242,7 @@ impl KrunGuest {
             stdout,
             stderr,
             truncated,
+            sync: None,
         })
     }
 }

@@ -95,7 +95,7 @@ fn stdin_is_terminal() -> bool {
 const ASSUME_TERMINAL: &str = "AMPOULE_ASSUME_TERMINAL";
 
 /// Whether the user can be asked a question: standard input and standard error are both a terminal.
-fn interactive() -> bool {
+pub(crate) fn interactive() -> bool {
     std::env::var_os(ASSUME_TERMINAL).is_some_and(|value| value == "1")
         || (io::stdin().is_terminal() && io::stderr().is_terminal())
 }
@@ -327,6 +327,7 @@ fn with_sandbox<T>(
     interrupted: Arc<AtomicBool>,
     body: impl FnOnce(
         &ampoule_sandbox::Sandbox,
+        &ampoule_clone::DiskKept,
         Request,
         &ampoule_receipt::ReceiptKey,
         ampoule_toolchain::PackCheck,
@@ -350,7 +351,8 @@ fn with_sandbox<T>(
     } = prepared;
     // The run holds the workspace until it ends, so rename and delete are refused meanwhile.
     let _hold = locations.hold(&workspace)?;
-    let cloner = DiskCloner::new(locations.copies_dir(&workspace)?);
+    let cloner = DiskCloner::new(locations.copies_dir(&workspace)?).with_kept(locations.kept_dir());
+    let kept = ampoule_clone::DiskKept::new(locations.kept_dir());
     let folder = std::env::temp_dir();
     let egress = RelayEgress::new(folder.join("ampoule-relays"));
     let machine =
@@ -380,7 +382,7 @@ fn with_sandbox<T>(
         proxy_port: policy.proxy_port,
     };
     let key = ampoule_receipt::ReceiptKey::load_or_create(&locations.receipt_key_file())?;
-    body(&sandbox, request, &key, pack_check)
+    body(&sandbox, &kept, request, &key, pack_check)
 }
 
 /// A sink that writes a command's output to ampoule's own streams as it comes (ADR 0024).
@@ -408,7 +410,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
     with_sandbox(
         prepared,
         interrupted,
-        |sandbox, request, key, pack_check| {
+        |sandbox, _kept, request, key, pack_check| {
             let rules = request.rules.clone();
             // The packs are checked while the guest boots, and before the command runs: a session
             // dropped on a failed check is discarded.
@@ -467,6 +469,12 @@ pub struct SessionArgs {
     pub policy: Option<PathBuf>,
     /// Whether to apply the changes at the end.
     pub apply: bool,
+    /// Whether to keep the copy at the end (ADR 0053).
+    pub keep: bool,
+    /// The kept copy to open on, in place of a new copy.
+    pub kept: Option<String>,
+    /// Whether each command takes in the parent's changes and publishes its own (ADR 0053).
+    pub sync: bool,
 }
 
 /// Writes one event as one line of standard output.
@@ -500,9 +508,28 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
     with_sandbox(
         prepared,
         interrupted,
-        move |sandbox, request, key, pack_check| {
+        move |sandbox, kept, mut request, key, pack_check| {
+            use ampoule_sandbox::KeptCopies;
             let rules = request.rules.clone();
-            let mut session = sandbox.open(request)?;
+            let mut session = match &args.kept {
+                Some(id) => {
+                    let id = ampoule_sandbox::KeptId::parse(id).ok_or_else(|| {
+                        CliError::Usage(format!(
+                            "'{id}' is not a kept copy's id; `ampoule kept list` shows them"
+                        ))
+                    })?;
+                    let info = kept.list()?.into_iter().find(|info| info.id == id);
+                    let info = info.ok_or_else(|| ampoule_sandbox::Error::KeptCopyUnknown {
+                        id: id.to_string(),
+                    })?;
+                    // A fork's source is its parent's copy, which the request names in its place.
+                    if info.parent.is_some() {
+                        request.source = info.source.clone();
+                    }
+                    sandbox.open_kept(kept, &id, request, args.sync)?
+                }
+                None => sandbox.open(request)?,
+            };
             pack_check.wait()?;
             let mut number = 0usize;
             let mut line_number = 0usize;
@@ -560,16 +587,21 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
                         emit(&out, &output_event(number, stream, &rest))?;
                     }
                 }
-                emit(
-                    &out,
-                    &json!({
-                        "event": "exited",
-                        "command": number,
-                        "exit": ampoule_receipt::exit_json(&outcome.exit),
-                        "truncated": outcome.truncated,
-                        "policy_line": line,
-                    }),
-                )?;
+                let mut exited = json!({
+                    "event": "exited",
+                    "command": number,
+                    "exit": ampoule_receipt::exit_json(&outcome.exit),
+                    "truncated": outcome.truncated,
+                    "policy_line": line,
+                });
+                if let Some(sync) = &outcome.sync {
+                    exited["sync"] = json!({
+                        "taken": ampoule_receipt::changeset_json(&sync.taken),
+                        "published": ampoule_receipt::changeset_json(&sync.published),
+                        "conflicts": sync.conflicts.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
+                    });
+                }
+                emit(&out, &exited)?;
                 number += 1;
             }
             let mut run = session.finish()?;
@@ -579,8 +611,14 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
             } else {
                 false
             };
+            let kept_id = if args.keep || args.kept.is_some() {
+                Some(run.keep()?.to_string())
+            } else {
+                None
+            };
             let mut finished = document(None, &run, applied, key)?;
             finished["policy_line"] = json!(policy_line(&rules, &run.receipt.decisions));
+            finished["kept"] = json!(kept_id);
             finished["event"] = json!("finished");
             emit(&out, &finished)?;
             Ok(Answer {
@@ -753,7 +791,7 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
     with_sandbox(
         prepared,
         interrupted,
-        |sandbox, request, key, pack_check| {
+        |sandbox, _kept, request, key, pack_check| {
             let rules = request.rules.clone();
             let mut session = sandbox.open(request)?;
             pack_check.wait()?;

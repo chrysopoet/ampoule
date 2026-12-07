@@ -107,6 +107,7 @@ dependencies = [
  "ampoule-testkit",
  "ampoule-walk",
  "libc",
+ "serde_json",
  "tempfile",
 ]
 

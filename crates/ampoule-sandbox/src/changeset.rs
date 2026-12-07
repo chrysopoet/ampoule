@@ -79,6 +79,20 @@ impl Snapshot {
         self.entries.get(path)
     }
 
+    /// Records `entry` at `path`, or removes what is recorded there when it is `None` (ADR 0053:
+    /// a starting point moves one path at a time).
+    pub fn set(&mut self, path: impl Into<PathBuf>, entry: Option<Entry>) {
+        let path = path.into();
+        match entry {
+            Some(entry) => {
+                self.entries.insert(path, entry);
+            }
+            None => {
+                self.entries.remove(&path);
+            }
+        }
+    }
+
     /// Every entry strictly below the directory `path`, in path order.
     pub fn below<'a>(&'a self, path: &'a Path) -> impl Iterator<Item = (&'a Path, &'a Entry)> + 'a {
         self.entries

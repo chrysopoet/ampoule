@@ -9,7 +9,7 @@ use crate::error::all_codes;
 
 /// The whole document: the shared definitions, and one schema per output.
 pub fn document() -> Json {
-    json!({
+    let mut document = json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ampoule JSON interface",
         "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `vm run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `vm session` reads its policy from --policy, and one command per line of standard input (input.vm_session_command); it writes one event per line (outputs.vm_session_event), always as JSON. `native run` starts the program given after --, a path inside --folder, in the native sandbox; with --socket NAME it may serve on a Unix socket, which it binds at the path `{socket}` stands for in its arguments, and the path to connect to is printed on standard error as it starts. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
@@ -26,6 +26,14 @@ pub fn document() -> Json {
                         "code": { "enum": all_codes(), "description": "Stable. Scripts match this, never the message." },
                         "message": { "type": "string", "description": "For people; its wording may change." },
                     } } } },
+            "changeset": {
+                "type": "object", "required": ["added", "changed", "deleted"], "additionalProperties": false,
+                "properties": {
+                    "added": {"type": "array", "items": {"$ref": "#/$defs/change"}},
+                    "changed": {"type": "array", "items": {"$ref": "#/$defs/change"}},
+                    "deleted": {"type": "array", "items": {"$ref": "#/$defs/change"}}
+                }
+            },
             "change": {
                 "type": "object", "required": ["path", "kind"], "additionalProperties": false,
                 "description": "One path of a changeset and what it is: after the change when added or changed, before it when deleted (ADR 0052).",
@@ -80,13 +88,16 @@ pub fn document() -> Json {
                 } },
             "error": { "$ref": "#/$defs/error" },
         },
-    })
+    });
+    for (name, schema) in kept_schemas() {
+        document["outputs"][name] = schema;
+    }
+    document
 }
 
 /// The `--json` output of `vm run` (ADR 0009, ADR 0021): the outcome, the changes, the receipt (ADR 0008),
 /// and whether they were applied. The receipt holds no secret value.
 fn vm_run_output() -> Json {
-    let list = json!({"type": "array", "items": {"$ref": "#/$defs/change"}});
     json!({
         "type": "object",
         "required": ["outcome", "changeset", "receipt", "signature", "applied", "policy_line", "usage"],
@@ -98,9 +109,7 @@ fn vm_run_output() -> Json {
                 "stderr": {"type": "string"},
                 "truncated": {"type": "boolean"}
             }},
-            "changeset": {"type": "object", "required": ["added", "changed", "deleted"], "additionalProperties": false, "properties": {
-                "added": list, "changed": list, "deleted": list
-            }},
+            "changeset": {"$ref": "#/$defs/changeset"},
             "usage": {"type": "object", "required": ["peak_memory_bytes", "peak_footprint_bytes", "group_peak_memory_bytes", "group_peak_footprint_bytes"], "additionalProperties": false,
                 "description": "The memory the world held, from its boot until it was stopped, read from the process that holds it (ADR 0040). Not in the receipt.",
                 "properties": {
@@ -139,10 +148,14 @@ fn vm_run_output() -> Json {
                         "changed": {"type": "integer", "minimum": 0},
                         "deleted": {"type": "integer", "minimum": 0}
                     }},
-                "commands": {"type": "array", "description": "Every command, in order (ADR 0024).", "items": {"type": "object", "required": ["argv", "exit"], "additionalProperties": false, "properties": {
+                "commands": {"type": "array", "description": "Every command, in order (ADR 0024).", "items": {"type": "object", "required": ["argv", "exit", "published", "conflicts"], "additionalProperties": false, "properties": {
                     "argv": {"type": "array", "items": {"type": "string"}},
-                    "exit": {"description": "How it ended: {code}, {signal}, {timed_out: true}, {interrupted: true}, {not_started: reason}."}
-                }}}
+                    "exit": {"description": "How it ended: {code}, {signal}, {timed_out: true}, {interrupted: true}, {not_started: reason}."},
+                    "published": {"$ref": "#/$defs/changeset", "description": "What it published to its fork's parent, in a session with --sync (ADR 0053); empty otherwise."},
+                    "conflicts": {"type": "array", "items": {"type": "string"}, "description": "The paths that kept it from publishing, in a session with --sync (ADR 0053)."}
+                }}},
+                "applied": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order (ADR 0053)."},
+                "reverted": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths reverted in the copy during the session, in order (ADR 0053)."}
             }},
             "signature": {"type": "object", "required": ["algorithm", "public_key", "value"], "additionalProperties": false,
                 "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 0019, ADR 0051); `receipt verify` checks it, and both parts must verify.",
@@ -203,4 +216,56 @@ fn lock_file_schema() -> Json {
 /// The pattern of a receipt's public key in hex, from the receipt crate's length (ADR 0051).
 fn public_key_pattern() -> String {
     format!("^[0-9a-f]{{{}}}$", 2 * ampoule_receipt::PUBLIC_KEY_BYTES)
+}
+
+/// The schemas of the `--json` outputs of `kept` (ADR 0053), by name.
+fn kept_schemas() -> Vec<(&'static str, Json)> {
+    let changeset = json!({"$ref": "#/$defs/changeset"});
+    let info = json!({
+        "type": "object",
+        "required": ["id", "source", "parent", "made", "forks", "pending"],
+        "additionalProperties": false,
+        "properties": {
+            "id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+            "source": {"type": "string", "description": "The folder it is a copy of: the project, or its parent's copy for a fork."},
+            "parent": {"type": ["string", "null"], "description": "The kept copy it is a fork of."},
+            "made": {"type": "integer", "minimum": 0, "description": "When it was kept, in seconds since the Unix epoch."},
+            "forks": {"type": "array", "items": {"type": "string"}},
+            "pending": {"type": "integer", "minimum": 0, "description": "How many changes it holds that its source does not."}
+        }
+    });
+    let mut show = info.clone();
+    show["required"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("changeset"));
+    show["properties"]["changeset"] = changeset.clone();
+    vec![
+        (
+            "kept_list",
+            json!({"type": "object", "required": ["kept"], "additionalProperties": false,
+            "properties": {"kept": {"type": "array", "items": info}}}),
+        ),
+        ("kept_show", show),
+        (
+            "kept_apply",
+            json!({"type": "object", "required": ["applied"], "additionalProperties": false,
+            "properties": {"applied": changeset}}),
+        ),
+        (
+            "kept_revert",
+            json!({"type": "object", "required": ["reverted"], "additionalProperties": false,
+            "properties": {"reverted": changeset}}),
+        ),
+        (
+            "kept_fork",
+            json!({"type": "object", "required": ["id"], "additionalProperties": false,
+            "properties": {"id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}}}),
+        ),
+        (
+            "kept_discard",
+            json!({"type": "object", "required": ["discarded"], "additionalProperties": false,
+            "properties": {"discarded": {"type": "string", "pattern": "^[0-9a-f]{32}$"}}}),
+        ),
+    ]
 }

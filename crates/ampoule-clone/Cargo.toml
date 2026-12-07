@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-walk = { path = "../ampoule-walk" }
+serde_json.workspace = true
 tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]

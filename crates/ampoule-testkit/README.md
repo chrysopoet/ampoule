@@ -29,11 +29,17 @@ Every implementation passes the same cases, the fake and [`ampoule-process`](../
 
 ## The workspace contract
 
-`workspace_contract::Subject` says how to make a `Cloner` for one adapter, and `workspace_contract!(subject)` writes one test for each case: a copy has the source's files and leaves the source alone; added, changed, deleted, renamed and empty files are found; a change with its modification time put back is found; the changes match a model of generated edits; apply makes the source equal the copy and is refused, writing nothing, when the source changed meanwhile; a discarded or dropped copy is gone; a source that is not a folder is refused; apply writes only the changes it is given; the ignore files are those of the copy as it was made (ADR 0025).
+`workspace_contract::Subject` says how to make a `Cloner` for one adapter, and `workspace_contract!(subject)` writes one test for each case: a copy has the source's files and leaves the source alone; added, changed, deleted, renamed and empty files are found; a change with its modification time put back is found; the changes match a model of generated edits; apply makes the source equal the copy and is refused, writing nothing, when the source changed meanwhile; a discarded or dropped copy is gone; a source that is not a folder is refused; apply writes only the changes it is given; the ignore files are those of the copy as it was made (ADR 0025); directories made, removed and renamed are found and applied, and a directory holding what the copy never saw is not removed (ADR 0052); apply, revert and apply again leave only what was applied, a path written after it was listed is refused with `change_moved`, a user's edit during an apply is never overwritten later, a revert takes the caller's present version and reverts what is below a directory, and a file written while it is applied is applied whole or refused (ADR 0053).
 
 `FailingCloner` cannot clone: every call fails with `workspace_clone_failed`.
 
 The egress contract also has a case for `open_port`: bytes written to a link reach a host port and come back ([ADR 0034](../../docs/adr/0034-a-host-port-as-a-grant.md)).
+
+## The kept-copy contract
+
+`kept_contract::Subject` gives a cloner that keeps into a store, and the store, and `kept_contract!(subject)` writes one test for each case ([ADR 0053](../../docs/adr/0053-a-kept-copy-applied-and-reverted-many-times.md)): a kept copy outlives its value and is applied later; a second session is refused until the first ends; a copy with a session or forks is not discarded; an unknown id is refused; a fork publishes to its parent and another fork takes it in; a conflict is never written over and a revert settles it; and two forks over many rounds never lose a write, checked against a model.
+
+`FakeMachine` runs `sh -c SCRIPT` as exit 0 and keeps each script in `scripts`, so a test sees when a session made its guest forget its cache ([ADR 0057](../../docs/adr/0057-the-guest-forgets-its-cache-after-a-host-change.md)).
 
 ## The download contract
 

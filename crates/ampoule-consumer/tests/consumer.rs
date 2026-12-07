@@ -110,8 +110,8 @@ fn a_command_runs_in_a_copy_and_what_it_changed_is_read_and_applied() {
         "before"
     );
 
-    let changes = workspace.changes().unwrap();
-    workspace.apply(&changes).unwrap();
+    let listed = workspace.list().unwrap();
+    workspace.apply(&listed).unwrap();
     assert_eq!(
         std::fs::read_to_string(source.join("notes.txt")).unwrap(),
         "after\n"
@@ -209,7 +209,7 @@ mod vm_run {
     struct Ran {
         outcome: ampoule_sandbox::GuestOutcome,
         receipt: ampoule_sandbox::Receipt,
-        workspace: Box<dyn ampoule_sandbox::Workspace>,
+        workspace: ampoule_sandbox::Changes,
     }
 
     fn run(sandbox: &Sandbox, ask: Ask) -> Result<Ran, Error> {
@@ -270,7 +270,7 @@ mod vm_run {
             &TreeImages,
             ampoule_testkit::FAKE_BUILD,
         );
-        let mut run = run(
+        let run = run(
             &sandbox,
             request(&place, &["write", "/work/made.txt", "from the run"]),
         )
@@ -299,12 +299,16 @@ mod vm_run {
         assert!(run.receipt.decisions.is_empty());
         assert_eq!(run.receipt.checks.interfaces, Vec::<String>::new());
 
-        run.workspace.apply(&run.receipt.changeset).unwrap();
+        let listed = run.workspace.list().unwrap().only(&run.receipt.changeset);
+        run.workspace.apply(&listed).unwrap();
         assert_eq!(
             fs::read_to_string(place.project.join("made.txt")).unwrap(),
             "from the run"
         );
-        assert_eq!(run.workspace.changes().unwrap(), Changeset::default());
+        assert_eq!(
+            run.workspace.list().unwrap().changeset,
+            Changeset::default()
+        );
     }
 
     #[test]

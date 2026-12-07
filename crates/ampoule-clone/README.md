@@ -17,6 +17,20 @@ workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to disc
 # Ok::<(), ampoule_sandbox::Error>(())
 ```
 
+## Kept copies
+
+`DiskCloner::with_kept(dir)` keeps a workspace into `dir` on `keep`; `DiskKept::new(dir)` is the store ([ADR 0053](../../docs/adr/0053-a-kept-copy-applied-and-reverted-many-times.md)). Each kept copy is a folder `<id>/`:
+
+| Entry | What it is |
+|---|---|
+| `root/` | The copy |
+| `state.json` | Its source, its parent, when it was kept, the starting point of each path on both sides, the ignore files as the copy was made, and who published each path to it |
+| `lock` | Locked by every operation that writes the state, while it runs |
+| `session` | Locked by the sandbox session that runs on the copy: its lease, with the process id and the time |
+| `applying.json` | The journal of an apply under way: written after every file is staged beside its place, removed once the state is written. The next operation that finds it runs the commit again, which skips what was done |
+
+A revert and a refresh write into the copy in place, keeping a file's inode, because a guest that holds the copy open through virtio-fs sees a file replaced by a rename as missing for some seconds ([ADR 0057](../../docs/adr/0057-the-guest-forgets-its-cache-after-a-host-change.md)).
+
 ## How it copies
 
 | System | `Strategy::Clone` | Where it cannot |

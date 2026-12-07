@@ -6,9 +6,9 @@
 use std::path::PathBuf;
 
 use crate::{
-    boot_checked, Changeset, Cloner, CommandRecord, Decision, DiskWriter, Egress, EgressRules,
-    Error, Grant, GrantRecord, GrantTransport, Guest, GuestCommand, GuestOutcome, GuestReport,
-    IgnoreRules, Images, Machine, Receipt, Relay, Usage, Workspace, World,
+    boot_checked, Changes, Changeset, Cloner, CommandRecord, Decision, DiskWriter, Egress,
+    EgressRules, Error, Grant, GrantRecord, GrantTransport, Guest, GuestCommand, GuestOutcome,
+    GuestReport, IgnoreRules, Images, Machine, Receipt, Relay, Usage, Workspace, World,
 };
 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
@@ -108,25 +108,53 @@ pub struct Request {
 }
 
 /// What a run, or a sandbox session, produced. The workspace holds the commands' changes until it
-/// is applied or discarded; dropping the run discards them.
+/// is applied or discarded; dropping the run discards them, unless the copy was kept (ADR 0053).
 pub struct Run {
     /// The record of the run. Its changeset is what is reviewed.
     pub receipt: Receipt,
     /// The changes left out of the review: the project ignores them and the request's `review` does
     /// not name them (ADR 0025). They are never applied.
     pub ignored: Changeset,
-    /// The copy the commands ran in.
-    pub workspace: Box<dyn Workspace>,
+    /// The copy the commands ran in, shared with every [`Changes`] handle the session gave.
+    pub workspace: Changes,
     /// The memory the world held (ADR 0040).
     pub usage: Usage,
 }
 
 impl Run {
-    /// Writes the reviewed changes, the receipt's changeset, to the caller's folder. Refused with
-    /// [`Error::WorkspaceChanged`], writing nothing, when a path they touch changed meanwhile.
+    /// Writes the reviewed changes, the receipt's changeset, to the caller's folder, as they are
+    /// now in the copy. Refused with [`Error::WorkspaceChanged`], writing nothing, when a path they
+    /// touch changed meanwhile.
     pub fn apply(&mut self) -> Result<Changeset, Error> {
-        self.workspace.apply(&self.receipt.changeset)
+        let pending = self.workspace.list()?.only(&self.receipt.changeset);
+        self.workspace.apply(&pending)
     }
+
+    /// Keeps the copy on disk under an id, so a later sandbox session opens on it and its changes
+    /// can be applied or reverted by another process (ADR 0053).
+    pub fn keep(&self) -> Result<crate::KeptId, Error> {
+        self.workspace.keep()
+    }
+}
+
+/// What the guest runs to forget what it cached of its files (ADR 0057): the kernel writes what is
+/// dirty, then drops its page cache, entries and inodes, so the next read asks the host again.
+const FORGET: &str = "sync && echo 3 > /proc/sys/vm/drop_caches";
+
+/// A new id for a sandbox session: 32 hex digits from the system's randomness.
+fn session_id() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let half = || {
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_u128(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
+        );
+        hasher.finish()
+    };
+    format!("{:016x}{:016x}", half(), half())
 }
 
 /// A sandbox session (ADR 0024): one guest over one copy, that runs commands one after another until
@@ -138,6 +166,10 @@ pub struct Session {
     grants: Vec<GrantRecord>,
     report: GuestReport,
     commands: Vec<CommandRecord>,
+    /// Its id, which each path it publishes is recorded with (ADR 0053).
+    id: String,
+    /// Whether each command refreshes the copy before and publishes it after (ADR 0053).
+    sync: bool,
 }
 
 /// What a sandbox session holds while it is open.
@@ -146,7 +178,7 @@ struct Open {
     relay: Box<dyn Relay>,
     links: Vec<Box<dyn crate::PortLink>>,
     image: Box<dyn Workspace>,
-    workspace: Box<dyn Workspace>,
+    workspace: Changes,
     /// The grants' images, removed after the guest is stopped.
     grant_images: TempImages,
 }
@@ -154,7 +186,7 @@ struct Open {
 /// What a closed sandbox session leaves: the relay's decisions, the copy, and the world's usage.
 struct Closed {
     decisions: Vec<Decision>,
-    workspace: Box<dyn Workspace>,
+    workspace: Changes,
     usage: Usage,
 }
 
@@ -214,9 +246,96 @@ impl Session {
     /// and its interruption are outcomes, and the sandbox session goes on. An error ends the sandbox
     /// session: both copies are discarded, and every later call fails with
     /// [`Error::GuestLost`].
+    ///
+    /// With sync on (ADR 0053), the copy first takes in what its parent changed, and after the
+    /// command its changes are published to the parent, whole or not at all; the outcome's `sync`
+    /// says what was taken, what was published and what conflicted.
     pub fn exec(&mut self, command: GuestCommand) -> Result<GuestOutcome, Error> {
         let command = self.prepare(command, true);
-        self.record(command, |guest, command| guest.exec(command))
+        let taken = if self.sync {
+            Some(self.changes()?.refresh())
+        } else {
+            None
+        };
+        let taken = match taken.transpose() {
+            Ok(taken) => taken,
+            Err(error) => return Err(self.end_on(error)),
+        };
+        self.forget_if_stale()?;
+        let mut outcome = self.record(command, |guest, command| guest.exec(command))?;
+        if let Some(taken) = taken {
+            let by = crate::Provenance {
+                session: self.id.clone(),
+                command: self.commands.len() - 1,
+            };
+            let published = match self.changes()?.publish(&by) {
+                Ok(published) => published,
+                Err(error) => return Err(self.end_on(error)),
+            };
+            let mut conflicts = taken.conflicts;
+            conflicts.extend(published.conflicts);
+            conflicts.sort();
+            conflicts.dedup();
+            if let Some(last) = self.commands.last_mut() {
+                last.published = published.published.clone();
+                last.conflicts = conflicts.clone();
+            }
+            outcome.sync = Some(crate::SyncReport {
+                taken: taken.taken,
+                published: published.published,
+                conflicts,
+            });
+        }
+        Ok(outcome)
+    }
+
+    /// Makes the guest forget what it cached of the copy when the host changed it since (ADR 0057):
+    /// the guest's file system serves an entry and a size it has cached for some seconds, and the
+    /// share's cache cannot be turned off. The step is not a command of the session, and a guest
+    /// that cannot do it ends the session, so no command reads a stale copy.
+    fn forget_if_stale(&mut self) -> Result<(), Error> {
+        let open = self.open.as_mut().ok_or_else(ended)?;
+        if !open.workspace.take_stale() {
+            return Ok(());
+        }
+        let mut forget = GuestCommand::new(["sh", "-c", FORGET]);
+        forget.dir = Some("/".to_string());
+        forget.env = vec![("PATH".into(), DEFAULT_PATH.into())];
+        forget.timeout = Some(std::time::Duration::from_secs(30));
+        let forgot = open.guest.exec(&forget);
+        match forgot {
+            Ok(outcome) if outcome.exit == crate::GuestExit::Code(0) => Ok(()),
+            Ok(outcome) => Err(self.end_on(Error::WorkspaceFailed(std::io::Error::other(
+                format!(
+                    "the guest could not forget its cache of the copy: {:?}, {}",
+                    outcome.exit,
+                    String::from_utf8_lossy(&outcome.stderr)
+                ),
+            )))),
+            Err(error) => Err(self.end_on(error)),
+        }
+    }
+
+    /// A handle to the session's copy, to list, apply and revert from any thread while a command
+    /// runs (ADR 0053).
+    pub fn changes(&self) -> Result<Changes, Error> {
+        self.open
+            .as_ref()
+            .map(|open| open.workspace.clone())
+            .ok_or_else(ended)
+    }
+
+    /// The session's id, which every path it publishes to a parent is recorded with.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Ends the sandbox session on `error`, discarding what it holds, and returns the error.
+    fn end_on(&mut self, error: Error) -> Error {
+        if let Some(open) = self.open.take() {
+            open.discard();
+        }
+        error
     }
 
     /// Runs `command` on a terminal of `rows` and `cols` (ADR 0033), as [`Session::exec`] runs one
@@ -282,6 +401,8 @@ impl Session {
                         .map(|arg| arg.to_string_lossy().into_owned())
                         .collect(),
                     exit: outcome.exit,
+                    published: Changeset::default(),
+                    conflicts: vec![],
                 });
                 Ok(outcome)
             }
@@ -311,8 +432,11 @@ impl Session {
             workspace,
             usage,
         } = open.close()?;
-        let changes = match workspace.changes() {
-            Ok(changes) => changes,
+        let listed = workspace
+            .list()
+            .and_then(|pending| Ok((pending.changeset, workspace.ignore_files()?)));
+        let (changes, ignore_files) = match listed {
+            Ok(listed) => listed,
             Err(error) => {
                 let _ = workspace.discard();
                 return Err(error);
@@ -320,7 +444,7 @@ impl Session {
         };
         let request = &self.request;
         // The rules are the project's as the copy was made, so a command cannot hide its changes.
-        let rules = IgnoreRules::new(workspace.ignore_files(), &request.review);
+        let rules = IgnoreRules::new(&ignore_files, &request.review);
         let (changeset, ignored) = rules.split(changes);
         let mut receipt = Receipt::new(
             request.image_digest.clone(),
@@ -332,6 +456,9 @@ impl Session {
             std::mem::take(&mut self.commands),
         );
         receipt.ignored = crate::IgnoredCount::of(&ignored);
+        let log = workspace.log();
+        receipt.applied = log.applied;
+        receipt.reverted = log.reverted;
         receipt.ports = request.ports.clone();
         receipt.toolchains = request
             .toolchains
@@ -490,6 +617,49 @@ impl<'a> Sandbox<'a> {
     /// Opens a sandbox session (ADR 0024): clones the request's folder, checks and clones the image,
     /// opens a relay, and boots and checks a guest. On any failure nothing is left behind.
     pub fn open(&self, request: Request) -> Result<Session, Error> {
+        self.open_with(request, false, |request| {
+            self.cloner.clone_workspace(&request.source)
+        })
+    }
+
+    /// Opens a sandbox session on the kept copy `id` of `kept` in place of a new clone (ADR 0053).
+    /// The request's source must be the copy's source, or it is refused as
+    /// [`crate::PolicyProblem::KeptSourceDiffers`]. A session already open on the copy refuses it
+    /// with [`Error::KeptCopyBusy`]. With `sync`, which only a fork may have
+    /// ([`crate::PolicyProblem::SyncWithoutParent`]), each command takes in what its parent changed
+    /// before it runs and publishes its changes to the parent after. On a failure the kept copy
+    /// stays as it was.
+    pub fn open_kept(
+        &self,
+        kept: &dyn crate::KeptCopies,
+        id: &crate::KeptId,
+        request: Request,
+        sync: bool,
+    ) -> Result<Session, Error> {
+        let info = kept
+            .list()?
+            .into_iter()
+            .find(|info| &info.id == id)
+            .ok_or_else(|| Error::KeptCopyUnknown { id: id.to_string() })?;
+        if info.source != request.source {
+            return Err(Error::PolicyInvalid(
+                crate::PolicyProblem::KeptSourceDiffers(request.source.clone()),
+            ));
+        }
+        if sync && info.parent.is_none() {
+            return Err(Error::PolicyInvalid(
+                crate::PolicyProblem::SyncWithoutParent(id.to_string()),
+            ));
+        }
+        self.open_with(request, sync, |_| kept.open_for_session(id))
+    }
+
+    fn open_with(
+        &self,
+        request: Request,
+        sync: bool,
+        workspace: impl FnOnce(&Request) -> Result<Box<dyn Workspace>, Error>,
+    ) -> Result<Session, Error> {
         if request
             .grants
             .iter()
@@ -502,7 +672,7 @@ impl<'a> Sandbox<'a> {
         // The grants come first: an image that cannot be written stops the request before anything is
         // copied or started, and the images are removed on every way out of this function.
         let (shares, grant_disks, mut records, grant_images) = self.give_grants(&request)?;
-        let workspace = self.cloner.clone_workspace(&request.source)?;
+        let workspace = workspace(&request)?;
         let image = match self.clone_image(&request) {
             Ok(image) => image,
             Err(error) => {
@@ -585,13 +755,15 @@ impl<'a> Sandbox<'a> {
                     relay,
                     links,
                     image,
-                    workspace,
+                    workspace: Changes::new(workspace),
                     grant_images,
                 }),
                 request,
                 grants: records,
                 report,
                 commands: vec![],
+                id: session_id(),
+                sync,
             }),
             Err(error) => {
                 for link in links {

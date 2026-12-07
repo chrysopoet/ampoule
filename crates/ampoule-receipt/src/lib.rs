@@ -20,7 +20,7 @@ use aws_lc_rs::signature::{UnparsedPublicKey, ED25519, ML_DSA_65};
 use serde_json::{json, Value as Json};
 
 /// The line the signed bytes start with, which names the version of their form.
-pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-11\n";
+pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-12\n";
 
 /// The algorithm a signature names: Ed25519 and ML-DSA-65 together (ADR 0051).
 pub const ALGORITHM: &str = "ed25519+ml-dsa-65";
@@ -107,6 +107,15 @@ pub fn changes(list: &[Change]) -> Json {
         .into()
 }
 
+/// A changeset as JSON: `added`, `changed` and `deleted`, each a list of [`changes`].
+pub fn changeset_json(set: &ampoule_sandbox::Changeset) -> Json {
+    json!({
+        "added": changes(&set.added),
+        "changed": changes(&set.changed),
+        "deleted": changes(&set.deleted),
+    })
+}
+
 /// How a command ended, as JSON.
 pub fn exit_json(exit: &GuestExit) -> Json {
     match exit {
@@ -166,11 +175,7 @@ pub fn receipt_json(receipt: &Receipt) -> Json {
             "address": decision.address.map(|address| address.to_string()),
             "substitutions": decision.substitutions,
         })).collect::<Vec<_>>(),
-        "changeset": {
-            "added": changes(&receipt.changeset.added),
-            "changed": changes(&receipt.changeset.changed),
-            "deleted": changes(&receipt.changeset.deleted),
-        },
+        "changeset": changeset_json(&receipt.changeset),
         "checks": {
             "build": receipt.checks.build,
             "interfaces": receipt.checks.interfaces,
@@ -195,7 +200,11 @@ pub fn receipt_json(receipt: &Receipt) -> Json {
         "commands": receipt.commands.iter().map(|command| json!({
             "argv": command.argv,
             "exit": exit_json(&command.exit),
+            "published": changeset_json(&command.published),
+            "conflicts": command.conflicts.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
+        "applied": changes(&receipt.applied),
+        "reverted": changes(&receipt.reverted),
     })
 }
 

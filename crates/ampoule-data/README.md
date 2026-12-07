@@ -18,6 +18,8 @@ Where ampoule keeps its files ([ADR 0009](../../docs/adr/0009-the-sandbox-comman
 
 No environment variable names a location.
 
+Kept copies of the VM sandbox are in `<home>/.chrysopoet/ampoule/kept` (`kept_dir`), not in a workspace: forks of one serve several agents ([ADR 0053](../../docs/adr/0053-a-kept-copy-applied-and-reverted-many-times.md)).
+
 ## Errors
 
 `DataError` says what happened: no workspace for a directory, no home directory, a workroom refusal, a secret that cannot be read or is readable by others, a bad digest, or another file-system error. The command maps each to its code.
