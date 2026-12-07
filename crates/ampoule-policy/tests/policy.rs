@@ -500,3 +500,31 @@ fn the_default_text_reads_as_the_default_policy() {
     );
     assert!(text.contains("# [[sockets]]"));
 }
+
+/// The text with detected packs reads back with exactly those packs, and with none it is the
+/// default text (ADR 0059).
+#[test]
+fn the_text_with_detected_toolchains_reads_back_with_them() {
+    let detected = [
+        ampoule_policy::Detected {
+            tool: "rust".into(),
+            version: "1.100.1".into(),
+            file: "Cargo.toml".into(),
+            pin_not_in_catalog: None,
+        },
+        ampoule_policy::Detected {
+            tool: "go".into(),
+            version: "1.27.4".into(),
+            file: "go.mod".into(),
+            pin_not_in_catalog: Some("1.99.0".into()),
+        },
+    ];
+    let text = ampoule_policy::text_with_toolchains("aarch64", 4, &detected).unwrap();
+    assert!(text.contains("from go.mod, which pins 1.99.0"), "{text}");
+    let file = ampoule_policy::parse(&text).unwrap();
+    assert_eq!(file.toolchains, ["rust@1.100.1", "go@1.27.4"]);
+    assert_eq!(
+        ampoule_policy::text_with_toolchains("aarch64", 4, &[]).unwrap(),
+        ampoule_policy::default_text("aarch64", 4).unwrap()
+    );
+}

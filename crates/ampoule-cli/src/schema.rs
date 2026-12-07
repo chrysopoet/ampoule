@@ -92,7 +92,17 @@ pub fn document() -> Json {
     let path = json!({"type": "object", "required": ["path", "exists"], "additionalProperties": false,
         "description": "The workspace's policy file (ADR 0055) and whether it is there.",
         "properties": {"path": {"type": "string"}, "exists": {"type": "boolean"}}});
-    document["outputs"]["policy_init"] = path.clone();
+    let mut init = path.clone();
+    init["required"] = json!(["path", "exists", "toolchains"]);
+    init["description"] = json!("The workspace's policy file, written (ADR 0055), and the project's toolchains it names, locked beside it (ADR 0059).");
+    init["properties"]["toolchains"] = json!({"type": "array", "items": {
+    "type": "object", "required": ["toolchain", "file", "pin_not_in_catalog"], "additionalProperties": false,
+    "properties": {
+        "toolchain": {"type": "string", "description": "The pack, TOOL@VERSION."},
+        "file": {"type": "string", "description": "The marker file that showed it, relative to the project."},
+        "pin_not_in_catalog": {"type": ["string", "null"], "description": "The project's pinned version when the catalog has no pack of it; the policy names the catalog's version instead."}
+    }}});
+    document["outputs"]["policy_init"] = init;
     document["outputs"]["policy_path"] = path;
     for (name, schema) in kept_schemas() {
         document["outputs"][name] = schema;

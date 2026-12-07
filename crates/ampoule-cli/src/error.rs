@@ -23,6 +23,7 @@ macro_rules! error_codes {
             ampoule_vm::VmError::Data(error) => CliError::Data(error),
             ampoule_vm::VmError::Toolchain(error) => CliError::Toolchain(error),
             ampoule_vm::VmError::Receipt(error) => CliError::Receipt(error),
+            ampoule_vm::VmError::PolicyExists(path) => CliError::PolicyExists(path),
         }
     }
 }

@@ -183,8 +183,9 @@ enum KeptCommand {
 #[derive(Subcommand)]
 enum PolicyCommand {
     /// Write the default policy as the workspace's policy, with a comment on each field, for you to
-    /// edit. Refused when the workspace has one (policy_exists). On a terminal, a folder with no
-    /// workspace is asked about; with no terminal, --init makes it.
+    /// edit. The project's toolchains, found from Cargo.toml, rust-toolchain.toml, package.json and
+    /// go.mod, are named and locked. Refused when the workspace has one (policy_exists). On a
+    /// terminal, a folder with no workspace is asked about; with no terminal, --init makes it.
     Init {
         /// The project folder. Without it, the current folder.
         #[arg(long, value_name = "DIR")]

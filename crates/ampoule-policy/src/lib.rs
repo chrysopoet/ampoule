@@ -10,6 +10,8 @@
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
 
+mod detect;
+pub use detect::{detect, Detected};
 use std::path::{Path, PathBuf};
 
 use ampoule_sandbox::GUEST_PATH_PATTERN as GUEST_PATH;
@@ -392,6 +394,16 @@ impl Source {
 /// other field written out as a comment that says what it does. [`parse`] reads it as
 /// [`default_file`].
 pub fn default_text(arch: &str, processors: usize) -> Result<String, Error> {
+    text_with_toolchains(arch, processors, &[])
+}
+
+/// The default policy's text, as [`default_text`], with `toolchains` naming the `detected` packs,
+/// each with a comment on the file that showed it (ADR 0059). With none, it is [`default_text`].
+pub fn text_with_toolchains(
+    arch: &str,
+    processors: usize,
+    detected: &[Detected],
+) -> Result<String, Error> {
     let file = default_file(arch, processors)?;
     Ok(format!(
         r#"# The policy of this workspace's runs in ampoule's VM sandbox (ADR 0055). Every field is
@@ -402,8 +414,7 @@ memory_mib = {memory}            # the guest's memory
 cpus = {cpus}                     # the guest's processors
 
 # hosts = ["crates.io", "*.github.com"]   # the hosts the relay allows; none by default
-# toolchains = ["rust@1.100.1"]           # packs from the catalog; another version: `ampoule toolchain lock`
-# ports = ["127.0.0.1:5432"]              # host loopback ports the guest reaches at its own 127.0.0.1
+{toolchains}# ports = ["127.0.0.1:5432"]              # host loopback ports the guest reaches at its own 127.0.0.1
 # review = ["dist/"]                      # reviewed and applied even though .gitignore covers it
 # proxy_port = 3128                       # the guest's proxy port, 27631 when absent
 
@@ -423,7 +434,29 @@ cpus = {cpus}                     # the guest's processors
         digest = file.image_digest,
         memory = file.memory_mib,
         cpus = file.cpus,
+        toolchains = toolchains_lines(detected),
     ))
+}
+
+/// The `toolchains` lines of a policy's text: commented out with an example when nothing was
+/// detected, else the detected packs, one a line, with the file that showed each.
+fn toolchains_lines(detected: &[Detected]) -> String {
+    if detected.is_empty() {
+        return "# toolchains = [\"rust@1.100.1\"]           # packs from the catalog; another version: `ampoule toolchain lock`\n".to_string();
+    }
+    let mut text = String::from("toolchains = [                           # packs from the catalog, found in the project (ADR 0059)\n");
+    for d in detected {
+        let note = match &d.pin_not_in_catalog {
+            Some(pin) => format!(
+                "from {}, which pins {pin}; the catalog has no such pack",
+                d.file
+            ),
+            None => format!("from {}", d.file),
+        };
+        text.push_str(&format!("    \"{}\",   # {note}\n", d.reference()));
+    }
+    text.push_str("]\n");
+    text
 }
 
 /// The default policy (ADR 0026): the workspace alone, no host, no secret, the `base` image this
