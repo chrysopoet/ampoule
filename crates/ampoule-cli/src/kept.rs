@@ -5,7 +5,6 @@
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
-use ampoule_clone::DiskKept;
 use ampoule_sandbox::{Change, Changeset, KeptCopies, KeptId, KeptInfo, Pending};
 use serde_json::{json, Value as Json};
 
@@ -36,9 +35,9 @@ pub enum Action {
     Discard { id: String, yes: bool },
 }
 
-fn store() -> Result<DiskKept, CliError> {
-    let locations = ampoule_data::Locations::here()?;
-    Ok(DiskKept::new(locations.kept_dir()))
+fn store() -> Result<impl KeptCopies, CliError> {
+    let vm = ampoule_vm::Vm::here(std::sync::Arc::default())?;
+    Ok(vm.kept())
 }
 
 fn id_of(text: &str) -> Result<KeptId, CliError> {
@@ -49,7 +48,7 @@ fn id_of(text: &str) -> Result<KeptId, CliError> {
     })
 }
 
-fn info_of(store: &DiskKept, id: &KeptId) -> Result<KeptInfo, CliError> {
+fn info_of(store: &impl KeptCopies, id: &KeptId) -> Result<KeptInfo, CliError> {
     store
         .list()?
         .into_iter()

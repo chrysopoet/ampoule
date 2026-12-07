@@ -44,6 +44,8 @@ All of that is in the command, in `ampoule-cli/src/vm.rs` (`prepare`, `fetch_ima
 | A caller's addition cannot remove or widen a grant of the policy | Unit tests of `Prepared::add` |
 | Every public item is documented, and every error has a code in the schema | `missing_docs` with clippy; schema snapshot |
 
+Checked on 2026-12-07: the command's `vm run`, `vm session`, `vm shell` and `kept` call `ampoule-vm`, and the architecture test allows the command no adapter of the VM sandbox (`ampoule-clone` is a test-only dependency, for a test that makes a kept copy); a real-VM consumer test runs a session through `ampoule-vm` alone, with a read-only grant the product adds, applies its changes and verifies its signed receipt; the command's 15 real-VM tests pass on it. As built: `Vm::packs` is called by the command before it makes a workspace, so a pack the catalog lacks still makes none (ADR 0023), and `prepare` checks it again; the location errors' codes moved into `ampoule-data` (`DataError::code`), so the command and the library give one mapping; the library's messages for a missing image or runner no longer name `image/build`.
+
 ## Consequences
 
 **Positive**

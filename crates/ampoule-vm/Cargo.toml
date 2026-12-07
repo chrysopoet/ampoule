@@ -1,0 +1,29 @@
+[package]
+name = "ampoule-vm"
+description = "The VM sandbox of ampoule, composed: the policy found, the image and the packs fetched, the adapters put together, for a command and for another product alike."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ampoule-sandbox = { path = "../ampoule-sandbox" }
+ampoule-policy = { path = "../ampoule-policy" }
+ampoule-data = { path = "../ampoule-data" }
+ampoule-receipt = { path = "../ampoule-receipt" }
+ampoule-toolchain = { path = "../ampoule-toolchain" }
+ampoule-process = { path = "../ampoule-process" }
+serde_json.workspace = true
+
+# The VM sandbox's platform adapters (Unix, ADR 0005).
+[target.'cfg(unix)'.dependencies]
+ampoule-agent = { path = "../ampoule-agent" }
+ampoule-clone = { path = "../ampoule-clone" }
+ampoule-krun = { path = "../ampoule-krun" }
+ampoule-relay = { path = "../ampoule-relay" }
+ampoule-image = { path = "../ampoule-image" }
+ampoule-download = { path = "../ampoule-download" }
+ampoule-erofs = { path = "../ampoule-erofs" }
+
+[dev-dependencies]
+tempfile = "3"

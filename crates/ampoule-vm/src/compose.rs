@@ -1,0 +1,383 @@
+//! The composition of the VM sandbox (ADR 0056), moved here from the command so another product
+//! runs the same one.
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use ampoule_clone::{DiskCloner, DiskKept};
+use ampoule_data::{Hold, Locations, Workspace};
+use ampoule_krun::KrunMachine;
+use ampoule_policy::{Context, Policy, PolicyFile, Source};
+use ampoule_process::System;
+use ampoule_relay::RelayEgress;
+use ampoule_sandbox::{
+    Access, Changes, Error as SandboxError, Grant, HostSocket, KeptCopies, KeptId, Request, Run,
+    Sandbox, Session,
+};
+use ampoule_toolchain::{Pack, PackCheck};
+use serde_json::Value as Json;
+
+use crate::VmError;
+
+/// A step of [`Vm::prepare`] that takes time, for a caller to show: each is one line of progress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event<'a> {
+    /// The base image is being fetched (ADR 0032).
+    Image(&'a str),
+    /// A toolchain pack is being fetched (ADR 0030).
+    Pack(&'a str),
+}
+
+/// The VM sandbox on this machine: where ampoule keeps its data, the runner that boots a guest,
+/// and the flag that interrupts a command.
+pub struct Vm {
+    locations: Locations,
+    runner: PathBuf,
+    interrupted: Arc<AtomicBool>,
+}
+
+/// What [`Vm::prepare`] gives: the request a sandbox session opens with, the workspace it holds,
+/// and the check of the packs, which runs beside the boot.
+pub struct Prepared {
+    request: Request,
+    workspace: Workspace,
+    check: PackCheck,
+    source: &'static str,
+}
+
+/// A sandbox session of the VM sandbox, open: the core's [`Session`], and the hold on the workspace,
+/// so the workspace is not renamed or deleted while it runs. Dropping it ends the session.
+pub struct VmSession {
+    session: Session,
+    source: &'static str,
+    _hold: Hold,
+}
+
+impl Vm {
+    /// The VM sandbox with these locations and this runner. `interrupted` is the flag that stops a
+    /// command, as Ctrl-C sets it.
+    pub fn new(
+        locations: Locations,
+        runner: impl Into<PathBuf>,
+        interrupted: Arc<AtomicBool>,
+    ) -> Vm {
+        Vm {
+            locations,
+            runner: runner.into(),
+            interrupted,
+        }
+    }
+
+    /// The VM sandbox as the command finds it: this user's locations, and the runner beside the
+    /// running program.
+    pub fn here(interrupted: Arc<AtomicBool>) -> Result<Vm, VmError> {
+        let locations = Locations::here()?;
+        let exe = std::env::current_exe().map_err(ampoule_data::DataError::Io)?;
+        Ok(Vm::new(
+            locations,
+            ampoule_data::runner_beside(&exe),
+            interrupted,
+        ))
+    }
+
+    /// Where ampoule keeps its data.
+    pub fn locations(&self) -> &Locations {
+        &self.locations
+    }
+
+    /// The store of kept copies (ADR 0053).
+    pub fn kept(&self) -> DiskKept {
+        DiskKept::new(self.locations.kept_dir())
+    }
+
+    /// The policy file of the workspace of `dir`, when `dir` is in a workspace (ADR 0055), for
+    /// [`Source::find`]. Nothing is made.
+    pub fn workspace_policy(&self, dir: &Path) -> Option<PathBuf> {
+        let source = std::fs::canonicalize(dir).ok()?;
+        let workspace = self.locations.workspace_of(&source).ok()?;
+        self.locations.policy_file(&workspace).ok()
+    }
+
+    /// The catalog's packs for the policy's `toolchains`, with the lock beside a policy that is a
+    /// file (ADR 0042). Nothing is fetched, so a pack the catalog does not have is refused before
+    /// anything is made.
+    pub fn packs(&self, file: &PolicyFile, source: &Source) -> Result<Vec<Pack>, VmError> {
+        let refs = ampoule_policy::toolchains_of(&file.toolchains)?;
+        if refs.is_empty() {
+            return Ok(vec![]);
+        }
+        let shipped = ampoule_toolchain::Catalog::builtin()?;
+        let catalog = match source.lock() {
+            Some(path) => shipped.with_lock(&ampoule_toolchain::read_lock(&path)?)?,
+            None => shipped,
+        };
+        let arch = std::env::consts::ARCH;
+        Ok(refs
+            .iter()
+            .map(|reference| catalog.find(reference, arch).cloned())
+            .collect::<Result<_, _>>()?)
+    }
+
+    /// Everything a sandbox session over the project in `dir` needs before it opens: the
+    /// workspace of `dir` (which must exist: making one, and asking about it, is the caller's), the
+    /// policy `file` checked against the sandbox's rules with the workspace's secrets, the base
+    /// image fetched when the machine has none, the runner, the receipt key, and the packs fetched.
+    /// Packs are fetched last, so a request that fails for another reason downloads nothing.
+    pub fn prepare(
+        &self,
+        dir: &Path,
+        file: PolicyFile,
+        source: &Source,
+        progress: &dyn Fn(Event<'_>),
+    ) -> Result<Prepared, VmError> {
+        let packs = self.packs(&file, source)?;
+        let project = std::fs::canonicalize(dir).map_err(ampoule_data::DataError::Io)?;
+        let workspace = self.locations.workspace_of(&project)?;
+        let secret = |name: &str| {
+            self.locations
+                .read_secret(&workspace, name)
+                .map_err(|error| error.to_string())
+        };
+        let policy = Policy::from_file(
+            file,
+            &Context {
+                home: self.locations.home(),
+                secret: &secret,
+            },
+        )?;
+        let image = self.locations.image_dir(&policy.image_digest)?;
+        if !image.is_dir() {
+            fetch_image(&image, &policy.image_digest, progress)?;
+        }
+        if !image.is_dir() {
+            return Err(SandboxError::SandboxUnavailable {
+                missing: format!("the guest image {}", image.display()),
+                source: io::Error::from(io::ErrorKind::NotFound),
+            }
+            .into());
+        }
+        if !self.runner.is_file() {
+            return Err(SandboxError::SandboxUnavailable {
+                missing: format!("the runner {}", self.runner.display()),
+                source: io::Error::from(io::ErrorKind::NotFound),
+            }
+            .into());
+        }
+        // The key is read, or made, now, so a key that cannot be used costs no run.
+        ampoule_receipt::ReceiptKey::load_or_create(&self.locations.receipt_key_file())?;
+        let (toolchains, check) = ensure_packs(&self.locations, &packs, progress)?;
+        Ok(Prepared {
+            request: Request {
+                source: project,
+                image,
+                image_digest: policy.image_digest,
+                grants: policy.grants,
+                rules: policy.rules,
+                memory_mib: policy.memory_mib,
+                cpus: policy.cpus,
+                review: policy.review,
+                toolchains,
+                ports: policy.ports,
+                proxy_port: policy.proxy_port,
+                sockets: policy.sockets,
+            },
+            workspace,
+            check,
+            source: source.name(),
+        })
+    }
+
+    /// Opens a sandbox session over a new copy of the project.
+    pub fn open(&self, prepared: Prepared) -> Result<VmSession, VmError> {
+        self.open_with(prepared, None)
+    }
+
+    /// Opens a sandbox session on the kept copy `id` (ADR 0053), with sync for a fork. A fork's
+    /// source is its parent's copy, which the request names in place of the project.
+    pub fn open_kept(
+        &self,
+        id: &KeptId,
+        prepared: Prepared,
+        sync: bool,
+    ) -> Result<VmSession, VmError> {
+        self.open_with(prepared, Some((id, sync)))
+    }
+
+    fn open_with(
+        &self,
+        prepared: Prepared,
+        kept: Option<(&KeptId, bool)>,
+    ) -> Result<VmSession, VmError> {
+        let Prepared {
+            mut request,
+            workspace,
+            check,
+            source,
+        } = prepared;
+        let hold = self.locations.hold(&workspace)?;
+        let cloner = DiskCloner::new(self.locations.copies_dir(&workspace)?)
+            .with_kept(self.locations.kept_dir());
+        let store = self.kept();
+        let folder = std::env::temp_dir();
+        let egress = RelayEgress::new(folder.join("ampoule-relays"));
+        let machine = KrunMachine::new(
+            Box::new(System::new(self.interrupted.clone())),
+            self.runner.clone(),
+        )
+        .with_socket_folder(folder);
+        // A read-only grant of many small files is given as a disk (ADR 0044), written in a folder
+        // of the workspace that only the user can read, and removed as the run ends.
+        let writer = ampoule_erofs::ErofsWriter;
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &ampoule_image::StampedImages,
+            ampoule_agent::BUILD,
+        )
+        .with_disks(&writer, self.locations.disks_dir(&workspace)?);
+        let session = match kept {
+            None => sandbox.open(request)?,
+            Some((id, sync)) => {
+                let info = store.list()?.into_iter().find(|info| &info.id == id);
+                let info =
+                    info.ok_or_else(|| SandboxError::KeptCopyUnknown { id: id.to_string() })?;
+                if info.parent.is_some() {
+                    request.source = info.source;
+                }
+                sandbox.open_kept(&store, id, request, sync)?
+            }
+        };
+        // The packs' check ran beside the boot; no command runs before it passes.
+        check.wait()?;
+        Ok(VmSession {
+            session,
+            source,
+            _hold: hold,
+        })
+    }
+
+    /// The signature of a receipt in its JSON form, with this user's key (ADR 0019).
+    pub fn sign(&self, receipt: &Json) -> Result<Json, VmError> {
+        let key = ampoule_receipt::ReceiptKey::load_or_create(&self.locations.receipt_key_file())?;
+        Ok(key.sign(receipt)?)
+    }
+}
+
+impl Prepared {
+    /// The request the sandbox session will open with.
+    pub fn request(&self) -> &Request {
+        &self.request
+    }
+
+    /// Adds a read-only grant of the host folder `host` at the guest path `guest`, for what the
+    /// caller gives the guest that no person writes in a policy, such as its own program. It cannot
+    /// widen the policy: the grant is read-only, and a guest path already used is refused when the
+    /// session opens.
+    pub fn add_read_only(&mut self, host: impl Into<PathBuf>, guest: impl Into<String>) {
+        self.request.grants.push(Grant {
+            host: host.into(),
+            guest: guest.into(),
+            access: Access::ReadOnly,
+        });
+    }
+
+    /// Adds a host socket the guest reaches at its port (ADR 0054), checked by the same rules as
+    /// the policy's when the session opens.
+    pub fn add_socket(&mut self, socket: HostSocket) {
+        self.request.sockets.push(socket);
+    }
+}
+
+impl VmSession {
+    /// The core's sandbox session, to run commands in.
+    pub fn session(&mut self) -> &mut Session {
+        &mut self.session
+    }
+
+    /// A handle to the session's copy (ADR 0053).
+    pub fn changes(&self) -> Result<Changes, VmError> {
+        Ok(self.session.changes()?)
+    }
+
+    /// Ends the session and gives its run, whose receipt says where the policy was read from
+    /// (ADR 0055).
+    pub fn finish(self) -> Result<Run, VmError> {
+        let VmSession {
+            session, source, ..
+        } = self;
+        let mut run = session.finish()?;
+        run.receipt.policy = Some(source.to_string());
+        Ok(run)
+    }
+}
+
+/// Each pack fetched, if this machine does not have it yet; the check of the packs runs beside the
+/// boot, and is waited for before the first command (ADR 0030).
+fn ensure_packs(
+    locations: &Locations,
+    packs: &[Pack],
+    progress: &dyn Fn(Event<'_>),
+) -> Result<(Vec<ampoule_sandbox::PackMount>, PackCheck), VmError> {
+    let store = ampoule_toolchain::Store::new(locations.toolchains_dir());
+    let download = ampoule_download::HttpDownload::new();
+    let say = |line: &str| progress(Event::Pack(line));
+    let mounts = packs
+        .iter()
+        .map(|pack| {
+            let image = store.fetch_missing(pack, &download, &ampoule_erofs::ErofsWriter, &say)?;
+            Ok(ampoule_sandbox::PackMount {
+                tool: pack.tool.clone(),
+                version: pack.version.clone(),
+                digest: pack.tree.clone(),
+                image: image.path,
+                image_digest: image.digest,
+                resolved: pack.resolved,
+            })
+        })
+        .collect::<Result<Vec<_>, VmError>>()?;
+    let check = store.check_in_background(packs);
+    Ok((mounts, check))
+}
+
+/// Fetches the base image this build pins, when the policy names it and this machine does not have
+/// it (ADR 0032): its archive from the lock's URL, checked against the lock's SHA-256, unpacked,
+/// and its tree checked against its digest, through the same mechanism as a toolchain pack. Another
+/// image is not fetched: the caller then finds it missing.
+fn fetch_image(image: &Path, digest: &str, progress: &dyn Fn(Event<'_>)) -> Result<(), VmError> {
+    let Some(asset) = ampoule_policy::base_image_asset(std::env::consts::ARCH) else {
+        return Ok(());
+    };
+    if asset.digest != digest {
+        return Ok(());
+    }
+    let say = |line: &str| progress(Event::Image(line));
+    let part = ampoule_toolchain::Part {
+        layout: ampoule_toolchain::Layout::Root,
+        url: asset.url.clone(),
+        sha256: asset.sha256.clone(),
+    };
+    ampoule_toolchain::fetch_into(
+        &[part],
+        &[],
+        digest,
+        image,
+        &ampoule_download::HttpDownload::new(),
+        &|_| Ok(()),
+        &say,
+    )
+    .map_err(|error| match error {
+        ampoule_toolchain::ToolchainError::Mismatch {
+            expected, found, ..
+        } => VmError::Sandbox(SandboxError::ImageMismatch { expected, found }),
+        other => VmError::Sandbox(SandboxError::SandboxUnavailable {
+            missing: format!(
+                "the guest image {}: it could not be fetched ({other})",
+                image.display()
+            ),
+            source: io::Error::other(other.code()),
+        }),
+    })
+}
