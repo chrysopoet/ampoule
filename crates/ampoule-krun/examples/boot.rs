@@ -14,8 +14,8 @@ use std::time::Instant;
 
 use ampoule_clone::DiskCloner;
 use ampoule_krun::KrunMachine;
-use ampoule_process::System;
 use ampoule_sandbox::{Cloner, GuestCommand, GuestExit, Machine, World};
+use sequester_process::System;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

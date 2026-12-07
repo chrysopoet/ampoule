@@ -44,10 +44,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2e99a8b1acf1c1749062af7f82b410d72b36c15def030f7e2b6e3454f235aa57"
 
 [[package]]
-name = "ampoule"
-version = "0.1.0"
-
-[[package]]
 name = "ampoule-agent"
 version = "0.1.0"
 dependencies = [
@@ -60,11 +56,12 @@ dependencies = [
 name = "ampoule-appsandbox"
 version = "0.1.0"
 dependencies = [
- "ampoule",
- "ampoule-process",
  "ampoule-sandbox",
  "ampoule-testkit",
  "rustix",
+ "sequester",
+ "sequester-process",
+ "sequester-testkit",
  "sha2",
  "tempfile",
 ]
@@ -73,14 +70,12 @@ dependencies = [
 name = "ampoule-cli"
 version = "0.1.0"
 dependencies = [
- "ampoule",
  "ampoule-appsandbox",
  "ampoule-clone",
  "ampoule-data",
  "ampoule-download",
  "ampoule-landlock",
  "ampoule-policy",
- "ampoule-process",
  "ampoule-receipt",
  "ampoule-sandbox",
  "ampoule-toolchain",
@@ -89,6 +84,8 @@ dependencies = [
  "ctrlc",
  "jsonschema",
  "rustix",
+ "sequester",
+ "sequester-process",
  "serde_json",
  "tempfile",
  "workroom",
@@ -111,12 +108,10 @@ dependencies = [
 name = "ampoule-consumer"
 version = "0.1.0"
 dependencies = [
- "ampoule",
  "ampoule-clone",
  "ampoule-data",
  "ampoule-image",
  "ampoule-policy",
- "ampoule-process",
  "ampoule-receipt",
  "ampoule-relay",
  "ampoule-sandbox",
@@ -124,6 +119,8 @@ dependencies = [
  "ampoule-toolchain",
  "ampoule-vm",
  "flate2",
+ "sequester",
+ "sequester-process",
  "serde_json",
  "sha2",
  "tar",
@@ -179,11 +176,9 @@ dependencies = [
 name = "ampoule-krun"
 version = "0.1.0"
 dependencies = [
- "ampoule",
  "ampoule-clone",
  "ampoule-erofs",
  "ampoule-image",
- "ampoule-process",
  "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-testkit",
@@ -191,6 +186,8 @@ dependencies = [
  "libc",
  "rcgen",
  "rustls",
+ "sequester",
+ "sequester-process",
  "tempfile",
 ]
 
@@ -198,14 +195,15 @@ dependencies = [
 name = "ampoule-landlock"
 version = "0.1.0"
 dependencies = [
- "ampoule",
- "ampoule-process",
  "ampoule-sandbox",
  "ampoule-testkit",
  "landlock",
  "libc",
  "rustix",
  "seccompiler",
+ "sequester",
+ "sequester-process",
+ "sequester-testkit",
  "tempfile",
 ]
 
@@ -224,23 +222,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "ampoule-process"
-version = "0.1.0"
-dependencies = [
- "ampoule",
- "ampoule-testkit",
- "libc",
- "tempfile",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "ampoule-receipt"
 version = "0.1.0"
 dependencies = [
- "ampoule",
  "ampoule-sandbox",
  "aws-lc-rs",
+ "sequester",
  "serde_json",
  "tempfile",
 ]
@@ -264,8 +251,8 @@ dependencies = [
 name = "ampoule-sandbox"
 version = "0.1.0"
 dependencies = [
- "ampoule",
  "proptest",
+ "sequester",
  "tempfile",
 ]
 
@@ -273,9 +260,10 @@ dependencies = [
 name = "ampoule-testkit"
 version = "0.1.0"
 dependencies = [
- "ampoule",
  "ampoule-sandbox",
  "ampoule-toolchain",
+ "sequester",
+ "sequester-testkit",
  "sha2",
  "tempfile",
 ]
@@ -307,11 +295,11 @@ dependencies = [
  "ampoule-image",
  "ampoule-krun",
  "ampoule-policy",
- "ampoule-process",
  "ampoule-receipt",
  "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-toolchain",
+ "sequester-process",
  "serde_json",
  "tempfile",
 ]
@@ -2130,6 +2118,27 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
+
+[[package]]
+name = "sequester"
+version = "0.1.0"
+
+[[package]]
+name = "sequester-process"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "sequester",
+ "tempfile",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "sequester-testkit"
+version = "0.1.0"
+dependencies = [
+ "sequester",
+]
 
 [[package]]
 name = "serde"

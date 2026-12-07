@@ -20,8 +20,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ampoule::{Error as RunError, Program, Reading, Service, ServiceState, Start, Stderr, Stopped};
 use ampoule_sandbox::{check_in_place, Confiner, Error, NativeRequest, NativeRun, SocketLink};
+use sequester::{
+    Error as RunError, Program, Reading, Service, ServiceState, Start, Stderr, Stopped,
+};
 use sha2::{Digest, Sha256};
 
 /// The bundle identifier embedded in the built helper, which each container's copy replaces with its
@@ -518,7 +520,7 @@ mod tests {
     #[test]
     fn the_app_sandbox_cannot_withhold_the_socket() {
         let sandbox = AppSandbox::new(
-            Box::new(ampoule_testkit::Fake::default()),
+            Box::new(sequester_testkit::Fake::default()),
             "/cell",
             "/cells",
             "/Users/u",
@@ -530,7 +532,7 @@ mod tests {
     #[test]
     fn the_app_sandbox_cannot_withhold_the_gpu() {
         let sandbox = AppSandbox::new(
-            Box::new(ampoule_testkit::Fake::default()),
+            Box::new(sequester_testkit::Fake::default()),
             "/cell",
             "/cells",
             "/Users/u",
@@ -606,7 +608,7 @@ mod tests {
     #[test]
     fn an_identifier_has_the_placeholders_length_and_names_its_pool_and_index() {
         let sandbox = AppSandbox::new(
-            Box::new(ampoule_testkit::Fake::default()),
+            Box::new(sequester_testkit::Fake::default()),
             "/cell",
             "/cells",
             "/Users/u",
@@ -617,7 +619,7 @@ mod tests {
         assert!(id.ends_with(".00000003"), "{id}");
         assert_ne!(id, sandbox.identifier(4));
         let test_pool = AppSandbox::new(
-            Box::new(ampoule_testkit::Fake::default()),
+            Box::new(sequester_testkit::Fake::default()),
             "/cell",
             "/cells",
             "/Users/u",
@@ -635,7 +637,7 @@ mod tests {
     fn the_free_list_gives_the_lowest_idle_container_and_grows_only_when_all_are_busy() {
         let dir = tempfile::tempdir().unwrap();
         let sandbox = AppSandbox::new(
-            Box::new(ampoule_testkit::Fake::default()),
+            Box::new(sequester_testkit::Fake::default()),
             "/cell",
             dir.path(),
             "/Users/u",

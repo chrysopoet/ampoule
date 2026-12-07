@@ -3,11 +3,11 @@
 use std::fs;
 use std::io;
 
-use ampoule::NotStarted;
 use ampoule_sandbox::{
     Access, Error, Grant, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine,
     Mount, Stream, Usage, World, OUTPUT_LIMIT,
 };
+use sequester::NotStarted;
 
 /// The build the fake's agent reports.
 pub const FAKE_BUILD: &str = "fake-agent 1";

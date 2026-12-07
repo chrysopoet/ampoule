@@ -185,89 +185,37 @@ mod toolchain {
     }
 }
 
-#[cfg(unix)]
-mod runs {
-    use super::*;
-
-    /// The report of a `run` with `--json`, checked against its schema.
-    fn report(args: &[&str]) -> (Json, Output) {
-        let output = ampoule(args);
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        let value: Json = serde_json::from_slice(&output.stdout).expect("JSON on standard output");
-        assert_matches("run", &value);
-        (value, output)
-    }
-
-    #[test]
-    fn a_program_that_fails_is_reported_and_ampoule_succeeds() {
-        let (value, _) = report(&["run", "--json", "--", "sh", "-c", "exit 3"]);
-        assert_eq!(value["exit_code"], 3);
-        assert_eq!(value["timed_out"], false);
-        assert!(value["peak_memory_bytes"].as_u64().unwrap() > 0);
-    }
-
-    #[test]
-    fn a_program_past_its_limit_is_stopped() {
-        let (value, _) = report(&["--json", "run", "--timeout", "200ms", "--", "sleep", "30"]);
-        assert_eq!(value["timed_out"], true);
-        assert_eq!(value["exit_code"], Json::Null);
-        assert!(value["elapsed_ms"].as_f64().unwrap() < 20_000.0);
-    }
-
-    #[test]
-    fn with_json_the_programs_output_goes_to_standard_error() {
-        let (value, output) = report(&["run", "--json", "--", "sh", "-c", "printf hello"]);
-        assert_eq!(value["exit_code"], 0);
-        assert!(stderr(&output).contains("hello"), "{}", stderr(&output));
-        assert!(!stdout(&output).contains("hello"));
-    }
-
-    #[test]
-    fn without_json_the_programs_output_is_ours_and_the_report_is_on_standard_error() {
-        let output = ampoule(&["run", "--", "sh", "-c", "printf hello"]);
-        assert_eq!(output.status.code(), Some(0));
-        assert_eq!(stdout(&output), "hello");
-        let report = stderr(&output);
-        assert!(report.starts_with("ampoule: exit code 0"), "{report}");
-        assert!(report.contains("peak memory"), "{report}");
-    }
-
-    #[test]
-    fn a_missing_program_is_its_own_error() {
-        let output = ampoule(&["run", "--json", "--", "ampoule-no-such-program-here"]);
-        assert_eq!(json_error(&output, 1), "program_not_found");
-        let text = ampoule(&["run", "--", "ampoule-no-such-program-here"]);
-        assert!(
-            stderr(&text).starts_with("ampoule: the program was not found"),
-            "{}",
-            stderr(&text)
-        );
-    }
-
-    #[test]
-    fn a_program_that_is_not_executable_is_its_own_error() {
-        let dir = std::env::temp_dir().join(format!("ampoule-cli-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("script");
-        fs::write(&file, "#!/bin/sh\nexit 0\n").unwrap();
-        let output = ampoule(&["run", "--json", "--", file.to_str().unwrap()]);
-        assert_eq!(json_error(&output, 1), "program_not_allowed");
-        let _ = fs::remove_dir_all(&dir);
-    }
-}
-
 #[test]
 fn a_wrong_time_limit_is_a_usage_error_in_json_too() {
-    let output = ampoule(&["--json", "run", "--timeout", "10", "--", "x"]);
+    let output = ampoule(&[
+        "--json",
+        "vm",
+        "run",
+        "--workspace",
+        ".",
+        "--timeout",
+        "10",
+        "--",
+        "x",
+    ]);
     assert_eq!(json_error(&output, 2), "usage");
-    let text = ampoule(&["run", "--timeout", "10", "--", "x"]);
+    let text = ampoule(&[
+        "vm",
+        "run",
+        "--workspace",
+        ".",
+        "--timeout",
+        "10",
+        "--",
+        "x",
+    ]);
     assert_eq!(text.status.code(), Some(2));
     assert!(stderr(&text).starts_with("ampoule: "), "{}", stderr(&text));
 }
 
 #[test]
-fn a_run_without_a_program_is_a_usage_error() {
-    let output = ampoule(&["--json", "run"]);
+fn a_native_run_without_a_program_is_a_usage_error() {
+    let output = ampoule(&["--json", "native", "run", "--folder", "tools"]);
     assert_eq!(json_error(&output, 2), "usage");
 }
 
@@ -295,7 +243,7 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         text, stored,
         "the schema changed; if intended, run with UPDATE_SNAPSHOTS=1"
     );
-    for output in ["run", "error"] {
+    for output in ["vm_run", "native_run", "error"] {
         assert!(
             !document["outputs"][output].is_null(),
             "no schema for {output}"

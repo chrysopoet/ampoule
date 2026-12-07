@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use ampoule::Program;
 use ampoule_sandbox::{Error, Guest, Machine, World};
+use sequester::Program;
 
 /// A machine that refuses every boot: this system has no released libkrun backend.
 pub struct KrunMachine;

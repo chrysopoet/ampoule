@@ -2,7 +2,7 @@
 //! and returns a [`Guest`](ampoule_sandbox::Guest) that drives the agent in it over vsock.
 //!
 //! libkrun's `krun_start_enter` takes over the process that calls it, so the VM runs in a **runner**,
-//! the binary `ampoule-krun-runner` of this crate, which the caller's [`Program`](ampoule::Program)
+//! the binary `ampoule-krun-runner` of this crate, which the caller's [`Program`](sequester::Program)
 //! starts as a service. The service is the guest's process group: stopping it ends the VM, and its
 //! memory is the VM's memory. The runner loads libkrun when it starts, so this crate builds without
 //! it and a machine that has none says so ([`Error::SandboxUnavailable`]).

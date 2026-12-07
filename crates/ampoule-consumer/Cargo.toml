@@ -9,8 +9,8 @@ publish.workspace = true
 [dependencies]
 
 [dev-dependencies]
-ampoule = { path = "../ampoule" }
-ampoule-process = { path = "../ampoule-process" }
+sequester = { path = "../../../../sequester/src/crates/sequester" }
+sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-relay = { path = "../ampoule-relay" }

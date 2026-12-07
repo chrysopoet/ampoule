@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ampoule::{Service, ServiceState};
 use ampoule_landlock::{gpu_devices, Landlock};
-use ampoule_process::System;
 use ampoule_sandbox::{Confiner, ErrorCode, NativeFile, NativeRequest};
+use sequester::{Service, ServiceState};
+use sequester_process::System;
 
 /// The folder the examples are built in: `examples` beside the helper binary.
 fn examples() -> PathBuf {

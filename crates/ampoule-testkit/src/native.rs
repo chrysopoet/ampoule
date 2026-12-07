@@ -4,8 +4,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use ampoule::{Program, ServiceState, Start};
 use ampoule_sandbox::{Confiner, Error, ErrorCode, NativeFile, NativeRequest, NativeRun};
+use sequester::{Program, ServiceState, Start};
 
 /// The folder of the paths [`FakeConfiner`] gives for a socket. Nothing is made there.
 pub const FAKE_SOCKETS: &str = "/fake/sockets";
@@ -35,7 +35,7 @@ impl Confiner for FakeConfiner {
                 source: io::Error::other("the fake cannot start programs"),
             });
         }
-        let service = crate::Fake::default()
+        let service = sequester_testkit::Fake::default()
             .start(&Start::new("sleep"))
             .map_err(|error| Error::SandboxUnavailable {
                 missing: "a fake program".to_string(),

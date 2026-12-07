@@ -10,9 +10,9 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use ampoule::ServiceState;
-use ampoule_process::System;
 use ampoule_sandbox::{Confiner, GpuGrant, NativeFile, NativeRequest, SocketGrant};
+use sequester::ServiceState;
+use sequester_process::System;
 use serde_json::json;
 
 use crate::error::CliError;
@@ -43,7 +43,7 @@ fn file(text: &str) -> Result<NativeFile, CliError> {
 
 pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
     let mut argv = args.argv.into_iter();
-    let program = PathBuf::from(argv.next().ok_or(ampoule::Error::NoProgram)?);
+    let program = PathBuf::from(argv.next().ok_or(sequester::Error::NoProgram)?);
     let request = NativeRequest {
         folder: args.folder,
         program,
@@ -61,7 +61,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
     };
     let locations = ampoule_data::Locations::here()?;
     let exe = std::env::current_exe()
-        .map_err(|error| CliError::Ampoule(ampoule::Error::Machine(error)))?;
+        .map_err(|error| CliError::Supervisor(sequester::Error::Machine(error)))?;
     let program = Box::new(System::new(interrupted.clone()));
     // Each system's own sandbox: Landlock on Linux (ADR 0018), the App Sandbox elsewhere, which
     // refuses every system but macOS (ADR 0017).
@@ -92,7 +92,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
     let code = loop {
         if interrupted.load(Ordering::SeqCst) {
             let _ = service.stop();
-            return Err(CliError::Ampoule(ampoule::Error::Interrupted));
+            return Err(CliError::Supervisor(sequester::Error::Interrupted));
         }
         if let ServiceState::Exited(code) = service.state()? {
             break code;

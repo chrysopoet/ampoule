@@ -11,9 +11,9 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 use ampoule_krun::KrunMachine;
-use ampoule_process::System;
 use ampoule_sandbox::{Access, ErrorCode, Grant, GuestCommand, GuestExit, Machine, World};
 use ampoule_testkit::machine_contract::{command, Subject};
+use sequester_process::System;
 
 /// A folder for this run of the tests: the signed runner and the cloned images.
 fn scratch() -> &'static Path {

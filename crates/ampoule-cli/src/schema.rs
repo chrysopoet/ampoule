@@ -12,7 +12,7 @@ pub fn document() -> Json {
     let mut document = json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ampoule JSON interface",
-        "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `vm run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `vm session` reads its policy from --policy, and one command per line of standard input (input.vm_session_command); it writes one event per line (outputs.vm_session_event), always as JSON. `native run` starts the program given after --, a path inside --folder, in the native sandbox; with --socket NAME it may serve on a Unix socket, which it binds at the path `{socket}` stands for in its arguments, and the path to connect to is printed on standard error as it starts. `run` starts the program given after --, with no shell: it may print anything, and its standard output goes to ampoule's standard error with --json.",
+        "description": "Every --json output of ampoule. Each output schema lives under outputs; its definitions are in $defs. `vm run` reads its policy, a TOML file, from --policy or standard input; its schema is under input. `vm session` reads its policy from --policy, and one command per line of standard input (input.vm_session_command); it writes one event per line (outputs.vm_session_event), always as JSON. `native run` starts the program given after --, a path inside --folder, in the native sandbox; with --socket NAME it may serve on a Unix socket, which it binds at the path `{socket}` stands for in its arguments, and the path to connect to is printed on standard error as it starts.",
         "input": {
             "vm_run_policy": ampoule_policy::schema(),
             "receipt_verify_document": { "$ref": "#/outputs/vm_run", "description": "What `receipt verify` reads: a run's document, as `vm run --json` prints it, or the finished event of `vm session`." },
@@ -44,13 +44,6 @@ pub fn document() -> Json {
             },
         },
         "outputs": {
-            "run": { "type": "object", "required": ["exit_code", "timed_out", "elapsed_ms", "peak_memory_bytes"], "additionalProperties": false,
-                "properties": {
-                    "exit_code": { "type": ["integer", "null"], "description": "The program's exit code; null when a signal or the time limit ended it." },
-                    "timed_out": { "type": "boolean", "description": "Whether the time limit was reached, and the program and everything it started were stopped." },
-                    "elapsed_ms": { "type": "number", "minimum": 0, "description": "The time from starting the program until it ended, in milliseconds." },
-                    "peak_memory_bytes": { "type": "integer", "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes. A process it started is not counted." },
-                } },
             "vm_run": vm_run_output(),
             "vm_session_event": crate::session::events_schema(vm_run_output()),
             "receipt_verify": { "type": "object", "required": ["valid", "public_key", "this_users_key"], "additionalProperties": false,

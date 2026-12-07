@@ -35,7 +35,7 @@ fn every_component_has_a_readme_that_the_main_readme_links() {
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    assert_eq!(names.len(), 22, "found {names:?}");
+    assert_eq!(names.len(), 20, "found {names:?}");
     for name in names {
         let readme = repository().join("crates").join(&name).join("README.md");
         let text = fs::read_to_string(&readme)
@@ -51,8 +51,8 @@ fn every_component_has_a_readme_that_the_main_readme_links() {
     }
 }
 
-/// The text of the first `sh` block under the heading "Golden path". Only the Unix test runs it.
-#[cfg(unix)]
+/// The text of the first `sh` block under the heading "Golden path".
+#[cfg(target_os = "macos")]
 fn golden_path() -> String {
     let readme = main_readme();
     let after_heading = readme
@@ -70,13 +70,57 @@ fn golden_path() -> String {
         .to_string()
 }
 
-#[cfg(unix)]
+/// The golden path, run for real in a project of a home of its own: the policy is made, and the
+/// command runs in a microVM. The base image is cloned from the user's home when it is there, as a
+/// first use would fetch it. Like the other real runs, it needs libkrun, and the runner built and
+/// signed with the hypervisor entitlement:
+///
+/// ```sh
+/// cargo build --workspace
+/// cargo test -p ampoule-cli --test documentation -- --ignored
+/// ```
+#[cfg(target_os = "macos")]
 #[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn the_golden_path_of_the_main_readme_runs() {
     use std::process::{Command, Stdio};
 
-    // `ampoule` is on the PATH, as the README's last section makes it.
+    let scratch = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(scratch.path()).unwrap();
+    let project = home.join("project");
+    fs::create_dir_all(project.join(".git")).unwrap();
     let binary = Path::new(env!("CARGO_BIN_EXE_ampoule"));
+    let runner = binary.with_file_name("ampoule-krun-runner");
+    let entitlements =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../ampoule-krun/hypervisor.entitlements");
+    let signed = Command::new("codesign")
+        .args(["-s", "-", "-f", "--entitlements"])
+        .arg(&entitlements)
+        .arg(&runner)
+        .status()
+        .unwrap();
+    assert!(
+        signed.success(),
+        "the runner must be built: cargo build --workspace"
+    );
+    // The image the default policy pins, from the user's home, where a first use keeps it.
+    let digest = ampoule_policy::base_image_digest(std::env::consts::ARCH);
+    if let (Some(digest), Some(user_home)) = (digest, std::env::var_os("HOME")) {
+        let image = Path::new(&user_home)
+            .join(".chrysopoet/ampoule/images")
+            .join(&digest);
+        if image.exists() {
+            let images = home.join(".chrysopoet/ampoule/images");
+            fs::create_dir_all(&images).unwrap();
+            let cloned = Command::new("cp")
+                .args(["-c", "-R", "-p"])
+                .arg(&image)
+                .arg(&images)
+                .status()
+                .unwrap();
+            assert!(cloned.success());
+        }
+    }
     let path = format!(
         "{}:{}",
         binary.parent().unwrap().display(),
@@ -84,7 +128,12 @@ fn the_golden_path_of_the_main_readme_runs() {
     );
     let output = Command::new("sh")
         .args(["-ec", &golden_path()])
+        .current_dir(&project)
         .env("PATH", &path)
+        .env("HOME", &home)
+        // A user runs it on a terminal, where the workspace's policy is read; the test stands in
+        // for one.
+        .env("AMPOULE_ASSUME_TERMINAL", "1")
         .stdin(Stdio::null())
         .output()
         .expect("run sh");
@@ -98,14 +147,14 @@ fn the_golden_path_of_the_main_readme_runs() {
     );
     assert!(
         out.contains("hello"),
-        "the program's output is shown:\n{out}"
+        "the command's output is shown:\n{out}"
     );
     assert!(
-        err.contains("ampoule: exit code 0"),
-        "the report is shown:\n{err}"
+        err.contains("changes: 1 added"),
+        "the change is reported:\n{err}"
     );
     assert!(
-        out.contains("\"timed_out\": true"),
-        "the limit stopped the program:\n{out}"
+        !project.join("note.txt").exists(),
+        "the change is not applied without --apply"
     );
 }

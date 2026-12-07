@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 
-use ampoule::NotStarted;
+use sequester::NotStarted;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 

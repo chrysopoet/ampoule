@@ -12,7 +12,7 @@ ampoule-policy = { path = "../ampoule-policy" }
 ampoule-data = { path = "../ampoule-data" }
 ampoule-receipt = { path = "../ampoule-receipt" }
 ampoule-toolchain = { path = "../ampoule-toolchain" }
-ampoule-process = { path = "../ampoule-process" }
+sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
 serde_json.workspace = true
 
 # The VM sandbox's platform adapters (Unix, ADR 0005).

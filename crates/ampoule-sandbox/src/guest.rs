@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ampoule::NotStarted;
+use sequester::NotStarted;
 
 use crate::{Error, PolicyProblem, StartCheckFailure};
 
@@ -351,7 +351,7 @@ pub trait Guest {
 }
 
 /// The memory a guest's world held, from its boot until it was stopped (ADR 0040), in bytes. Each
-/// figure means what the supervisor's [`ampoule::Stopped`] says of the process that holds the world,
+/// figure means what the supervisor's [`sequester::Stopped`] says of the process that holds the world,
 /// and is `None` where the system gives none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Usage {
@@ -365,8 +365,8 @@ pub struct Usage {
     pub group_peak_footprint: Option<u64>,
 }
 
-impl From<ampoule::Stopped> for Usage {
-    fn from(stopped: ampoule::Stopped) -> Usage {
+impl From<sequester::Stopped> for Usage {
+    fn from(stopped: sequester::Stopped) -> Usage {
         Usage {
             peak_memory: stopped.peak_memory,
             peak_footprint: stopped.peak_footprint,

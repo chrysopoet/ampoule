@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-ampoule = { path = "../ampoule" }
+sequester = { path = "../../../../sequester/src/crates/sequester" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 
 [target.'cfg(unix)'.dependencies]
@@ -19,7 +19,7 @@ tempfile = "3"
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-erofs = { path = "../ampoule-erofs" }
 ampoule-image = { path = "../ampoule-image" }
-ampoule-process = { path = "../ampoule-process" }
+sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
 ampoule-relay = { path = "../ampoule-relay", features = ["test-stand-ins"] }
 ampoule-testkit = { path = "../ampoule-testkit" }
 tempfile = "3"

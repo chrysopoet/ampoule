@@ -1,5 +1,5 @@
-//! The `ampoule` command: runs a program under supervision and reports how it ended. It parses
-//! arguments, calls the `ampoule` libraries and prints the answer, following the command-line rules
+//! The `ampoule` command: runs a program in one of two sandboxes and reports what it was allowed and
+//! did. It parses arguments, calls the `ampoule` libraries and prints the answer, following the command-line rules
 //! of the principles: `--json` for scripts, errors with stable codes, and the exit codes they name.
 
 mod error;
@@ -23,8 +23,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ampoule::{Program, Start, Stdout};
-use ampoule_process::System;
 use clap::{Parser, Subcommand};
 
 use error::CliError;
@@ -35,14 +33,7 @@ const EXIT_OUTPUT_CLOSED: u8 = 141;
 /// The root help ends with this: what the product is for, and how to start. A test checks that each
 /// command in it parses, so it cannot go stale unseen.
 const START_HERE: &str =
-    "Start here: ampoule runs a program, stops it and everything it started at a time limit, and
-reports how it ended, how long it took and its peak memory.
-
-  ampoule run -- make test                       run a program, and report on standard error
-  ampoule run --timeout 10m -- make test         stop it after ten minutes
-  ampoule run --json -- make test                the report as JSON on standard output
-
-It also confines a program, in one of two sandboxes:
+    "Start here: ampoule runs a program confined, in one of two sandboxes, with only what is granted:
 
   ampoule vm run --workspace . -- sh -c ls
       the VM sandbox: a Linux microVM over a copy of the project: the strongest isolation, the
@@ -58,7 +49,7 @@ It also confines a program, in one of two sandboxes:
 #[command(
     name = "ampoule",
     version,
-    about = "Runs a program under supervision: a time limit, a stop of everything it started, and its peak memory",
+    about = "Runs a program confined: in a Linux microVM over a copy of the project, or under the system's own sandbox",
     after_help = START_HERE
 )]
 struct Cli {
@@ -71,20 +62,6 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run a program, with no shell, and report its exit code, the time it took and its peak
-    /// memory. Everything it starts is stopped when it ends. Without --json, the program's output
-    /// goes to ours and the report to standard error; with --json, the program's standard output
-    /// goes to our standard error, and the report is the only thing on standard output. A program
-    /// that ran is a success (exit 0) whatever its own exit code, which the report gives.
-    Run {
-        /// Stop the program, and everything it started, after this long: a number with ms, s, m or
-        /// h, such as 500ms or 10m. Without it, there is no limit.
-        #[arg(long, value_parser = parse_duration)]
-        timeout: Option<Duration>,
-        /// The program, then its arguments, after --.
-        #[arg(required = true, last = true, value_name = "PROGRAM")]
-        argv: Vec<OsString>,
-    },
     /// The VM sandbox: a Linux microVM over a copy of the project: the strongest isolation, the
     /// changes as a diff, the network only to named hosts; no GPU. A run has only what its policy
     /// file grants: its folders, its hosts and its secrets. The copy's changes are discarded unless
@@ -527,7 +504,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             }
             #[cfg(not(unix))]
             {
-                let _ = (workspace, init, policy, timeout, apply, argv);
+                let _ = (workspace, init, policy, timeout, apply, argv, as_json);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR 0005)",
@@ -693,21 +670,6 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 ))
             }
         }
-        Command::Run { timeout, argv } => {
-            // Without --json the program's output is ours, as it is written. With --json it is kept
-            // and copied to standard error, so standard output carries only the report.
-            let stdout = if as_json {
-                Stdout::Keep
-            } else {
-                Stdout::Inherit
-            };
-            let start = Start::from_argv(&argv)?.stdout(stdout);
-            let execution = System::new(interrupt_flag()).execute(&start, timeout)?;
-            if as_json {
-                let _ = io::stderr().write_all(&execution.stdout);
-            }
-            Ok(output::ran(&execution, timeout))
-        }
     }
 }
 
@@ -726,7 +688,7 @@ mod tests {
             // A command ends where its explanation begins: after two spaces.
             .map(|line| line.trim_start().split("  ").next().unwrap())
             .collect();
-        assert!(commands.len() >= 3, "{commands:?}");
+        assert!(commands.len() >= 2, "{commands:?}");
         for command in commands {
             let parsed = Cli::command().try_get_matches_from(command.split_whitespace());
             assert!(parsed.is_ok(), "'{command}' does not parse: {parsed:?}");
@@ -798,10 +760,10 @@ mod tests {
     fn json_is_wanted_only_before_the_programs_arguments() {
         let args = |items: &[&str]| items.iter().map(OsString::from).collect::<Vec<_>>();
         assert!(wants_json(
-            args(&["ampoule", "--json", "run", "--", "x"]).into_iter()
+            args(&["ampoule", "--json", "vm", "run", "--", "x"]).into_iter()
         ));
         assert!(!wants_json(
-            args(&["ampoule", "run", "--", "x", "--json"]).into_iter()
+            args(&["ampoule", "vm", "run", "--", "x", "--json"]).into_iter()
         ));
     }
 }

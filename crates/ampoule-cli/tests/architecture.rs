@@ -6,28 +6,33 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
-/// The ampoule crates each crate may depend on in its normal `[dependencies]` section.
+/// The ampoule and sequester crates each crate may depend on in its normal `[dependencies]`
+/// section. sequester is the supervisor, another product (ADR 0062): its core is a port every
+/// crate may use, and its process adapter is taken only where programs are started for real.
 fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
-        "ampoule" => &[],
-        "ampoule-process" => &["ampoule"],
-        "ampoule-testkit" => &["ampoule", "ampoule-sandbox", "ampoule-toolchain"],
+        "ampoule-testkit" => &[
+            "sequester",
+            "sequester-testkit",
+            "ampoule-sandbox",
+            "ampoule-toolchain",
+        ],
         // ADR 0005: the core of the sandbox knows no adapter, and an adapter knows only the core.
-        "ampoule-sandbox" => &["ampoule"],
+        "ampoule-sandbox" => &["sequester"],
         "ampoule-clone" => &["ampoule-sandbox", "ampoule-walk"],
         "ampoule-walk" => &[],
         "ampoule-wire" => &[],
         "ampoule-agent" => &["ampoule-wire"],
-        "ampoule-krun" => &["ampoule", "ampoule-sandbox", "ampoule-wire"],
+        "ampoule-krun" => &["sequester", "ampoule-sandbox", "ampoule-wire"],
         "ampoule-relay" => &["ampoule-sandbox"],
         // ADR 0011: the image's digest, the adapter of the core's `Images` port.
         "ampoule-image" => &["ampoule-sandbox", "ampoule-walk"],
         // ADR 0017: the native sandbox on macOS starts every process through the supervisor's port.
-        "ampoule-appsandbox" => &["ampoule", "ampoule-sandbox"],
+        "ampoule-appsandbox" => &["sequester", "ampoule-sandbox"],
         // ADR 0018: the native sandbox on Linux, the same shape as on macOS.
-        "ampoule-landlock" => &["ampoule", "ampoule-sandbox"],
+        "ampoule-landlock" => &["sequester", "ampoule-sandbox"],
         // ADR 0019: the receipt's form and signature, a library over the core.
-        "ampoule-receipt" => &["ampoule", "ampoule-sandbox"],
+        "ampoule-receipt" => &["sequester", "ampoule-sandbox"],
         // A stand-in for a product that depends on ampoule: its tests do the using.
         "ampoule-consumer" => &[],
         // ADR 0009: the command composes the adapters and the libraries; it holds no rule of its own.
@@ -45,7 +50,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-data",
             "ampoule-receipt",
             "ampoule-toolchain",
-            "ampoule-process",
+            "sequester-process",
             "ampoule-agent",
             "ampoule-clone",
             "ampoule-krun",
@@ -55,8 +60,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-erofs",
         ],
         "ampoule-cli" => &[
-            "ampoule",
-            "ampoule-process",
+            "sequester",
+            "sequester-process",
             "ampoule-sandbox",
             "ampoule-policy",
             "ampoule-data",
@@ -71,7 +76,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
     }
 }
 
-/// The ampoule crates named in a manifest's normal dependencies (not dev-dependencies).
+/// The ampoule and sequester crates named in a manifest's normal dependencies (not
+/// dev-dependencies).
 fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     let mut in_normal = false;
@@ -85,7 +91,7 @@ fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
         }
         if in_normal {
             let name = line.split(['=', '.', ' ']).next().unwrap_or("").trim();
-            if name.starts_with("ampoule") {
+            if name.starts_with("ampoule") || name.starts_with("sequester") {
                 found.insert(name.to_string());
             }
         }
@@ -113,25 +119,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 22, "every crate in crates/ must have a rule");
-}
-
-#[test]
-fn the_core_depends_on_nothing_at_all() {
-    let manifest =
-        fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ampoule/Cargo.toml"))
-            .unwrap();
-    let section = manifest
-        .split("[dependencies]")
-        .nth(1)
-        .expect("a [dependencies] section")
-        .split('[')
-        .next()
-        .unwrap();
-    assert!(
-        section.trim().is_empty(),
-        "the core has dependencies: {section}"
-    );
+    assert_eq!(checked, 20, "every crate in crates/ must have a rule");
 }
 
 /// Whether a source file uses `unsafe` code, as a block, a function or an implementation.
@@ -145,7 +133,7 @@ fn uses_unsafe(source: &str) -> bool {
         })
 }
 
-/// ADR 0001, amended by ADR 0005: only the platform adapters have `unsafe` code.
+/// ADR 0001, amended by ADR 0005 and ADR 0062: only the platform adapters have `unsafe` code.
 #[test]
 fn only_the_platform_adapters_have_unsafe_code() {
     let crates_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -160,7 +148,7 @@ fn only_the_platform_adapters_have_unsafe_code() {
             let text = fs::read_to_string(&path).unwrap_or_default();
             if !matches!(
                 name.as_str(),
-                "ampoule-process" | "ampoule-clone" | "ampoule-agent" | "ampoule-krun"
+                "ampoule-clone" | "ampoule-agent" | "ampoule-krun"
             ) {
                 assert!(!uses_unsafe(&text), "{} has unsafe code", path.display());
             }

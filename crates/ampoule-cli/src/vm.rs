@@ -215,7 +215,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
         if matches!(outcome.exit, GuestExit::Interrupted) {
             // Ctrl-C: the copy is discarded when the run is dropped, and the command ends as
             // ampoule's interruption (exit 130), as `ampoule run` does.
-            return Err(CliError::Ampoule(ampoule::Error::Interrupted));
+            return Err(CliError::Supervisor(sequester::Error::Interrupted));
         }
         let applied = if args.apply {
             run.apply()?;
@@ -319,7 +319,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
         loop {
             if flag.load(Ordering::SeqCst) {
                 // The session is dropped, which discards it.
-                return Err(CliError::Ampoule(ampoule::Error::Interrupted));
+                return Err(CliError::Supervisor(sequester::Error::Interrupted));
             }
             let line = match incoming.recv_timeout(LINE_POLL) {
                 Ok(line) => line.map_err(|error| {
@@ -360,7 +360,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
             let outcome = session.exec(command)?;
             let line = policy_line(&rules, &session.decisions()[before..]);
             if matches!(outcome.exit, GuestExit::Interrupted) {
-                return Err(CliError::Ampoule(ampoule::Error::Interrupted));
+                return Err(CliError::Supervisor(sequester::Error::Interrupted));
             }
             for stream in [Stream::Stdout, Stream::Stderr] {
                 let rest =

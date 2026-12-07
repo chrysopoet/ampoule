@@ -10,13 +10,13 @@ use ampoule_clone::{DiskCloner, DiskKept};
 use ampoule_data::{Hold, Locations, Workspace};
 use ampoule_krun::KrunMachine;
 use ampoule_policy::{Context, Policy, PolicyFile, Source};
-use ampoule_process::System;
 use ampoule_relay::RelayEgress;
 use ampoule_sandbox::{
     Access, Changes, Error as SandboxError, Grant, HostSocket, KeptCopies, KeptId, Request, Run,
     Sandbox, Session,
 };
 use ampoule_toolchain::{Pack, PackCheck};
+use sequester_process::System;
 use serde_json::Value as Json;
 
 use crate::VmError;

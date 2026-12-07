@@ -11,8 +11,8 @@ name = "ampoule"
 path = "src/main.rs"
 
 [dependencies]
-ampoule = { path = "../ampoule" }
-ampoule-process = { path = "../ampoule-process" }
+sequester = { path = "../../../../sequester/src/crates/sequester" }
+sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-policy = { path = "../ampoule-policy" }
 ampoule-data = { path = "../ampoule-data" }

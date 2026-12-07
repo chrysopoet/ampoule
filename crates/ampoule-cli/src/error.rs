@@ -7,9 +7,9 @@ use std::fmt;
 #[cfg(test)]
 use std::io;
 
-use ampoule::{Error, NotStarted};
 use ampoule_data::DataError;
 use ampoule_sandbox::{Error as SandboxError, ErrorCode};
+use sequester::{Error, NotStarted};
 
 /// The table of error codes of the command's own variants: one row per outcome a caller can match.
 /// It generates `row_code()`, the list `CODES`, and the examples the tests use. Its match lists every
@@ -51,7 +51,8 @@ impl CliError {
 #[derive(Debug)]
 pub enum CliError {
     Usage(String),
-    Ampoule(Error),
+    /// The supervisor (sequester) could not start, wait for or stop a program.
+    Supervisor(Error),
     /// A run in the VM or the native sandbox failed or was refused. Its code is the sandbox's.
     Sandbox(SandboxError),
     /// A location could not be found or used. Its code is the locations crate's.
@@ -68,16 +69,16 @@ pub enum CliError {
 
 #[cfg(test)]
 fn not_started(kind: io::ErrorKind) -> CliError {
-    CliError::Ampoule(Error::not_started(io::Error::from(kind)))
+    CliError::Supervisor(Error::not_started(io::Error::from(kind)))
 }
 
 error_codes! {
-    CliError::Usage(_) | CliError::Ampoule(Error::NoProgram) => "usage", CliError::Usage("x".into());
-    CliError::Ampoule(Error::NotStarted { reason: NotStarted::NotFound, .. }) => "program_not_found", not_started(io::ErrorKind::NotFound);
-    CliError::Ampoule(Error::NotStarted { reason: NotStarted::NotAllowed, .. }) => "program_not_allowed", not_started(io::ErrorKind::PermissionDenied);
-    CliError::Ampoule(Error::NotStarted { reason: NotStarted::Other, .. }) => "program_not_started", not_started(io::ErrorKind::OutOfMemory);
-    CliError::Ampoule(Error::Interrupted) => "interrupted", CliError::Ampoule(Error::Interrupted);
-    CliError::Ampoule(Error::Machine(_)) => "machine", CliError::Ampoule(Error::Machine(io::Error::other("x")));
+    CliError::Usage(_) | CliError::Supervisor(Error::NoProgram) => "usage", CliError::Usage("x".into());
+    CliError::Supervisor(Error::NotStarted { reason: NotStarted::NotFound, .. }) => "program_not_found", not_started(io::ErrorKind::NotFound);
+    CliError::Supervisor(Error::NotStarted { reason: NotStarted::NotAllowed, .. }) => "program_not_allowed", not_started(io::ErrorKind::PermissionDenied);
+    CliError::Supervisor(Error::NotStarted { reason: NotStarted::Other, .. }) => "program_not_started", not_started(io::ErrorKind::OutOfMemory);
+    CliError::Supervisor(Error::Interrupted) => "interrupted", CliError::Supervisor(Error::Interrupted);
+    CliError::Supervisor(Error::Machine(_)) => "machine", CliError::Supervisor(Error::Machine(io::Error::other("x")));
     CliError::PolicyExists(_) => "policy_exists", CliError::PolicyExists(std::path::PathBuf::from("/policy.toml"));
 }
 
@@ -106,10 +107,10 @@ impl CliError {
     /// The exit code: 0 is never an error's.
     pub fn exit_code(&self) -> u8 {
         match self {
-            Self::Usage(_) | Self::Ampoule(Error::NoProgram) | Self::PolicyExists(_) => 2,
-            Self::Ampoule(Error::NotStarted { .. } | Error::Machine(_)) => 1,
+            Self::Usage(_) | Self::Supervisor(Error::NoProgram) | Self::PolicyExists(_) => 2,
+            Self::Supervisor(Error::NotStarted { .. } | Error::Machine(_)) => 1,
             // Interrupted (Ctrl-C), as every product's command reports it.
-            Self::Ampoule(Error::Interrupted) => 130,
+            Self::Supervisor(Error::Interrupted) => 130,
             Self::Sandbox(error) => match error {
                 SandboxError::PolicyInvalid(_)
                 | SandboxError::SecretMissing { .. }
@@ -153,8 +154,8 @@ impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Usage(detail) => write!(f, "{detail}"),
-            Self::Ampoule(Error::NoProgram) => write!(f, "no program given; write it after --"),
-            Self::Ampoule(
+            Self::Supervisor(Error::NoProgram) => write!(f, "no program given; write it after --"),
+            Self::Supervisor(
                 error @ Error::NotStarted {
                     reason: NotStarted::NotFound,
                     ..
@@ -162,7 +163,7 @@ impl fmt::Display for CliError {
             ) => {
                 write!(f, "{error}; check its name, or give its path")
             }
-            Self::Ampoule(error) => write!(f, "{error}"),
+            Self::Supervisor(error) => write!(f, "{error}"),
             Self::Sandbox(error @ SandboxError::ImageMismatch { .. }) => {
                 write!(f, "{error}; build the image again with image/build")
             }
@@ -197,7 +198,7 @@ impl fmt::Display for CliError {
 
 impl From<Error> for CliError {
     fn from(error: Error) -> Self {
-        Self::Ampoule(error)
+        Self::Supervisor(error)
     }
 }
 
@@ -251,10 +252,10 @@ mod tests {
         assert_eq!(CliError::Usage("x".into()).exit_code(), 2);
         assert_eq!(not_started(io::ErrorKind::NotFound).exit_code(), 1);
         assert_eq!(
-            CliError::Ampoule(Error::Machine(io::Error::other("x"))).exit_code(),
+            CliError::Supervisor(Error::Machine(io::Error::other("x"))).exit_code(),
             1
         );
-        assert_eq!(CliError::Ampoule(Error::Interrupted).exit_code(), 130);
+        assert_eq!(CliError::Supervisor(Error::Interrupted).exit_code(), 130);
         assert_eq!(
             CliError::Sandbox(SandboxError::SecretMissing { name: "T".into() }).exit_code(),
             2
