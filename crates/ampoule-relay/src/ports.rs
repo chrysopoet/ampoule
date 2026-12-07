@@ -97,7 +97,7 @@ pub(crate) fn open(folder: &Path, target: Target) -> Result<Box<dyn PortLink>, E
                 thread::spawn(move || {
                     let connected = match &target {
                         Target::Port(port) => TcpStream::connect(("127.0.0.1", *port))
-                            .map(|host| carry(guest.split(), host)),
+                            .map(|host| carry(guest.split(), at_once(host))),
                         Target::Socket(path) => {
                             UnixStream::connect(path).map(|host| carry(guest.split(), host))
                         }
@@ -118,6 +118,13 @@ pub(crate) fn open(folder: &Path, target: Target) -> Result<Box<dyn PortLink>, E
     }))
 }
 
+/// `host`, set to send each write at once: the link carries a program's bytes as they come, and
+/// Nagle's algorithm would hold a small write until the one before it is acknowledged.
+fn at_once(host: TcpStream) -> TcpStream {
+    let _ = host.set_nodelay(true);
+    host
+}
+
 /// Copies both ways until both sides have finished; each side that ends sends its end on.
 fn carry<H: Carried>(guest: io::Result<UnixStream>, host: H) {
     let (Ok(guest), Ok(mut host_reader)) = (guest, host.split()) else {
@@ -134,4 +141,18 @@ fn carry<H: Carried>(guest: io::Result<UnixStream>, host: H) {
     let _ = io::copy(&mut host_reader, &mut guest_writer);
     guest_writer.end_writing();
     let _ = up.join();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A regression test: the host side of a port link sends each write at once.
+    #[test]
+    fn the_host_side_of_a_port_link_sends_each_write_at_once() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        assert!(!host.nodelay().unwrap(), "off until the link sets it");
+        assert!(at_once(host).nodelay().unwrap());
+    }
 }

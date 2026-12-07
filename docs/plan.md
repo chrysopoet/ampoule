@@ -55,7 +55,7 @@ All four are built and approved. What they leave, in the order it would be done:
 
 | # | What is left | Why | Needs |
 |---|---|---|---|
-| 1.4.1 | **Publish the image release** `image-d74179314fc4` (item 5.1.1). The agent changed with the disks, so the image has a new digest and archive in `image/lock`; the URL it names is not published | A machine without the image needs Docker and `image/build` until then | The owner |
+| 1.4.1 | **Publish the image release** `image-3d009f5996fb` (item 5.1.1). The agent changed (its forwarder sends each write at once), so the image has a new digest and archive in `image/lock`; the URL it names is not published | A machine without the image needs Docker and `image/build` until then | The owner |
 | 1.4.2 | **Resolve `gcc` on the user's machine.** `toolchain lock gcc@X` answers `toolchain_unknown`; only `gcc@16.2.0` of the shipped catalog works. ADR 0045 said the lock command would resolve it | It needs a resolver of Wolfi's package index (the dependencies of a package, each file's SHA-256), or `apk` itself | An ADR amending 0045, and a decision on whether a resolver is written or `apk` is run |
 | 1.4.3 | **A kept tool for the gcc pack's rows.** They were made with one-off commands (`apk fetch --recursive` in the image's resolver container, a SHA-256 of each file, the tree digest) | A new gcc version means doing it again by hand | The owner's go-ahead to keep a tool, with tests |
 | 1.4.4 | **Cache the image of a read-only grant** by a fingerprint of its folder, as the guest image's stamp does ([ADR 0015](adr/0015-the-image-check-with-a-stamp.md)) | The real writer took 2.1 s for the 314 MB of vendored crates, against 0.2 s for `mkfs.erofs`, which cuts the net saving of the disk from 5.9 s to about 3.8 s a run. ADR 0044 deferred a cache until measured to matter; this is the measurement | A measurement of where the writer's time goes, and an ADR |
@@ -243,7 +243,7 @@ The order is the owner's (3.1.17). It differs from the earlier lists in four pla
 
 | # | Step | Why | What it unblocks |
 |---|---|---|---|
-| 5.1.1 | Publish the release `image-d74179314fc4` with the archive `image/build` writes (`rootfs-aarch64.tar.gz`, SHA-256 `b2154ed5…`), and decide whether the repository is public, or how the release is reached while it is private | Publishing is outward-facing; a private repository's assets need sign-in | The real fetch of step 9, and the one-line golden path in the main README (step 4) |
+| 5.1.1 | Publish the release `image-3d009f5996fb` with the archive `image/build` writes (`rootfs-aarch64.tar.gz`, SHA-256 `38bd5f8b…`), and decide whether the repository is public, or how the release is reached while it is private | Publishing is outward-facing; a private repository's assets need sign-in | The real fetch of step 9, and the one-line golden path in the main README (step 4) |
 | 5.1.2 | Give the way to reach the Linux machine with KVM (step 2) and the Windows machine (step 22) | A loop on this Mac cannot reach them | Linux behaviour verified; the native sandbox on Windows |
 | 5.1.3 | Allow the change in `chrysopoet/homebrew-tap` (step 10) | Another repository | Install with Homebrew, libkrun and libkrunfw with it |
 | 5.1.4 | An x86-64 machine | Packages, digests and packs for x86-64 | x86-64 images and packs |
