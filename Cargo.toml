@@ -5,6 +5,7 @@ members = [
     "crates/ampoule-process",
     "crates/ampoule-testkit",
     "crates/ampoule-consumer",
+    "crates/ampoule-vm",
     "crates/ampoule-cli",
     "crates/ampoule-sandbox",
     "crates/ampoule-clone",

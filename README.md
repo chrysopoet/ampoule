@@ -35,6 +35,7 @@ ampoule run --json --timeout 1s -- sleep 5             # stopped at its limit: "
 | [`ampoule-download`](crates/ampoule-download/README.md) | The download adapter: fetches a file over HTTPS |
 | [`ampoule-erofs`](crates/ampoule-erofs/README.md) | The disk image adapter: writes a folder as a read-only erofs image, the same bytes for the same folder |
 | [`ampoule-walk`](crates/ampoule-walk/README.md) | Walks a folder tree with one thread per processor |
+| [`ampoule-vm`](crates/ampoule-vm/README.md) | The VM sandbox composed for a caller: the policy found, the image and the packs fetched, the adapters put together |
 | [`ampoule-receipt`](crates/ampoule-receipt/README.md) | A run's receipt as JSON, its canonical bytes, and its signature with Ed25519 and ML-DSA-65 together |
 | [`ampoule-cli`](crates/ampoule-cli/README.md) | The `ampoule` command |
 | [`ampoule-testkit`](crates/ampoule-testkit/README.md) | A fake program that fails on demand, and the contract every `Program` passes |

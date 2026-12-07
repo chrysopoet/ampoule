@@ -74,21 +74,17 @@ name = "ampoule-cli"
 version = "0.1.0"
 dependencies = [
  "ampoule",
- "ampoule-agent",
  "ampoule-appsandbox",
  "ampoule-clone",
  "ampoule-data",
  "ampoule-download",
- "ampoule-erofs",
- "ampoule-image",
- "ampoule-krun",
  "ampoule-landlock",
  "ampoule-policy",
  "ampoule-process",
  "ampoule-receipt",
- "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-toolchain",
+ "ampoule-vm",
  "clap",
  "ctrlc",
  "jsonschema",
@@ -117,13 +113,18 @@ version = "0.1.0"
 dependencies = [
  "ampoule",
  "ampoule-clone",
+ "ampoule-data",
  "ampoule-image",
+ "ampoule-policy",
  "ampoule-process",
+ "ampoule-receipt",
  "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-testkit",
  "ampoule-toolchain",
+ "ampoule-vm",
  "flate2",
+ "serde_json",
  "sha2",
  "tar",
  "tempfile",
@@ -291,6 +292,27 @@ dependencies = [
  "serde_json",
  "sha2",
  "tar",
+ "tempfile",
+]
+
+[[package]]
+name = "ampoule-vm"
+version = "0.1.0"
+dependencies = [
+ "ampoule-agent",
+ "ampoule-clone",
+ "ampoule-data",
+ "ampoule-download",
+ "ampoule-erofs",
+ "ampoule-image",
+ "ampoule-krun",
+ "ampoule-policy",
+ "ampoule-process",
+ "ampoule-receipt",
+ "ampoule-relay",
+ "ampoule-sandbox",
+ "ampoule-toolchain",
+ "serde_json",
  "tempfile",
 ]
 

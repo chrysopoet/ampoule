@@ -65,6 +65,19 @@ pub enum DataError {
     Io(io::Error),
 }
 
+impl DataError {
+    /// The error's identity, as a caller matches it: `no_workspace`, `secret_unreadable`,
+    /// `policy_invalid` (a digest that names no image) or `data`.
+    pub fn code(&self) -> &'static str {
+        match self {
+            DataError::NoWorkspace { .. } => "no_workspace",
+            DataError::Secret { .. } | DataError::SecretNotPrivate { .. } => "secret_unreadable",
+            DataError::BadDigest(_) => "policy_invalid",
+            DataError::NoHome | DataError::Workroom(_) | DataError::Io(_) => "data",
+        }
+    }
+}
+
 impl std::fmt::Display for DataError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

@@ -16,6 +16,11 @@ ampoule-clone = { path = "../ampoule-clone" }
 ampoule-relay = { path = "../ampoule-relay" }
 ampoule-image = { path = "../ampoule-image" }
 ampoule-toolchain = { path = "../ampoule-toolchain" }
+ampoule-vm = { path = "../ampoule-vm" }
+ampoule-policy = { path = "../ampoule-policy" }
+ampoule-data = { path = "../ampoule-data" }
+ampoule-receipt = { path = "../ampoule-receipt" }
+serde_json.workspace = true
 flate2 = "1"
 sha2 = { version = "0.11", default-features = false }
 tar = "0.4"

@@ -16,7 +16,18 @@ use ampoule_sandbox::{Error as SandboxError, ErrorCode};
 /// variant that is not wrapped, so a new one without a row does not compile.
 macro_rules! error_codes {
     ($( $($pat:pat_param)|+ => $code:literal, $example:expr; )*) => {
-        impl CliError {
+        impl From<ampoule_vm::VmError> for CliError {
+    fn from(error: ampoule_vm::VmError) -> CliError {
+        match error {
+            ampoule_vm::VmError::Sandbox(error) => CliError::Sandbox(error),
+            ampoule_vm::VmError::Data(error) => CliError::Data(error),
+            ampoule_vm::VmError::Toolchain(error) => CliError::Toolchain(error),
+            ampoule_vm::VmError::Receipt(error) => CliError::Receipt(error),
+        }
+    }
+}
+
+impl CliError {
             /// The code of a variant of this command's own table.
             fn row_code(&self) -> Option<&'static str> {
                 match self {
@@ -42,7 +53,7 @@ pub enum CliError {
     Ampoule(Error),
     /// A run in the VM or the native sandbox failed or was refused. Its code is the sandbox's.
     Sandbox(SandboxError),
-    /// A location could not be found or used. Its code comes from [`data_code`].
+    /// A location could not be found or used. Its code is the locations crate's.
     Data(DataError),
     /// A receipt or its key. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
@@ -69,16 +80,6 @@ error_codes! {
     CliError::PolicyExists(_) => "policy_exists", CliError::PolicyExists(std::path::PathBuf::from("/policy.toml"));
 }
 
-/// The code of a location error.
-fn data_code(error: &DataError) -> &'static str {
-    match error {
-        DataError::NoWorkspace { .. } => "no_workspace",
-        DataError::Secret { .. } | DataError::SecretNotPrivate { .. } => "secret_unreadable",
-        DataError::BadDigest(_) => "policy_invalid",
-        DataError::NoHome | DataError::Workroom(_) | DataError::Io(_) => "data",
-    }
-}
-
 /// Every code the command can print: its own table's, then the sandbox's and the location's.
 pub fn all_codes() -> Vec<&'static str> {
     let mut codes: Vec<&'static str> = CODES.to_vec();
@@ -94,7 +95,7 @@ impl CliError {
     pub fn code(&self) -> &'static str {
         match self {
             CliError::Sandbox(error) => error.code().as_str(),
-            CliError::Data(error) => data_code(error),
+            CliError::Data(error) => error.code(),
             CliError::Receipt(error) => error.code(),
             CliError::Toolchain(error) => error.code(),
             _ => self.row_code().expect("every table variant has a row"),
