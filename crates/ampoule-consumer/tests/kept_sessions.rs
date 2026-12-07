@@ -53,6 +53,7 @@ fn request(place: &Place) -> Request {
         toolchains: vec![],
         ports: vec![],
         proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+        sockets: vec![],
     }
 }
 
@@ -275,4 +276,67 @@ fn two_forks_in_synced_sessions_share_work_and_never_overwrite_it() {
         "nothing reaches the caller's folder until the parent is applied"
     );
     first.finish().unwrap();
+}
+
+/// A host socket in a request is checked before anything starts, and a granted one is named in the
+/// receipt (ADR 0054).
+#[test]
+fn a_host_socket_is_checked_before_anything_starts_and_named_in_the_receipt() {
+    use ampoule_sandbox::HostSocket;
+    let place = place();
+    let cloner = DiskCloner::new(&place.copies);
+    let (machine, egress) = (FakeMachine::default(), FakeEgress::default());
+    let sandbox = Sandbox::new(
+        &cloner,
+        &machine,
+        &egress,
+        &TreeImages,
+        ampoule_testkit::FAKE_BUILD,
+    );
+    let with = |path: &str, port: u16, ports: Vec<u16>| {
+        let mut ask = request(&place);
+        ask.ports = ports;
+        ask.sockets = vec![HostSocket {
+            path: PathBuf::from(path),
+            port,
+        }];
+        ask
+    };
+    for (path, port, ports) in [
+        ("/tmp/a.sock", 0, vec![]),
+        ("/tmp/a.sock", ampoule_sandbox::DEFAULT_PROXY_PORT, vec![]),
+        ("/tmp/a.sock", 5432, vec![5432]),
+    ] {
+        match sandbox.open(with(path, port, ports)) {
+            Err(ampoule_sandbox::Error::PolicyInvalid(PolicyProblem::BadPort(_))) => {}
+            result => panic!("{port}: {:?}", result.map(|_| ())),
+        }
+    }
+    match sandbox.open(with("run/a.sock", 7000, vec![])) {
+        Err(ampoule_sandbox::Error::PolicyInvalid(PolicyProblem::BadSocketPath(_))) => {}
+        result => panic!("{:?}", result.map(|_| ())),
+    }
+    let long = format!("/{}/a.sock", "x".repeat(200));
+    let refused = sandbox.open(with(&long, 7000, vec![]));
+    assert_eq!(
+        refused.err().map(|e| e.code()),
+        Some(ErrorCode::SocketPathTooLong)
+    );
+    assert_eq!(
+        fs::read_dir(&place.copies).map(|d| d.count()).unwrap_or(0),
+        0,
+        "nothing was copied"
+    );
+
+    let session = sandbox
+        .open(with("/tmp/service.sock", 7000, vec![]))
+        .unwrap();
+    let run = session.finish().unwrap();
+    assert_eq!(
+        run.receipt.sockets,
+        [HostSocket {
+            path: PathBuf::from("/tmp/service.sock"),
+            port: 7000
+        }]
+    );
 }

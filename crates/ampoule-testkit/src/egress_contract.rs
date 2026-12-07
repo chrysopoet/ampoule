@@ -41,6 +41,7 @@ macro_rules! egress_contract {
                 the_decisions_while_open_are_the_ones_close_returns
                 an_egress_that_cannot_listen_fails_with_its_code
                 a_port_link_carries_bytes_to_the_host_port_and_back
+                a_socket_link_carries_bytes_to_the_host_socket_and_back
             );
         }
     };
@@ -179,3 +180,43 @@ pub fn a_port_link_carries_bytes_to_the_host_port_and_back(subject: &dyn Subject
 /// Without Unix sockets a link has no socket to connect to.
 #[cfg(not(unix))]
 pub fn a_port_link_carries_bytes_to_the_host_port_and_back(_subject: &dyn Subject) {}
+
+/// A link to a host socket carries what is written to it to that socket, connected when the
+/// connection comes, so a socket made after the link opened is reached; a socket that is not there
+/// closes the connection (ADR 0054).
+#[cfg(unix)]
+pub fn a_socket_link_carries_bytes_to_the_host_socket_and_back(subject: &dyn Subject) {
+    use std::io::{Read, Write};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    let dir = tempfile::Builder::new()
+        .prefix("s")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let path = dir.path().join("service.sock");
+    let link = subject.egress().open_socket(&path).expect("it opens");
+    let mut refused = UnixStream::connect(link.address()).unwrap();
+    let mut nothing = [0u8; 1];
+    assert_eq!(
+        refused.read(&mut nothing).unwrap_or(0),
+        0,
+        "nothing listens yet"
+    );
+    let server = UnixListener::bind(&path).unwrap();
+    let echo = std::thread::spawn(move || {
+        let (mut connection, _) = server.accept().unwrap();
+        let mut asked = [0u8; 4];
+        connection.read_exact(&mut asked).unwrap();
+        connection.write_all(&asked).unwrap();
+    });
+    let mut client = UnixStream::connect(link.address()).unwrap();
+    client.write_all(b"pong").unwrap();
+    let mut answer = [0u8; 4];
+    client.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"pong");
+    echo.join().unwrap();
+    link.close();
+}
+
+/// Without Unix sockets a link has no socket to connect to.
+#[cfg(not(unix))]
+pub fn a_socket_link_carries_bytes_to_the_host_socket_and_back(_subject: &dyn Subject) {}

@@ -1,7 +1,7 @@
 //! The policy file: what it reads, what it refuses, what it means, and what its schema says. That the
 //! parser and the schema accept the same files is checked by the property tests (`properties.rs`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ampoule_policy::{parse, schema, Context, Policy, SecretSource};
 use ampoule_sandbox::{Access, Error, ErrorCode, PolicyProblem};
@@ -217,8 +217,13 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
             "proxy_port",
             "review",
             "secrets",
+            "sockets",
             "toolchains"
         ]
+    );
+    assert_eq!(
+        keys(&schema["properties"]["sockets"]["items"]),
+        ["path", "port"]
     );
     assert_eq!(
         keys(&schema["properties"]["grants"]["items"]),
@@ -313,6 +318,57 @@ fn ports_are_read_and_another_address_zero_the_proxy_port_or_twice_is_refused() 
             "{bad}"
         );
     }
+}
+
+/// Host sockets (ADR 0054): a path under `~/` is made absolute, and a port that is 0, the proxy
+/// port, a host port or another socket's is refused, as a relative path is.
+#[test]
+fn sockets_are_read_and_a_taken_port_or_a_relative_path_is_refused() {
+    let read = policy(
+        &format!(
+            "ports = [\"127.0.0.1:5432\"]\n{}\n[[sockets]]\npath = \"~/run/db.sock\"\nport = 7000\n",
+            full()
+        ),
+        &value,
+    )
+    .unwrap();
+    assert_eq!(
+        read.sockets,
+        [ampoule_sandbox::HostSocket {
+            path: PathBuf::from("/home/u/run/db.sock"),
+            port: 7000
+        }]
+    );
+    for (bad, port) in [
+        ("/run/a.sock", "0"),
+        ("/run/a.sock", "27631"),
+        ("/run/a.sock", "5432"),
+    ] {
+        let text = format!(
+            "ports = [\"127.0.0.1:5432\"]\n{}\n[[sockets]]\npath = \"{bad}\"\nport = {port}\n",
+            full()
+        );
+        assert!(
+            matches!(
+                policy(&text, &value),
+                Err(Error::PolicyInvalid(PolicyProblem::BadPort(_)))
+            ),
+            "{port}"
+        );
+    }
+    let twice = format!(
+        "{}\n[[sockets]]\npath = \"/a.sock\"\nport = 7\n[[sockets]]\npath = \"/b.sock\"\nport = 7\n",
+        full()
+    );
+    assert!(matches!(
+        policy(&twice, &value),
+        Err(Error::PolicyInvalid(PolicyProblem::BadPort(_)))
+    ));
+    let relative = format!("{}\n[[sockets]]\npath = \"run/a.sock\"\nport = 7\n", full());
+    assert!(matches!(
+        policy(&relative, &value),
+        Err(Error::PolicyInvalid(PolicyProblem::BadSocketPath(_)))
+    ));
 }
 
 /// The guest's proxy port (ADR 0037): 27631 by default, any other port when set, and never a host port.

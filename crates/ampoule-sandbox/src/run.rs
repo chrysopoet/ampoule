@@ -105,6 +105,31 @@ pub struct Request {
     pub ports: Vec<u16>,
     /// The guest's proxy port (ADR 0037), [`crate::DEFAULT_PROXY_PORT`] unless the policy sets one.
     pub proxy_port: u16,
+    /// The host's Unix sockets the guest may reach, each at a loopback port (ADR 0054).
+    pub sockets: Vec<crate::HostSocket>,
+}
+
+/// Refuses a request's host sockets that it cannot grant (ADR 0054): a port that is 0, the proxy
+/// port, a granted host port, or another socket's; a path that is not absolute; a path longer than
+/// the system's socket address allows.
+fn check_sockets(request: &Request) -> Result<(), Error> {
+    let mut seen: Vec<u16> = request.ports.clone();
+    for socket in &request.sockets {
+        let port = socket.port;
+        if port == 0 || port == request.proxy_port || seen.contains(&port) {
+            return Err(Error::PolicyInvalid(crate::PolicyProblem::BadPort(
+                format!("socket {} at port {port}", socket.path.display()),
+            )));
+        }
+        seen.push(port);
+        if !socket.path.is_absolute() {
+            return Err(Error::PolicyInvalid(crate::PolicyProblem::BadSocketPath(
+                socket.path.display().to_string(),
+            )));
+        }
+        crate::check_socket_path(&socket.path)?;
+    }
+    Ok(())
 }
 
 /// What a run, or a sandbox session, produced. The workspace holds the commands' changes until it
@@ -460,6 +485,7 @@ impl Session {
         receipt.applied = log.applied;
         receipt.reverted = log.reverted;
         receipt.ports = request.ports.clone();
+        receipt.sockets = request.sockets.clone();
         receipt.toolchains = request
             .toolchains
             .iter()
@@ -669,6 +695,7 @@ impl<'a> Sandbox<'a> {
                 crate::PolicyProblem::DuplicateGuestPath(WORKSPACE_GUEST_PATH.to_string()),
             ));
         }
+        check_sockets(&request)?;
         // The grants come first: an image that cannot be written stops the request before anything is
         // copied or started, and the images are removed on every way out of this function.
         let (shares, grant_disks, mut records, grant_images) = self.give_grants(&request)?;
@@ -689,8 +716,18 @@ impl<'a> Sandbox<'a> {
             }
         };
         let mut links: Vec<Box<dyn crate::PortLink>> = vec![];
-        for port in &request.ports {
-            match self.egress.open_port(*port) {
+        let opened = request
+            .ports
+            .iter()
+            .map(|port| self.egress.open_port(*port))
+            .chain(
+                request
+                    .sockets
+                    .iter()
+                    .map(|socket| self.egress.open_socket(&socket.path)),
+            );
+        for link in opened {
+            match link {
                 Ok(link) => links.push(link),
                 Err(error) => {
                     for link in links {
@@ -743,8 +780,10 @@ impl<'a> Sandbox<'a> {
             ports: request
                 .ports
                 .iter()
+                .copied()
+                .chain(request.sockets.iter().map(|socket| socket.port))
                 .zip(&links)
-                .map(|(port, link)| (*port, link.address().to_path_buf()))
+                .map(|(port, link)| (port, link.address().to_path_buf()))
                 .collect(),
             proxy_port: request.proxy_port,
         };

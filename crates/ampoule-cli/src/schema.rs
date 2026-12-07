@@ -134,6 +134,10 @@ fn vm_run_output() -> Json {
                 "changeset": {"type": "object"},
                 "checks": {"type": "object"},
                 "ports": {"type": "array", "description": "The host ports the guest could reach (ADR 0034).", "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
+                "sockets": {"type": "array", "description": "The host sockets the guest could reach, each at its port (ADR 0054).", "items": {"type": "object", "required": ["path", "port"], "additionalProperties": false, "properties": {
+                    "path": {"type": "string"},
+                    "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+                }}},
                 "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted, each as a read-only disk (ADR 0030, ADR 0043).", "items": {"type": "object", "required": ["tool", "version", "digest", "image_digest", "resolved"], "additionalProperties": false, "properties": {
                     "tool": {"type": "string"},
                     "version": {"type": "string"},

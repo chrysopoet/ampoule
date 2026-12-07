@@ -1,8 +1,8 @@
-//! Links to the host's loopback ports (ADR 0034): a Unix socket whose every connection is carried,
-//! byte for byte, to one port on `127.0.0.1`. The core decided the port is granted; this only
-//! carries.
+//! Links to the host's loopback ports (ADR 0034) and sockets (ADR 0054): a Unix socket whose every
+//! connection is carried, byte for byte, to one port on `127.0.0.1` or to one Unix socket of the
+//! host, connected when the connection comes. The core decided what is granted; this only carries.
 
-use std::io;
+use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -35,15 +35,48 @@ impl PortLink for UnixPortLink {
     }
 }
 
-/// Opens a link to `port` on `127.0.0.1`, its socket in a folder of its own under `folder`.
-pub(crate) fn open(folder: &Path, port: u16) -> Result<Box<dyn PortLink>, Error> {
+/// Where a link carries its connections.
+#[derive(Clone)]
+pub(crate) enum Target {
+    /// A port of the host's `127.0.0.1`.
+    Port(u16),
+    /// A Unix socket of the host.
+    Socket(PathBuf),
+}
+
+/// A stream a link can carry: either kind of host connection, and the guest's.
+trait Carried: Read + Write + Send + Sized + 'static {
+    fn split(&self) -> io::Result<Self>;
+    fn end_writing(&self);
+}
+
+impl Carried for TcpStream {
+    fn split(&self) -> io::Result<Self> {
+        self.try_clone()
+    }
+    fn end_writing(&self) {
+        let _ = self.shutdown(Shutdown::Write);
+    }
+}
+
+impl Carried for UnixStream {
+    fn split(&self) -> io::Result<Self> {
+        self.try_clone()
+    }
+    fn end_writing(&self) {
+        let _ = self.shutdown(Shutdown::Write);
+    }
+}
+
+/// Opens a link to `target`, its socket in a folder of its own under `folder`.
+pub(crate) fn open(folder: &Path, target: Target) -> Result<Box<dyn PortLink>, Error> {
     let failed = Error::EgressFailed;
     std::fs::create_dir_all(folder).map_err(failed)?;
     let dir = tempfile::Builder::new()
         .prefix("port")
         .tempdir_in(folder)
         .map_err(failed)?;
-    let socket = dir.path().join(format!("{port}.sock"));
+    let socket = dir.path().join("link.sock");
     if socket.as_os_str().len() >= crate::SOCKET_PATH_LIMIT {
         return Err(failed(io::Error::other(format!(
             "the socket path is too long: {}",
@@ -60,9 +93,17 @@ pub(crate) fn open(folder: &Path, port: u16) -> Result<Box<dyn PortLink>, Error>
                     return;
                 }
                 let Ok(guest) = guest else { continue };
-                thread::spawn(move || match TcpStream::connect(("127.0.0.1", port)) {
-                    Ok(host) => carry(guest, host),
-                    Err(_) => {
+                let target = target.clone();
+                thread::spawn(move || {
+                    let connected = match &target {
+                        Target::Port(port) => TcpStream::connect(("127.0.0.1", *port))
+                            .map(|host| carry(guest.split(), host)),
+                        Target::Socket(path) => {
+                            UnixStream::connect(path).map(|host| carry(guest.split(), host))
+                        }
+                    };
+                    // Nothing listens there: the guest's connection is closed, as a closed port's is.
+                    if connected.is_err() {
                         let _ = guest.shutdown(Shutdown::Both);
                     }
                 });
@@ -78,16 +119,19 @@ pub(crate) fn open(folder: &Path, port: u16) -> Result<Box<dyn PortLink>, Error>
 }
 
 /// Copies both ways until both sides have finished; each side that ends sends its end on.
-fn carry(guest: UnixStream, host: TcpStream) {
-    let (Ok(mut guest_reader), Ok(mut host_reader)) = (guest.try_clone(), host.try_clone()) else {
+fn carry<H: Carried>(guest: io::Result<UnixStream>, host: H) {
+    let (Ok(guest), Ok(mut host_reader)) = (guest, host.split()) else {
+        return;
+    };
+    let Ok(mut guest_reader) = guest.split() else {
         return;
     };
     let (mut guest_writer, mut host_writer) = (guest, host);
     let up = thread::spawn(move || {
         let _ = io::copy(&mut guest_reader, &mut host_writer);
-        let _ = host_writer.shutdown(Shutdown::Write);
+        host_writer.end_writing();
     });
     let _ = io::copy(&mut host_reader, &mut guest_writer);
-    let _ = guest_writer.shutdown(Shutdown::Write);
+    guest_writer.end_writing();
     let _ = up.join();
 }

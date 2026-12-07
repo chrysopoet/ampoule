@@ -252,6 +252,29 @@ fn document() -> impl Strategy<Value = Value> {
         ])
         .prop_map(Some),
     ];
+    // Sockets at ports no port or proxy port above is (ADR 0054): a collision between two fields is
+    // the parser's to refuse, which the schema cannot say.
+    let sockets = prop_oneof![
+        4 => Just(None),
+        4 => proptest::sample::select(vec![
+            json!([]),
+            json!([{"path": "/run/db.sock", "port": 7000}]),
+            json!([{"path": "~/run/a.sock", "port": 7000}, {"path": "/b.sock", "port": 7001}]),
+        ])
+        .prop_map(Some),
+        1 => proptest::sample::select(vec![
+            json!([{"path": "/a.sock", "port": 0}]),
+            json!([{"path": "/a.sock", "port": 65536}]),
+            json!([{"path": "run/a.sock", "port": 7000}]),
+            json!([{"path": "/a.sock"}]),
+            json!([{"port": 7000}]),
+            json!([{"path": "/a.sock", "port": 7000, "mode": "x"}]),
+            json!([{"path": 7, "port": 7000}]),
+            json!(["/a.sock"]),
+            json!({"path": "/a.sock", "port": 7000}),
+        ])
+        .prop_map(Some),
+    ];
     // A proxy port none of the ports above is, so a collision comes only from the default (ADR 0037).
     // Mostly absent, so the default's rule is met often.
     let proxy_port = prop_oneof![
@@ -263,13 +286,13 @@ fn document() -> impl Strategy<Value = Value> {
     (
         (digest, memory, cpus, hosts),
         (grants, secrets, review, toolchains, ports, proxy_port),
-        prop::bool::weighted(0.05),
+        (sockets, prop::bool::weighted(0.05)),
     )
         .prop_map(
             |(
                 (digest, memory, cpus, hosts),
                 (grants, secrets, review, toolchains, ports, proxy_port),
-                extra,
+                (sockets, extra),
             )| {
                 let mut document = Map::new();
                 for (key, value) in [
@@ -283,6 +306,7 @@ fn document() -> impl Strategy<Value = Value> {
                     ("toolchains", toolchains),
                     ("ports", ports),
                     ("proxy_port", proxy_port),
+                    ("sockets", sockets),
                 ] {
                     if let Some(value) = value {
                         document.insert(key.into(), value);

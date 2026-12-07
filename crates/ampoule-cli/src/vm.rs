@@ -380,6 +380,7 @@ fn with_sandbox<T>(
         toolchains,
         ports: policy.ports,
         proxy_port: policy.proxy_port,
+        sockets: policy.sockets,
     };
     let key = ampoule_receipt::ReceiptKey::load_or_create(&locations.receipt_key_file())?;
     body(&sandbox, &kept, request, &key, pack_check)

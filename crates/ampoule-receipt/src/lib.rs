@@ -20,7 +20,7 @@ use aws_lc_rs::signature::{UnparsedPublicKey, ED25519, ML_DSA_65};
 use serde_json::{json, Value as Json};
 
 /// The line the signed bytes start with, which names the version of their form.
-pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-12\n";
+pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-13\n";
 
 /// The algorithm a signature names: Ed25519 and ML-DSA-65 together (ADR 0051).
 pub const ALGORITHM: &str = "ed25519+ml-dsa-65";
@@ -190,6 +190,10 @@ pub fn receipt_json(receipt: &Receipt) -> Json {
             "deleted": receipt.ignored.deleted,
         },
         "ports": receipt.ports,
+        "sockets": receipt.sockets.iter().map(|socket| json!({
+            "path": socket.path.to_string_lossy(),
+            "port": socket.port,
+        })).collect::<Vec<_>>(),
         "toolchains": receipt.toolchains.iter().map(|pack| json!({
             "tool": pack.tool,
             "version": pack.version,

@@ -252,6 +252,31 @@
           },
           "type": "array"
         },
+        "sockets": {
+          "default": [],
+          "description": "Unix sockets of the host the guest may reach, each at its own 127.0.0.1 and the port given (ADR 0054). A port is not 0, not the proxy port, and not a port of `ports` or of another socket. Everything that serves on the socket is granted.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "description": "The socket on the host: absolute, or starting with ~/.",
+                "pattern": "^(/|~/)",
+                "type": "string"
+              },
+              "port": {
+                "maximum": 65535,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "port"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "toolchains": {
           "default": [],
           "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool (ADR 0030). The host fetches a pack the first time.",
@@ -931,6 +956,28 @@
               },
               "type": "array"
             },
+            "sockets": {
+              "description": "The host sockets the guest could reach, each at its port (ADR 0054).",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "maximum": 65535,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "path",
+                  "port"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
             "toolchains": {
               "description": "The toolchain packs the guest mounted, each as a read-only disk (ADR 0030, ADR 0043).",
               "items": {
@@ -1355,6 +1402,28 @@
                   "description": "The paths reverted in the copy during the session, in order (ADR 0053).",
                   "items": {
                     "$ref": "#/$defs/change"
+                  },
+                  "type": "array"
+                },
+                "sockets": {
+                  "description": "The host sockets the guest could reach, each at its port (ADR 0054).",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "port": {
+                        "maximum": 65535,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "port"
+                    ],
+                    "type": "object"
                   },
                   "type": "array"
                 },

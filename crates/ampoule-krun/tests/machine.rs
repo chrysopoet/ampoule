@@ -346,6 +346,7 @@ fn a_read_only_grant_of_many_small_files_is_a_disk_in_the_guest_and_its_image_is
                 toolchains: vec![],
                 ports: vec![],
                 proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+                sockets: vec![],
             },
             sh(script, &[]),
         )
@@ -595,6 +596,7 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
                 toolchains: vec![],
                 ports: vec![],
                 proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+                sockets: vec![],
             },
             sh(script, &[]),
         )
@@ -851,6 +853,7 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
             toolchains: vec![],
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            sockets: vec![],
             },
             sh(
                 "wget -q -O /work/answer.txt --header 'Authorization: Bearer ampoule-placeholder-TOKEN' https://bound.test/data",
@@ -915,6 +918,7 @@ fn a_command_in_a_sandbox_session_never_waits_for_input() {
             toolchains: vec![],
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            sockets: vec![],
         })
         .unwrap();
     for script in ["cat /dev/tty", "read line"] {
@@ -990,6 +994,7 @@ fn a_granted_host_port_is_reached_at_the_guests_loopback() {
             toolchains: vec![],
             ports: vec![port],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            sockets: vec![],
         })
         .unwrap();
     let reached = session
@@ -1072,6 +1077,7 @@ fn folders_a_guest_makes_and_removes_are_applied() {
             toolchains: vec![],
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            sockets: vec![],
         })
         .unwrap();
     let outcome = session
@@ -1122,6 +1128,7 @@ fn kept_request(project: &Path) -> ampoule_sandbox::Request {
         toolchains: vec![],
         ports: vec![],
         proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+        sockets: vec![],
     }
 }
 
@@ -1291,4 +1298,89 @@ fn two_guests_on_two_forks_share_work_and_never_overwrite_it() {
         std::fs::read_to_string(project.join("notes.txt")).unwrap(),
         "start"
     );
+}
+
+/// A granted host socket is reached at the guest's own 127.0.0.1 and its port; a server that
+/// listens only on a Unix socket, and on no TCP port, is reached (ADR 0054).
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_granted_host_socket_is_reached_at_the_guests_loopback() {
+    use ampoule_clone::DiskCloner;
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::{HostSocket, Sandbox};
+    use std::io::{Read, Write};
+
+    let sockets = tempfile::Builder::new()
+        .prefix("s")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let path = sockets.path().join("service.sock");
+    let server = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    std::thread::spawn(move || {
+        for connection in server.incoming().flatten() {
+            let mut connection = connection;
+            let mut head = [0u8; 1024];
+            let _ = connection.read(&mut head);
+            let _ = connection.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\nhello-socket",
+            );
+        }
+    });
+    let scratch = tempfile::tempdir().unwrap();
+    let project = scratch.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let cloner = DiskCloner::new(scratch.path().join("copies"));
+    let egress = RelayEgress::new(scratch.path().join("relays"));
+    let machine = KrunMachine::new(Box::<System>::default(), runner());
+    let sandbox = Sandbox::new(
+        &cloner,
+        &machine,
+        &egress,
+        &ampoule_image::TreeImages,
+        ampoule_agent_build(),
+    );
+    let mut request = kept_request(&project);
+    request.sockets = vec![HostSocket {
+        path: path.clone(),
+        port: 7000,
+    }];
+    let mut session = sandbox.open(request).unwrap();
+    let reached = session
+        // BusyBox's wget does not read no_proxy; -Y off sends it straight to the address.
+        .exec(sh("wget -Y off -q -O - http://127.0.0.1:7000/", &[]))
+        .unwrap();
+    assert_eq!(
+        reached.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&reached.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&reached.stdout), "hello-socket");
+    let other = session
+        .exec(sh("wget -Y off -q -T 3 -O - http://127.0.0.1:7001/", &[]))
+        .unwrap();
+    assert_ne!(
+        other.exit,
+        GuestExit::Code(0),
+        "a port with no grant was reached"
+    );
+    // The service starts again on a new socket at the same path: the next connection reaches it.
+    std::fs::remove_file(&path).unwrap();
+    let again = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    std::thread::spawn(move || {
+        for connection in again.incoming().flatten() {
+            let mut connection = connection;
+            let mut head = [0u8; 1024];
+            let _ = connection.read(&mut head);
+            let _ = connection.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nagain",
+            );
+        }
+    });
+    let restarted = session
+        .exec(sh("wget -Y off -q -O - http://127.0.0.1:7000/", &[]))
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&restarted.stdout), "again");
+    let run = session.finish().unwrap();
+    assert_eq!(run.receipt.sockets[0].port, 7000);
 }

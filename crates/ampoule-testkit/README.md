@@ -33,7 +33,7 @@ Every implementation passes the same cases, the fake and [`ampoule-process`](../
 
 `FailingCloner` cannot clone: every call fails with `workspace_clone_failed`.
 
-The egress contract also has a case for `open_port`: bytes written to a link reach a host port and come back ([ADR 0034](../../docs/adr/0034-a-host-port-as-a-grant.md)).
+The egress contract also has a case for `open_port`: bytes written to a link reach a host port and come back ([ADR 0034](../../docs/adr/0034-a-host-port-as-a-grant.md)); and one for `open_socket`: a socket made after the link opened is reached, and none there closes the connection ([ADR 0054](../../docs/adr/0054-a-host-socket-as-a-grant.md)).
 
 ## The kept-copy contract
 

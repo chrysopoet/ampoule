@@ -35,6 +35,8 @@ A service that serves only on a Unix socket cannot be granted. Such a service is
 | Port 0, a port twice, a port of `ports`, the proxy port, a relative path and a path too long are refused before boot | Policy tests and the property test |
 | The receipt and the schema name the sockets | Snapshot tests |
 
+Checked on 2026-12-07: the egress contract's socket case passes against the relay and the fake; the policy tests and the property test (sockets generated, valid and not) agree with the schema; a consumer test refuses each bad socket before anything is copied and finds the socket in the receipt; on a real guest, a server listening only on a host Unix socket answered at `127.0.0.1:7000`, a port without a grant did not, and the service started again on a new socket at the same path was reached by the next connection. The type is `HostSocket`, not `SocketGrant` as written above: `SocketGrant` already names the native sandbox's socket grant (ADR 0046). The receipt's signed header is `ampoule-receipt-13`.
+
 ## Consequences
 
 **Positive**
