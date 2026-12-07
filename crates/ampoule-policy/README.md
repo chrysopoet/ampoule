@@ -5,7 +5,7 @@ The sandbox policy file, in TOML ([ADR 0009](../../docs/adr/0009-the-sandbox-com
 ## The file
 
 ```toml
-image_digest = "d74179314fc4fc7e8469c96c7786913914b9ac0d569d0a9a69b0c7e4469cbd4a"
+image_digest = "3d009f5996fb7a321c122fbc8526c1d0e1fba4b9648e77e3ea0cda6c9544728c"
 memory_mib = 512
 cpus = 2
 hosts = ["crates.io", "static.crates.io", "*.github.com"]   # top-level keys come before the tables; `*.` allows every host under a name (ADR 0035)

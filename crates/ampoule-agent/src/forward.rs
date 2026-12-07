@@ -21,9 +21,17 @@ pub fn forward(listener: TcpListener, connect: Connect) {
                 let _ = client.shutdown(Shutdown::Both);
                 return;
             };
-            carry(client, upstream);
+            carry(at_once(client), upstream);
         });
     }
+}
+
+/// `client`, set to send each write at once. The forwarder carries what a program writes, byte for
+/// byte: with Nagle's algorithm on, a small write after another waits for the guest kernel's delayed
+/// acknowledgement, which made each message of a program that talks in small lines wait about 40 ms.
+fn at_once(client: TcpStream) -> TcpStream {
+    let _ = client.set_nodelay(true);
+    client
 }
 
 /// Copies both ways until both sides have finished. Each side that ends sends its end on, so the
@@ -49,6 +57,20 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpStream;
+
+    /// A regression test: the carried connection sends each write at once.
+    #[test]
+    fn a_carried_connection_sends_each_write_at_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (accepted, _) = listener.accept().unwrap();
+        assert!(
+            !accepted.nodelay().unwrap(),
+            "off until the forwarder sets it"
+        );
+        assert!(at_once(accepted).nodelay().unwrap());
+        drop(client);
+    }
 
     /// A host that reads four bytes, answers `pong`, and closes.
     #[test]
