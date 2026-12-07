@@ -2,7 +2,7 @@
 
 The receipt of a run in the VM sandbox as JSON, its canonical bytes, and its signature with Ed25519 and ML-DSA-65 together ([ADR 0019](../../docs/adr/0019-signed-receipts.md), [ADR 0051](../../docs/adr/0051-post-quantum-cryptography.md)). The command and any product render, sign and verify a receipt the same way through it.
 
-Depends on [`ampoule`](../ampoule/README.md), [`ampoule-sandbox`](../ampoule-sandbox/README.md), `serde_json` and `aws-lc-rs` (Ed25519, ML-DSA-65 and the system's random source).
+Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, [`ampoule-sandbox`](../ampoule-sandbox/README.md), `serde_json` and `aws-lc-rs` (Ed25519, ML-DSA-65 and the system's random source).
 
 ## Interface
 

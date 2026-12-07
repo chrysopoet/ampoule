@@ -2,8 +2,8 @@
 #![cfg(unix)]
 
 use ampoule_krun::KrunMachine;
-use ampoule_process::System;
 use ampoule_sandbox::{ErrorCode, Machine, World};
+use sequester_process::System;
 
 fn world() -> World {
     World {

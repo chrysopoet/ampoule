@@ -57,7 +57,7 @@ pub struct NativeRequest {
 pub struct NativeRun {
     /// The program running. Stopping or dropping it ends the program and removes what the run left,
     /// the socket's link included.
-    pub service: Box<dyn ampoule::Service>,
+    pub service: Box<dyn sequester::Service>,
     /// The path a caller connects to for the request's socket: a link in an owner-only folder to the
     /// socket the program binds. `None` for a request without a socket. ampoule does not wait for
     /// the program to bind it.

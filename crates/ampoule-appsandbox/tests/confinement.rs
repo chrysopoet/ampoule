@@ -13,10 +13,10 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ampoule::{Service, ServiceState};
 use ampoule_appsandbox::{with_identifier, AppSandbox, PLACEHOLDER_IDENTIFIER};
-use ampoule_process::System;
 use ampoule_sandbox::{Confiner, Error, ErrorCode, NativeFile, NativeRequest, PolicyProblem};
+use sequester::{Service, ServiceState};
+use sequester_process::System;
 
 fn real_home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").expect("HOME"))

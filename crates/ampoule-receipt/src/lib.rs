@@ -125,9 +125,9 @@ pub fn exit_json(exit: &GuestExit) -> Json {
         GuestExit::Interrupted => json!({"interrupted": true}),
         GuestExit::NotStarted(reason) => json!({
             "not_started": match reason {
-                ampoule::NotStarted::NotFound => "not_found",
-                ampoule::NotStarted::NotAllowed => "not_allowed",
-                ampoule::NotStarted::Other => "other",
+                sequester::NotStarted::NotFound => "not_found",
+                sequester::NotStarted::NotAllowed => "not_allowed",
+                sequester::NotStarted::Other => "other",
             }
         }),
     }

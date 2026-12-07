@@ -1,13 +1,14 @@
 [package]
 name = "ampoule-testkit"
-description = "Test support for ampoule: a fake program that fails on demand, and the contract every Program passes."
+description = "Test support for the sandbox of ampoule: fakes of its ports that fail on demand, and the contracts every adapter passes."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-ampoule = { path = "../ampoule" }
+sequester = { path = "../../../../sequester/src/crates/sequester" }
+sequester-testkit = { path = "../../../../sequester/src/crates/sequester-testkit" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-toolchain = { path = "../ampoule-toolchain" }
 sha2 = { version = "0.11", default-features = false }

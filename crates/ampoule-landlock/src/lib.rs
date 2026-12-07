@@ -19,9 +19,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ampoule::{Error as RunError, Program, Reading, Service, ServiceState, Start, Stderr, Stopped};
 use ampoule_sandbox::{
     check_in_place, private_dir, Confiner, Error, NativeRequest, NativeRun, SocketLink,
+};
+use sequester::{
+    Error as RunError, Program, Reading, Service, ServiceState, Start, Stderr, Stopped,
 };
 
 use helper::{Policy, LOWEST_ABI};
@@ -315,7 +317,7 @@ mod tests {
             stderr: None,
         };
         let landlock = Landlock::new(
-            Box::new(ampoule_testkit::Fake::default()),
+            Box::new(sequester_testkit::Fake::default()),
             "/h",
             "/runs",
             "/sockets",
@@ -361,7 +363,7 @@ mod tests {
             stderr: None,
         };
         let landlock = Landlock::new(
-            Box::new(ampoule_testkit::Fake::default()),
+            Box::new(sequester_testkit::Fake::default()),
             "/h",
             "/runs",
             "/sockets",
@@ -391,7 +393,7 @@ mod tests {
             stderr: None,
         };
         let landlock = Landlock::new(
-            Box::new(ampoule_testkit::Fake::default()),
+            Box::new(sequester_testkit::Fake::default()),
             "/h",
             "/runs",
             "/sockets",
@@ -405,7 +407,7 @@ mod tests {
     #[test]
     fn landlock_withholds_the_gpu_and_the_socket() {
         let landlock = Landlock::new(
-            Box::new(ampoule_testkit::Fake::default()),
+            Box::new(sequester_testkit::Fake::default()),
             "/h",
             "/runs",
             "/sockets",

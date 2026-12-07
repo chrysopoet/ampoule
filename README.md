@@ -1,14 +1,16 @@
 # ampoule
 
-Sandbox. A sealed vessel: what runs inside stays inside, in one of two sandboxes. The VM sandbox, `ampoule vm run`, runs a command in a Linux microVM over a copy of a project, reaching only the folders and hosts its policy grants, and returns what the command changed and a signed receipt of what it was allowed and did. The native sandbox, `ampoule native run`, runs the machine's own program under the system's own sandbox (the App Sandbox on macOS, Landlock on Linux), reading only its own files, with the GPU when it is granted. Beneath both is a supervisor that other products use alone: it runs a program, stops it and everything it started at a time limit, and reports how it ended, how long it took and its peak memory.
+Sandbox. A sealed vessel: what runs inside stays inside, in one of two sandboxes. The VM sandbox, `ampoule vm run`, runs a command in a Linux microVM over a copy of a project, reaching only the folders and hosts its policy grants, and returns what the command changed and a signed receipt of what it was allowed and did. The native sandbox, `ampoule native run`, runs the machine's own program under the system's own sandbox (the App Sandbox on macOS, Landlock on Linux), reading only its own files, with the GPU when it is granted. Both start, watch and stop their programs through [sequester](https://github.com/chrysopoet/sequester), the supervisor, another product.
 
 Part of the [chrysopoet](https://github.com/chrysopoet) family. Stage: incubating ([ADR 0001](docs/adr/0001-ampoule-product.md)).
 
 ## Golden path
 
+From a project's folder, on a Mac with libkrun:
+
 ```sh
-ampoule run --timeout 10s -- sh -c 'echo hello'        # its output, then the report on standard error
-ampoule run --json --timeout 1s -- sleep 5             # stopped at its limit: "timed_out": true
+ampoule policy init --workspace . --init                                   # the project's policy: its folder alone, no host
+ampoule vm run --workspace . -- sh -c 'echo hello; echo note > note.txt'   # in a microVM over a copy: "changes: 1 added", not applied
 ```
 
 `ampoule schema` prints the shape of every `--json` output and every error code. Another product uses the libraries, not the command: see [`ampoule-consumer`](crates/ampoule-consumer/README.md).
@@ -17,8 +19,6 @@ ampoule run --json --timeout 1s -- sleep 5             # stopped at its limit: "
 
 | Component | Is |
 |---|---|
-| [`ampoule`](crates/ampoule/README.md) | The core: what to run, the `Program` port, waiting until a service is ready, the errors |
-| [`ampoule-process`](crates/ampoule-process/README.md) | The adapter that starts, watches and stops programs on this machine |
 | [`ampoule-sandbox`](crates/ampoule-sandbox/README.md) | The core of the sandbox: workspace ports, the rules that find what a run changed, the errors |
 | [`ampoule-clone`](crates/ampoule-clone/README.md) | The adapter that copies a folder, cloning where it can, and reads what changed |
 | [`ampoule-wire`](crates/ampoule-wire/README.md) | The messages between the host and the agent in a guest, and their encoding |
@@ -38,7 +38,7 @@ ampoule run --json --timeout 1s -- sleep 5             # stopped at its limit: "
 | [`ampoule-vm`](crates/ampoule-vm/README.md) | The VM sandbox composed for a caller: the policy found, the image and the packs fetched, the adapters put together |
 | [`ampoule-receipt`](crates/ampoule-receipt/README.md) | A run's receipt as JSON, its canonical bytes, and its signature with Ed25519 and ML-DSA-65 together |
 | [`ampoule-cli`](crates/ampoule-cli/README.md) | The `ampoule` command |
-| [`ampoule-testkit`](crates/ampoule-testkit/README.md) | A fake program that fails on demand, and the contract every `Program` passes |
+| [`ampoule-testkit`](crates/ampoule-testkit/README.md) | Fakes of the sandbox's ports that fail on demand, and the contracts every adapter passes |
 | [`ampoule-consumer`](crates/ampoule-consumer/README.md) | A test of using ampoule as another product would |
 
 ## Decisions

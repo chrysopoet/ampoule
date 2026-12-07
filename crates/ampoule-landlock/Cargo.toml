@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-ampoule = { path = "../ampoule" }
+sequester = { path = "../../../../sequester/src/crates/sequester" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -19,6 +19,7 @@ libc = "0.2"
 rustix = { version = "1", default-features = false, features = ["process"] }
 
 [dev-dependencies]
-ampoule-process = { path = "../ampoule-process" }
+sequester-testkit = { path = "../../../../sequester/src/crates/sequester-testkit" }
+sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
 ampoule-testkit = { path = "../ampoule-testkit" }
 tempfile = "3"

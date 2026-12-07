@@ -6,7 +6,7 @@ Written on 2026-12-05, and brought up to date on 2026-12-06 for ADRs 0039 to 004
 
 ### 1.1 Built
 
-The supervisor; the command sandbox (a libkrun microVM over a copy-on-write workspace, a relay for the network with placeholders for secrets, HTTPS for bound hosts, a changeset and a signed receipt for each run, a checked clone of a pinned image for each run); and the engine sandbox on macOS (App Sandbox helpers) and Linux (Landlock and seccomp). Every criterion of [ADR 0005](adr/0005-the-command-sandbox.md) is measured on the product and met. Since then:
+The supervisor, which has since moved to sequester, another product ([ADR 0062](adr/0062-the-supervisor-moves-to-sequester.md)); the command sandbox (a libkrun microVM over a copy-on-write workspace, a relay for the network with placeholders for secrets, HTTPS for bound hosts, a changeset and a signed receipt for each run, a checked clone of a pinned image for each run); and the engine sandbox on macOS (App Sandbox helpers) and Linux (Landlock and seccomp). Every criterion of [ADR 0005](adr/0005-the-command-sandbox.md) is measured on the product and met. Since then:
 
 | What | ADR |
 |---|---|

@@ -1,12 +1,11 @@
 # ampoule-cli
 
-The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.md) and [`ampoule-process`](../ampoule-process/README.md), and prints the answer. It holds no logic another caller would need. `ampoule --help` lists the commands and flags, and `ampoule schema` prints the shape of every `--json` output and every error code.
+The `ampoule` command. It parses arguments, calls the ampoule libraries, with [`sequester`](https://github.com/chrysopoet/sequester) and its process adapter for starting programs, and prints the answer. It holds no logic another caller would need. `ampoule --help` lists the commands and flags, and `ampoule schema` prints the shape of every `--json` output and every error code.
 
 ## Commands
 
 | Command | Does |
 |---|---|
-| `ampoule run [--timeout D] -- PROGRAM [ARGS...]` | Runs the program under supervision, and reports its exit code, time and peak memory |
 | `ampoule vm run --workspace DIR [--init] [--policy FILE] [--timeout D] [--apply] [--json] -- PROGRAM [ARGS...]` | The VM sandbox: runs a command in a Linux microVM over a copy of the project in `DIR`, with only what the TOML policy grants. The copy is discarded unless `--apply`. No GPU. Unix only. See [ADR 0009](../../docs/adr/0009-the-sandbox-command.md) and [ADR 0021](../../docs/adr/0021-the-vm-and-the-native-sandbox.md) |
 | `ampoule vm shell --workspace DIR [--policy FILE] [--init] [--apply] [-- PROGRAM [ARGS...]]` | A program (`sh` by default) on a terminal in the VM sandbox, with this terminal attached: keys and window sizes go to the guest. Needs a terminal; refuses with `usage` otherwise, naming `vm session`. The changes and receipt as for `vm run`. See [ADR 0033](../../docs/adr/0033-a-terminal-in-the-guest.md) |
 | `ampoule vm session --workspace DIR [--policy FILE] [--init] [--apply] [--keep] [--kept ID [--sync]]` | A sandbox session: many commands, one per line of standard input as JSON, in one VM sandbox over one copy of the project; one JSON event per line on standard output. `--keep` keeps the copy, `--kept` opens on a kept copy, `--sync` (a fork only) takes in the parent's changes before each command and publishes after. See [ADR 0024](../../docs/adr/0024-the-sandbox-session.md), [ADR 0053](../../docs/adr/0053-a-kept-copy-applied-and-reverted-many-times.md) and below |
@@ -79,4 +78,4 @@ The `ampoule` command. It parses arguments, calls [`ampoule`](../ampoule/README.
 
 ## Test
 
-`tests/cli.rs` runs the real binary and validates every `--json` output and error against the schema the command prints; the schema is snapshot-tested. `tests/architecture.rs` checks the dependencies between the crates, and that only `ampoule-process` has `unsafe` code. `tests/documentation.rs` keeps the main README short and runs its golden path.
+`tests/cli.rs` runs the real binary and validates every `--json` output and error against the schema the command prints; the schema is snapshot-tested. `tests/architecture.rs` checks the dependencies between the crates, and that only the platform adapters have `unsafe` code. `tests/documentation.rs` keeps the main README short and runs its golden path in a real microVM (ignored by default, as the other real runs).

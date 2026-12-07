@@ -2,7 +2,7 @@
 
 The native sandbox on macOS ([ADR 0017](../../docs/adr/0017-the-engine-sandbox-on-macos.md), [ADR 0021](../../docs/adr/0021-the-vm-and-the-native-sandbox.md)): `AppSandbox` implements the core's `Confiner` port with a pool of App Sandbox helpers that it makes, signs ad hoc and reuses. It cannot withhold the GPU: the App Sandbox gives a program Metal whatever it is signed with, so `can_withhold_gpu` is false and `gpu` changes no entitlement. Nor a socket in the container ([ADR 0046](../../docs/adr/0046-a-unix-socket-in-the-native-sandbox.md)): `can_withhold_socket` is false, and a socket needs no entitlement, so a socket-only program gets no `network.server`. On Linux and Windows every start is `sandbox_unsupported`.
 
-Depends on [`ampoule`](../ampoule/README.md) (it starts `codesign`, `cp` and the helper through the `Program` port) and [`ampoule-sandbox`](../ampoule-sandbox/README.md). It must not depend on another adapter.
+Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, the supervisor, another product (it starts `codesign`, `cp` and the helper through the `Program` port) and [`ampoule-sandbox`](../ampoule-sandbox/README.md). It must not depend on another adapter.
 
 ## Interface
 

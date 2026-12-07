@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ampoule::{NotStarted, Program, Service, ServiceState, Start, Stderr};
 use ampoule_sandbox::{
     Error, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink,
     Usage, World, OUTPUT_LIMIT,
@@ -19,6 +18,7 @@ use ampoule_sandbox::{
 use ampoule_wire::{
     read_response, write_request, Exit, Refusal, Request, Response, RunRequest, Stream, WireError,
 };
+use sequester::{NotStarted, Program, Service, ServiceState, Start, Stderr};
 use tempfile::TempDir;
 
 use crate::runner::{RunnerArgs, EXIT_NO_LIBKRUN};
@@ -86,7 +86,7 @@ impl Machine for KrunMachine {
                 .stderr(Stderr::Tail),
         );
         let mut service = self.program.start(&start).map_err(|error| match error {
-            ampoule::Error::NotStarted { source, .. } => Error::SandboxUnavailable {
+            sequester::Error::NotStarted { source, .. } => Error::SandboxUnavailable {
                 missing: format!("the runner {}", self.runner.display()),
                 source,
             },
