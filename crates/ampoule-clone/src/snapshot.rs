@@ -47,6 +47,29 @@ pub(crate) fn take(root: &Path) -> io::Result<Snapshot> {
     Ok(snapshot)
 }
 
+/// The entry at `path` under `root`, not following a link, or `None` when nothing is there. A
+/// socket or a pipe is nothing, as [`take`] leaves it out.
+pub(crate) fn entry_at(root: &Path, path: &Path) -> io::Result<Option<Entry>> {
+    let meta = match fs::symlink_metadata(root.join(path)) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let kind = if meta.is_symlink() {
+        Kind::Symlink
+    } else if meta.is_file() {
+        Kind::File
+    } else if meta.is_dir() {
+        Kind::Directory
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(Entry {
+        kind,
+        changed: stamp(&meta)?,
+    }))
+}
+
 /// The change time. Where the system gives none (Windows, in this version), the modification time,
 /// which a program can put back, so a change that restores it is missed there.
 #[cfg(unix)]

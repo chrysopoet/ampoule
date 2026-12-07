@@ -21,6 +21,35 @@
       ],
       "type": "object"
     },
+    "changeset": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "items": {
+            "$ref": "#/$defs/change"
+          },
+          "type": "array"
+        },
+        "changed": {
+          "items": {
+            "$ref": "#/$defs/change"
+          },
+          "type": "array"
+        },
+        "deleted": {
+          "items": {
+            "$ref": "#/$defs/change"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "added",
+        "changed",
+        "deleted"
+      ],
+      "type": "object"
+    },
     "error": {
       "additionalProperties": false,
       "properties": {
@@ -50,6 +79,9 @@
                 "grant_image_failed",
                 "grant_entry_unsupported",
                 "socket_path_too_long",
+                "change_moved",
+                "kept_copy_busy",
+                "kept_copy_unknown",
                 "no_workspace",
                 "secret_unreadable",
                 "data",
@@ -291,6 +323,162 @@
   "outputs": {
     "error": {
       "$ref": "#/$defs/error"
+    },
+    "kept_apply": {
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "$ref": "#/$defs/changeset"
+        }
+      },
+      "required": [
+        "applied"
+      ],
+      "type": "object"
+    },
+    "kept_discard": {
+      "additionalProperties": false,
+      "properties": {
+        "discarded": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "discarded"
+      ],
+      "type": "object"
+    },
+    "kept_fork": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "kept_list": {
+      "additionalProperties": false,
+      "properties": {
+        "kept": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "forks": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              "made": {
+                "description": "When it was kept, in seconds since the Unix epoch.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "parent": {
+                "description": "The kept copy it is a fork of.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pending": {
+                "description": "How many changes it holds that its source does not.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "source": {
+                "description": "The folder it is a copy of: the project, or its parent's copy for a fork.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "parent",
+              "made",
+              "forks",
+              "pending"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kept"
+      ],
+      "type": "object"
+    },
+    "kept_revert": {
+      "additionalProperties": false,
+      "properties": {
+        "reverted": {
+          "$ref": "#/$defs/changeset"
+        }
+      },
+      "required": [
+        "reverted"
+      ],
+      "type": "object"
+    },
+    "kept_show": {
+      "additionalProperties": false,
+      "properties": {
+        "changeset": {
+          "$ref": "#/$defs/changeset"
+        },
+        "forks": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "made": {
+          "description": "When it was kept, in seconds since the Unix epoch.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parent": {
+          "description": "The kept copy it is a fork of.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pending": {
+          "description": "How many changes it holds that its source does not.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "description": "The folder it is a copy of: the project, or its parent's copy for a fork.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "parent",
+        "made",
+        "forks",
+        "pending",
+        "changeset"
+      ],
+      "type": "object"
     },
     "native_run": {
       "additionalProperties": false,
@@ -558,33 +746,7 @@
           "type": "boolean"
         },
         "changeset": {
-          "additionalProperties": false,
-          "properties": {
-            "added": {
-              "items": {
-                "$ref": "#/$defs/change"
-              },
-              "type": "array"
-            },
-            "changed": {
-              "items": {
-                "$ref": "#/$defs/change"
-              },
-              "type": "array"
-            },
-            "deleted": {
-              "items": {
-                "$ref": "#/$defs/change"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "added",
-            "changed",
-            "deleted"
-          ],
-          "type": "object"
+          "$ref": "#/$defs/changeset"
         },
         "outcome": {
           "additionalProperties": false,
@@ -620,6 +782,13 @@
         "receipt": {
           "additionalProperties": false,
           "properties": {
+            "applied": {
+              "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order (ADR 0053).",
+              "items": {
+                "$ref": "#/$defs/change"
+              },
+              "type": "array"
+            },
             "bindings": {
               "type": "array"
             },
@@ -640,13 +809,26 @@
                     },
                     "type": "array"
                   },
+                  "conflicts": {
+                    "description": "The paths that kept it from publishing, in a session with --sync (ADR 0053).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "exit": {
                     "description": "How it ended: {code}, {signal}, {timed_out: true}, {interrupted: true}, {not_started: reason}."
+                  },
+                  "published": {
+                    "$ref": "#/$defs/changeset",
+                    "description": "What it published to its fork's parent, in a session with --sync (ADR 0053); empty otherwise."
                   }
                 },
                 "required": [
                   "argv",
-                  "exit"
+                  "exit",
+                  "published",
+                  "conflicts"
                 ],
                 "type": "object"
               },
@@ -739,6 +921,13 @@
                 "maximum": 65535,
                 "minimum": 1,
                 "type": "integer"
+              },
+              "type": "array"
+            },
+            "reverted": {
+              "description": "The paths reverted in the copy during the session, in order (ADR 0053).",
+              "items": {
+                "$ref": "#/$defs/change"
               },
               "type": "array"
             },
@@ -915,6 +1104,30 @@
                 "null"
               ]
             },
+            "sync": {
+              "additionalProperties": false,
+              "description": "With --sync (ADR 0053): what was taken from the parent before the command, what it published after, and the paths both changed, left in the fork and never written over. When there is a conflict, nothing was published.",
+              "properties": {
+                "conflicts": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "published": {
+                  "$ref": "#/$defs/changeset"
+                },
+                "taken": {
+                  "$ref": "#/$defs/changeset"
+                }
+              },
+              "required": [
+                "taken",
+                "published",
+                "conflicts"
+              ],
+              "type": "object"
+            },
             "truncated": {
               "description": "Whether its output passed the limit a run keeps. The output events still carried all of it.",
               "type": "boolean"
@@ -973,36 +1186,18 @@
               "type": "boolean"
             },
             "changeset": {
-              "additionalProperties": false,
-              "properties": {
-                "added": {
-                  "items": {
-                    "$ref": "#/$defs/change"
-                  },
-                  "type": "array"
-                },
-                "changed": {
-                  "items": {
-                    "$ref": "#/$defs/change"
-                  },
-                  "type": "array"
-                },
-                "deleted": {
-                  "items": {
-                    "$ref": "#/$defs/change"
-                  },
-                  "type": "array"
-                }
-              },
-              "required": [
-                "added",
-                "changed",
-                "deleted"
-              ],
-              "type": "object"
+              "$ref": "#/$defs/changeset"
             },
             "event": {
               "const": "finished"
+            },
+            "kept": {
+              "description": "The id of the kept copy, with --keep or --kept (ADR 0053); null when the copy was discarded.",
+              "pattern": "^[0-9a-f]{32}$",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "policy_line": {
               "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0028).",
@@ -1014,6 +1209,13 @@
             "receipt": {
               "additionalProperties": false,
               "properties": {
+                "applied": {
+                  "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order (ADR 0053).",
+                  "items": {
+                    "$ref": "#/$defs/change"
+                  },
+                  "type": "array"
+                },
                 "bindings": {
                   "type": "array"
                 },
@@ -1034,13 +1236,26 @@
                         },
                         "type": "array"
                       },
+                      "conflicts": {
+                        "description": "The paths that kept it from publishing, in a session with --sync (ADR 0053).",
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
                       "exit": {
                         "description": "How it ended: {code}, {signal}, {timed_out: true}, {interrupted: true}, {not_started: reason}."
+                      },
+                      "published": {
+                        "$ref": "#/$defs/changeset",
+                        "description": "What it published to its fork's parent, in a session with --sync (ADR 0053); empty otherwise."
                       }
                     },
                     "required": [
                       "argv",
-                      "exit"
+                      "exit",
+                      "published",
+                      "conflicts"
                     ],
                     "type": "object"
                   },
@@ -1133,6 +1348,13 @@
                     "maximum": 65535,
                     "minimum": 1,
                     "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "reverted": {
+                  "description": "The paths reverted in the copy during the session, in order (ADR 0053).",
+                  "items": {
+                    "$ref": "#/$defs/change"
                   },
                   "type": "array"
                 },
@@ -1251,7 +1473,8 @@
             "applied",
             "policy_line",
             "usage",
-            "event"
+            "event",
+            "kept"
           ],
           "type": "object"
         }

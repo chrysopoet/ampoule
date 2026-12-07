@@ -297,10 +297,11 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .as_array()
         .unwrap()
         .len();
-    // Six of the command's own, then the sandbox's fourteen (ADR 0011 adds `image_mismatch`, ADR 0044
-    // the two of a grant's image, ADR 0046 `socket_path_too_long`), the locations' three (ADR 0009),
-    // the receipt's three (ADR 0019) and the toolchains' seven (ADR 0030, ADR 0042).
-    assert_eq!(codes, 33);
+    // Six of the command's own, then the sandbox's seventeen (ADR 0011 adds `image_mismatch`, ADR
+    // 0044 the two of a grant's image, ADR 0046 `socket_path_too_long`, ADR 0053 `change_moved`,
+    // `kept_copy_busy` and `kept_copy_unknown`), the locations' three (ADR 0009), the receipt's
+    // three (ADR 0019) and the toolchains' seven (ADR 0030, ADR 0042).
+    assert_eq!(codes, 36);
 }
 
 /// `ampoule vm run` (ADR 0009, ADR 0021). The refusals need no machine; the real run is opt-in below.
@@ -1676,7 +1677,10 @@ mod receipt {
             "ignored": {"added": 0, "changed": 0, "deleted": 0},
             "toolchains": [],
             "ports": [],
-            "commands": [{"argv": ["true"], "exit": {"code": 0}}],
+            "commands": [{"argv": ["true"], "exit": {"code": 0},
+                "published": {"added": [], "changed": [], "deleted": []}, "conflicts": []}],
+            "applied": [],
+            "reverted": [],
         });
         serde_json::json!({
             "outcome": {"exit": {"code": 0}, "stdout": "", "stderr": "", "truncated": false},
@@ -1701,6 +1705,7 @@ mod receipt {
         let mut finished = signed_document(home.path());
         finished.as_object_mut().unwrap().remove("outcome");
         finished["event"] = serde_json::json!("finished");
+        finished["kept"] = serde_json::Value::Null;
         assert_matches("vm_session_event", &finished);
         let output = with_home(
             home.path(),
@@ -1762,5 +1767,135 @@ mod receipt {
         assert_eq!(output.status.code(), Some(2));
         let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
         assert_eq!(error["error"]["code"], "receipt_malformed");
+    }
+}
+
+/// `ampoule kept` (ADR 0053): a kept copy made through the library in a scratch home, then listed,
+/// shown, applied in part, reverted, forked and discarded through the command, each answer checked
+/// against its schema, and each refusal by its code and exit.
+#[cfg(unix)]
+mod kept_commands {
+    use super::*;
+    use ampoule_sandbox::Cloner;
+
+    struct Home {
+        _dir: tempfile::TempDir,
+        home: std::path::PathBuf,
+        project: std::path::PathBuf,
+    }
+
+    fn home() -> Home {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let project = dir.path().join("project");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join("notes.txt"), "before").unwrap();
+        Home {
+            _dir: dir,
+            home,
+            project,
+        }
+    }
+
+    fn kept_in(home: &Home, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args(args)
+            .env("HOME", &home.home)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    }
+
+    fn json_of(output: &Output) -> Json {
+        assert!(output.status.success(), "{}", stderr(output));
+        serde_json::from_slice(&output.stdout).expect("JSON on standard output")
+    }
+
+    /// A kept copy of the project with two changes, made as a sandbox session leaves one.
+    fn kept_copy(home: &Home) -> String {
+        let kept = home.home.join(".chrysopoet/ampoule/kept");
+        let mut copy = ampoule_clone::DiskCloner::new(home.home.join("copies"))
+            .with_kept(&kept)
+            .clone_workspace(&home.project)
+            .unwrap();
+        fs::write(copy.root().join("notes.txt"), "after").unwrap();
+        fs::create_dir_all(copy.root().join("docs")).unwrap();
+        fs::write(copy.root().join("docs/a.md"), "a").unwrap();
+        copy.keep().unwrap().to_string()
+    }
+
+    #[test]
+    fn a_kept_copy_is_listed_shown_applied_in_part_reverted_forked_and_discarded() {
+        let home = home();
+        assert_matches(
+            "kept_list",
+            &json_of(&kept_in(&home, &["--json", "kept", "list"])),
+        );
+        let id = kept_copy(&home);
+        let list = json_of(&kept_in(&home, &["--json", "kept", "list"]));
+        assert_matches("kept_list", &list);
+        assert_eq!(list["kept"][0]["id"], id.as_str());
+        assert_eq!(list["kept"][0]["pending"], 3);
+
+        let show = json_of(&kept_in(&home, &["--json", "kept", "show", &id]));
+        assert_matches("kept_show", &show);
+        assert_eq!(show["changeset"]["added"][0]["kind"], "directory");
+        let text = kept_in(&home, &["kept", "show", &id]);
+        assert_eq!(stdout(&text), "+ docs/\n+ docs/a.md\n~ notes.txt\n");
+
+        let applied = json_of(&kept_in(&home, &["--json", "kept", "apply", &id, "docs"]));
+        assert_matches("kept_apply", &applied);
+        assert_eq!(
+            fs::read_to_string(home.project.join("docs/a.md")).unwrap(),
+            "a"
+        );
+        assert_eq!(
+            fs::read_to_string(home.project.join("notes.txt")).unwrap(),
+            "before"
+        );
+
+        let all_without_yes = kept_in(&home, &["--json", "kept", "revert", &id]);
+        assert_eq!(json_error(&all_without_yes, 2), "usage");
+        let reverted = json_of(&kept_in(
+            &home,
+            &["--json", "kept", "revert", &id, "notes.txt"],
+        ));
+        assert_matches("kept_revert", &reverted);
+        assert_eq!(reverted["reverted"]["changed"][0]["path"], "notes.txt");
+
+        let fork = json_of(&kept_in(&home, &["--json", "kept", "fork", &id]));
+        assert_matches("kept_fork", &fork);
+        let fork_id = fork["id"].as_str().unwrap().to_string();
+        let busy = kept_in(&home, &["--json", "kept", "discard", &id, "--yes"]);
+        assert_eq!(json_error(&busy, 2), "kept_copy_busy");
+        let unasked = kept_in(&home, &["--json", "kept", "discard", &fork_id]);
+        assert_eq!(json_error(&unasked, 2), "usage");
+        for gone in [&fork_id, &id] {
+            let discarded = json_of(&kept_in(
+                &home,
+                &["--json", "kept", "discard", gone, "--yes"],
+            ));
+            assert_matches("kept_discard", &discarded);
+        }
+        assert_eq!(
+            json_of(&kept_in(&home, &["--json", "kept", "list"]))["kept"],
+            serde_json::json!([])
+        );
+    }
+
+    #[test]
+    fn an_id_that_is_not_one_and_an_unknown_one_are_refused() {
+        let home = home();
+        let bad = kept_in(&home, &["--json", "kept", "show", "nope"]);
+        assert_eq!(json_error(&bad, 2), "usage");
+        let unknown = kept_in(
+            &home,
+            &["--json", "kept", "show", "0123456789abcdef0123456789abcdef"],
+        );
+        assert_eq!(json_error(&unknown, 2), "kept_copy_unknown");
+        let id = kept_copy(&home);
+        let no_change = kept_in(&home, &["--json", "kept", "apply", &id, "elsewhere"]);
+        assert_eq!(json_error(&no_change, 2), "usage");
     }
 }

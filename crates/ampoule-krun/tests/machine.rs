@@ -1107,3 +1107,188 @@ fn folders_a_guest_makes_and_removes_are_applied() {
     assert!(project.join("src/b/lib.rs").is_file());
     assert!(project.join("x/y/f").is_file());
 }
+
+/// A request over `project` for the tests of kept copies, with the real image.
+fn kept_request(project: &Path) -> ampoule_sandbox::Request {
+    ampoule_sandbox::Request {
+        source: project.to_path_buf(),
+        image: image(),
+        image_digest: image_digest(),
+        grants: vec![],
+        rules: ampoule_sandbox::EgressRules::new(vec![], vec![], vec![]).unwrap(),
+        memory_mib: 512,
+        cpus: 2,
+        review: vec![],
+        toolchains: vec![],
+        ports: vec![],
+        proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+    }
+}
+
+/// What a revert puts back in the copy on the host is what the guest reads next, and an apply from
+/// another thread while a command runs reaches the project (ADR 0053): the copy is shared with the
+/// guest by virtio-fs, which must not serve a stale file.
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_revert_on_the_host_is_what_the_guest_reads_next() {
+    use ampoule_clone::DiskCloner;
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::{Change, Changeset, Sandbox};
+
+    let scratch = tempfile::tempdir().unwrap();
+    let project = scratch.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("notes.txt"), "the user's").unwrap();
+    let cloner = DiskCloner::new(scratch.path().join("copies"));
+    let egress = RelayEgress::new(scratch.path().join("relays"));
+    let machine = KrunMachine::new(Box::<System>::default(), runner());
+    let sandbox = Sandbox::new(
+        &cloner,
+        &machine,
+        &egress,
+        &ampoule_image::TreeImages,
+        ampoule_agent_build(),
+    );
+    let mut session = sandbox.open(kept_request(&project)).unwrap();
+    // The guest reads the file first, so a cache would hold it.
+    let read = session.exec(sh("cat notes.txt", &[])).unwrap();
+    assert_eq!(read.stdout, b"the user's");
+    let wrote = session
+        .exec(sh(
+            "echo -n the-guest > notes.txt && cat notes.txt && echo -n done > done.txt",
+            &[],
+        ))
+        .unwrap();
+    assert_eq!(wrote.stdout, b"the-guest");
+    let changes = session.changes().unwrap();
+    changes
+        .revert(&Changeset {
+            changed: vec![Change::file("notes.txt")],
+            ..Changeset::default()
+        })
+        .unwrap();
+    let again = session.exec(sh("cat notes.txt", &[])).unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&again.stdout),
+        "the user's",
+        "the guest read a stale file after a revert on the host"
+    );
+    // An apply from another thread while a command runs.
+    let applier = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let listed = changes.list().unwrap();
+        changes
+            .apply(&listed.only(&Changeset {
+                added: vec![Change::file("done.txt")],
+                ..Changeset::default()
+            }))
+            .unwrap();
+    });
+    let slept = session.exec(sh("sleep 1", &[])).unwrap();
+    assert_eq!(slept.exit, GuestExit::Code(0));
+    applier.join().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(project.join("done.txt")).unwrap(),
+        "done"
+    );
+    let run = session.finish().unwrap();
+    assert_eq!(run.receipt.applied, [Change::file("done.txt")]);
+    assert_eq!(run.receipt.reverted, [Change::file("notes.txt")]);
+}
+
+/// Opens a synced sandbox session on the fork `id`, with adapters of its own, and runs `work` in it.
+fn with_synced<T>(
+    place: &Path,
+    parent_root: &Path,
+    id: &ampoule_sandbox::KeptId,
+    tag: &str,
+    work: impl FnOnce(&mut ampoule_sandbox::Session) -> T,
+) -> T {
+    use ampoule_clone::{DiskCloner, DiskKept};
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::Sandbox;
+
+    let cloner = DiskCloner::new(place.join("copies")).with_kept(place.join("kept"));
+    let kept = DiskKept::new(place.join("kept"));
+    let egress = RelayEgress::new(place.join(format!("relays-{tag}")));
+    let machine = KrunMachine::new(Box::<System>::default(), runner());
+    let sandbox = Sandbox::new(
+        &cloner,
+        &machine,
+        &egress,
+        &ampoule_image::TreeImages,
+        ampoule_agent_build(),
+    );
+    let request = kept_request(parent_root);
+    let mut session = sandbox.open_kept(&kept, id, request, true).unwrap();
+    let result = work(&mut session);
+    session.finish().unwrap();
+    result
+}
+
+/// Two guests on two forks of one kept copy, synced: what one publishes the other reads at its next
+/// command, and the same file changed by both is a conflict for the second to publish (ADR 0053).
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn two_guests_on_two_forks_share_work_and_never_overwrite_it() {
+    use ampoule_clone::{DiskCloner, DiskKept};
+    use ampoule_sandbox::{Cloner, KeptCopies};
+
+    let scratch = tempfile::tempdir().unwrap();
+    let place = scratch.path().to_path_buf();
+    let project = place.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("notes.txt"), "start").unwrap();
+    let kept = DiskKept::new(place.join("kept"));
+    let mut root_copy = DiskCloner::new(place.join("copies"))
+        .with_kept(place.join("kept"))
+        .clone_workspace(&project)
+        .unwrap();
+    let parent = root_copy.keep().unwrap();
+    drop(root_copy);
+    let (a, b) = (kept.fork(&parent).unwrap(), kept.fork(&parent).unwrap());
+    let parent_root = kept.open(&parent).unwrap().root().to_path_buf();
+
+    let (ready_tx, ready) = std::sync::mpsc::channel();
+    let (go_tx, go) = std::sync::mpsc::channel::<()>();
+    let second = std::thread::spawn({
+        let (place, parent_root) = (place.clone(), parent_root.clone());
+        move || {
+            with_synced(&place, &parent_root, &b, "b", |session| {
+                // Read first, so the guest holds the file before the other fork publishes it.
+                let before = session.exec(sh("cat notes.txt", &[])).unwrap();
+                assert_eq!(before.stdout, b"start");
+                ready_tx.send(()).unwrap();
+                go.recv().unwrap();
+                let read = session.exec(sh("cat notes.txt", &[])).unwrap();
+                let racing = session
+                    .exec(sh("sleep 1; echo -n b > shared.txt", &[]))
+                    .unwrap();
+                (read.stdout, racing.sync.unwrap().conflicts)
+            })
+        }
+    });
+    with_synced(&place, &parent_root, &a, "a", |session| {
+        ready.recv().unwrap();
+        let wrote = session.exec(sh("echo -n a > notes.txt", &[])).unwrap();
+        assert!(wrote.sync.unwrap().conflicts.is_empty());
+        go_tx.send(()).unwrap();
+        // The other guest has read notes.txt and is in its one-second command.
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        session.exec(sh("echo -n a > shared.txt", &[])).unwrap();
+    });
+    let (read, conflicts) = second.join().unwrap();
+    assert_eq!(
+        read, b"a",
+        "the other guest's work, taken in before the command"
+    );
+    assert_eq!(conflicts, [PathBuf::from("shared.txt")]);
+    assert_eq!(
+        std::fs::read_to_string(parent_root.join("shared.txt")).unwrap(),
+        "a"
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("notes.txt")).unwrap(),
+        "start"
+    );
+}

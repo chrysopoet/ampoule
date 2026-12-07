@@ -34,7 +34,7 @@ pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{
     boot_checked, host_port_allowed, is_guest_path, verify_start, Access, Disk, Grant, Guest,
     GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink, Stream,
-    TerminalEvent, Usage, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
+    SyncReport, TerminalEvent, Usage, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
 };
 pub use ignore::{IgnoreFile, IgnoreRules};
 pub use image::Images;
@@ -43,7 +43,10 @@ pub use native::{
     NativeFile, NativeRequest, NativeRun, SocketGrant, SocketLink, FILES_PLACEHOLDER,
     MAX_SOCKET_NAME_BYTES, MAX_SOCKET_PATH_BYTES, SOCKET_PLACEHOLDER,
 };
-pub use workspace::{Cloner, Workspace};
+pub use workspace::{
+    Changes, ChangesLog, Cloner, KeptCopies, KeptId, KeptInfo, Pending, Provenance, Published,
+    Refreshed, Workspace,
+};
 
 pub use receipt::{
     ChecksRecord, CommandRecord, GrantRecord, GrantTransport, IgnoredCount, Receipt,

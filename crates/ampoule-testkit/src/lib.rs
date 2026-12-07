@@ -10,6 +10,7 @@ pub mod download;
 pub mod download_contract;
 pub mod egress;
 pub mod egress_contract;
+pub mod kept_contract;
 pub mod machine_contract;
 pub mod native;
 pub mod workspace_contract;
