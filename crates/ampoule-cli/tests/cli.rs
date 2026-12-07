@@ -1977,8 +1977,8 @@ mod workspace_policy {
         assert_eq!(found["path"], made["path"]);
     }
 
-    /// In a Rust project, the first policy names the catalog's Rust pack, with the file that
-    /// showed it, and locks it beside the policy (ADR 0059).
+    /// In a Rust project, the first policy names the catalog's Rust pack and its linker, gcc,
+    /// with the file that showed them, and locks them beside the policy (ADR 0059, ADR 0060).
     #[test]
     fn policy_init_names_and_locks_the_projects_toolchains() {
         let place = place();
@@ -1997,15 +1997,27 @@ mod workspace_policy {
         let made: Json = serde_json::from_slice(&made.stdout).unwrap();
         assert_matches("policy_init", &made);
         let toolchains = made["toolchains"].as_array().unwrap();
-        assert_eq!(toolchains.len(), 1, "{made}");
-        let rust = toolchains[0]["toolchain"].as_str().unwrap();
-        assert!(rust.starts_with("rust@"), "{rust}");
-        assert_eq!(toolchains[0]["file"], "Cargo.toml");
+        let named: Vec<&str> = toolchains
+            .iter()
+            .map(|t| t["toolchain"].as_str().unwrap())
+            .collect();
+        assert_eq!(named.len(), 2, "{made}");
+        assert!(
+            named[0].starts_with("rust@") && named[1].starts_with("gcc@"),
+            "{named:?}"
+        );
+        assert!(toolchains.iter().all(|t| t["file"] == "Cargo.toml"));
         let path = std::path::PathBuf::from(made["path"].as_str().unwrap());
         let policy = ampoule_policy::parse(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(policy.toolchains, [rust]);
+        assert_eq!(policy.toolchains, named);
         let lock = fs::read_to_string(ampoule_toolchain::lock_path(&path)).unwrap();
-        assert!(lock.lines().any(|l| l.starts_with("tree rust ")), "{lock}");
+        for tool in ["rust", "gcc"] {
+            assert!(
+                lock.lines()
+                    .any(|l| l.starts_with(&format!("tree {tool} "))),
+                "{lock}"
+            );
+        }
     }
 
     #[test]
