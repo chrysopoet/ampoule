@@ -115,7 +115,11 @@ fn system_resolver(name: &str) -> io::Result<SocketAddr> {
 
 impl Egress for RelayEgress {
     fn open_port(&self, port: u16) -> Result<Box<dyn ampoule_sandbox::PortLink>, Error> {
-        ports::open(&self.folder, port)
+        ports::open(&self.folder, ports::Target::Port(port))
+    }
+
+    fn open_socket(&self, path: &Path) -> Result<Box<dyn ampoule_sandbox::PortLink>, Error> {
+        ports::open(&self.folder, ports::Target::Socket(path.to_path_buf()))
     }
 
     fn open(&self, rules: &EgressRules) -> Result<Box<dyn Relay>, Error> {

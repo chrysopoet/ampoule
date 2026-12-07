@@ -23,7 +23,28 @@ impl Egress for FakeEgress {
         if self.cannot_listen {
             return Err(Error::EgressFailed(io::Error::other("cannot listen")));
         }
-        fake_port::open(port)
+        fake_port::open(fake_port::Target::Port(port))
+    }
+
+    #[cfg(unix)]
+    fn open_socket(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<Box<dyn ampoule_sandbox::PortLink>, Error> {
+        if self.cannot_listen {
+            return Err(Error::EgressFailed(io::Error::other("cannot listen")));
+        }
+        fake_port::open(fake_port::Target::Socket(path.to_path_buf()))
+    }
+
+    #[cfg(not(unix))]
+    fn open_socket(
+        &self,
+        _path: &std::path::Path,
+    ) -> Result<Box<dyn ampoule_sandbox::PortLink>, Error> {
+        Err(Error::EgressFailed(io::Error::from(
+            io::ErrorKind::Unsupported,
+        )))
     }
 
     #[cfg(not(unix))]
@@ -213,7 +234,33 @@ mod fake_port {
         }
     }
 
-    pub(super) fn open(port: u16) -> Result<Box<dyn PortLink>, Error> {
+    /// Where the fake link carries.
+    pub(super) enum Target {
+        Port(u16),
+        Socket(PathBuf),
+    }
+
+    fn carry<H: io::Read + io::Write + Send + 'static>(
+        guest: UnixStream,
+        host: H,
+        host_reader: H,
+        end: impl Fn(&H) + Send + 'static,
+    ) {
+        let Ok(mut gr) = guest.try_clone() else {
+            return;
+        };
+        let (mut hr, mut gw, mut hw) = (host_reader, guest, host);
+        let up = thread::spawn(move || {
+            let _ = io::copy(&mut gr, &mut hw);
+            end(&hw);
+        });
+        let _ = io::copy(&mut hr, &mut gw);
+        let _ = gw.shutdown(Shutdown::Write);
+        let _ = up.join();
+    }
+
+    pub(super) fn open(target: Target) -> Result<Box<dyn PortLink>, Error> {
+        let target = std::sync::Arc::new(target);
         let dir = tempfile::Builder::new()
             .prefix("p")
             .tempdir_in("/tmp")
@@ -228,22 +275,32 @@ mod fake_port {
                     return;
                 }
                 let Ok(guest) = guest else { continue };
-                thread::spawn(move || {
-                    let Ok(host) = TcpStream::connect(("127.0.0.1", port)) else {
-                        let _ = guest.shutdown(Shutdown::Both);
-                        return;
-                    };
-                    let (Ok(mut gr), Ok(mut hr)) = (guest.try_clone(), host.try_clone()) else {
-                        return;
-                    };
-                    let (mut gw, mut hw) = (guest, host);
-                    let up = thread::spawn(move || {
-                        let _ = io::copy(&mut gr, &mut hw);
-                        let _ = hw.shutdown(Shutdown::Write);
-                    });
-                    let _ = io::copy(&mut hr, &mut gw);
-                    let _ = gw.shutdown(Shutdown::Write);
-                    let _ = up.join();
+                let target = target.clone();
+                thread::spawn(move || match &*target {
+                    Target::Port(port) => match TcpStream::connect(("127.0.0.1", *port)) {
+                        Ok(host) => {
+                            if let Ok(reader) = host.try_clone() {
+                                carry(guest, host, reader, |h: &TcpStream| {
+                                    let _ = h.shutdown(Shutdown::Write);
+                                });
+                            }
+                        }
+                        Err(_) => {
+                            let _ = guest.shutdown(Shutdown::Both);
+                        }
+                    },
+                    Target::Socket(path) => match UnixStream::connect(path) {
+                        Ok(host) => {
+                            if let Ok(reader) = host.try_clone() {
+                                carry(guest, host, reader, |h: &UnixStream| {
+                                    let _ = h.shutdown(Shutdown::Write);
+                                });
+                            }
+                        }
+                        Err(_) => {
+                            let _ = guest.shutdown(Shutdown::Both);
+                        }
+                    },
                 });
             }
         });

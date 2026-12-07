@@ -78,6 +78,8 @@ pub enum PolicyProblem {
     /// A `ports` entry that is not `127.0.0.1:PORT`, is port 0 or the guest's proxy port, or is named
     /// twice (ADR 0034, ADR 0037).
     BadPort(String),
+    /// A `sockets` entry whose path is not absolute (ADR 0054).
+    BadSocketPath(String),
     /// A `proxy_port` that is 0 (ADR 0037).
     BadProxyPort(u16),
     /// The guest has no memory.

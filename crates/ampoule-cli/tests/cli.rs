@@ -1681,6 +1681,7 @@ mod receipt {
                 "published": {"added": [], "changed": [], "deleted": []}, "conflicts": []}],
             "applied": [],
             "reverted": [],
+            "sockets": [],
         });
         serde_json::json!({
             "outcome": {"exit": {"code": 0}, "stdout": "", "stderr": "", "truncated": false},

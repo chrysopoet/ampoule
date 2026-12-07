@@ -52,6 +52,19 @@ pub struct PolicyFile {
     /// The guest's proxy port (ADR 0037); [`DEFAULT_PROXY_PORT`] when absent.
     #[serde(default)]
     pub proxy_port: Option<u16>,
+    /// Unix sockets of the host the guest may reach, each at a loopback port (ADR 0054).
+    #[serde(default)]
+    pub sockets: Vec<SocketEntry>,
+}
+
+/// A Unix socket of the host, and the guest's port it is reached at (ADR 0054).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SocketEntry {
+    /// The socket on the host: absolute, or starting with `~/`.
+    pub path: String,
+    /// The guest's loopback port.
+    pub port: u16,
 }
 
 /// A folder of the host the guest sees.
@@ -115,6 +128,8 @@ pub struct Policy {
     pub ports: Vec<u16>,
     /// The guest's proxy port (ADR 0037).
     pub proxy_port: u16,
+    /// The host sockets the guest may reach (ADR 0054).
+    pub sockets: Vec<ampoule_sandbox::HostSocket>,
 }
 
 /// The value of a secret by its name: `Ok(None)` when it has none, and `Err` with the reason when it
@@ -213,7 +228,26 @@ impl Policy {
                 .ok_or_else(|| Error::PolicyInvalid(PolicyProblem::BadPort(entry.clone())))?;
             ports.push(port);
         }
+        let mut sockets: Vec<ampoule_sandbox::HostSocket> = vec![];
+        for entry in &file.sockets {
+            let path = expand(&entry.path, context.home).ok_or_else(|| {
+                Error::PolicyInvalid(PolicyProblem::BadSocketPath(entry.path.clone()))
+            })?;
+            let taken = ports.contains(&entry.port)
+                || sockets.iter().any(|socket| socket.port == entry.port);
+            if !ampoule_sandbox::host_port_allowed(entry.port, proxy_port) || taken {
+                return invalid(PolicyProblem::BadPort(format!(
+                    "{} at port {}",
+                    entry.path, entry.port
+                )));
+            }
+            sockets.push(ampoule_sandbox::HostSocket {
+                path,
+                port: entry.port,
+            });
+        }
         Ok(Policy {
+            sockets,
             ports,
             proxy_port,
             toolchains,
@@ -314,6 +348,7 @@ pub fn default_file(arch: &str, processors: usize) -> Result<PolicyFile, Error> 
         toolchains: vec![],
         ports: vec![],
         proxy_port: None,
+        sockets: vec![],
     })
 }
 
@@ -394,6 +429,20 @@ pub fn schema() -> serde_json::Value {
                     "pattern": "^127\\.0\\.0\\.1:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$"
                 },
                 "uniqueItems": true
+            },
+            "sockets": {
+                "type": "array",
+                "default": [],
+                "description": "Unix sockets of the host the guest may reach, each at its own 127.0.0.1 and the port given (ADR 0054). A port is not 0, not the proxy port, and not a port of `ports` or of another socket. Everything that serves on the socket is granted.",
+                "items": {
+                    "type": "object",
+                    "required": ["path", "port"],
+                    "additionalProperties": false,
+                    "properties": {
+                        "path": {"type": "string", "pattern": "^(/|~/)", "description": "The socket on the host: absolute, or starting with ~/."},
+                        "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+                    }
+                }
             },
             "proxy_port": {
                 "type": "integer",

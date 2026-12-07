@@ -5,7 +5,7 @@
 use std::fmt;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::{Error, PolicyProblem};
 
@@ -540,15 +540,30 @@ pub trait Egress {
     /// is granted; the adapter only carries. Fails with [`Error::EgressFailed`] when it cannot
     /// listen.
     fn open_port(&self, port: u16) -> Result<Box<dyn PortLink>, Error>;
+
+    /// Opens a link to the Unix socket `path` of the host (ADR 0054), connected when each of the
+    /// guest's connections comes. The core has decided the socket is granted; the adapter only
+    /// carries. Fails with [`Error::EgressFailed`] when it cannot listen.
+    fn open_socket(&self, path: &Path) -> Result<Box<dyn PortLink>, Error>;
 }
 
-/// A link to a port of the host's loopback (ADR 0034): a Unix socket whose every connection is
-/// carried to that port. Dropping it closes it.
+/// A link to a port of the host's loopback (ADR 0034), or to a socket of the host (ADR 0054): a Unix
+/// socket whose every connection is carried there. Dropping it closes it.
 pub trait PortLink: Send {
     /// The Unix socket the guest's connections come to.
     fn address(&self) -> &Path;
     /// Stops taking connections.
     fn close(self: Box<Self>);
+}
+
+/// A Unix socket of the host that a guest reaches at `127.0.0.1:port` (ADR 0054). Like a port, it
+/// is a grant of everything that serves there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostSocket {
+    /// The socket, an absolute path.
+    pub path: PathBuf,
+    /// The guest's loopback port it is reached at.
+    pub port: u16,
 }
 
 /// The guest's proxy port when the policy sets none (ADR 0037): the loopback port in the guest where

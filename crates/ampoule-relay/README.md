@@ -10,6 +10,7 @@ The relay of the sandbox ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.m
 |---|---|
 | for a host the rules allow | replaces the placeholder of a secret bound to that host in its `Authorization` header with the real value, and forwards it to the host on port 80. Another port in the `Host` header is refused with `403` and `egress_denied` (ADR 0010). The answer goes back unchanged |
 | a connection to a port link | `Egress::open_port(PORT)` opens a Unix socket whose every connection is carried, byte for byte, to `127.0.0.1:PORT` on the host ([ADR 0034](../../docs/adr/0034-a-host-port-as-a-grant.md)) |
+| a connection to a socket link | `Egress::open_socket(PATH)` does the same to the host's Unix socket `PATH`, connected when each connection comes, so a service that starts again is reached; nothing there closes the guest's connection ([ADR 0054](../../docs/adr/0054-a-host-socket-as-a-grant.md)) |
 | for any other host | answers `403` with `{"code":"egress_denied","host":...,"policy_line":"hosts = [...]"}`, the policy's `hosts` line with the host added ([ADR 0028](../../docs/adr/0028-a-denial-names-the-policy-line.md)), and does not connect. For an allowed host refused for another reason, `policy_line` is `null` |
 | not an HTTP/1.x request, or with no single `Host` (in origin form) | answers `400` and takes no decision |
 | for an allowed host that cannot be reached | answers `502` with `upstream_unreachable` |

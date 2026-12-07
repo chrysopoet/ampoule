@@ -14,6 +14,10 @@ toolchains = ["node@26.14.0", "go@1.27.4"]   # packs from the catalog, mounted r
 ports = ["127.0.0.1:11434"]   # a host loopback port the guest reaches at its own 127.0.0.1 (ADR 0034)
 # proxy_port = 3128          # the guest's proxy port, 27631 when absent; no entry of ports may be it (ADR 0037)
 
+[[sockets]]
+path = "~/.local/run/db.sock"   # a host Unix socket, absolute or under ~/ (ADR 0054)
+port = 7000             # the guest reaches it at its own 127.0.0.1:7000; not 0, the proxy port or a taken port
+
 [[grants]]
 host = "~/vendor"       # absolute, or starting with ~/
 guest = "/vendor"       # canonical, with no name . or ..; not /work, which is the workspace

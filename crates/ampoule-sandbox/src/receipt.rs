@@ -117,6 +117,8 @@ pub struct Receipt {
     pub toolchains: Vec<ToolchainRecord>,
     /// The host ports the guest could reach (ADR 0034).
     pub ports: Vec<u16>,
+    /// The host sockets the guest could reach, each at its port (ADR 0054).
+    pub sockets: Vec<crate::HostSocket>,
     /// What the start checks found.
     pub checks: ChecksRecord,
     /// The commands, in the order they ran, each with how it ended.
@@ -158,6 +160,7 @@ impl Receipt {
             ignored: IgnoredCount::default(),
             toolchains: vec![],
             ports: vec![],
+            sockets: vec![],
             applied: vec![],
             reverted: vec![],
         }

@@ -241,6 +241,7 @@ mod vm_run {
             toolchains: vec![],
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            sockets: vec![],
         }
     }
 
@@ -1176,6 +1177,7 @@ mod grant_disks {
             toolchains: vec![],
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            sockets: vec![],
         }
     }
 
@@ -1531,6 +1533,7 @@ mod toolchains {
             review: vec![],
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            sockets: vec![],
             toolchains: vec![PackMount {
                 tool: "tool".into(),
                 version: "1.0".into(),
