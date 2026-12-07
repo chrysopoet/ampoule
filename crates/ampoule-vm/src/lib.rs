@@ -10,6 +10,9 @@
 #![warn(missing_docs)]
 
 use std::fmt;
+use std::path::{Path, PathBuf};
+
+pub use ampoule_policy::Detected;
 
 #[cfg(unix)]
 mod compose;
@@ -29,6 +32,8 @@ pub enum VmError {
     Toolchain(ampoule_toolchain::ToolchainError),
     /// The receipt key could not be used. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
+    /// A policy is already at this path, so it is not written (ADR 0055): `policy_exists`.
+    PolicyExists(PathBuf),
 }
 
 impl VmError {
@@ -39,6 +44,7 @@ impl VmError {
             VmError::Data(error) => error.code(),
             VmError::Toolchain(error) => error.code(),
             VmError::Receipt(error) => error.code(),
+            VmError::PolicyExists(_) => "policy_exists",
         }
     }
 }
@@ -50,6 +56,7 @@ impl fmt::Display for VmError {
             VmError::Data(error) => write!(f, "{error}"),
             VmError::Toolchain(error) => write!(f, "{error}"),
             VmError::Receipt(error) => write!(f, "{error}"),
+            VmError::PolicyExists(path) => write!(f, "a policy is already at {}", path.display()),
         }
     }
 }
@@ -78,4 +85,56 @@ impl From<ampoule_receipt::Error> for VmError {
     fn from(error: ampoule_receipt::Error) -> VmError {
         VmError::Receipt(error)
     }
+}
+
+/// The packs a first policy of the project at `project` would name (ADR 0059): its toolchains, from
+/// its marker files, that this build's catalog has for this machine's architecture.
+pub fn propose_policy(project: &Path) -> Result<Vec<Detected>, VmError> {
+    let catalog = ampoule_toolchain::Catalog::builtin()?;
+    Ok(ampoule_policy::detect(
+        project,
+        &catalog,
+        std::env::consts::ARCH,
+    ))
+}
+
+/// Writes the first policy of the project at `project` at `path` (ADR 0055, ADR 0059): the default
+/// policy with the packs [`propose_policy`] finds, locked beside it from the catalog, without the
+/// network. Refused with [`VmError::PolicyExists`] when a file is at `path`; an existing file is
+/// never changed. Returns the packs it named.
+pub fn init_policy(path: &Path, project: &Path) -> Result<Vec<Detected>, VmError> {
+    let data = |error: std::io::Error| VmError::Data(ampoule_data::DataError::Io(error));
+    if path.exists() {
+        return Err(VmError::PolicyExists(path.to_path_buf()));
+    }
+    let catalog = ampoule_toolchain::Catalog::builtin()?;
+    let arch = std::env::consts::ARCH;
+    let detected = ampoule_policy::detect(project, &catalog, arch);
+    let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let text = ampoule_policy::text_with_toolchains(arch, processors, &detected)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(data)?;
+    }
+    // Written beside its place and linked in, which fails when a file got there meanwhile, so an
+    // interruption leaves no half a file and a file written by someone else is never replaced.
+    let beside = path.with_extension("toml.tmp");
+    std::fs::write(&beside, text).map_err(data)?;
+    let linked = std::fs::hard_link(&beside, path);
+    let _ = std::fs::remove_file(&beside);
+    match linked {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(VmError::PolicyExists(path.to_path_buf()))
+        }
+        Err(error) => return Err(data(error)),
+    }
+    let lock = ampoule_toolchain::lock_path(path);
+    for d in &detected {
+        let reference = ampoule_toolchain::ToolchainRef {
+            tool: d.tool.clone(),
+            version: d.version.clone(),
+        };
+        ampoule_toolchain::add_to_lock(&lock, catalog.find(&reference, arch)?)?;
+    }
+    Ok(detected)
 }

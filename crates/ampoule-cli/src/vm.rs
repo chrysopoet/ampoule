@@ -680,27 +680,36 @@ fn project_dir(dir: Option<PathBuf>) -> Result<PathBuf, CliError> {
         .map_err(|error| CliError::Usage(format!("{} cannot be used ({error})", dir.display())))
 }
 
-/// `ampoule policy init` (ADR 0055): writes the default policy, with a comment on each field, as
-/// the workspace's policy. Refused when one is there.
+/// `ampoule policy init` (ADR 0055, ADR 0059): writes the default policy, with a comment on each
+/// field and the project's toolchains, locked, as the workspace's policy. Refused when one is there.
 pub fn policy_init(dir: Option<PathBuf>, init: bool) -> Result<Answer, CliError> {
     let source = project_dir(dir)?;
     let locations = ampoule_data::Locations::here()?;
     let workspace = workspace(&locations, &source, init)?;
     let path = locations.policy_file(&workspace)?;
-    if path.exists() {
-        return Err(CliError::PolicyExists(path));
+    let detected = ampoule_vm::init_policy(&path, &source)?;
+    let text = format!("{}\n", path.display());
+    for d in &detected {
+        let pin = d
+            .pin_not_in_catalog
+            .as_deref()
+            .map_or(String::new(), |pin| {
+                format!("; {} pins {pin}, which the catalog has no pack of", d.file)
+            });
+        eprintln!("ampoule: {} (from {}{pin})", d.reference(), d.file);
     }
-    let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let text = ampoule_policy::default_text(std::env::consts::ARCH, processors)?;
-    // Written beside its place and renamed in, so an interruption leaves no half a file.
-    let beside = path.with_extension("toml.tmp");
-    fs::write(&beside, text)
-        .and_then(|()| fs::rename(&beside, &path))
-        .map_err(|error| CliError::Data(ampoule_data::DataError::Io(error)))?;
     Ok(Answer {
-        text: format!("{}\n", path.display()),
+        text,
         report: None,
-        json: json!({ "path": path.display().to_string(), "exists": true }),
+        json: json!({
+            "path": path.display().to_string(),
+            "exists": true,
+            "toolchains": detected.iter().map(|d| json!({
+                "toolchain": d.reference(),
+                "file": d.file,
+                "pin_not_in_catalog": d.pin_not_in_catalog,
+            })).collect::<Vec<_>>(),
+        }),
     })
 }
 
