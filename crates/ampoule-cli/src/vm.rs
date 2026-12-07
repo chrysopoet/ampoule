@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ampoule_data::Workspace;
-use ampoule_policy::{parse, Context, Policy, PolicyFile};
+use ampoule_policy::{parse, Context, Policy, PolicyFile, Source};
 use ampoule_sandbox::{
     Decision, Error as SandboxError, GuestCommand, GuestExit, OutputSink, Receipt, Request, Stream,
 };
@@ -61,28 +61,48 @@ fn default_policy() -> Result<PolicyFile, CliError> {
     Ok(file)
 }
 
-/// The policy of `vm run`: the file; with none, standard input; and when standard input is a
-/// terminal, the default policy (ADR 0026).
-fn run_policy(path: &Option<PathBuf>) -> Result<PolicyFile, CliError> {
-    match path {
-        Some(path) => Ok(parse(&read_policy(path)?)?),
-        None if stdin_is_terminal() => default_policy(),
-        None => {
+/// The workspace's policy file for the project in `dir`, when the folder has a workspace (ADR 0055).
+/// Nothing is made: a folder with no workspace has no workspace policy.
+fn workspace_policy(dir: &Path) -> Option<PathBuf> {
+    let locations = ampoule_data::Locations::here().ok()?;
+    let source = fs::canonicalize(dir).ok()?;
+    let workspace = locations.workspace_of(&source).ok()?;
+    locations.policy_file(&workspace).ok()
+}
+
+/// Reads the policy `source` names, and says on standard error when it is the default.
+fn read_source(source: &Source) -> Result<PolicyFile, CliError> {
+    match source {
+        Source::File(path) | Source::Workspace(path) => Ok(parse(&read_policy(path)?)?),
+        Source::StandardInput => {
             let mut text = String::new();
             io::stdin().read_to_string(&mut text).map_err(|error| {
                 CliError::Usage(format!("standard input cannot be read ({error})"))
             })?;
             Ok(parse(&text)?)
         }
+        Source::Default => default_policy(),
     }
 }
 
-/// The policy of `vm session`: the file, or the default policy; standard input carries the commands.
-fn session_policy(path: &Option<PathBuf>) -> Result<PolicyFile, CliError> {
-    match path {
-        Some(path) => Ok(parse(&read_policy(path)?)?),
-        None => default_policy(),
-    }
+/// The policy of `vm run` (ADR 0055): the file; with none, standard input when it is not a
+/// terminal; then the workspace's policy; then the default (ADR 0026).
+fn run_policy(path: &Option<PathBuf>, dir: &Path) -> Result<(Source, PolicyFile), CliError> {
+    let source = Source::find(
+        path.as_deref(),
+        !stdin_is_terminal(),
+        workspace_policy(dir).as_deref(),
+    );
+    let file = read_source(&source)?;
+    Ok((source, file))
+}
+
+/// The policy of `vm session` and `vm shell` (ADR 0055): the file, the workspace's policy, or the
+/// default; standard input carries the commands or the terminal.
+fn session_policy(path: &Option<PathBuf>, dir: &Path) -> Result<(Source, PolicyFile), CliError> {
+    let source = Source::find(path.as_deref(), false, workspace_policy(dir).as_deref());
+    let file = read_source(&source)?;
+    Ok((source, file))
 }
 
 /// Whether standard input is a terminal, or stands in for one in a test (see [`ASSUME_TERMINAL`]).
@@ -155,7 +175,7 @@ struct Prepared {
 /// pack the catalog does not have stops the request at once.
 fn catalog_packs(
     file: &PolicyFile,
-    policy_file: Option<&Path>,
+    lock: Option<PathBuf>,
 ) -> Result<Vec<ampoule_toolchain::Pack>, CliError> {
     let refs = ampoule_policy::toolchains_of(&file.toolchains)?;
     if refs.is_empty() {
@@ -164,11 +184,8 @@ fn catalog_packs(
     // The shipped catalog, and the lock beside the policy file (ADR 0042). A policy read from
     // standard input or the default has no file, and so no lock.
     let shipped = ampoule_toolchain::Catalog::builtin()?;
-    let catalog = match policy_file {
-        Some(path) => {
-            let lock = ampoule_toolchain::read_lock(&ampoule_toolchain::lock_path(path))?;
-            shipped.with_lock(&lock)?
-        }
+    let catalog = match lock {
+        Some(path) => shipped.with_lock(&ampoule_toolchain::read_lock(&path)?)?,
         None => shipped,
     };
     let arch = std::env::consts::ARCH;
@@ -262,9 +279,9 @@ fn prepare(
     dir: &Path,
     init: bool,
     file: PolicyFile,
-    policy_file: Option<&Path>,
+    source: &Source,
 ) -> Result<Prepared, CliError> {
-    let packs = catalog_packs(&file, policy_file)?;
+    let packs = catalog_packs(&file, source.lock())?;
     let source = fs::canonicalize(dir)
         .map_err(|error| CliError::Usage(format!("{} cannot be used ({error})", dir.display())))?;
     let locations = ampoule_data::Locations::here()?;
@@ -398,8 +415,9 @@ fn passthrough() -> OutputSink {
 
 /// Runs the command. `interrupted` is the flag Ctrl-C sets.
 pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<Answer, CliError> {
-    let file = run_policy(&args.policy)?;
-    let prepared = prepare(&args.workspace, args.init, file, args.policy.as_deref())?;
+    let (source, file) = run_policy(&args.policy, &args.workspace)?;
+    let prepared = prepare(&args.workspace, args.init, file, &source)?;
+    let policy_source = source.name();
     let command = GuestCommand {
         argv: args.argv,
         timeout: args.timeout,
@@ -419,6 +437,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
             pack_check.wait()?;
             let outcome = session.exec(command)?;
             let mut run = session.finish()?;
+            run.receipt.policy = Some(policy_source.to_string());
             if matches!(outcome.exit, GuestExit::Interrupted) {
                 // Ctrl-C: the copy is discarded when the run is dropped, and the command ends as
                 // ampoule's interruption (exit 130), as `ampoule run` does.
@@ -493,8 +512,9 @@ const LINE_POLL: Duration = Duration::from_millis(50);
 /// standard output, and the run's document at the end of input. Everything is written as it comes;
 /// the answer is empty.
 pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
-    let file = session_policy(&args.policy)?;
-    let prepared = prepare(&args.workspace, args.init, file, args.policy.as_deref())?;
+    let (source, file) = session_policy(&args.policy, &args.workspace)?;
+    let prepared = prepare(&args.workspace, args.init, file, &source)?;
+    let policy_source = source.name();
     let out = Arc::new(Mutex::new(io::stdout()));
     // Lines are read on a thread of their own, so Ctrl-C is seen while the session waits for one.
     let (lines, incoming) = std::sync::mpsc::channel::<io::Result<String>>();
@@ -606,6 +626,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
                 number += 1;
             }
             let mut run = session.finish()?;
+            run.receipt.policy = Some(policy_source.to_string());
             let applied = if args.apply {
                 run.apply()?;
                 true
@@ -781,8 +802,9 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
                 .to_string(),
         ));
     }
-    let file = session_policy(&args.policy)?;
-    let prepared = prepare(&args.workspace, args.init, file, args.policy.as_deref())?;
+    let (source, file) = session_policy(&args.policy, &args.workspace)?;
+    let prepared = prepare(&args.workspace, args.init, file, &source)?;
+    let policy_source = source.name();
     let argv = if args.argv.is_empty() {
         vec![OsString::from("sh")]
     } else {
@@ -861,6 +883,7 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
             drop(raw);
             let outcome = outcome?;
             let mut run = session.finish()?;
+            run.receipt.policy = Some(policy_source.to_string());
             let applied = if args.apply {
                 run.apply()?;
                 true
@@ -893,4 +916,53 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
             })
         },
     )
+}
+
+/// The project folder `dir`, or the current folder, made absolute.
+fn project_dir(dir: Option<PathBuf>) -> Result<PathBuf, CliError> {
+    let dir = match dir {
+        Some(dir) => dir,
+        None => std::env::current_dir()
+            .map_err(|error| CliError::Data(ampoule_data::DataError::Io(error)))?,
+    };
+    fs::canonicalize(&dir)
+        .map_err(|error| CliError::Usage(format!("{} cannot be used ({error})", dir.display())))
+}
+
+/// `ampoule policy init` (ADR 0055): writes the default policy, with a comment on each field, as
+/// the workspace's policy. Refused when one is there.
+pub fn policy_init(dir: Option<PathBuf>, init: bool) -> Result<Answer, CliError> {
+    let source = project_dir(dir)?;
+    let locations = ampoule_data::Locations::here()?;
+    let workspace = workspace(&locations, &source, init)?;
+    let path = locations.policy_file(&workspace)?;
+    if path.exists() {
+        return Err(CliError::PolicyExists(path));
+    }
+    let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let text = ampoule_policy::default_text(std::env::consts::ARCH, processors)?;
+    // Written beside its place and renamed in, so an interruption leaves no half a file.
+    let beside = path.with_extension("toml.tmp");
+    fs::write(&beside, text)
+        .and_then(|()| fs::rename(&beside, &path))
+        .map_err(|error| CliError::Data(ampoule_data::DataError::Io(error)))?;
+    Ok(Answer {
+        text: format!("{}\n", path.display()),
+        report: None,
+        json: json!({ "path": path.display().to_string(), "exists": true }),
+    })
+}
+
+/// `ampoule policy path` (ADR 0055): where the workspace's policy is, and whether it is there.
+pub fn policy_path(dir: Option<PathBuf>) -> Result<Answer, CliError> {
+    let source = project_dir(dir)?;
+    let locations = ampoule_data::Locations::here()?;
+    let workspace = locations.workspace_of(&source)?;
+    let path = locations.policy_file(&workspace)?;
+    let exists = path.is_file();
+    Ok(Answer {
+        text: format!("{}\n", path.display()),
+        report: None,
+        json: json!({ "path": path.display().to_string(), "exists": exists }),
+    })
 }

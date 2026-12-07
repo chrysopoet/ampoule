@@ -39,6 +39,8 @@ ampoule already has a folder per workspace from workroom ([ADR 0009](0009-the-sa
 | `policy init` writes a file `parse` accepts, refuses when one is there, and asks for a workspace only on a terminal | CLI tests |
 | The schema describes `policy init`, `policy path` and the new receipt field | Schema snapshot |
 
+Checked on 2026-12-07: the policy tests (the source's order, its lock, its name; the default text read back as the default) and the CLI tests (`policy init` once then `policy_exists`, `policy path`, a `vm run` and a `vm session` with no `--policy` reading the workspace's policy, `toolchain lock` with none needing a workspace) pass, and the receipt carries `policy` (`ampoule-receipt-14`). As built: `vm run` keeps reading a policy piped on standard input when it is not a terminal, as the input rule of the command-line principles says, so its order is `--policy`, standard input, the workspace's, the default; the receipt says `standard_input` for it. `Source::find` takes the file given, whether standard input carries the policy, and the workspace's file, which the caller gets from `ampoule-data`, so `ampoule-policy` does not depend on the locations crate. `toolchain lock` with no `--policy` uses the workspace of the current folder.
+
 ## Consequences
 
 **Positive**

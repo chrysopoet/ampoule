@@ -330,6 +330,102 @@ pub fn base_image_asset(arch: &str) -> Option<ImageAsset> {
     })
 }
 
+/// Where a run's policy comes from (ADR 0055), as a caller finds it: the file it was given, a
+/// policy on standard input, the workspace's own, or the default.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// A file the caller named.
+    File(PathBuf),
+    /// Standard input, which carries the policy's text.
+    StandardInput,
+    /// The workspace's policy, `policy.toml` in ampoule's folder of the workspace.
+    Workspace(PathBuf),
+    /// The default policy ([`default_file`]).
+    Default,
+}
+
+impl Source {
+    /// Which policy a run reads: the file `given`; else standard input when `standard_input` says
+    /// it carries the policy; else the workspace's file when there is one; else the default. Every
+    /// caller asks this, so a command and another product give the same answer.
+    pub fn find(
+        given: Option<&Path>,
+        standard_input: bool,
+        workspace_file: Option<&Path>,
+    ) -> Source {
+        if let Some(given) = given {
+            return Source::File(given.to_path_buf());
+        }
+        if standard_input {
+            return Source::StandardInput;
+        }
+        match workspace_file.filter(|file| file.is_file()) {
+            Some(file) => Source::Workspace(file.to_path_buf()),
+            None => Source::Default,
+        }
+    }
+
+    /// The lock of the policy's packs: the file beside it with the extension `lock` (ADR 0042), for
+    /// a policy that is a file.
+    pub fn lock(&self) -> Option<PathBuf> {
+        match self {
+            Source::File(path) | Source::Workspace(path) => {
+                Some(ampoule_toolchain::lock_path(path))
+            }
+            Source::StandardInput | Source::Default => None,
+        }
+    }
+
+    /// The name of the source, as the receipt gives it: `file`, `standard_input`, `workspace` or
+    /// `default`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Source::File(_) => "file",
+            Source::StandardInput => "standard_input",
+            Source::Workspace(_) => "workspace",
+            Source::Default => "default",
+        }
+    }
+}
+
+/// The default policy as a file for a person to edit (ADR 0055): the default's values, then every
+/// other field written out as a comment that says what it does. [`parse`] reads it as
+/// [`default_file`].
+pub fn default_text(arch: &str, processors: usize) -> Result<String, Error> {
+    let file = default_file(arch, processors)?;
+    Ok(format!(
+        r#"# The policy of this workspace's runs in ampoule's VM sandbox (ADR 0055). Every field is
+# described by `ampoule schema`, under input.
+
+image_digest = "{digest}"   # the base image this build pins
+memory_mib = {memory}            # the guest's memory
+cpus = {cpus}                     # the guest's processors
+
+# hosts = ["crates.io", "*.github.com"]   # the hosts the relay allows; none by default
+# toolchains = ["rust@1.100.1"]           # packs from the catalog; another version: `ampoule toolchain lock`
+# ports = ["127.0.0.1:5432"]              # host loopback ports the guest reaches at its own 127.0.0.1
+# review = ["dist/"]                      # reviewed and applied even though .gitignore covers it
+# proxy_port = 3128                       # the guest's proxy port, 27631 when absent
+
+# [[grants]]
+# host = "~/vendor"      # absolute, or starting with ~/
+# guest = "/vendor"
+# access = "ro"          # or "rw"
+
+# [[secrets]]
+# name = "TOKEN"         # its value is a file named TOKEN in the workspace's secrets folder
+# hosts = ["crates.io"]
+
+# [[sockets]]
+# path = "~/.local/run/db.sock"   # a host Unix socket
+# port = 7000                     # reached in the guest at 127.0.0.1:7000
+"#,
+        digest = file.image_digest,
+        memory = file.memory_mib,
+        cpus = file.cpus,
+    ))
+}
+
 /// The default policy (ADR 0026): the workspace alone, no host, no secret, the `base` image this
 /// build pins for `arch`, [`DEFAULT_MEMORY_MIB`] of memory, and half of `processors`, at least 1
 /// and at most 8. An architecture with no pinned base image has no default: `sandbox_unsupported`.

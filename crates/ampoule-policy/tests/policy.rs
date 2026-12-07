@@ -449,3 +449,54 @@ fn a_secret_bound_to_a_pattern_or_to_any_host_is_refused() {
         );
     }
 }
+
+/// Which policy a run reads (ADR 0055): a file given wins, then standard input when it carries one,
+/// then the workspace's file when it is there, then the default.
+#[test]
+fn the_source_of_a_policy_is_the_file_then_standard_input_then_the_workspace_then_the_default() {
+    use ampoule_policy::Source;
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("policy.toml");
+    let given = dir.path().join("given.toml");
+    assert_eq!(Source::find(None, false, Some(&workspace)), Source::Default);
+    std::fs::write(&workspace, "x").unwrap();
+    assert_eq!(
+        Source::find(None, false, Some(&workspace)),
+        Source::Workspace(workspace.clone())
+    );
+    assert_eq!(
+        Source::find(None, true, Some(&workspace)),
+        Source::StandardInput
+    );
+    assert_eq!(
+        Source::find(Some(&given), true, Some(&workspace)),
+        Source::File(given.clone())
+    );
+    assert_eq!(Source::find(None, false, None), Source::Default);
+    assert_eq!(
+        Source::Workspace(workspace.clone()).lock(),
+        Some(dir.path().join("policy.lock"))
+    );
+    assert_eq!(Source::Default.lock(), None);
+    let names: Vec<&str> = [
+        Source::File(given),
+        Source::StandardInput,
+        Source::Workspace(workspace),
+        Source::Default,
+    ]
+    .iter()
+    .map(Source::name)
+    .collect();
+    assert_eq!(names, ["file", "standard_input", "workspace", "default"]);
+}
+
+/// The file `policy init` writes reads back as the default policy (ADR 0055).
+#[test]
+fn the_default_text_reads_as_the_default_policy() {
+    let text = ampoule_policy::default_text("aarch64", 8).unwrap();
+    assert_eq!(
+        parse(&text).unwrap(),
+        ampoule_policy::default_file("aarch64", 8).unwrap()
+    );
+    assert!(text.contains("# [[sockets]]"));
+}

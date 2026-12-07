@@ -89,6 +89,11 @@ pub fn document() -> Json {
             "error": { "$ref": "#/$defs/error" },
         },
     });
+    let path = json!({"type": "object", "required": ["path", "exists"], "additionalProperties": false,
+        "description": "The workspace's policy file (ADR 0055) and whether it is there.",
+        "properties": {"path": {"type": "string"}, "exists": {"type": "boolean"}}});
+    document["outputs"]["policy_init"] = path.clone();
+    document["outputs"]["policy_path"] = path;
     for (name, schema) in kept_schemas() {
         document["outputs"][name] = schema;
     }
@@ -158,6 +163,7 @@ fn vm_run_output() -> Json {
                     "published": {"$ref": "#/$defs/changeset", "description": "What it published to its fork's parent, in a session with --sync (ADR 0053); empty otherwise."},
                     "conflicts": {"type": "array", "items": {"type": "string"}, "description": "The paths that kept it from publishing, in a session with --sync (ADR 0053)."}
                 }}},
+                "policy": {"enum": ["file", "standard_input", "workspace", "default", null], "description": "Where the policy was read from (ADR 0055): a file given with --policy, standard input, the workspace's policy, or the default."},
                 "applied": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order (ADR 0053)."},
                 "reverted": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths reverted in the copy during the session, in order (ADR 0053)."}
             }},

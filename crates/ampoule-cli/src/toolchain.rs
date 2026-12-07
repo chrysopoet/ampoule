@@ -13,8 +13,8 @@ use crate::output::Answer;
 
 /// What `toolchain lock` was given.
 pub struct LockArgs {
-    /// The policy file whose lock is written.
-    pub policy: PathBuf,
+    /// The policy file whose lock is written; `None` for the workspace's policy (ADR 0055).
+    pub policy: Option<PathBuf>,
     /// The packs to lock, each `TOOL@VERSION`.
     pub refs: Vec<String>,
 }
@@ -49,7 +49,18 @@ pub fn lock(args: LockArgs) -> Result<Answer, CliError> {
         .map(|text| ToolchainRef::parse(text))
         .collect::<Result<Vec<_>, _>>()?;
     let arch = std::env::consts::ARCH;
-    let lock_file = ampoule_toolchain::lock_path(&args.policy);
+    let policy = match &args.policy {
+        Some(policy) => policy.clone(),
+        None => {
+            // The workspace of the folder the command runs in (ADR 0055).
+            let locations = ampoule_data::Locations::here()?;
+            let here = std::env::current_dir()
+                .map_err(|error| CliError::Data(ampoule_data::DataError::Io(error)))?;
+            let workspace = locations.workspace_of(&here)?;
+            locations.policy_file(&workspace)?
+        }
+    };
+    let lock_file = ampoule_toolchain::lock_path(&policy);
     let shipped = Catalog::builtin()?;
     let download = ampoule_download::HttpDownload::new();
     let say = |line: &str| {

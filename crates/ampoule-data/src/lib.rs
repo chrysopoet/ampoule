@@ -20,6 +20,8 @@ pub const PRODUCT: &str = "ampoule";
 
 /// The folder, in a workspace's ampoule folder, where a run's copies are made.
 pub const COPIES_FOLDER: &str = "copies";
+/// The name of a workspace's policy file in ampoule's folder of it (ADR 0055).
+pub const POLICY_FILE: &str = "policy.toml";
 
 /// The folder, in a workspace's ampoule folder, where the disk images of a run's read-only grants are
 /// written (ADR 0044).
@@ -179,6 +181,12 @@ impl Locations {
         self.rooms
             .data_dir(&workspace.name, &Self::product())
             .map_err(DataError::Workroom)
+    }
+
+    /// The workspace's policy (ADR 0055): `policy.toml` in ampoule's folder of the workspace. Its
+    /// lock is beside it, `policy.lock`. The file may not exist.
+    pub fn policy_file(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
+        Ok(self.product_dir(workspace)?.join(POLICY_FILE))
     }
 
     /// The folder a run's copies are made in: made when first asked for.
