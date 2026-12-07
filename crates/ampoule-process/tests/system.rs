@@ -68,6 +68,16 @@ impl ampoule_testkit::contract::Subject for Real {
     }
 
     #[cfg(unix)]
+    fn talks(&self, stdout: &str) -> Start {
+        shell(&format!("printf '%s' '{stdout}'; sleep 30"))
+    }
+
+    #[cfg(windows)]
+    fn talks(&self, stdout: &str) -> Start {
+        shell(&format!("echo {stdout}& ping -n 31 127.0.0.1 > nul"))
+    }
+
+    #[cfg(unix)]
     fn holds_in_a_child(&self, megabytes: u64, ready: &std::path::Path) -> Start {
         // The child's script comes as an argument, so it needs no second level of quoting.
         let child = format!(
@@ -435,6 +445,49 @@ mod processes {
             gone(written_pid(&file)),
             "the command outlived the interruption"
         );
+    }
+
+    #[test]
+    fn an_interrupted_streamed_command_has_handed_what_it_wrote() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let setter = flag.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            setter.store(true, Ordering::SeqCst);
+        });
+        let mut handed = Vec::new();
+        let error = System::new(flag)
+            .execute_streaming(&shell("echo one; echo two; sleep 30"), None, &mut |bytes| {
+                handed.extend_from_slice(bytes)
+            })
+            .unwrap_err();
+        assert!(matches!(error, Error::Interrupted), "{error:?}");
+        assert_eq!(handed, b"one\ntwo\n");
+    }
+
+    #[test]
+    fn a_streamed_command_hands_its_lines_while_it_runs() {
+        // The command waits for a file that the caller makes only after it has seen the first line.
+        let go = scratch("streamed").join("go");
+        let script = format!(
+            "echo first; while [ ! -e {} ]; do sleep 0.01; done; echo second",
+            go.display()
+        );
+        let mut handed = Vec::new();
+        let execution = System::default()
+            .execute_streaming(
+                &shell(&script),
+                Some(Duration::from_secs(20)),
+                &mut |bytes| {
+                    handed.extend_from_slice(bytes);
+                    if handed.starts_with(b"first\n") && !go.exists() {
+                        std::fs::write(&go, b"").unwrap();
+                    }
+                },
+            )
+            .expect("it starts");
+        assert_eq!(execution.code, Some(0), "{execution:?}");
+        assert_eq!(handed, b"first\nsecond\n");
     }
 
     #[test]

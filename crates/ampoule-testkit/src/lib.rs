@@ -47,6 +47,7 @@ pub const FAKE_MEMORY: u64 = 1 << 20;
 /// | `exit` | code, then optionally standard output and standard error | exits with the code | has exited with the code |
 /// | `crash` | | is killed by a signal (code `None`) | has been killed by a signal |
 /// | `sleep` | | runs until its limit, or until interrupted | runs until stopped |
+/// | `talk` | standard output | writes it, then as `sleep` (streamed: handed before the limit) | as `sleep` |
 /// | `say` | standard error | exits 0 | runs until stopped, with the text in its tail |
 /// | `stubborn` | | as `sleep` | runs; its stop fails |
 /// | `hold` | megabytes, a file | as `sleep` | creates the file, runs until stopped, and reports the megabytes as its group's memory |
@@ -74,7 +75,7 @@ fn arg(start: &Start, index: usize) -> &str {
 
 fn refused(start: &Start) -> Option<Error> {
     let kind = match start.program().to_str() {
-        Some("exit" | "crash" | "sleep" | "say" | "stubborn" | "hold") => return None,
+        Some("exit" | "crash" | "sleep" | "say" | "stubborn" | "hold" | "talk") => return None,
         Some("denied") => io::ErrorKind::PermissionDenied,
         _ => io::ErrorKind::NotFound,
     };
@@ -117,7 +118,8 @@ impl Program for Fake {
         if program == OsStr::new("say") {
             return Ok(done(Some(0), "", arg(start, 0)));
         }
-        // `sleep` and `stubborn` run until their limit, or until the caller interrupts.
+        // `sleep`, `stubborn` and `talk` run until their limit, or until the caller interrupts. What
+        // `talk` wrote is lost at the limit, as the real adapter's is.
         match limit {
             Some(limit) => Ok(Execution {
                 code: None,
@@ -132,6 +134,25 @@ impl Program for Fake {
                 thread::sleep(Duration::from_millis(1));
             },
         }
+    }
+
+    /// As [`Program::execute`], with the output handed to `stdout` (ADR 0061). `talk` hands its text
+    /// before it runs until its limit.
+    fn execute_streaming(
+        &self,
+        start: &Start,
+        limit: Option<Duration>,
+        stdout: &mut dyn FnMut(&[u8]),
+    ) -> Result<Execution, Error> {
+        if start.program() == OsStr::new("talk") && start.stdout_to() == Stdout::Keep {
+            stdout(arg(start, 0).as_bytes());
+        }
+        let mut execution = self.execute(start, limit)?;
+        if !execution.stdout.is_empty() {
+            stdout(&execution.stdout);
+        }
+        execution.stdout = Vec::new();
+        Ok(execution)
     }
 
     fn start(&self, start: &Start) -> Result<Box<dyn Service>, Error> {
@@ -242,6 +263,9 @@ mod tests {
             Start::new("hold")
                 .arg(megabytes.to_string())
                 .arg(ready.as_os_str())
+        }
+        fn talks(&self, stdout: &str) -> Start {
+            Start::new("talk").arg(stdout)
         }
     }
 

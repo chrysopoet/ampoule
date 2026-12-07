@@ -43,11 +43,23 @@ impl System {
 struct Outputs {
     stdout: Option<File>,
     stderr: Option<File>,
+    /// A streamed command's standard output (ADR 0061): the named file it writes, removed when
+    /// dropped, and the handle ampoule reads it through, which has a position of its own.
+    streamed: Option<(tempfile::NamedTempFile, File)>,
+}
+
+/// What a command is run for: a service, a command whose output is read at its end, or a command
+/// whose output is handed as it is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Service,
+    Command,
+    Streamed,
 }
 
 /// The command for a start: no shell, empty standard input, its folder and environment, and its
 /// output sent where the start says. A service's kept standard output is discarded.
-fn command(start: &Start, service: bool) -> Result<(Command, Outputs), Error> {
+fn command(start: &Start, kind: Kind) -> Result<(Command, Outputs), Error> {
     let mut command = Command::new(start.program());
     command.args(start.arguments()).stdin(Stdio::null());
     if let Some(dir) = start.working_dir() {
@@ -67,19 +79,31 @@ fn command(start: &Start, service: bool) -> Result<(Command, Outputs), Error> {
         let stdio = Stdio::from(file.try_clone().map_err(Error::Machine)?);
         Ok((file, stdio))
     };
-    let stdout = match (start.stdout_to(), service) {
+    let mut streamed = None;
+    let stdout = match (start.stdout_to(), kind) {
         (Stdout::Inherit, _) => {
             command.stdout(Stdio::inherit());
             None
         }
-        (Stdout::Keep, true) => {
+        (Stdout::Keep, Kind::Service) => {
             command.stdout(Stdio::null());
             None
         }
-        (Stdout::Keep, false) => {
+        (Stdout::Keep, Kind::Command) => {
             let (file, stdio) = file()?;
             command.stdout(stdio);
             Some(file)
+        }
+        (Stdout::Keep, Kind::Streamed) => {
+            // Owner-only, and removed when dropped. The reader is opened apart from the handle the
+            // command writes through, so reading never moves where the command writes.
+            let named = tempfile::NamedTempFile::new().map_err(Error::Machine)?;
+            let reader = File::open(named.path()).map_err(Error::Machine)?;
+            command.stdout(Stdio::from(
+                named.as_file().try_clone().map_err(Error::Machine)?,
+            ));
+            streamed = Some((named, reader));
+            None
         }
     };
     let stderr = match start.stderr_to() {
@@ -98,7 +122,14 @@ fn command(start: &Start, service: bool) -> Result<(Command, Outputs), Error> {
             Some(file)
         }
     };
-    Ok((command, Outputs { stdout, stderr }))
+    Ok((
+        command,
+        Outputs {
+            stdout,
+            stderr,
+            streamed,
+        },
+    ))
 }
 
 /// The caller's file at `path`, opened to append to and to read its tail, made owner-only if it is
@@ -112,6 +143,17 @@ fn appending(path: &std::path::Path) -> io::Result<File> {
         options.mode(0o600);
     }
     options.open(path)
+}
+
+/// Hands `stdout` what the command wrote to `reader` since the last call, up to the file's end.
+fn hand(reader: &mut File, stdout: &mut dyn FnMut(&[u8])) -> io::Result<()> {
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        match reader.read(&mut buffer)? {
+            0 => return Ok(()),
+            read => stdout(&buffer[..read]),
+        }
+    }
 }
 
 /// The whole of a file a program wrote.
@@ -132,14 +174,50 @@ fn tail_of(file: &mut File) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-impl Program for System {
-    fn execute(&self, start: &Start, limit: Option<Duration>) -> Result<Execution, Error> {
-        let (mut command, mut outputs) = command(start, false)?;
+/// Where a streamed command's standard output is handed (ADR 0061).
+type Sink<'a> = &'a mut dyn FnMut(&[u8]);
+
+impl System {
+    /// Runs a command to its end. With `stdout`, its output is handed as it is written (ADR 0061):
+    /// at each poll of the wait, and once more after the command has ended.
+    fn run(
+        &self,
+        start: &Start,
+        limit: Option<Duration>,
+        stdout: Option<Sink<'_>>,
+    ) -> Result<Execution, Error> {
+        let kind = match stdout {
+            Some(_) => Kind::Streamed,
+            None => Kind::Command,
+        };
+        let (mut command, mut outputs) = command(start, kind)?;
         let began = Instant::now();
         let (mut child, group) = platform::spawn(&mut command).map_err(Error::not_started)?;
-        let waited = platform::wait(&mut child, &group, began, limit, &self.interrupted);
+        // A read that fails stops the handing; its error is returned once the command has ended.
+        let mut handed: io::Result<()> = Ok(());
+        let mut reading = outputs
+            .streamed
+            .as_mut()
+            .map(|(_, reader)| reader)
+            .zip(stdout);
+        let mut each_poll = || {
+            if let (Some((reader, stdout)), Ok(())) = (&mut reading, &handed) {
+                handed = hand(reader, *stdout);
+            }
+        };
+        let waited = platform::wait(
+            &mut child,
+            &group,
+            began,
+            limit,
+            &self.interrupted,
+            &mut each_poll,
+        );
         // Whatever the command left running ends with it, whatever happened to the wait.
         group.kill();
+        // What the command wrote after the last poll.
+        each_poll();
+        handed.map_err(Error::Machine)?;
         let waited = waited.map_err(Error::Machine)?;
         if waited.interrupted {
             return Err(Error::Interrupted);
@@ -165,9 +243,24 @@ impl Program for System {
             peak_memory: waited.peak_memory,
         })
     }
+}
+
+impl Program for System {
+    fn execute(&self, start: &Start, limit: Option<Duration>) -> Result<Execution, Error> {
+        self.run(start, limit, None)
+    }
+
+    fn execute_streaming(
+        &self,
+        start: &Start,
+        limit: Option<Duration>,
+        stdout: &mut dyn FnMut(&[u8]),
+    ) -> Result<Execution, Error> {
+        self.run(start, limit, Some(stdout))
+    }
 
     fn start(&self, start: &Start) -> Result<Box<dyn Service>, Error> {
-        let (mut command, outputs) = command(start, true)?;
+        let (mut command, outputs) = command(start, Kind::Service)?;
         let (child, group) = platform::spawn(&mut command).map_err(Error::not_started)?;
         Ok(Box::new(Running {
             child,
@@ -638,9 +731,11 @@ mod platform {
         start: Instant,
         limit: Option<Duration>,
         interrupted: &AtomicBool,
+        each_poll: &mut dyn FnMut(),
     ) -> io::Result<Waited> {
         let (mut timed_out, mut was_interrupted) = (false, false);
         loop {
+            each_poll();
             if let Some(ended) = try_reap(child, false)? {
                 return Ok(Waited {
                     status: ended.status,
@@ -883,9 +978,11 @@ mod platform {
         start: Instant,
         limit: Option<Duration>,
         interrupted: &AtomicBool,
+        each_poll: &mut dyn FnMut(),
     ) -> io::Result<Waited> {
         let (mut timed_out, mut was_interrupted) = (false, false);
         loop {
+            each_poll();
             if let Some(ended) = try_reap(child, false)? {
                 return Ok(Waited {
                     status: ended.status,
