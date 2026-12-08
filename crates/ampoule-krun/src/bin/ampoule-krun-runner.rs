@@ -4,10 +4,18 @@
 
 #[cfg(unix)]
 fn main() {
-    use ampoule_krun::runner::{RunnerArgs, EXIT_KRUN_FAILED, EXIT_NO_LIBKRUN, EXIT_USAGE};
+    use ampoule_krun::runner::{
+        protocol_of_line, RunnerArgs, EXIT_KRUN_FAILED, EXIT_NO_LIBKRUN, EXIT_PROTOCOL, EXIT_USAGE,
+        PROTOCOL,
+    };
     use ampoule_krun::sys::Krun;
 
     let words: Vec<String> = std::env::args().skip(1).collect();
+    // Before the rest of the line: a host with another protocol may send flags this runner lacks.
+    if protocol_of_line(&words).is_some_and(|sent| sent != PROTOCOL) {
+        eprintln!("{PROTOCOL}");
+        std::process::exit(EXIT_PROTOCOL)
+    }
     let args = RunnerArgs::parse(&words).unwrap_or_else(|message| {
         eprintln!("ampoule-krun-runner: {message}");
         std::process::exit(EXIT_USAGE)

@@ -40,6 +40,8 @@ codes! {
     SandboxUnavailable => "sandbox_unavailable", Error::SandboxUnavailable { missing: "libkrun".to_string(), source: io::Error::other("example") };
     StartCheckFailed => "start_check_failed", Error::StartCheckFailed(StartCheckFailure::NetworkInterface("eth0".to_string()));
     GuestLost => "guest_lost", Error::GuestLost(io::Error::other("example"));
+    RunnerRefused => "runner_refused", Error::RunnerRefused { code: 2, output: "unknown argument --overlay".to_string() };
+    RunnerMismatch => "runner_mismatch", Error::RunnerMismatch { sent: 2, found: 1 };
     EgressFailed => "egress_failed", Error::EgressFailed(io::Error::other("example"));
     SecretMissing => "secret_missing", Error::SecretMissing { name: "TOKEN".into() };
     ImageMismatch => "image_mismatch", Error::ImageMismatch { expected: "0".repeat(64), found: "1".repeat(64) };
@@ -177,6 +179,21 @@ pub enum Error {
     StartCheckFailed(StartCheckFailure),
     /// The guest ended or stopped answering before the command ended.
     GuestLost(io::Error),
+    /// The runner ended with its usage exit code before the guest started, so it did not accept the
+    /// command line (ADR 0057). It is most likely not the runner this library was built with.
+    RunnerRefused {
+        /// The runner's exit code.
+        code: i32,
+        /// What the runner last said, for people and logs.
+        output: String,
+    },
+    /// The runner speaks another protocol than this library (ADR 0057). Nothing was booted.
+    RunnerMismatch {
+        /// The protocol number the library sent.
+        sent: u32,
+        /// The protocol number the runner has.
+        found: u32,
+    },
     /// The relay could not listen for the guest's requests.
     EgressFailed(io::Error),
     /// A policy names a secret that has no value.
@@ -258,6 +275,8 @@ impl Error {
             Error::SandboxUnavailable { .. } => ErrorCode::SandboxUnavailable,
             Error::StartCheckFailed(_) => ErrorCode::StartCheckFailed,
             Error::GuestLost(_) => ErrorCode::GuestLost,
+            Error::RunnerRefused { .. } => ErrorCode::RunnerRefused,
+            Error::RunnerMismatch { .. } => ErrorCode::RunnerMismatch,
             Error::EgressFailed(_) => ErrorCode::EgressFailed,
             Error::SecretMissing { .. } => ErrorCode::SecretMissing,
             Error::ImageMismatch { .. } => ErrorCode::ImageMismatch,
@@ -303,6 +322,13 @@ impl fmt::Display for Error {
                 write!(f, "the guest failed a start check: {failure:?}")
             }
             Error::GuestLost(source) => write!(f, "the guest was lost ({source})"),
+            Error::RunnerRefused { code, output } => {
+                write!(f, "the runner refused its command line (exit {code}){output}")
+            }
+            Error::RunnerMismatch { sent, found } => write!(
+                f,
+                "the runner is not the one this library was built with: it has protocol {found}, the library sends {sent}"
+            ),
             Error::EgressFailed(source) => write!(f, "the relay could not listen ({source})"),
             Error::SecretMissing { name } => write!(f, "the secret {name} has no value"),
             Error::ImageMismatch { expected, found } => write!(
@@ -361,6 +387,8 @@ impl std::error::Error for Error {
             | Error::PolicyInvalid(_)
             | Error::SandboxUnsupported { .. }
             | Error::StartCheckFailed(_)
+            | Error::RunnerRefused { .. }
+            | Error::RunnerMismatch { .. }
             | Error::SecretMissing { .. }
             | Error::GrantEntryUnsupported { .. }
             | Error::SocketPathTooLong { .. }

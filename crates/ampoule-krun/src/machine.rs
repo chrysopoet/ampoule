@@ -21,7 +21,9 @@ use ampoule_wire::{
 use sequester::{NotStarted, Program, Service, ServiceState, Start, Stderr};
 use tempfile::TempDir;
 
-use crate::runner::{RunnerArgs, EXIT_NO_LIBKRUN};
+use crate::runner::{
+    protocol_of_runner, RunnerArgs, EXIT_NO_LIBKRUN, EXIT_PROTOCOL, EXIT_USAGE, PROTOCOL,
+};
 
 /// How long a guest has to answer its agent after the runner starts.
 const BOOT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -157,16 +159,40 @@ fn ping(socket: &std::path::Path) -> bool {
         && matches!(read_response(&mut stream), Ok(Some(Response::Pong)))
 }
 
-/// The error for a runner that ended before the agent answered: no libkrun is its own case.
+/// The error for a runner that ended before the agent answered. The exit codes the runner documents
+/// are cases of their own (ADR 0057): no libkrun, a command line it refused, another protocol.
 fn runner_ended(service: &mut dyn Service, code: Option<i32>) -> Error {
-    if code == Some(EXIT_NO_LIBKRUN) {
-        return Error::SandboxUnavailable {
-            missing: "libkrun".to_string(),
-            source: io::Error::other(tail(service)),
-        };
+    match code {
+        Some(EXIT_NO_LIBKRUN) => {
+            return Error::SandboxUnavailable {
+                missing: "libkrun".to_string(),
+                source: io::Error::other(tail(service)),
+            }
+        }
+        Some(EXIT_PROTOCOL) => {
+            // A runner that exits so prints its number alone; anything else is not a stated cause.
+            let said = service.tail().unwrap_or_default();
+            if let Some(found) = protocol_of_runner(&said) {
+                return Error::RunnerMismatch {
+                    sent: PROTOCOL,
+                    found,
+                };
+            }
+        }
+        Some(code @ EXIT_USAGE) => {
+            return Error::RunnerRefused {
+                code,
+                output: tail(service),
+            }
+        }
+        _ => {}
     }
+    let ended = match code {
+        Some(code) => format!("exit {code}"),
+        None => "a signal".to_string(),
+    };
     Error::GuestLost(io::Error::other(format!(
-        "the runner ended with {code:?} before the agent answered{}",
+        "the runner ended with {ended} before the agent answered{}",
         tail(service)
     )))
 }

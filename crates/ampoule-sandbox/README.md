@@ -28,7 +28,7 @@ The core of the sandbox ([ADR 0003](../../docs/adr/0003-the-command-sandbox.md),
 | `Receipt` | What a run did and was allowed to do: the image digest, the grants, the host entries (names and `*.` patterns) and secret bindings (names only), the relay's decisions, the changeset (what is reviewed), how many changes were left out (`IgnoredCount`), the start checks, and each command (`CommandRecord`: its arguments and how it ended). No secret value. Its JSON form and its signature are [`ampoule-receipt`](../ampoule-receipt/README.md)'s (ADR 0016) |
 | `Snapshot`, `Entry`, `Kind`, `Stamp` | A folder's files, links and directories at one moment, each with its kind and change time |
 | `Changeset`, `Change` | `added`, `changed` and `deleted` changes, each a path and its kind. `between` finds them from two snapshots; `check_applicable` says whether they may still be applied |
-| `Error`, `ErrorCode` | `WorkspaceCloneFailed`, `WorkspaceChanged`, `WorkspaceFailed`, `PolicyInvalid`, `SocketPathTooLong`, `SandboxUnsupported`, `SandboxUnavailable`, `StartCheckFailed`, `GuestLost`, `EgressFailed`, `SecretMissing`, `ImageMismatch`, `GrantImageFailed`, `GrantEntryUnsupported`. A caller matches the code, whose text `ErrorCode::as_str` gives; the table of codes is in `error.rs` |
+| `Error`, `ErrorCode` | `WorkspaceCloneFailed`, `WorkspaceChanged`, `WorkspaceFailed`, `PolicyInvalid`, `SocketPathTooLong`, `SandboxUnsupported`, `SandboxUnavailable`, `StartCheckFailed`, `GuestLost`, `RunnerRefused`, `RunnerMismatch`, `EgressFailed`, `SecretMissing`, `ImageMismatch`, `GrantImageFailed`, `GrantEntryUnsupported`. A caller matches the code, whose text `ErrorCode::as_str` gives; the table of codes is in `error.rs` |
 
 ## Rules this crate owns
 

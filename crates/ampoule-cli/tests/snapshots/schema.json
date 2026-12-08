@@ -74,6 +74,8 @@
                 "sandbox_unavailable",
                 "start_check_failed",
                 "guest_lost",
+                "runner_refused",
+                "runner_mismatch",
                 "egress_failed",
                 "secret_missing",
                 "image_mismatch",

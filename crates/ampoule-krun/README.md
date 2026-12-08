@@ -9,7 +9,7 @@ The machine adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on libk
 | Item | Is |
 |---|---|
 | `KrunMachine` | The `Machine`. `with_socket_folder` and `with_boot_timeout` change where the sockets go (keep the path short: 104 bytes on macOS) and how long a boot may take |
-| `ampoule-krun-runner` | The binary that starts one VM and does not return while it runs. Its command line is `runner::RunnerArgs`; its exit codes are `runner::EXIT_*` |
+| `ampoule-krun-runner` | The binary that starts one VM and does not return while it runs. Its command line is `runner::RunnerArgs`, and starts with `--protocol N` (`runner::PROTOCOL`); its exit codes are `runner::EXIT_*`. With `EXIT_PROTOCOL` its standard error is its own protocol number, alone ([ADR 0057](../../docs/adr/0057-a-runner-that-refuses-or-does-not-match.md)) |
 | `runner` | `RunnerArgs`, the command line the host builds and the runner parses |
 | `sys` | The calls into libkrun, loaded with `dlopen` when the runner starts, so the crate builds without it |
 
@@ -27,7 +27,9 @@ The machine adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on libk
 | Code | When |
 |---|---|
 | `sandbox_unavailable` | The runner is not there, or it ended because libkrun cannot be loaded. The detail says which |
-| `guest_lost` | The runner ended, or the agent did not answer, or the connection broke under a command |
+| `guest_lost` | The runner ended for another reason, or the agent did not answer, or the connection broke under a command |
+| `runner_refused` | The runner ended with its usage exit code: it did not accept the command line, most likely because it is not the runner this library was built with. The detail has its last words |
+| `runner_mismatch` | The runner exited with `EXIT_PROTOCOL` and stated its protocol number: `sent` is the library's, `found` the runner's |
 | `start_check_failed` | From `boot_checked`, not from here: the guest has an interface, a mount no grant allows, or another agent build |
 | `policy_invalid` | From `boot_checked`, not from here: the world is not valid |
 | `sandbox_unsupported` | This system has no libkrun backend (Windows): `boot` always says so |
