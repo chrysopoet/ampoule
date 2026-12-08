@@ -2,7 +2,7 @@
 number: 0059
 title: "A read-only share is read without open and release: the file server refuses `open`, and reads a file from its inode"
 type: decision
-status: Proposed
+status: Approved
 date: 2026-12-08
 amends: [0056]
 needs: [0056]

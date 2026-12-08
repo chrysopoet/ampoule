@@ -2,7 +2,7 @@
 number: 0061
 title: "The file server keeps the last files it read open, so a read without a handle does not open the file each time"
 type: decision
-status: Proposed
+status: Approved
 date: 2026-12-08
 amends: [0059]
 needs: [0059]

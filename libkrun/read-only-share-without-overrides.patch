@@ -1,0 +1,76 @@
+diff --git a/src/devices/src/virtio/fs/macos/passthrough.rs b/src/devices/src/virtio/fs/macos/passthrough.rs
+index 4323bb14..ffb9e8d0 100644
+--- a/src/devices/src/virtio/fs/macos/passthrough.rs
++++ b/src/devices/src/virtio/fs/macos/passthrough.rs
+@@ -719,6 +719,8 @@ pub struct PassthroughFs {
+     // Whether a listing reports the type of a special file the guest made. Off on a read-only
+     // share, where the guest makes none, so a large share pays nothing for it.
+     special_types: AtomicBool,
++    /// Whether a file's status is read with the guest's ownership and mode from `XATTR_KEY`.
++    overrides: AtomicBool,
+     cfg: Config,
+ }
+ 
+@@ -753,6 +755,7 @@ impl PassthroughFs {
+             writeback: AtomicBool::new(false),
+             announce_submounts: AtomicBool::new(false),
+             special_types: AtomicBool::new(true),
++            overrides: AtomicBool::new(true),
+             cfg,
+         })
+     }
+@@ -763,6 +766,19 @@ impl PassthroughFs {
+         self
+     }
+ 
++    /// Turns off the reading of the guest's ownership and mode from `XATTR_KEY`, for a share the
++    /// guest cannot write: nothing the guest does can set them there, and reading the attribute is
++    /// most of the cost of listing a folder on macOS.
++    pub fn without_overrides(self) -> Self {
++        self.overrides.store(false, Ordering::Relaxed);
++        self
++    }
++
++    /// Whether a status is reported as the host has it, without the guest's overrides.
++    fn host_stat(&self) -> bool {
++        !self.overrides.load(Ordering::Relaxed)
++    }
++
+     fn inode_to_handle(&self, inode: Inode, supports_fd: bool) -> io::Result<InodeHandle> {
+         debug!("inode_to_handle: inode={inode}");
+         let data = self
+@@ -1022,8 +1038,8 @@ impl PassthroughFs {
+     fn do_getattr(&self, ctx: &Context, inode: Inode) -> io::Result<(bindings::stat64, Duration)> {
+         let ihandle = self.inode_to_handle(inode, true)?;
+         let st = match ihandle {
+-            InodeHandle::Path(c_path) => lstat(ctx, self.cfg.semantics, &c_path, false)?,
+-            InodeHandle::Fd(fd) => fstat(ctx, self.cfg.semantics, fd, false)?,
++            InodeHandle::Path(c_path) => lstat(ctx, self.cfg.semantics, &c_path, self.host_stat())?,
++            InodeHandle::Fd(fd) => fstat(ctx, self.cfg.semantics, fd, self.host_stat())?,
+         };
+ 
+         Ok((st, self.cfg.attr_timeout))
+@@ -1522,7 +1538,7 @@ impl FileSystem for PassthroughFs {
+             .ok_or_else(ebadf)?;
+ 
+         let c_path = self.name_to_path(parent, name)?;
+-        let st = lstat(&ctx, self.cfg.semantics, &c_path, false)?;
++        let st = lstat(&ctx, self.cfg.semantics, &c_path, self.host_stat())?;
+ 
+         debug!(
+             "lookup: inode={} path={}",
+diff --git a/src/devices/src/virtio/fs/read_only.rs b/src/devices/src/virtio/fs/read_only.rs
+index 4aa415bc..bdb1a3fb 100644
+--- a/src/devices/src/virtio/fs/read_only.rs
++++ b/src/devices/src/virtio/fs/read_only.rs
+@@ -60,7 +60,9 @@ impl PassthroughFsRo {
+     pub fn new(cfg: passthrough::Config, inode_alloc: Arc<InodeAllocator>) -> io::Result<Self> {
+         Ok(Self {
+             #[cfg(target_os = "macos")]
+-            inner: PassthroughFs::new(cfg, inode_alloc)?.without_special_types(),
++            inner: PassthroughFs::new(cfg, inode_alloc)?
++                .without_special_types()
++                .without_overrides(),
+             #[cfg(not(target_os = "macos"))]
+             inner: PassthroughFs::new(cfg, inode_alloc)?,
+         })

@@ -273,6 +273,44 @@ fn an_overlay_over_a_read_only_share_works_without_extended_attributes() {
     );
 }
 
+/// A read-only share reports a file's mode and owner as the host has them (ADR 0062): the
+/// attribute in which the file server keeps a guest's own mode is not read there.
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_read_only_share_reports_the_host_mode_and_owner() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("f");
+    std::fs::write(&file, "x").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+    let set = Command::new("xattr")
+        .args(["-w", "user.containers.override_stat", "0:0:0100755"])
+        .arg(&file)
+        .status()
+        .unwrap();
+    assert!(set.success());
+    let owner = std::fs::metadata(&file).unwrap().uid();
+
+    let machine = Real.machine();
+    let world = Real.world(vec![Grant {
+        host: folder.path().to_path_buf(),
+        guest: "/share".into(),
+        access: Access::ReadOnly,
+    }]);
+    let (mut guest, _) =
+        ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
+    let outcome = guest
+        .exec(&command(&["stat", "-c", "%a %u", "/share/f"]))
+        .unwrap();
+    assert_eq!(outcome.exit, GuestExit::Code(0));
+    assert_eq!(
+        String::from_utf8_lossy(&outcome.stdout).trim(),
+        format!("640 {owner}")
+    );
+    guest.stop().unwrap();
+}
+
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_stopped_guest_reports_the_memory_its_world_held() {

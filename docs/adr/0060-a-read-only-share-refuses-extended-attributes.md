@@ -2,7 +2,7 @@
 number: 0060
 title: "A read-only share refuses extended attributes, so an overlay over it stops asking for one per entry"
 type: decision
-status: Proposed
+status: Approved
 date: 2026-12-08
 amends: [0056]
 needs: [0056, 0059]
