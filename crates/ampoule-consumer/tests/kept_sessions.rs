@@ -10,8 +10,8 @@ use std::time::Duration;
 use ampoule_clone::{DiskCloner, DiskKept};
 use ampoule_image::{tree_digest, TreeImages};
 use ampoule_sandbox::{
-    Change, Changeset, EgressRules, ErrorCode, GuestCommand, GuestExit, KeptCopies, PolicyProblem,
-    Request, Sandbox,
+    Change, Changeset, Conflicts, EgressRules, ErrorCode, GuestCommand, GuestExit, KeptCopies,
+    PolicyProblem, Request, Sandbox,
 };
 use ampoule_testkit::{FakeEgress, FakeMachine};
 
@@ -95,10 +95,13 @@ fn changes_are_applied_and_reverted_from_another_thread_while_a_command_runs() {
         };
         changes.apply(&listed.only(&done)).unwrap();
         changes
-            .revert(&Changeset {
-                changed: vec![Change::file("notes.txt")],
-                ..Changeset::default()
-            })
+            .revert(
+                &Changeset {
+                    changed: vec![Change::file("notes.txt")],
+                    ..Changeset::default()
+                },
+                Conflicts::Take,
+            )
             .unwrap();
     });
     let mut late = command(&["late", "/work/late.txt", "300"]);

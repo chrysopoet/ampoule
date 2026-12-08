@@ -5,10 +5,14 @@ use serde_json::Value as Json;
 
 /// A command's answer: text for standard output, an optional report for people on standard error,
 /// and the JSON that replaces both with `--json`.
+#[derive(Default)]
 pub struct Answer {
     pub text: String,
     pub report: Option<String>,
     pub json: Json,
+    /// The exit code when the command did only some of what it was asked, such as an apply that
+    /// refused a path (ADR 0063); 0 when it did all of it.
+    pub exit: u8,
 }
 
 pub fn json_text(value: &Json) -> String {

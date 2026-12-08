@@ -41,6 +41,7 @@ pub fn verify(file: Option<PathBuf>) -> Result<Answer, CliError> {
     let verified = ampoule_receipt::verify(&document)?;
     let mine = key()?.public_key() == verified.public_key;
     Ok(Answer {
+        exit: 0,
         text: format!(
             "valid: signed by {}{}\n",
             verified.public_key,
@@ -59,6 +60,7 @@ pub fn verify(file: Option<PathBuf>) -> Result<Answer, CliError> {
 pub fn show_key() -> Result<Answer, CliError> {
     let public_key = key()?.public_key();
     Ok(Answer {
+        exit: 0,
         text: format!("{public_key}\n"),
         report: None,
         json: json!({ "public_key": public_key }),

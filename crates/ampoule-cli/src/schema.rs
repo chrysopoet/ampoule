@@ -262,13 +262,43 @@ fn kept_schemas() -> Vec<(&'static str, Json)> {
         ("kept_show", show),
         (
             "kept_apply",
-            json!({"type": "object", "required": ["applied"], "additionalProperties": false,
-            "properties": {"applied": changeset}}),
+            json!({"type": "object", "required": ["applied", "refused"], "additionalProperties": false,
+            "properties": {
+                "applied": changeset,
+                "refused": {"type": "array", "description": "The paths not written, in path order, each with the code that kept it (ADR 0063). The command exits 2 when there is one.", "items": {
+                    "type": "object", "required": ["path", "code", "message"], "additionalProperties": false,
+                    "properties": {
+                        "path": {"type": "string"},
+                        "code": {"enum": ["workspace_changed", "change_moved"]},
+                        "message": {"type": "string", "description": "For people; its wording may change."}
+                    }
+                }}
+            }}),
         ),
         (
             "kept_revert",
-            json!({"type": "object", "required": ["reverted"], "additionalProperties": false,
-            "properties": {"reverted": changeset}}),
+            json!({"type": "object", "required": ["reverted", "skipped"], "additionalProperties": false,
+            "properties": {
+                "reverted": changeset,
+                "skipped": {"type": "array", "items": {"type": "string"}, "description": "The conflicts left, in path order: changed on both sides, and not named. The command exits 2 when there is one (ADR 0063)."}
+            }}),
+        ),
+        (
+            "kept_patch",
+            json!({"oneOf": [
+                {"type": "object", "required": ["patch"], "additionalProperties": false,
+                 "properties": {"patch": {"type": "string", "description": "The changes as a git patch against the base commit, for `git apply` (ADR 0063)."}}},
+                {"type": "object", "required": ["written", "bytes"], "additionalProperties": false,
+                 "properties": {"written": {"type": "string"}, "bytes": {"type": "integer", "minimum": 0}}}
+            ]}),
+        ),
+        (
+            "kept_branch",
+            json!({"type": "object", "required": ["branch", "commit"], "additionalProperties": false,
+            "properties": {
+                "branch": {"type": "string"},
+                "commit": {"type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The commit made on the base commit, in the project's repository (ADR 0063)."}
+            }}),
         ),
         (
             "kept_fork",

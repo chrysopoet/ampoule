@@ -1,6 +1,6 @@
 # Plan: what comes next for ampoule
 
-Written on 2026-12-05, and brought up to date on 2026-12-06 for ADRs 0039 to 0045 (section 1.1, step 8, section 1.4), from four lists of unbuilt work that were kept as ADRs, which are removed: what ampoule needs next, less friction for an agent loop, one list of what comes next, and what remains of the list. Their history is in version control. This plan holds all of their content once, with one order. Topics are the numbered sections 1 to 9. The work is **steps 1 to 33**, in the order to build them. A step marked `[x]` is built; `[ ]` is open. A step that is built names the ADR that decided it, and an ADR still comes before each step that is not built, with a field check first, measured with ledgerbook.
+Written on 2026-12-05, and brought up to date on 2026-12-06 for ADRs 0039 to 0045 (section 1.1, step 8, section 1.4), and on 2026-12-08 for step 13 ([ADR 0063](adr/0063-changesets-per-file-and-as-patches-or-branches.md)), from four lists of unbuilt work that were kept as ADRs, which are removed: what ampoule needs next, less friction for an agent loop, one list of what comes next, and what remains of the list. Their history is in version control. This plan holds all of their content once, with one order. Topics are the numbered sections 1 to 9. The work is **steps 1 to 33**, in the order to build them. A step marked `[x]` is built; `[ ]` is open. A step that is built names the ADR that decided it, and an ADR still comes before each step that is not built, with a field check first, measured with ledgerbook.
 
 ## 1. Where it stands
 
@@ -80,7 +80,7 @@ Read from the code and the READMEs on 2026-12-05, following one developer from i
 | 2.6 | **The loop.** Dependencies are fetched again in every run | Steps 17 and 18 |
 | 2.7 | **The loop.** The policy needs the registry host names written by hand | Step 16 |
 | 2.8 | **The loop.** A denied host is a `403` that the user finds in the receipt afterwards | Steps 6 and 19 |
-| 2.9 | **The loop.** Apply is all or nothing and refuses a file that also changed on the host | Step 13 |
+| 2.9 | **The loop.** Apply is all or nothing and refuses a file that also changed on the host | Step 13, built ([ADR 0063](adr/0063-changesets-per-file-and-as-patches-or-branches.md)) |
 | 2.10 | **Approvals.** A harness that acts on the real machine asks its user before each write, command or request, or grants ahead of time and stops at the first action outside the grant. In daily use that question is the largest friction. Inside ampoule's world an action is reversible, so only what leaves the world needs the user | Steps 11 and 14 |
 | 2.11 | **Who calls the sandbox.** Common agent harnesses start a new process for each shell command. A sandbox session driven by one process through JSON lines does not fit them as it is | Step 11 |
 
@@ -196,7 +196,7 @@ The order is the owner's (3.1.17); steps 25 to 33 (Phase 7) were added after the
 
 ### Phase 4: review and actions that leave the world
 
-**[ ] Step 13. A changeset as a patch or a branch.** Open. The user reviews it in their own tools, and it applies file by file. When a file also changed on the host, a three-way merge is offered, and a conflict is a typed refusal that names the file. This extends the apply of [ADR 0009](adr/0009-the-sandbox-command.md).
+**[x] Step 13. A changeset as a patch or a branch.** Built ([ADR 0063](adr/0063-changesets-per-file-and-as-patches-or-branches.md), which amends [ADR 0009](adr/0009-the-sandbox-command.md) and [ADR 0053](adr/0053-a-kept-copy-applied-and-reverted-many-times.md)). An apply writes each path on its own: a conflict is refused and named, and the others are written. A bulk revert leaves a conflict for the person to name. There is no automatic merge: `ampoule kept patch` and `ampoule kept branch` give the changes to the user's own tools, for a project in git.
 
 **[ ] Step 14. The outbox for actions that leave the world.** Open. `git push` and opening a pull request first (3.1.11); publishing a package and deploying later. They are refused in the guest with a typed error the agent reads ("queued for the user"), and listed in the sandbox session's outcome. At the end the user sees the changeset and the queued actions together, and approves them in one step; the host carries them out with the user's own credentials, and a push becomes the changeset applied as a branch (step 13) and pushed. The receipt names each. An unrecognised `POST` to an allowed host follows the relay's rules like any request.
 

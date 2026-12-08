@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::workspace::Refusal;
 use crate::Error;
 
 /// When a file last changed, as the system keeps it. A program cannot set it, so a file whose
@@ -222,23 +223,32 @@ impl Changeset {
         self.added.is_empty() && self.changed.is_empty() && self.deleted.is_empty()
     }
 
-    /// Whether this changeset may still be applied to a folder. `recorded` is that folder when the
-    /// copy was made, and `current` is it now. It may not when a path it touches is not as it was:
-    /// something else added, changed or deleted it meanwhile. Nor when a directory it deletes, or
-    /// turns into a file or a link, holds in `current` anything this changeset does not delete
-    /// (ADR 0052): an apply never removes what the copy did not see. The first such path is in the
-    /// error.
-    pub fn check_applicable(&self, recorded: &Snapshot, current: &Snapshot) -> Result<(), Error> {
+    /// Splits this changeset by what the folder allows (ADR 0063). `recorded` is the folder when the
+    /// copy was made, and `current` is it now. A path is refused when something else added, changed
+    /// or deleted it meanwhile, and a directory the changeset deletes, or turns into a file or a
+    /// link, is refused when it holds in `current` anything this changeset does not delete (ADR
+    /// 0052): an apply never removes what the copy did not see. The refused paths are returned with
+    /// their errors, in path order, and the changeset left holds every other path.
+    pub fn split_applicable(
+        &self,
+        recorded: &Snapshot,
+        current: &Snapshot,
+    ) -> (Changeset, Vec<Refusal>) {
         let untouched = |path: &Path| match (recorded.get(path), current.get(path)) {
             (None, None) => true,
             (Some(was), Some(now)) => was.same_as(now),
             _ => false,
         };
-        if let Some(path) = self.paths().find(|path| !untouched(path)) {
-            return Err(Error::WorkspaceChanged {
+        let mut refusals: Vec<Refusal> = self
+            .paths()
+            .filter(|path| !untouched(path))
+            .map(|path| Refusal {
                 path: path.to_path_buf(),
-            });
-        }
+                error: Error::WorkspaceChanged {
+                    path: path.to_path_buf(),
+                },
+            })
+            .collect();
         let deleted = |path: &Path| {
             self.deleted
                 .binary_search_by(|change| change.path.as_path().cmp(path))
@@ -250,6 +260,9 @@ impl Changeset {
                 .filter(|change| change.kind != Kind::Directory),
         );
         for change in emptied {
+            if refusals.iter().any(|refusal| refusal.path == change.path) {
+                continue;
+            }
             let was_directory = current
                 .get(&change.path)
                 .is_some_and(|entry| entry.kind == Kind::Directory);
@@ -257,12 +270,32 @@ impl Changeset {
                 continue;
             }
             if let Some((left, _)) = current.below(&change.path).find(|(path, _)| !deleted(path)) {
-                return Err(Error::WorkspaceChanged {
-                    path: left.to_path_buf(),
+                refusals.push(Refusal {
+                    path: change.path.clone(),
+                    error: Error::WorkspaceChanged {
+                        path: left.to_path_buf(),
+                    },
                 });
             }
         }
-        Ok(())
+        refusals.sort_by(|a, b| a.path.cmp(&b.path));
+        let refused = |path: &Path| {
+            refusals
+                .iter()
+                .any(|refusal| refusal.path.as_path() == path)
+        };
+        let keep = |list: &[Change]| -> Vec<Change> {
+            list.iter()
+                .filter(|change| !refused(&change.path))
+                .cloned()
+                .collect()
+        };
+        let left = Changeset {
+            added: keep(&self.added),
+            changed: keep(&self.changed),
+            deleted: keep(&self.deleted),
+        };
+        (left, refusals)
     }
 }
 
@@ -348,7 +381,10 @@ mod tests {
             changed: paths(&["a"]),
             deleted: vec![],
         };
-        assert!(set.check_applicable(&recorded, &recorded.clone()).is_ok());
+        assert!(set
+            .split_applicable(&recorded, &recorded.clone())
+            .1
+            .is_empty());
     }
 
     #[test]
@@ -359,8 +395,12 @@ mod tests {
             changed: paths(&["edit"]),
             deleted: paths(&["gone"]),
         };
-        let refused = |current: Snapshot| match set.check_applicable(&recorded, &current) {
-            Err(Error::WorkspaceChanged { path }) => path,
+        let refused = |current: Snapshot| match set.split_applicable(&recorded, &current).1.first()
+        {
+            Some(Refusal {
+                error: Error::WorkspaceChanged { path },
+                ..
+            }) => path.clone(),
             other => panic!("{other:?}"),
         };
         let base = [("edit", at(1)), ("gone", at(1))];
@@ -381,7 +421,7 @@ mod tests {
             changed: paths(&["a"]),
             ..Changeset::default()
         };
-        assert!(set.check_applicable(&recorded, &current).is_ok());
+        assert!(set.split_applicable(&recorded, &current).1.is_empty());
     }
 
     #[test]
@@ -433,11 +473,15 @@ mod tests {
             deleted: vec![Change::directory("old"), Change::file("old/f")],
             ..Changeset::default()
         };
-        assert!(set.check_applicable(&recorded, &recorded.clone()).is_ok());
+        assert!(set
+            .split_applicable(&recorded, &recorded.clone())
+            .1
+            .is_empty());
         let mut current = recorded.clone();
         current.insert("old/mine", at(5));
-        match set.check_applicable(&recorded, &current) {
-            Err(Error::WorkspaceChanged { path }) => assert_eq!(path, PathBuf::from("old/mine")),
+        let refusals = set.split_applicable(&recorded, &current).1;
+        match refusals.first().map(|refusal| &refusal.error) {
+            Some(Error::WorkspaceChanged { path }) => assert_eq!(path, &PathBuf::from("old/mine")),
             other => panic!("{other:?}"),
         }
     }
@@ -449,8 +493,9 @@ mod tests {
             deleted: vec![Change::directory("old")],
             ..Changeset::default()
         };
-        match set.check_applicable(&recorded, &recorded.clone()) {
-            Err(Error::WorkspaceChanged { path }) => assert_eq!(path, PathBuf::from("old/f")),
+        let refusals = set.split_applicable(&recorded, &recorded.clone()).1;
+        match refusals.first().map(|refusal| &refusal.error) {
+            Some(Error::WorkspaceChanged { path }) => assert_eq!(path, &PathBuf::from("old/f")),
             other => panic!("{other:?}"),
         }
     }

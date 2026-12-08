@@ -115,6 +115,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
         None => "ended by a signal".to_string(),
     };
     Ok(Answer {
+        exit: 0,
         text: String::new(),
         report: Some(format!(
             "{tail}ampoule: the program ended: {ended}, peak memory {}{group}\n{}{}",

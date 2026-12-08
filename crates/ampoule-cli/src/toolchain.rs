@@ -87,6 +87,7 @@ pub fn lock(args: LockArgs) -> Result<Answer, CliError> {
     }
     let document = json!({ "lock": lock_file.display().to_string(), "packs": packs });
     Ok(Answer {
+        exit: 0,
         text,
         report: None,
         json: document,

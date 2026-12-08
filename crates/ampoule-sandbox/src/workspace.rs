@@ -130,18 +130,27 @@ pub trait Workspace: Send {
         Ok(self.list()?.changeset)
     }
 
-    /// Writes the paths of `pending` to the caller's folder, as they were listed, and returns what
-    /// it wrote. A path that is no longer a change of the copy is left alone. Refused before
-    /// anything is written with [`Error::ChangeMoved`] when a path changed in the copy since it was
-    /// listed, and with [`Error::WorkspaceChanged`] when the caller's folder changed where it would
-    /// write ([`Changeset::check_applicable`]). Every file is written beside its place first and
-    /// renamed in last. The starting point moves for the written paths only.
-    fn apply(&mut self, pending: &Pending) -> Result<Changeset, Error>;
+    /// Writes each path of `pending` to the caller's folder, as it was listed, on its own (ADR
+    /// 0063). A path that is no longer as it was listed is refused with [`Error::ChangeMoved`], and a
+    /// path the caller's folder changed where it would write is refused with
+    /// [`Error::WorkspaceChanged`] ([`Changeset::check_applicable`]). A refused path is not written;
+    /// every other path is, and is named in the result when it was not. Each file is written beside
+    /// its place first and renamed in last. The starting point moves for the written paths only.
+    fn apply(&mut self, pending: &Pending) -> Result<Applied, Error>;
 
     /// Puts back in the copy the caller's present version of each path of `changes` that is a
     /// change of the copy: a file, a link, a directory, or nothing. Reverting a directory reverts
-    /// what is below it too. Returns what it reverted; the starting point moves for those paths.
-    fn revert(&mut self, changes: &Changeset) -> Result<Changeset, Error>;
+    /// what is below it too. A path the caller's folder changed as well is a conflict: with
+    /// [`Conflicts::Take`] it is reverted like the others, and with [`Conflicts::Skip`] it is left
+    /// and named (ADR 0063). The starting point moves for the reverted paths.
+    fn revert(&mut self, changes: &Changeset, conflicts: Conflicts) -> Result<Reverted, Error>;
+
+    /// The copy's changes as one git patch against the base commit (ADR 0063).
+    fn patch(&self) -> Result<String, Error>;
+
+    /// Creates branch `name` in the project's repository, with one commit on the base commit that
+    /// holds the copy's changes (ADR 0063). Returns the commit's id.
+    fn branch(&self, name: &str) -> Result<String, Error>;
 
     /// Takes into the copy every path its source changed since the starting point, where the copy
     /// did not change it, and names the paths both changed, which it leaves.
@@ -164,6 +173,43 @@ pub trait Workspace: Send {
     /// Removes the copy, unless it is kept: a kept copy stays on disk, and only
     /// [`KeptCopies::discard`] removes it. The caller's folder is as it was.
     fn discard(self: Box<Self>) -> Result<(), Error>;
+}
+
+/// One path an apply did not write, and why (ADR 0063).
+#[derive(Debug)]
+pub struct Refusal {
+    /// The path, relative to the folder.
+    pub path: PathBuf,
+    /// Why it was not written: [`Error::ChangeMoved`] or [`Error::WorkspaceChanged`].
+    pub error: Error,
+}
+
+/// What an apply wrote, and the paths it refused (ADR 0063).
+#[derive(Debug, Default)]
+pub struct Applied {
+    /// The changes written to the caller's folder.
+    pub written: Changeset,
+    /// Each path listed but not written, in path order.
+    pub refused: Vec<Refusal>,
+}
+
+/// What a revert does with a path that the caller's folder changed as well (ADR 0063).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Conflicts {
+    /// Revert it: the caller's present version wins (ADR 0053). For a path the caller names.
+    Take,
+    /// Leave it, and name it in the result. For a revert of every change, which must not decide a
+    /// conflict for the caller.
+    Skip,
+}
+
+/// What a revert reverted, and the conflicts it left (ADR 0063).
+#[derive(Debug, Default)]
+pub struct Reverted {
+    /// The changes reverted in the copy.
+    pub reverted: Changeset,
+    /// The conflicts left, in path order; empty unless [`Conflicts::Skip`] was given.
+    pub skipped: Vec<PathBuf>,
 }
 
 /// One kept copy, as [`KeptCopies::list`] gives it.
@@ -267,20 +313,30 @@ impl Changes {
     }
 
     /// See [`Workspace::apply`]. What it wrote is kept for the receipt.
-    pub fn apply(&self, pending: &Pending) -> Result<Changeset, Error> {
+    pub fn apply(&self, pending: &Pending) -> Result<Applied, Error> {
         let applied = self.with(|workspace| workspace.apply(pending))?;
         let mut log = self.log.lock().unwrap_or_else(|p| p.into_inner());
-        log.applied.extend(all(&applied));
+        log.applied.extend(all(&applied.written));
         Ok(applied)
     }
 
     /// See [`Workspace::revert`]. What it reverted is kept for the receipt.
-    pub fn revert(&self, changes: &Changeset) -> Result<Changeset, Error> {
-        let reverted = self.with(|workspace| workspace.revert(changes))?;
-        self.mark_stale(!reverted.is_empty());
+    pub fn revert(&self, changes: &Changeset, conflicts: Conflicts) -> Result<Reverted, Error> {
+        let reverted = self.with(|workspace| workspace.revert(changes, conflicts))?;
+        self.mark_stale(!reverted.reverted.is_empty());
         let mut log = self.log.lock().unwrap_or_else(|p| p.into_inner());
-        log.reverted.extend(all(&reverted));
+        log.reverted.extend(all(&reverted.reverted));
         Ok(reverted)
+    }
+
+    /// See [`Workspace::patch`].
+    pub fn patch(&self) -> Result<String, Error> {
+        self.with(|workspace| workspace.patch())
+    }
+
+    /// See [`Workspace::branch`].
+    pub fn branch(&self, name: &str) -> Result<String, Error> {
+        self.with(|workspace| workspace.branch(name))
     }
 
     /// See [`Workspace::refresh`].

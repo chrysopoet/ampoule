@@ -255,9 +255,10 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .len();
     // Seven of the command's own, then the sandbox's seventeen (ADR 0011 adds `image_mismatch`, ADR
     // 0044 the two of a grant's image, ADR 0046 `socket_path_too_long`, ADR 0053 `change_moved`,
-    // `kept_copy_busy` and `kept_copy_unknown`), the locations' three (ADR 0009), the receipt's
-    // three (ADR 0019) and the toolchains' seven (ADR 0030, ADR 0042); and `policy_exists` (ADR 0055).
-    assert_eq!(codes, 37);
+    // `kept_copy_busy` and `kept_copy_unknown`, and ADR 0063 the patch's and the branch's four), the
+    // locations' three (ADR 0009), the receipt's three (ADR 0019) and the toolchains' seven (ADR 0030,
+    // ADR 0042); and `policy_exists` (ADR 0055).
+    assert_eq!(codes, 41);
 }
 
 /// `ampoule vm run` (ADR 0009, ADR 0021). The refusals need no machine; the real run is opt-in below.
@@ -1766,6 +1767,109 @@ mod kept_commands {
 
     fn json_of(output: &Output) -> Json {
         assert!(output.status.success(), "{}", stderr(output));
+        serde_json::from_slice(&output.stdout).expect("JSON on standard output")
+    }
+
+    /// A project in git with one commit, and a kept copy of it with a new file, a changed file, and a
+    /// file the user changed meanwhile: a conflict (ADR 0063).
+    fn git_copy(home: &Home) -> (std::path::PathBuf, String) {
+        let project = home.project.parent().unwrap().join("git-project");
+        fs::create_dir_all(&project).unwrap();
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(&project)
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        fs::write(project.join("notes.txt"), "before\n").unwrap();
+        fs::write(project.join("gone.txt"), "bye\n").unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "base"]);
+        // A branch's commit takes the identity git has on the machine, as a user's own commit does.
+        fs::write(
+            home.home.join(".gitconfig"),
+            "[user]\n\tname = t\n\temail = t@example.invalid\n",
+        )
+        .unwrap();
+        let kept = home.home.join(".chrysopoet/ampoule/kept");
+        let mut copy = ampoule_clone::DiskCloner::new(home.home.join("copies"))
+            .with_kept(&kept)
+            .clone_workspace(&project)
+            .unwrap();
+        fs::write(copy.root().join("notes.txt"), "copy\n").unwrap();
+        fs::write(copy.root().join("new.txt"), "new\n").unwrap();
+        fs::remove_file(copy.root().join("gone.txt")).unwrap();
+        fs::write(project.join("notes.txt"), "user\n").unwrap();
+        (project, copy.keep().unwrap().to_string())
+    }
+
+    #[test]
+    fn a_kept_copy_is_a_patch_a_branch_and_a_partial_apply_that_say_what_happened() {
+        let home = home();
+        let (project, id) = git_copy(&home);
+
+        let applied = kept_in(&home, &["--json", "kept", "apply", &id, "--yes"]);
+        assert_eq!(applied.status.code(), Some(2), "a conflict exits 2");
+        let applied = json_of_partial(&applied);
+        assert_matches("kept_apply", &applied);
+        assert_eq!(applied["refused"][0]["path"], "notes.txt");
+        assert_eq!(applied["refused"][0]["code"], "workspace_changed");
+        assert_eq!(
+            fs::read_to_string(project.join("new.txt")).unwrap(),
+            "new\n"
+        );
+        assert_eq!(
+            fs::read_to_string(project.join("notes.txt")).unwrap(),
+            "user\n"
+        );
+
+        let patch = json_of(&kept_in(&home, &["--json", "kept", "patch", &id]));
+        assert_matches("kept_patch", &patch);
+        assert!(patch["patch"].as_str().unwrap().contains("+copy"));
+        let patch_text = kept_in(&home, &["kept", "patch", &id]);
+        assert!(stdout(&patch_text).starts_with("diff --git a/"));
+
+        let branch = json_of(&kept_in(
+            &home,
+            &["--json", "kept", "branch", &id, "review/one"],
+        ));
+        assert_matches("kept_branch", &branch);
+        assert_eq!(branch["branch"], "review/one");
+        // The branch holds what `kept show` lists: the new.txt was applied, so only notes.txt is left.
+        let shown = Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args(["show", "review/one:notes.txt"])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&shown.stdout), "copy\n");
+        let applied_file = Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args(["cat-file", "-e", "review/one:new.txt"])
+            .output()
+            .unwrap();
+        assert!(
+            !applied_file.status.success(),
+            "a path already applied is not in the branch"
+        );
+
+        let again = kept_in(&home, &["--json", "kept", "branch", &id, "review/one"]);
+        assert_eq!(json_error(&again, 2), "branch_exists");
+        let bad = kept_in(&home, &["--json", "kept", "branch", &id, "a..b"]);
+        assert_eq!(json_error(&bad, 2), "branch_invalid");
+    }
+
+    /// The JSON of a command that exits 2 after doing some of its work.
+    fn json_of_partial(output: &Output) -> Json {
         serde_json::from_slice(&output.stdout).expect("JSON on standard output")
     }
 

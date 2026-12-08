@@ -217,12 +217,13 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
             // ampoule's interruption (exit 130), as `ampoule run` does.
             return Err(CliError::Supervisor(sequester::Error::Interrupted));
         }
-        let applied = if args.apply {
-            run.apply()?;
-            true
+        // Each path is written on its own (ADR 0063): a refused one is named and the command exits 2.
+        let refused = if args.apply {
+            apply_run(&mut run)?
         } else {
-            false
+            Vec::new()
         };
+        let applied = args.apply && refused.is_empty();
         // Without --apply the copy is dropped at the end, which discards it.
         let line = policy_line(&rules, &run.receipt.decisions);
         let mut report = format!(
@@ -231,8 +232,10 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
             changes(&run.receipt),
             if applied {
                 "applied to the project"
-            } else {
+            } else if refused.is_empty() {
                 "not applied"
+            } else {
+                "applied in part"
             },
             usage_text(&run.usage)
         );
@@ -241,14 +244,54 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
                 "ampoule: requests to hosts the policy does not allow were refused; to allow them, put this line in the policy: {line}\n"
             ));
         }
+        report.push_str(&refused_line(&refused));
         let mut json = document(Some(&outcome), &run, applied, &vm)?;
         json["policy_line"] = json!(line);
         Ok(Answer {
+            exit: refusal_exit(&refused),
             // The output was written as it came.
             text: String::new(),
             report: Some(report),
             json,
         })
+    }
+}
+
+/// Applies a run's reviewed changes to the project, a path at a time (ADR 0063). The paths that were
+/// refused are returned as `path (code)`, and the caller says so and exits 2.
+fn apply_run(run: &mut ampoule_sandbox::Run) -> Result<Vec<String>, CliError> {
+    let applied = run.apply()?;
+    Ok(applied
+        .refused
+        .iter()
+        .map(|refusal| {
+            format!(
+                "{} ({})",
+                refusal.path.display(),
+                refusal.error.code().as_str()
+            )
+        })
+        .collect())
+}
+
+/// The line on standard error for the paths an apply refused; empty when none was.
+fn refused_line(refused: &[String]) -> String {
+    if refused.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "ampoule: left out of the project, refused: {}\n",
+            refused.join(", ")
+        )
+    }
+}
+
+/// The exit code of a command whose apply refused a path: 2, or 0 when none was refused.
+fn refusal_exit(refused: &[String]) -> u8 {
+    if refused.is_empty() {
+        0
+    } else {
+        2
     }
 }
 
@@ -387,12 +430,13 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
             number += 1;
         }
         let mut run = opened.finish()?;
-        let applied = if args.apply {
-            run.apply()?;
-            true
+        // Each path is written on its own (ADR 0063): a refused one is named and the command exits 2.
+        let refused = if args.apply {
+            apply_run(&mut run)?
         } else {
-            false
+            Vec::new()
         };
+        let applied = args.apply && refused.is_empty();
         let kept_id = if args.keep || args.kept.is_some() {
             Some(run.keep()?.to_string())
         } else {
@@ -404,8 +448,9 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
         finished["event"] = json!("finished");
         emit(&out, &finished)?;
         Ok(Answer {
+            exit: refusal_exit(&refused),
             text: String::new(),
-            report: None,
+            report: (!refused.is_empty()).then(|| refused_line(&refused)),
             json: Json::Null,
         })
     }
@@ -636,12 +681,13 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
         drop(raw);
         let outcome = outcome?;
         let mut run = opened.finish()?;
-        let applied = if args.apply {
-            run.apply()?;
-            true
+        // Each path is written on its own (ADR 0063): a refused one is named and the command exits 2.
+        let refused = if args.apply {
+            apply_run(&mut run)?
         } else {
-            false
+            Vec::new()
         };
+        let applied = args.apply && refused.is_empty();
         let line = policy_line(&rules, &run.receipt.decisions);
         let mut report = format!(
             "\nampoule: {}; changes: {}; {}; {}\n",
@@ -649,8 +695,10 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
             changes(&run.receipt),
             if applied {
                 "applied to the project"
-            } else {
+            } else if refused.is_empty() {
                 "not applied"
+            } else {
+                "applied in part"
             },
             usage_text(&run.usage)
         );
@@ -659,9 +707,11 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
                 "ampoule: requests to hosts the policy does not allow were refused; to allow them, put this line in the policy: {line}\n"
             ));
         }
+        report.push_str(&refused_line(&refused));
         let mut json = document(Some(&outcome), &run, applied, &vm)?;
         json["policy_line"] = json!(line);
         Ok(Answer {
+            exit: refusal_exit(&refused),
             text: String::new(),
             report: Some(report),
             json,
@@ -699,6 +749,7 @@ pub fn policy_init(dir: Option<PathBuf>, init: bool) -> Result<Answer, CliError>
         eprintln!("ampoule: {} (from {}{pin})", d.reference(), d.file);
     }
     Ok(Answer {
+        exit: 0,
         text,
         report: None,
         json: json!({
@@ -721,8 +772,26 @@ pub fn policy_path(dir: Option<PathBuf>) -> Result<Answer, CliError> {
     let path = locations.policy_file(&workspace)?;
     let exists = path.is_file();
     Ok(Answer {
+        exit: 0,
         text: format!("{}\n", path.display()),
         report: None,
         json: json!({ "path": path.display().to_string(), "exists": exists }),
     })
+}
+
+#[cfg(test)]
+mod apply_tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_path_makes_the_command_exit_two_and_is_named() {
+        let refused = vec!["README.md (workspace_changed)".to_string()];
+        assert_eq!(refusal_exit(&refused), 2);
+        assert_eq!(refusal_exit(&[]), 0);
+        assert_eq!(
+            refused_line(&refused),
+            "ampoule: left out of the project, refused: README.md (workspace_changed)\n"
+        );
+        assert_eq!(refused_line(&[]), "");
+    }
 }

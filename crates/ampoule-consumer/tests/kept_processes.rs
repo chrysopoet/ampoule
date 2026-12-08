@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use ampoule_clone::{DiskCloner, DiskKept};
-use ampoule_sandbox::{Changeset, Cloner, Error, ErrorCode, KeptCopies, KeptId};
+use ampoule_sandbox::{Changeset, Cloner, Conflicts, Error, ErrorCode, KeptCopies, KeptId};
 
 const CHILD: &str = "AMPOULE_CONSUMER_KEPT_CHILD";
 
@@ -68,7 +68,7 @@ fn child() {
                         .collect(),
                     ..Changeset::default()
                 };
-                copy.revert(&odd).unwrap();
+                copy.revert(&odd, Conflicts::Take).unwrap();
             }
         }
         "hold" => {
