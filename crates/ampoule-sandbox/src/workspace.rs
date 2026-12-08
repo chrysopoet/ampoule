@@ -218,6 +218,10 @@ pub trait KeptCopies: Send + Sync {
     /// Every kept copy, in id order.
     fn list(&self) -> Result<Vec<KeptInfo>, Error>;
 
+    /// The kept copy `id`'s source and time, reading no other copy. Refused with
+    /// [`Error::KeptCopyUnknown`] when there is none.
+    fn info(&self, id: &KeptId) -> Result<KeptInfo, Error>;
+
     /// The kept copy `id`, to list, apply and discard without a guest.
     fn open(&self, id: &KeptId) -> Result<Box<dyn Workspace>, Error>;
 

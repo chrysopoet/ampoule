@@ -585,11 +585,7 @@ impl<'a> Sandbox<'a> {
         id: &crate::KeptId,
         request: Request,
     ) -> Result<Session, Error> {
-        let info = kept
-            .list()?
-            .into_iter()
-            .find(|info| &info.id == id)
-            .ok_or_else(|| Error::KeptCopyUnknown { id: id.to_string() })?;
+        let info = kept.info(id)?;
         if info.source != request.source {
             return Err(Error::PolicyInvalid(
                 crate::PolicyProblem::KeptSourceDiffers(request.source.clone()),

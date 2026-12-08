@@ -51,11 +51,7 @@ fn id_of(text: &str) -> Result<KeptId, CliError> {
 }
 
 fn info_of(store: &impl KeptCopies, id: &KeptId) -> Result<KeptInfo, CliError> {
-    store
-        .list()?
-        .into_iter()
-        .find(|info| &info.id == id)
-        .ok_or_else(|| ampoule_sandbox::Error::KeptCopyUnknown { id: id.to_string() }.into())
+    Ok(store.info(id)?)
 }
 
 fn info_json(info: &KeptInfo, pending: usize) -> Json {

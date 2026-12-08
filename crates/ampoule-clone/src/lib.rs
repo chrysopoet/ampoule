@@ -666,18 +666,25 @@ impl KeptCopies for DiskKept {
             let Some(id) = entry.file_name().to_str().and_then(KeptId::parse) else {
                 continue;
             };
-            // A folder still being made has no state yet, and is not a kept copy.
-            let Ok(state) = State::load(&entry.path()) else {
-                continue;
-            };
-            found.push(KeptInfo {
-                id,
-                source: state.source,
-                made: state.made,
-            });
+            // A folder of another kind of kept copy is not read: its state can be very large.
+            if let Ok(info) = self.info(&id) {
+                found.push(info);
+            }
         }
         found.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(found)
+    }
+
+    fn info(&self, id: &KeptId) -> Result<KeptInfo, Error> {
+        let unknown = || Error::KeptCopyUnknown { id: id.to_string() };
+        let dir = self.dir(id)?;
+        // A folder still being made has no state yet, and is not a kept copy.
+        let state = State::load(&dir).map_err(|_| unknown())?;
+        Ok(KeptInfo {
+            id: id.clone(),
+            source: state.source,
+            made: state.made,
+        })
     }
 
     fn open(&self, id: &KeptId) -> Result<Box<dyn Workspace>, Error> {
