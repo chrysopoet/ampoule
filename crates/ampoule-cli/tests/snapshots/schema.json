@@ -100,6 +100,7 @@
                 "toolchain_mismatch",
                 "toolchain_invalid",
                 "toolchain_store_failed",
+                "toolchain_interrupted",
                 "toolchain_catalog_invalid",
                 "toolchain_lock_conflict"
               ]

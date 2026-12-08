@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use ampoule_erofs::ErofsWriter;
@@ -71,7 +72,9 @@ fn the_image_holds_what_the_folder_holds() {
     fs::write(source.join("empty"), "").expect("an empty file");
     std::os::unix::fs::symlink("tool", source.join("bin/link")).expect("a link");
     let image = dir.path().join("pack.img");
-    let made = ErofsWriter.write(&source, &image).expect("an image");
+    let made = ErofsWriter
+        .write(&source, &image, &AtomicBool::new(false))
+        .expect("an image");
     assert_eq!(made.skipped, 0);
 
     let fs = open(&image);
@@ -91,7 +94,9 @@ fn files_and_folders_are_owned_by_root_and_have_no_time() {
     fs::create_dir(&source).expect("a folder");
     fs::write(source.join("a"), "x").expect("a file");
     let image = dir.path().join("pack.img");
-    ErofsWriter.write(&source, &image).expect("an image");
+    ErofsWriter
+        .write(&source, &image, &AtomicBool::new(false))
+        .expect("an image");
     let fs = open(&image);
     let inode = fs.lookup_path("a").expect("a file");
     assert_eq!((inode.uid, inode.gid, inode.mtime), (0, 0, 0));
@@ -105,7 +110,9 @@ fn a_hard_link_is_a_file_under_each_name() {
     fs::write(source.join("a"), "same").expect("a file");
     fs::hard_link(source.join("a"), source.join("b")).expect("a link");
     let image = dir.path().join("pack.img");
-    ErofsWriter.write(&source, &image).expect("an image");
+    ErofsWriter
+        .write(&source, &image, &AtomicBool::new(false))
+        .expect("an image");
     let fs = open(&image);
     assert_eq!(read(&fs, "a"), b"same");
     assert_eq!(read(&fs, "b"), b"same");
@@ -116,7 +123,7 @@ fn a_file_is_not_a_folder_to_write() {
     let dir = tempfile::tempdir().expect("a folder");
     let file = dir.path().join("f");
     fs::write(&file, "x").expect("a file");
-    let result = ErofsWriter.write(&file, &dir.path().join("pack.img"));
+    let result = ErofsWriter.write(&file, &dir.path().join("pack.img"), &AtomicBool::new(false));
     assert!(matches!(result, Err(Error::GrantImageFailed(_))));
 }
 
@@ -132,7 +139,11 @@ fn fsck_erofs_accepts_the_image() {
     std::os::unix::fs::symlink("tool", source.join("bin/link")).expect("a link");
     fs::hard_link(source.join("bin/tool"), source.join("bin/again")).expect("a hard link");
     ErofsWriter
-        .write(&source, &dir.path().join("pack.img"))
+        .write(
+            &source,
+            &dir.path().join("pack.img"),
+            &AtomicBool::new(false),
+        )
         .expect("an image");
     let status = std::process::Command::new("docker")
         .args(["run", "--rm", "-v"])

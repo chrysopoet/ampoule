@@ -73,7 +73,7 @@ The `ampoule` command. It parses arguments, calls the ampoule libraries, with [`
 | 1 | The program could not be started, or the machine failed |
 | 2 | The request was wrong, such as a time limit with no unit; for `vm run` and `native run`, also a policy or request that is not valid, no workspace, a secret with no value, an unsupported system, or a changed file on `--apply` |
 | 3 | `receipt verify`: the receipt does not verify (`receipt_invalid`) |
-| 130 | Interrupted (Ctrl-C); the program and everything it started were stopped |
+| 130 | Interrupted (Ctrl-C or SIGTERM); the program and everything it started were stopped, or a disk image being written was stopped and removed |
 | 141 | Standard output was closed |
 
 ## Test

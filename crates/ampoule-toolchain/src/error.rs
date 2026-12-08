@@ -37,6 +37,8 @@ pub enum ToolchainError {
     },
     /// The store of packs could not be read or written.
     StoreFailed(io::Error),
+    /// The command was interrupted while a pack's disk image was written. Nothing was kept (ADR 0056).
+    Interrupted,
     /// A catalog line cannot be read.
     CatalogInvalid {
         /// The line's number, from 1.
@@ -63,6 +65,7 @@ impl ToolchainError {
             ToolchainError::Mismatch { .. } => "toolchain_mismatch",
             ToolchainError::Invalid { .. } => "toolchain_invalid",
             ToolchainError::StoreFailed(_) => "toolchain_store_failed",
+            ToolchainError::Interrupted => "toolchain_interrupted",
             ToolchainError::CatalogInvalid { .. } => "toolchain_catalog_invalid",
             ToolchainError::LockConflict { .. } => "toolchain_lock_conflict",
         }
@@ -75,6 +78,7 @@ impl ToolchainError {
         "toolchain_mismatch",
         "toolchain_invalid",
         "toolchain_store_failed",
+        "toolchain_interrupted",
         "toolchain_catalog_invalid",
         "toolchain_lock_conflict",
     ];
@@ -102,6 +106,9 @@ impl fmt::Display for ToolchainError {
             }
             ToolchainError::StoreFailed(source) => {
                 write!(f, "the store of toolchains failed ({source})")
+            }
+            ToolchainError::Interrupted => {
+                write!(f, "the command was interrupted while a toolchain's disk image was written; nothing was kept")
             }
             ToolchainError::CatalogInvalid { line, reason } => {
                 write!(f, "line {line} of the catalog cannot be read: {reason}")

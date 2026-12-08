@@ -4,6 +4,8 @@
 //! relay.
 
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 use crate::{
     boot_checked, Applied, Changes, Changeset, Cloner, CommandRecord, Decision, DiskWriter, Egress,
@@ -71,6 +73,8 @@ pub struct Sandbox<'a> {
     images: &'a dyn Images,
     expected_build: String,
     disks: Option<(&'a dyn DiskWriter, PathBuf)>,
+    /// The flag an interruption sets; a disk image being written stops when it is set (ADR 0056).
+    interrupted: Arc<AtomicBool>,
 }
 
 /// The disk images a run wrote for its read-only grants (ADR 0038). They are removed when this is
@@ -437,6 +441,7 @@ impl<'a> Sandbox<'a> {
             images,
             expected_build: expected_build.into(),
             disks: None,
+            interrupted: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -457,6 +462,13 @@ impl<'a> Sandbox<'a> {
         scratch: impl Into<PathBuf>,
     ) -> Sandbox<'a> {
         self.disks = Some((writer, scratch.into()));
+        self
+    }
+
+    /// This sandbox, stopping a disk image's write when `interrupted` is set (ADR 0056): the write
+    /// returns [`Error::Interrupted`]. Without it, nothing is interrupted.
+    pub fn with_interrupt(mut self, interrupted: Arc<AtomicBool>) -> Sandbox<'a> {
+        self.interrupted = interrupted;
         self
     }
 
@@ -487,18 +499,17 @@ impl<'a> Sandbox<'a> {
                     let image = scratch.join(format!("grant-{}-{n}.img", std::process::id()));
                     // The image is the guest's from here on: it is removed whatever happens next.
                     images.0.push(image.clone());
-                    let written =
-                        writer
-                            .write(&grant.host, &image)
-                            .map_err(|error| match error {
-                                Error::GrantEntryUnsupported { entry, .. } => {
-                                    Error::GrantEntryUnsupported {
-                                        grant: grant.guest.clone(),
-                                        entry,
-                                    }
+                    let written = writer
+                        .write(&grant.host, &image, &self.interrupted)
+                        .map_err(|error| match error {
+                            Error::GrantEntryUnsupported { entry, .. } => {
+                                Error::GrantEntryUnsupported {
+                                    grant: grant.guest.clone(),
+                                    entry,
                                 }
-                                other => other,
-                            })?;
+                            }
+                            other => other,
+                        })?;
                     records.push(record(
                         grant,
                         GrantTransport::Disk,

@@ -46,6 +46,7 @@ codes! {
     SecretMissing => "secret_missing", Error::SecretMissing { name: "TOKEN".into() };
     ImageMismatch => "image_mismatch", Error::ImageMismatch { expected: "0".repeat(64), found: "1".repeat(64) };
     GrantImageFailed => "grant_image_failed", Error::GrantImageFailed(io::Error::other("example"));
+    Interrupted => "interrupted", Error::Interrupted;
     GrantEntryUnsupported => "grant_entry_unsupported", Error::GrantEntryUnsupported { grant: "/vendor".to_string(), entry: PathBuf::from("a\u{fffd}b") };
     SocketPathTooLong => "socket_path_too_long", Error::SocketPathTooLong { path: PathBuf::from("/a/long/path/server.sock"), limit: 103 };
     ChangeMoved => "change_moved", Error::ChangeMoved { path: PathBuf::from("src/main.rs") };
@@ -212,6 +213,9 @@ pub enum Error {
     /// The disk image of a read-only grant could not be written, for instance because the disk is
     /// full (ADR 0038). Nothing was started, and no image was left behind.
     GrantImageFailed(io::Error),
+    /// The caller was interrupted (Ctrl-C or SIGTERM) while the sandbox was preparing a run: a disk
+    /// image was being written. Nothing was started, and no image was left behind.
+    Interrupted,
     /// A read-only grant's folder holds an entry that a disk image cannot hold: a name that is not
     /// UTF-8 (ADR 0038). Nothing was started.
     GrantEntryUnsupported {
@@ -281,6 +285,7 @@ impl Error {
             Error::SecretMissing { .. } => ErrorCode::SecretMissing,
             Error::ImageMismatch { .. } => ErrorCode::ImageMismatch,
             Error::GrantImageFailed(_) => ErrorCode::GrantImageFailed,
+            Error::Interrupted => ErrorCode::Interrupted,
             Error::GrantEntryUnsupported { .. } => ErrorCode::GrantEntryUnsupported,
             Error::SocketPathTooLong { .. } => ErrorCode::SocketPathTooLong,
             Error::ChangeMoved { .. } => ErrorCode::ChangeMoved,
@@ -341,6 +346,7 @@ impl fmt::Display for Error {
                     "the disk image of a read-only grant could not be written ({source})"
                 )
             }
+            Error::Interrupted => write!(f, "the command was interrupted while its disk images were being written; nothing was started"),
             Error::GrantEntryUnsupported { grant, entry } => write!(
                 f,
                 "the read-only grant {grant} holds {}, which a disk image cannot hold",
@@ -390,6 +396,7 @@ impl std::error::Error for Error {
             | Error::RunnerRefused { .. }
             | Error::RunnerMismatch { .. }
             | Error::SecretMissing { .. }
+            | Error::Interrupted
             | Error::GrantEntryUnsupported { .. }
             | Error::SocketPathTooLong { .. }
             | Error::ChangeMoved { .. }

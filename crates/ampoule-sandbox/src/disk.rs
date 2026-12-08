@@ -2,6 +2,7 @@
 //! chooses, for a read-only grant, between a disk and a virtio-fs share.
 
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 use crate::Error;
 
@@ -59,7 +60,11 @@ pub trait DiskWriter: Sync {
     /// failure nothing is left at `image`. A name in the folder that is not UTF-8 is
     /// [`Error::GrantEntryUnsupported`] (with an empty grant, which the caller fills in); a failure
     /// of the disk is [`Error::GrantImageFailed`].
-    fn write(&self, source: &Path, image: &Path) -> Result<DiskImage, Error>;
+    ///
+    /// `cancel` is the flag an interruption sets (Ctrl-C, SIGTERM). A writer checks it between
+    /// entries and while it writes; once it is set the write stops, returns [`Error::Interrupted`]
+    /// and leaves nothing at `image`.
+    fn write(&self, source: &Path, image: &Path, cancel: &AtomicBool) -> Result<DiskImage, Error>;
 }
 
 #[cfg(test)]

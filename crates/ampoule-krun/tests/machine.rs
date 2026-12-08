@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 use std::sync::OnceLock;
 
 use ampoule_krun::KrunMachine;
@@ -246,7 +247,9 @@ fn disks_are_mounted_read_only_at_their_paths_in_the_order_given() {
         std::fs::write(folder.join("bin/word"), text).unwrap();
         std::os::unix::fs::symlink("word", folder.join("bin/link")).unwrap();
         let image = dir.path().join(format!("{name}.img"));
-        ErofsWriter.write(&folder, &image).unwrap();
+        ErofsWriter
+            .write(&folder, &image, &AtomicBool::new(false))
+            .unwrap();
         disks.push(Disk {
             image,
             guest: format!("/disks/{name}"),

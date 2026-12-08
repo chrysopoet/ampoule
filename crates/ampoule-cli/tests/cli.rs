@@ -253,12 +253,13 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .as_array()
         .unwrap()
         .len();
-    // Seven of the command's own, then the sandbox's nineteen (ADR 0009 adds `image_mismatch`, ADR
-    // 0038 the two of a grant's image, ADR 0040 `socket_path_too_long`, ADR 0046 `change_moved`,
-    // `kept_copy_busy` and `kept_copy_unknown`, ADR 0054 the patch's and the branch's four, and ADR 0057 `runner_refused` and `runner_mismatch`), the
-    // locations' three (ADR 0007), the receipt's three (ADR 0016) and the toolchains' seven (ADR 0027,
-    // ADR 0036); and `policy_exists` (ADR 0048).
-    assert_eq!(codes, 43);
+    // Seven of the command's own, then the sandbox's (ADR 0009 adds `image_mismatch`, ADR 0038 the
+    // two of a grant's image, ADR 0040 `socket_path_too_long`, ADR 0046 `change_moved`, `kept_copy_busy`
+    // and `kept_copy_unknown`, ADR 0054 the patch's and the branch's four, ADR 0057 `runner_refused`
+    // and `runner_mismatch`), the locations' three (ADR 0007), the receipt's three (ADR 0016) and the
+    // toolchains' eight (ADR 0027, ADR 0036, ADR 0056 `toolchain_interrupted`); and `policy_exists`
+    // (ADR 0048). The sandbox's `interrupted` (ADR 0056) is the command's, listed once.
+    assert_eq!(codes, 44);
 }
 
 /// `ampoule vm run` (ADR 0007, ADR 0018). The refusals need no machine; the real run is opt-in below.

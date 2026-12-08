@@ -17,8 +17,9 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ampoule_sandbox::{DiskImage, DiskWriter, Error, FolderStats};
 use fs_erofs::mkfs::{build_image_to, BuildOptions, Content, Node, NodeMeta};
@@ -36,8 +37,17 @@ const S_IFLNK: u16 = 0o120_000;
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ErofsWriter;
 
-/// An entry of the folder as the image holds it, or why it is not held.
-fn entry(root: &Path, path: &Path, skipped: &mut u64) -> Result<Option<Node<'static>>, Error> {
+/// An entry of the folder as the image holds it, or why it is not held. Once `cancel` is set, the
+/// walk stops with [`Error::Interrupted`] (ADR 0056).
+fn entry(
+    root: &Path,
+    path: &Path,
+    skipped: &mut u64,
+    cancel: &AtomicBool,
+) -> Result<Option<Node<'static>>, Error> {
+    if cancel.load(Ordering::SeqCst) {
+        return Err(Error::Interrupted);
+    }
     let failed = Error::GrantImageFailed;
     let meta = fs::symlink_metadata(path).map_err(failed)?;
     let kind = meta.file_type();
@@ -65,7 +75,7 @@ fn entry(root: &Path, path: &Path, skipped: &mut u64) -> Result<Option<Node<'sta
                 .to_str()
                 .ok_or_else(|| unsupported(root, &child.path()))?
                 .to_string();
-            if let Some(node) = entry(root, &child.path(), skipped)? {
+            if let Some(node) = entry(root, &child.path(), skipped, cancel)? {
                 entries.insert(name, node);
             }
         }
@@ -173,6 +183,33 @@ fn count(dir: &Path, stats: &mut FolderStats) -> io::Result<()> {
     Ok(())
 }
 
+/// The image's file, which stops writing once `cancel` is set: the library writes an image in one
+/// call, so the flag is checked on each write (ADR 0056).
+struct Cancellable<'a, W> {
+    inner: &'a mut W,
+    cancel: &'a AtomicBool,
+}
+
+impl<W: Write> Write for Cancellable<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.cancel.load(Ordering::SeqCst) {
+            // Not `ErrorKind::Interrupted`: `write_all` retries that kind, and would never stop.
+            return Err(io::Error::other("the write was cancelled"));
+        }
+        self.inner.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+impl<W: Seek> Seek for Cancellable<'_, W> {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
 impl DiskWriter for ErofsWriter {
     fn measure(&self, folder: &Path) -> Result<FolderStats, Error> {
         let mut stats = FolderStats { files: 0, bytes: 0 };
@@ -180,7 +217,7 @@ impl DiskWriter for ErofsWriter {
         Ok(stats)
     }
 
-    fn write(&self, source: &Path, image: &Path) -> Result<DiskImage, Error> {
+    fn write(&self, source: &Path, image: &Path, cancel: &AtomicBool) -> Result<DiskImage, Error> {
         let mut skipped = 0;
         let meta = fs::symlink_metadata(source).map_err(Error::GrantImageFailed)?;
         if !meta.is_dir() {
@@ -189,19 +226,30 @@ impl DiskWriter for ErofsWriter {
                 format!("{} is not a folder", source.display()),
             )));
         }
-        let root = entry(source, source, &mut skipped)?.ok_or_else(|| {
+        let root = entry(source, source, &mut skipped, cancel)?.ok_or_else(|| {
             Error::GrantImageFailed(io::Error::other("the folder is not a folder"))
         })?;
         let part = part_path(image);
         let written = (|| -> io::Result<()> {
             let mut out = create_private(&part)?;
-            build_image_to(root, BLOCK_BITS, BuildOptions::default(), &mut out)
+            let mut sink = Cancellable {
+                inner: &mut out,
+                cancel,
+            };
+            build_image_to(root, BLOCK_BITS, BuildOptions::default(), &mut sink)
                 .map_err(|error| io::Error::other(error.to_string()))?;
             out.sync_all()
         })();
         if let Err(error) = written {
             let _ = fs::remove_file(&part);
+            if cancel.load(Ordering::SeqCst) {
+                return Err(Error::Interrupted);
+            }
             return Err(Error::GrantImageFailed(error));
+        }
+        if cancel.load(Ordering::SeqCst) {
+            let _ = fs::remove_file(&part);
+            return Err(Error::Interrupted);
         }
         let finished = (|| -> io::Result<DiskImage> {
             let digest = sha256_of(&part)?;
@@ -217,5 +265,26 @@ impl DiskWriter for ErofsWriter {
             let _ = fs::remove_file(&part);
             Error::GrantImageFailed(error)
         })
+    }
+}
+
+#[cfg(test)]
+mod cancel_tests {
+    use super::*;
+
+    #[test]
+    fn a_write_stops_once_the_flag_is_set_and_writes_nothing_more() {
+        let flag = AtomicBool::new(false);
+        let mut sink = io::Cursor::new(Vec::new());
+        {
+            let mut cancellable = Cancellable {
+                inner: &mut sink,
+                cancel: &flag,
+            };
+            assert_eq!(cancellable.write(b"abcd").unwrap(), 4);
+            flag.store(true, Ordering::SeqCst);
+            assert!(cancellable.write(b"efgh").is_err());
+        }
+        assert_eq!(sink.into_inner(), b"abcd");
     }
 }
