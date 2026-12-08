@@ -12,8 +12,8 @@ use ampoule_krun::KrunMachine;
 use ampoule_policy::{Context, Policy, PolicyFile, Source};
 use ampoule_relay::RelayEgress;
 use ampoule_sandbox::{
-    Access, Changes, Error as SandboxError, Grant, HostSocket, KeptCopies, KeptId, Request, Run,
-    Sandbox, Session,
+    Access, Changes, Error as SandboxError, Grant, HostSocket, KeptId, Request, Run, Sandbox,
+    Session,
 };
 use ampoule_toolchain::{Pack, PackCheck};
 use sequester_process::System;
@@ -194,24 +194,15 @@ impl Vm {
         self.open_with(prepared, None)
     }
 
-    /// Opens a sandbox session on the kept copy `id` (ADR 0053), with sync for a fork. A fork's
-    /// source is its parent's copy, which the request names in place of the project.
-    pub fn open_kept(
-        &self,
-        id: &KeptId,
-        prepared: Prepared,
-        sync: bool,
-    ) -> Result<VmSession, VmError> {
-        self.open_with(prepared, Some((id, sync)))
+    /// Opens a sandbox session on the kept copy `id` (ADR 0053), as it was left (ADR 0064). The
+    /// request's source is the project the copy was made from.
+    pub fn open_kept(&self, id: &KeptId, prepared: Prepared) -> Result<VmSession, VmError> {
+        self.open_with(prepared, Some(id))
     }
 
-    fn open_with(
-        &self,
-        prepared: Prepared,
-        kept: Option<(&KeptId, bool)>,
-    ) -> Result<VmSession, VmError> {
+    fn open_with(&self, prepared: Prepared, kept: Option<&KeptId>) -> Result<VmSession, VmError> {
         let Prepared {
-            mut request,
+            request,
             workspace,
             check,
             source,
@@ -240,15 +231,7 @@ impl Vm {
         .with_disks(&writer, self.locations.disks_dir(&workspace)?);
         let session = match kept {
             None => sandbox.open(request)?,
-            Some((id, sync)) => {
-                let info = store.list()?.into_iter().find(|info| &info.id == id);
-                let info =
-                    info.ok_or_else(|| SandboxError::KeptCopyUnknown { id: id.to_string() })?;
-                if info.parent.is_some() {
-                    request.source = info.source;
-                }
-                sandbox.open_kept(&store, id, request, sync)?
-            }
+            Some(id) => sandbox.open_kept(&store, id, request)?,
         };
         // The packs' check ran beside the boot; no command runs before it passes.
         check.wait()?;

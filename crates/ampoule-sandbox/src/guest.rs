@@ -281,21 +281,6 @@ pub struct GuestOutcome {
     pub stderr: Vec<u8>,
     /// Whether either stream was cut at the limit.
     pub truncated: bool,
-    /// What a sandbox session with sync on took in before the command and published after it
-    /// (ADR 0053). A guest leaves it `None`; the session fills it.
-    pub sync: Option<SyncReport>,
-}
-
-/// What a synced command took from its fork's parent before it ran, and published to it after
-/// (ADR 0053).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SyncReport {
-    /// What the parent had changed, taken into the fork before the command.
-    pub taken: crate::Changeset,
-    /// What the command's changes published to the parent; empty when there were conflicts.
-    pub published: crate::Changeset,
-    /// Paths the parent changed that the fork changed too: left in the fork, never written over.
-    pub conflicts: Vec<PathBuf>,
 }
 
 /// A host folder mounted in a guest, as the guest reports it.

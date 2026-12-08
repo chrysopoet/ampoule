@@ -135,7 +135,7 @@ Most of the time is the process and the listing, which ADR 0053 already has. The
 ## Alternatives considered
 
 - **An automatic three-way merge on apply.** Rejected: a merge can give a result that looks right and is not, and fails silently. Left to the person, with the patch and branch as the means.
-- **All or nothing, as now.** Rejected: one conflicting file blocks the whole changeset ([plan](../plan.md) item 2.9).
+- **All or nothing, as now.** Rejected: one conflicting file blocks the whole changeset (the plan's item 2.9).
 - **A bulk apply that takes the copy's version of a conflict.** Rejected: it overwrites a change the person made, without a named decision.
 - **Keeping the first versions of every file, and diffing ourselves.** Rejected by [ADR 0053](0053-a-kept-copy-applied-and-reverted-many-times.md): a second copy of every file at each start, and a diff algorithm as a new dependency.
 - **The copy's `HEAD` as the base.** Rejected: a command in the copy that commits moves it, and the patch would be against the wrong base.

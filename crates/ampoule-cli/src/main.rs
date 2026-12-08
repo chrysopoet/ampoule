@@ -86,7 +86,7 @@ enum Command {
     },
     /// Kept copies of the VM sandbox (ADR 0053): a copy kept after a sandbox session with `vm
     /// session --keep`, whose changes are listed, applied and reverted, as often as wanted, and which
-    /// a later session opens with --kept. A fork is a copy of a copy, for agents that share work.
+    /// a later session opens with --kept (ADR 0064).
     Kept {
         #[command(subcommand)]
         command: KeptCommand,
@@ -108,16 +108,14 @@ enum Command {
 
 #[derive(Subcommand)]
 enum KeptCommand {
-    /// List the kept copies: each id, its source, its parent if it is a fork, and how many changes
-    /// it holds.
+    /// List the kept copies: each id, its source, and how many changes it holds.
     List,
     /// Show a kept copy's changes: + added, ~ changed, - deleted, a directory with a /.
     Show {
         /// The kept copy's id.
         id: String,
     },
-    /// Write a kept copy's changes to its source: the project, or for a fork its parent copy. With
-    /// PATHs, only the changes at or below them; without, all of them, after a confirmation (or
+    /// Write a kept copy's changes to the project. With PATHs, only the changes at or below them; without, all of them, after a confirmation (or
     /// --yes). Each path is written on its own: a path changed in the copy since it was listed
     /// (change_moved), or in the source meanwhile (workspace_changed), is left out and named, and exit
     /// code 2 says so; the others are written.
@@ -141,14 +139,8 @@ enum KeptCommand {
         #[arg(long)]
         yes: bool,
     },
-    /// Make a fork of a kept copy: a new kept copy whose source is that copy, for an agent of its
-    /// own. Prints the fork's id.
-    Fork {
-        /// The kept copy's id.
-        id: String,
-    },
     /// Remove a kept copy, after the user types its id (or --yes). Refused while a sandbox session
-    /// runs on it or it has forks (kept_copy_busy).
+    /// runs on it (kept_copy_busy).
     Discard {
         /// The kept copy's id.
         id: String,
@@ -348,15 +340,9 @@ enum VmCommand {
         #[arg(long)]
         keep: bool,
         /// Open the sandbox session on this kept copy instead of a new copy of DIR. DIR is the
-        /// project the copy, or the copy it forks, was made from.
+        /// project the copy was made from.
         #[arg(long, value_name = "ID")]
         kept: Option<String>,
-        /// With --kept on a fork: before each command, take in what the parent copy changed; after
-        /// it, publish its changes to the parent, whole or not at all. A path the parent changed
-        /// that the fork changed too is a conflict, named in the exited event and never written
-        /// over.
-        #[arg(long, requires = "kept")]
-        sync: bool,
     },
 }
 
@@ -546,7 +532,6 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     apply,
                     keep,
                     kept,
-                    sync,
                 },
         } => {
             #[cfg(unix)]
@@ -559,14 +544,13 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                         apply,
                         keep,
                         kept,
-                        sync,
                     },
                     interrupt_flag(),
                 )
             }
             #[cfg(not(unix))]
             {
-                let _ = (workspace, init, policy, apply, keep, kept, sync);
+                let _ = (workspace, init, policy, apply, keep, kept);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR 0005)",
@@ -646,7 +630,6 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     KeptCommand::Revert { id, paths, yes } => {
                         kept::Action::Revert { id, paths, yes }
                     }
-                    KeptCommand::Fork { id } => kept::Action::Fork { id },
                     KeptCommand::Discard { id, yes } => kept::Action::Discard { id, yes },
                     KeptCommand::Patch { id, out } => kept::Action::Patch { id, out },
                     KeptCommand::Branch { id, name } => kept::Action::Branch { id, name },

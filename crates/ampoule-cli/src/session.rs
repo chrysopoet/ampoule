@@ -257,13 +257,6 @@ pub fn events_schema(run_document: Json) -> Json {
                 "exit": {"description": "How it ended: {code}, {signal}, {timed_out: true}, {not_started: reason}."},
                 "truncated": {"type": "boolean", "description": "Whether its output passed the limit a run keeps. The output events still carried all of it."},
                 "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host this command refused added; null when it refused none a line can allow (ADR 0028)."},
-                "sync": {"type": "object", "required": ["taken", "published", "conflicts"], "additionalProperties": false,
-                    "description": "With --sync (ADR 0053): what was taken from the parent before the command, what it published after, and the paths both changed, left in the fork and never written over. When there is a conflict, nothing was published.",
-                    "properties": {
-                        "taken": {"$ref": "#/$defs/changeset"},
-                        "published": {"$ref": "#/$defs/changeset"},
-                        "conflicts": {"type": "array", "items": {"type": "string"}}
-                    }},
              }},
             {"type": "object", "required": ["event", "line", "error"], "additionalProperties": false,
              "description": "A line that is not a command; nothing ran, and the sandbox session goes on.",

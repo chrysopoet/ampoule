@@ -84,35 +84,6 @@ impl Pending {
     }
 }
 
-/// What a refresh took into a copy from its source, and the paths both sides changed, which it left
-/// (ADR 0053).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Refreshed {
-    /// What the source changed, now in the copy too.
-    pub taken: Changeset,
-    /// Paths the source and the copy both changed since the copy's starting point, in path order.
-    pub conflicts: Vec<PathBuf>,
-}
-
-/// What a publish wrote to a copy's source: all its changes, or none (ADR 0053).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Published {
-    /// What was written; empty when there were conflicts.
-    pub published: Changeset,
-    /// Paths the source changed meanwhile that the copy changed too, in path order. When there is
-    /// one, nothing was published.
-    pub conflicts: Vec<PathBuf>,
-}
-
-/// Who published a path to a kept copy, which keeps it (ADR 0053).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Provenance {
-    /// The sandbox session that ran the command.
-    pub session: String,
-    /// The command's place in its session, from 0.
-    pub command: usize,
-}
-
 /// A copy of a caller's folder. A command writes to the copy, and the caller reads what changed,
 /// applies it, reverts it, or discards the whole copy. Dropping a workspace that is not kept
 /// discards it.
@@ -122,7 +93,7 @@ pub trait Workspace: Send {
 
     /// What was added, changed and deleted in the copy since its starting point, with what each
     /// listed path is in the copy now. The starting point of a path is when the copy was made, or
-    /// when that path was last applied, reverted, refreshed or published.
+    /// when that path was last applied or reverted.
     fn list(&self) -> Result<Pending, Error>;
 
     /// What [`Workspace::list`] would list, without what was seen.
@@ -152,15 +123,6 @@ pub trait Workspace: Send {
     /// holds the copy's changes (ADR 0063). Returns the commit's id.
     fn branch(&self, name: &str) -> Result<String, Error>;
 
-    /// Takes into the copy every path its source changed since the starting point, where the copy
-    /// did not change it, and names the paths both changed, which it leaves.
-    fn refresh(&mut self) -> Result<Refreshed, Error>;
-
-    /// Writes all the copy's changes to its source, or none: a path the source changed meanwhile
-    /// that the copy changed too refuses the whole publish and is named. Each written path is
-    /// recorded with `by` when the source is a kept copy.
-    fn publish(&mut self, by: &Provenance) -> Result<Published, Error>;
-
     /// The project's ignore files as they were when the copy was made (ADR 0025): every
     /// `.gitignore`, and `.git/info/exclude` first. A command's later change to them does not change
     /// this.
@@ -169,6 +131,11 @@ pub trait Workspace: Send {
     /// Keeps the copy on disk under an id, so it outlives this value (ADR 0053). Keeping a kept copy
     /// returns its id.
     fn keep(&mut self) -> Result<KeptId, Error>;
+
+    /// Ends the sandbox session's hold on the copy, once its guest is stopped (ADR 0064): a kept
+    /// copy's session lease is released, so the copy can be reverted and opened by another session
+    /// while the caller still holds this value. A copy with no session has nothing to end.
+    fn end_session(&mut self) {}
 
     /// Removes the copy, unless it is kept: a kept copy stays on disk, and only
     /// [`KeptCopies::discard`] removes it. The caller's folder is as it was.
@@ -217,14 +184,10 @@ pub struct Reverted {
 pub struct KeptInfo {
     /// Its id.
     pub id: KeptId,
-    /// The folder it is a copy of: the caller's folder, or its parent's copy for a fork.
+    /// The folder it is a copy of.
     pub source: PathBuf,
-    /// Its parent, for a fork.
-    pub parent: Option<KeptId>,
     /// When it was kept, in seconds since the Unix epoch.
     pub made: u64,
-    /// Its forks.
-    pub forks: Vec<KeptId>,
 }
 
 /// The store of kept copies (ADR 0053). Any number of processes may use it at once: each operation
@@ -236,15 +199,12 @@ pub trait KeptCopies: Send + Sync {
     /// The kept copy `id`, to list, apply and revert without a guest.
     fn open(&self, id: &KeptId) -> Result<Box<dyn Workspace>, Error>;
 
-    /// The kept copy `id` for a sandbox session, which holds its lease while the workspace lives.
-    /// Refused with [`Error::KeptCopyBusy`] when a session already holds it.
+    /// The kept copy `id` for a sandbox session, which holds its lease until the session ends
+    /// ([`Workspace::end_session`]) or the workspace is dropped. Refused with [`Error::KeptCopyBusy`]
+    /// when a session already holds it.
     fn open_for_session(&self, id: &KeptId) -> Result<Box<dyn Workspace>, Error>;
 
-    /// A new kept copy cloned from `parent`, whose source is `parent`'s copy.
-    fn fork(&self, parent: &KeptId) -> Result<KeptId, Error>;
-
-    /// Removes the kept copy `id`. Refused with [`Error::KeptCopyBusy`] while a session holds it or
-    /// it has forks.
+    /// Removes the kept copy `id`. Refused with [`Error::KeptCopyBusy`] while a session holds it.
     fn discard(&self, id: &KeptId) -> Result<(), Error>;
 }
 
@@ -263,9 +223,6 @@ pub struct ChangesLog {
 pub struct Changes {
     workspace: Arc<Mutex<Option<Box<dyn Workspace>>>>,
     log: Arc<Mutex<ChangesLog>>,
-    /// Whether the copy was changed on the host since a guest last forgot what it cached of it
-    /// (ADR 0057).
-    stale: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl fmt::Debug for Changes {
@@ -285,7 +242,6 @@ impl Changes {
         Changes {
             workspace: Arc::new(Mutex::new(Some(workspace))),
             log: Arc::default(),
-            stale: Arc::default(),
         }
     }
 
@@ -323,7 +279,6 @@ impl Changes {
     /// See [`Workspace::revert`]. What it reverted is kept for the receipt.
     pub fn revert(&self, changes: &Changeset, conflicts: Conflicts) -> Result<Reverted, Error> {
         let reverted = self.with(|workspace| workspace.revert(changes, conflicts))?;
-        self.mark_stale(!reverted.reverted.is_empty());
         let mut log = self.log.lock().unwrap_or_else(|p| p.into_inner());
         log.reverted.extend(all(&reverted.reverted));
         Ok(reverted)
@@ -339,30 +294,6 @@ impl Changes {
         self.with(|workspace| workspace.branch(name))
     }
 
-    /// See [`Workspace::refresh`].
-    pub fn refresh(&self) -> Result<Refreshed, Error> {
-        let refreshed = self.with(|workspace| workspace.refresh())?;
-        self.mark_stale(!refreshed.taken.is_empty());
-        Ok(refreshed)
-    }
-
-    fn mark_stale(&self, changed: bool) {
-        if changed {
-            self.stale.store(true, std::sync::atomic::Ordering::SeqCst);
-        }
-    }
-
-    /// Whether the copy was changed on the host since the last call, which clears it: a guest that
-    /// has the copy open must forget what it cached before it reads again (ADR 0057).
-    pub(crate) fn take_stale(&self) -> bool {
-        self.stale.swap(false, std::sync::atomic::Ordering::SeqCst)
-    }
-
-    /// See [`Workspace::publish`].
-    pub fn publish(&self, by: &Provenance) -> Result<Published, Error> {
-        self.with(|workspace| workspace.publish(by))
-    }
-
     /// See [`Workspace::keep`].
     pub fn keep(&self) -> Result<KeptId, Error> {
         self.with(|workspace| workspace.keep())
@@ -376,6 +307,13 @@ impl Changes {
     /// What was applied and reverted through this handle and its clones so far.
     pub fn log(&self) -> ChangesLog {
         self.log.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// Ends the sandbox session's hold on the copy (ADR 0064), see [`Workspace::end_session`].
+    pub(crate) fn end_session(&self) {
+        if let Some(workspace) = self.lock().as_mut() {
+            workspace.end_session();
+        }
     }
 
     /// Removes the copy, unless it is kept, in which case it stays for a later open. Every handle

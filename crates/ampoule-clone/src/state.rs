@@ -1,13 +1,13 @@
 //! What a kept copy keeps on disk beside its folder (ADR 0053): its source, its starting points, its
-//! ignore files, who published each path to it, and the journal of an apply under way. Each file is
-//! written beside its place and renamed in, so it is never half written.
+//! ignore files, and the journal of an apply under way. Each file is written beside its place and
+//! renamed in, so it is never half written.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use ampoule_sandbox::{Change, Changeset, Entry, IgnoreFile, KeptId, Kind, Snapshot, Stamp};
+use ampoule_sandbox::{Change, Changeset, Entry, IgnoreFile, Kind, Snapshot, Stamp};
 use serde_json::{json, Map, Value as Json};
 
 /// The name of a kept copy's folder of files, under its own folder.
@@ -21,24 +21,11 @@ pub(crate) const LOCK: &str = "lock";
 /// The file a sandbox session holds locked while it runs on the copy: its lease.
 pub(crate) const SESSION: &str = "session";
 
-/// Who published one path to a kept copy.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PublishedBy {
-    /// The fork it came from.
-    pub(crate) fork: String,
-    /// The sandbox session that ran the command.
-    pub(crate) session: String,
-    /// The command's place in its session.
-    pub(crate) command: usize,
-}
-
 /// A copy's state: what it is a copy of, and the starting point of each path on both sides.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct State {
     /// The folder it is a copy of.
     pub(crate) source: PathBuf,
-    /// The kept copy it is a fork of.
-    pub(crate) parent: Option<KeptId>,
     /// When it was kept, in seconds since the Unix epoch; 0 before.
     pub(crate) made: u64,
     /// The source at each path's starting point.
@@ -51,8 +38,6 @@ pub(crate) struct State {
     /// (ADR 0063). None when the source was not a git repository with a commit then. A copy's own
     /// `HEAD` may move, so it is not read from the copy.
     pub(crate) base: Option<String>,
-    /// For each path a fork published here, who published it.
-    pub(crate) published_by: BTreeMap<PathBuf, PublishedBy>,
 }
 
 /// An apply under way: the changes and what was seen of them, so the next open finishes it.
@@ -179,13 +164,6 @@ fn read_json(path: &Path) -> io::Result<Json> {
 impl State {
     /// Writes the state into the kept copy's folder `dir`.
     pub(crate) fn save(&self, dir: &Path) -> io::Result<()> {
-        let mut published = Map::new();
-        for (path, by) in &self.published_by {
-            published.insert(
-                text(path)?,
-                json!({"fork": by.fork, "session": by.session, "command": by.command}),
-            );
-        }
         let ignore: Vec<Json> = self
             .ignore_files
             .iter()
@@ -195,13 +173,11 @@ impl State {
             &dir.join(STATE),
             &json!({
                 "source": text(&self.source)?,
-                "parent": self.parent.as_ref().map(KeptId::as_str),
                 "made": self.made,
                 "source_before": snapshot_json(&self.source_before)?,
                 "copy_before": snapshot_json(&self.copy_before)?,
                 "ignore_files": ignore,
                 "base": self.base,
-                "published_by": published,
             }),
         )
     }
@@ -210,11 +186,6 @@ impl State {
     pub(crate) fn load(dir: &Path) -> io::Result<State> {
         let value = read_json(&dir.join(STATE))?;
         let field = |name: &str| value.get(name).ok_or_else(|| invalid(name));
-        let parent = match field("parent")? {
-            Json::Null => None,
-            Json::String(id) => Some(KeptId::parse(id).ok_or_else(|| invalid("parent"))?),
-            _ => return Err(invalid("parent")),
-        };
         let ignore_files = field("ignore_files")?
             .as_array()
             .ok_or_else(|| invalid("ignore_files"))?
@@ -239,38 +210,13 @@ impl State {
             Some(Json::String(commit)) => Some(commit.clone()),
             Some(_) => return Err(invalid("base")),
         };
-        let mut published_by = BTreeMap::new();
-        for (path, by) in field("published_by")?
-            .as_object()
-            .ok_or_else(|| invalid("published_by"))?
-        {
-            published_by.insert(
-                PathBuf::from(path),
-                PublishedBy {
-                    fork: by["fork"]
-                        .as_str()
-                        .ok_or_else(|| invalid("published_by"))?
-                        .to_string(),
-                    session: by["session"]
-                        .as_str()
-                        .ok_or_else(|| invalid("published_by"))?
-                        .to_string(),
-                    command: by["command"]
-                        .as_u64()
-                        .ok_or_else(|| invalid("published_by"))?
-                        as usize,
-                },
-            );
-        }
         Ok(State {
             source: PathBuf::from(field("source")?.as_str().ok_or_else(|| invalid("source"))?),
-            parent,
             made: field("made")?.as_u64().ok_or_else(|| invalid("made"))?,
             source_before: snapshot_of(field("source_before")?)?,
             copy_before: snapshot_of(field("copy_before")?)?,
             ignore_files,
             base,
-            published_by,
         })
     }
 }
@@ -352,7 +298,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut state = State {
             source: PathBuf::from("/project"),
-            parent: KeptId::parse("0123456789abcdef0123456789abcdef"),
             made: 42,
             ignore_files: vec![IgnoreFile {
                 dir: PathBuf::from("web"),
@@ -362,23 +307,13 @@ mod tests {
         };
         state.source_before.insert("a", entry(Kind::File, 1));
         state.copy_before.insert("d", entry(Kind::Directory, 2));
-        state.published_by.insert(
-            PathBuf::from("a"),
-            PublishedBy {
-                fork: "f".into(),
-                session: "s".into(),
-                command: 3,
-            },
-        );
         state.save(dir.path()).unwrap();
         let read = State::load(dir.path()).unwrap();
         assert_eq!(read.source, state.source);
-        assert_eq!(read.parent, state.parent);
         assert_eq!(read.made, 42);
         assert_eq!(read.source_before, state.source_before);
         assert_eq!(read.copy_before, state.copy_before);
         assert_eq!(read.ignore_files, state.ignore_files);
-        assert_eq!(read.published_by, state.published_by);
     }
 
     #[test]

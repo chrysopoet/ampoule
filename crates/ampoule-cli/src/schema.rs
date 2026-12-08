@@ -160,11 +160,9 @@ fn vm_run_output() -> Json {
                         "changed": {"type": "integer", "minimum": 0},
                         "deleted": {"type": "integer", "minimum": 0}
                     }},
-                "commands": {"type": "array", "description": "Every command, in order (ADR 0024).", "items": {"type": "object", "required": ["argv", "exit", "published", "conflicts"], "additionalProperties": false, "properties": {
+                "commands": {"type": "array", "description": "Every command, in order (ADR 0024).", "items": {"type": "object", "required": ["argv", "exit"], "additionalProperties": false, "properties": {
                     "argv": {"type": "array", "items": {"type": "string"}},
-                    "exit": {"description": "How it ended: {code}, {signal}, {timed_out: true}, {interrupted: true}, {not_started: reason}."},
-                    "published": {"$ref": "#/$defs/changeset", "description": "What it published to its fork's parent, in a session with --sync (ADR 0053); empty otherwise."},
-                    "conflicts": {"type": "array", "items": {"type": "string"}, "description": "The paths that kept it from publishing, in a session with --sync (ADR 0053)."}
+                    "exit": {"description": "How it ended: {code}, {signal}, {timed_out: true}, {interrupted: true}, {not_started: reason}."}
                 }}},
                 "policy": {"enum": ["file", "standard_input", "workspace", "default", null], "description": "Where the policy was read from (ADR 0055): a file given with --policy, standard input, the workspace's policy, or the default."},
                 "applied": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order (ADR 0053)."},
@@ -236,14 +234,12 @@ fn kept_schemas() -> Vec<(&'static str, Json)> {
     let changeset = json!({"$ref": "#/$defs/changeset"});
     let info = json!({
         "type": "object",
-        "required": ["id", "source", "parent", "made", "forks", "pending"],
+        "required": ["id", "source", "made", "pending"],
         "additionalProperties": false,
         "properties": {
             "id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
-            "source": {"type": "string", "description": "The folder it is a copy of: the project, or its parent's copy for a fork."},
-            "parent": {"type": ["string", "null"], "description": "The kept copy it is a fork of."},
+            "source": {"type": "string", "description": "The folder it is a copy of: the project it was made from."},
             "made": {"type": "integer", "minimum": 0, "description": "When it was kept, in seconds since the Unix epoch."},
-            "forks": {"type": "array", "items": {"type": "string"}},
             "pending": {"type": "integer", "minimum": 0, "description": "How many changes it holds that its source does not."}
         }
     });
@@ -299,11 +295,6 @@ fn kept_schemas() -> Vec<(&'static str, Json)> {
                 "branch": {"type": "string"},
                 "commit": {"type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The commit made on the base commit, in the project's repository (ADR 0063)."}
             }}),
-        ),
-        (
-            "kept_fork",
-            json!({"type": "object", "required": ["id"], "additionalProperties": false,
-            "properties": {"id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}}}),
         ),
         (
             "kept_discard",

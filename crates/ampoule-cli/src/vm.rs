@@ -309,8 +309,6 @@ pub struct SessionArgs {
     pub keep: bool,
     /// The kept copy to open on, in place of a new copy.
     pub kept: Option<String>,
-    /// Whether each command takes in the parent's changes and publishes its own (ADR 0053).
-    pub sync: bool,
 }
 
 /// Writes one event as one line of standard output.
@@ -353,7 +351,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
     {
         let rules = prepared.request().rules.clone();
         let mut opened = match &kept_id {
-            Some(id) => vm.open_kept(id, prepared, args.sync)?,
+            Some(id) => vm.open_kept(id, prepared)?,
             None => vm.open(prepared)?,
         };
         let session = opened.session();
@@ -412,20 +410,13 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
                     emit(&out, &output_event(number, stream, &rest))?;
                 }
             }
-            let mut exited = json!({
+            let exited = json!({
                 "event": "exited",
                 "command": number,
                 "exit": ampoule_receipt::exit_json(&outcome.exit),
                 "truncated": outcome.truncated,
                 "policy_line": line,
             });
-            if let Some(sync) = &outcome.sync {
-                exited["sync"] = json!({
-                    "taken": ampoule_receipt::changeset_json(&sync.taken),
-                    "published": ampoule_receipt::changeset_json(&sync.published),
-                    "conflicts": sync.conflicts.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
-                });
-            }
             emit(&out, &exited)?;
             number += 1;
         }

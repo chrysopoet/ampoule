@@ -25,7 +25,6 @@ pub const FAKE_BUILD: &str = "fake-agent 1";
 /// | `terminal-echo` (on a terminal) | | reads a line, then writes `got:LINE` and the terminal's rows and columns |
 /// | `speak` | | writes `first` and a newline to the sink, then runs as `hang` |
 /// | `late` | path, milliseconds | runs as `hang` for that long, then writes `late` to the file |
-/// | `sh` | `-c`, a script | exits 0, and counts the script in [`FakeMachine::scripts`]: a sandbox session runs one to make its guest forget its cache (ADR 0057) |
 /// | anything else | | is not found |
 #[derive(Debug, Clone, Default)]
 pub struct FakeMachine {
@@ -41,8 +40,6 @@ pub struct FakeMachine {
     pub loses_guest: bool,
     /// What the guest reports, when it stops, of the memory its world held.
     pub usage: Usage,
-    /// Every script a guest of this machine ran with `sh -c`, in order, shared by its clones.
-    pub scripts: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl Machine for FakeMachine {
@@ -133,18 +130,9 @@ impl Guest for FakeGuest {
                 stdout,
                 stderr,
                 truncated,
-                sync: None,
             })
         };
         match arg(command, 0).as_str() {
-            "sh" if arg(command, 1) == "-c" => {
-                self.machine
-                    .scripts
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .push(arg(command, 2));
-                done(GuestExit::Code(0), vec![], vec![], false)
-            }
             "exit" => {
                 let code = arg(command, 1).parse().unwrap_or(0);
                 done(
@@ -264,7 +252,6 @@ impl Guest for FakeGuest {
                 stdout: vec![],
                 stderr: vec![],
                 truncated: false,
-                sync: None,
             });
         }
         // Reads one line from the terminal, then writes it back and the terminal's size.
@@ -285,7 +272,6 @@ impl Guest for FakeGuest {
                         stdout: vec![],
                         stderr: vec![],
                         truncated: false,
-                        sync: None,
                     })
                 }
             }
@@ -300,7 +286,6 @@ impl Guest for FakeGuest {
             stdout: out,
             stderr: vec![],
             truncated: false,
-            sync: None,
         })
     }
 

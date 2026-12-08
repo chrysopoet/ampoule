@@ -51,10 +51,6 @@ pub struct CommandRecord {
     pub argv: Vec<String>,
     /// How it ended.
     pub exit: GuestExit,
-    /// What it published to its fork's parent, in a session with sync on (ADR 0053).
-    pub published: crate::Changeset,
-    /// The paths that kept it from publishing, in a session with sync on (ADR 0053).
-    pub conflicts: Vec<std::path::PathBuf>,
 }
 
 /// A toolchain pack a run mounted (ADR 0030).

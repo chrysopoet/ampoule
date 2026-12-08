@@ -296,7 +296,7 @@ impl Locations {
     }
 
     /// The store of kept copies (ADR 0053): `<home>/.chrysopoet/ampoule/kept`. A kept copy is not a
-    /// workspace's own: forks of it may serve several agents, so it is not under a workspace.
+    /// workspace's own: it outlives the sandbox session that made it (ADR 0064).
     pub fn kept_dir(&self) -> PathBuf {
         workroom_fs::products_root(&self.home)
             .join(PRODUCT)
