@@ -5,12 +5,34 @@ use std::path::PathBuf;
 
 use ampoule_sandbox::{Access, World};
 
+/// The number of the runner's command line (ADR 0057). Any change that a runner built before it would
+/// not accept raises it. The host sends it first, and a runner with another number refuses at once.
+pub const PROTOCOL: u32 = 1;
+/// The runner exited because the host sent another [`PROTOCOL`]. Its standard error is then its own
+/// number, alone, which [`protocol_of_runner`] reads.
+pub const EXIT_PROTOCOL: i32 = 5;
 /// The runner exited because its command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// The runner exited because it found no libkrun.
 pub const EXIT_NO_LIBKRUN: i32 = 3;
 /// The runner exited because a call into libkrun failed.
 pub const EXIT_KRUN_FAILED: i32 = 4;
+
+/// The protocol number a command line starts with, or `None` when it does not start with one. The
+/// runner reads it before the rest, so a line from a newer host is refused for its number and not
+/// for a flag the runner does not know.
+pub fn protocol_of_line(words: &[String]) -> Option<u32> {
+    match words {
+        [flag, number, ..] if flag == "--protocol" => number.parse().ok(),
+        _ => None,
+    }
+}
+
+/// The number a runner prints on standard error when it exits with [`EXIT_PROTOCOL`], or `None`
+/// when that is anything but a number.
+pub fn protocol_of_runner(output: &[u8]) -> Option<u32> {
+    std::str::from_utf8(output).ok()?.trim().parse().ok()
+}
 
 /// A host folder shared with the guest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +128,8 @@ impl RunnerArgs {
     pub fn to_command_line(&self) -> Vec<String> {
         let path = |p: &PathBuf| p.to_string_lossy().into_owned();
         let mut line = vec![
+            "--protocol".to_string(),
+            PROTOCOL.to_string(),
             "--image".to_string(),
             path(&self.image),
             "--memory".to_string(),
@@ -153,12 +177,23 @@ impl RunnerArgs {
         let mut disks = vec![];
         let mut ports = vec![];
         let mut overlay = None;
+        let mut protocol = None;
         let mut words = words.iter();
         let value = |words: &mut std::slice::Iter<String>, flag: &str| {
             words.next().cloned().ok_or(format!("{flag} needs a value"))
         };
         while let Some(flag) = words.next() {
             match flag.as_str() {
+                "--protocol" => {
+                    let text = value(&mut words, flag)?;
+                    let n: u32 = text
+                        .parse()
+                        .map_err(|_| format!("--protocol is not a number: {text}"))?;
+                    if n != PROTOCOL {
+                        return Err(format!("--protocol {n} is not this runner's {PROTOCOL}"));
+                    }
+                    set(&mut protocol, flag, n)?
+                }
                 "--image" => set(&mut image, flag, PathBuf::from(value(&mut words, flag)?))?,
                 "--socket" => set(&mut socket, flag, PathBuf::from(value(&mut words, flag)?))?,
                 "--memory" => {
@@ -233,7 +268,7 @@ impl RunnerArgs {
                 other => return Err(format!("unknown argument {other}")),
             }
         }
-        Ok(RunnerArgs {
+        let args = RunnerArgs {
             image: need(image, "--image")?,
             memory_mib: need(memory, "--memory")?,
             cpus: need(cpus, "--cpus")?,
@@ -244,7 +279,9 @@ impl RunnerArgs {
             shares,
             disks,
             overlay,
-        })
+        };
+        need(protocol, "--protocol")?;
+        Ok(args)
     }
 
     /// The `AMPOULE_MOUNTS` the first process of the guest reads: `TAG=PATH:ro|rw`, separated by
@@ -331,6 +368,73 @@ mod tests {
     fn the_command_line_survives_a_round_trip_even_with_a_space_in_a_path() {
         let args = RunnerArgs::for_world(&world(), "/tmp/ak/agent.sock");
         assert_eq!(RunnerArgs::parse(&args.to_command_line()), Ok(args));
+    }
+
+    #[test]
+    fn the_command_line_of_a_fixed_world_is_pinned() {
+        // A change to this line is a change of the protocol (ADR 0057): raise `PROTOCOL` with it.
+        let line = RunnerArgs::for_world(&world(), "/tmp/ak/agent.sock").to_command_line();
+        let words: Vec<&str> = line.iter().map(String::as_str).collect();
+        assert_eq!(
+            words,
+            [
+                "--protocol",
+                "1",
+                "--image",
+                "/images/root",
+                "--memory",
+                "512",
+                "--cpus",
+                "2",
+                "--socket",
+                "/tmp/ak/agent.sock",
+                "--proxy-port",
+                "27631",
+                "--share",
+                "g0",
+                "/data/work dir",
+                "/work",
+                "rw",
+                "--share",
+                "g1",
+                "/data/vendor",
+                "/vendor",
+                "ro"
+            ]
+        );
+        assert_eq!(PROTOCOL, 1);
+    }
+
+    #[test]
+    fn the_protocol_is_read_from_the_start_of_a_line_before_the_rest() {
+        let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            protocol_of_line(&words(&["--protocol", "7", "--new-flag"])),
+            Some(7)
+        );
+        assert_eq!(protocol_of_line(&words(&["--image", "/i"])), None);
+        assert_eq!(protocol_of_line(&words(&["--protocol", "x"])), None);
+        assert_eq!(protocol_of_line(&[]), None);
+        assert_eq!(protocol_of_runner(b"4\n"), Some(4));
+        assert_eq!(protocol_of_runner(b"unknown argument"), None);
+        assert_eq!(protocol_of_runner(b""), None);
+    }
+
+    #[test]
+    fn a_line_without_this_protocol_is_refused() {
+        let line = RunnerArgs::for_world(&world(), "/s").to_command_line();
+        assert!(RunnerArgs::parse(&line[2..])
+            .unwrap_err()
+            .contains("--protocol is required"));
+        let mut other = line.clone();
+        other[1] = "99".to_string();
+        assert!(RunnerArgs::parse(&other)
+            .unwrap_err()
+            .contains("not this runner's"));
+        other[1] = "x".to_string();
+        assert!(RunnerArgs::parse(&other)
+            .unwrap_err()
+            .contains("not a number"));
     }
 
     #[test]
