@@ -9,7 +9,7 @@ The machine adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on libk
 | Item | Is |
 |---|---|
 | `KrunMachine` | The `Machine`. `with_socket_folder` and `with_boot_timeout` change where the sockets go (keep the path short: 104 bytes on macOS) and how long a boot may take |
-| `ampoule-krun-runner` | The binary that starts one VM and does not return while it runs. Its command line is `runner::RunnerArgs`, and starts with `--protocol N` (`runner::PROTOCOL`); its exit codes are `runner::EXIT_*`. With `EXIT_PROTOCOL` its standard error is its own protocol number, alone ([ADR 0057](../../docs/adr/0057-a-runner-that-refuses-or-does-not-match.md)) |
+| `ampoule-krun-runner` | The binary that starts one VM and does not return while it runs. `--help` prints its protocol and exit codes. Its command line is `runner::RunnerArgs`, and starts with `--protocol N` (`runner::PROTOCOL`); its exit codes are `runner::EXIT_*`. With `EXIT_PROTOCOL` its standard error is its own protocol number, alone ([ADR 0057](../../docs/adr/0057-a-runner-that-refuses-or-does-not-match.md)) |
 | `runner` | `RunnerArgs`, the command line the host builds and the runner parses |
 | `sys` | The calls into libkrun, loaded with `dlopen` when the runner starts, so the crate builds without it |
 

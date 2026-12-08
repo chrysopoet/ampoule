@@ -34,6 +34,30 @@ pub fn protocol_of_runner(output: &[u8]) -> Option<u32> {
     std::str::from_utf8(output).ok()?.trim().parse().ok()
 }
 
+/// What `ampoule-krun-runner --help` prints: the program's purpose, its protocol and its exit codes,
+/// built from the constants so it cannot drift from them (ADR 0057).
+pub fn help() -> String {
+    format!(
+        "ampoule-krun-runner: starts one libkrun microVM and does not return while it runs.\n\
+         It is started by the ampoule-krun library, which builds its command line; run it by hand\n\
+         only to look at it.\n\
+         \n\
+         Usage: ampoule-krun-runner --protocol {PROTOCOL} --image DIR --memory MIB --cpus N --socket PATH\n\
+         \x20                          --proxy-port PORT [--relay PATH] [--port PORT PATH]...\n\
+         \x20                          [--share TAG HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
+         \x20                          [--overlay TARGET LOWER UPPER WORK]\n\
+         \n\
+         --protocol must come first. This runner has protocol {PROTOCOL}: a line with another number is\n\
+         refused, and standard error is that number alone.\n\
+         \n\
+         Exit codes:\n\
+         \x20 {EXIT_USAGE}  the command line was wrong\n\
+         \x20 {EXIT_NO_LIBKRUN}  libkrun cannot be loaded\n\
+         \x20 {EXIT_KRUN_FAILED}  a call into libkrun failed\n\
+         \x20 {EXIT_PROTOCOL}  the host sent another protocol number\n"
+    )
+}
+
 /// A host folder shared with the guest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Share {
@@ -368,6 +392,22 @@ mod tests {
     fn the_command_line_survives_a_round_trip_even_with_a_space_in_a_path() {
         let args = RunnerArgs::for_world(&world(), "/tmp/ak/agent.sock");
         assert_eq!(RunnerArgs::parse(&args.to_command_line()), Ok(args));
+    }
+
+    #[test]
+    fn the_help_names_the_protocol_and_every_exit_code() {
+        let help = help();
+        assert!(help.contains(&format!("protocol {PROTOCOL}")));
+        for code in [EXIT_USAGE, EXIT_NO_LIBKRUN, EXIT_KRUN_FAILED, EXIT_PROTOCOL] {
+            assert!(
+                help.contains(&format!("  {code}  ")),
+                "exit {code} is named"
+            );
+        }
+        let line = RunnerArgs::for_world(&world(), "/s").to_command_line();
+        for flag in line.iter().filter(|w| w.starts_with("--")) {
+            assert!(help.contains(flag.as_str()), "{flag} is named");
+        }
     }
 
     #[test]

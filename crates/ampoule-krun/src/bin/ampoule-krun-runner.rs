@@ -11,6 +11,10 @@ fn main() {
     use ampoule_krun::sys::Krun;
 
     let words: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(words.as_slice(), [flag] if flag == "--help" || flag == "-h") {
+        print!("{}", ampoule_krun::runner::help());
+        return;
+    }
     // Before the rest of the line: a host with another protocol may send flags this runner lacks.
     if protocol_of_line(&words).is_some_and(|sent| sent != PROTOCOL) {
         eprintln!("{PROTOCOL}");
