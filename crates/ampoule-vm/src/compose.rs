@@ -167,7 +167,8 @@ impl Vm {
         }
         // The key is read, or made, now, so a key that cannot be used costs no run.
         ampoule_receipt::ReceiptKey::load_or_create(&self.locations.receipt_key_file())?;
-        let (toolchains, check) = ensure_packs(&self.locations, &packs, progress)?;
+        let (toolchains, check) =
+            ensure_packs(&self.locations, &packs, progress, self.interrupted.clone())?;
         Ok(Prepared {
             request: Request {
                 source: project,
@@ -232,6 +233,7 @@ impl Vm {
             ampoule_agent::BUILD,
         )
         .with_image_cloner(&image_cloner)
+        .with_interrupt(self.interrupted.clone())
         .with_disks(&writer, self.locations.disks_dir(&workspace)?);
         let session = match kept {
             None => sandbox.open(request)?,
@@ -307,8 +309,10 @@ fn ensure_packs(
     locations: &Locations,
     packs: &[Pack],
     progress: &dyn Fn(Event<'_>),
+    interrupted: Arc<AtomicBool>,
 ) -> Result<(Vec<ampoule_sandbox::PackMount>, PackCheck), VmError> {
-    let store = ampoule_toolchain::Store::new(locations.toolchains_dir());
+    let store =
+        ampoule_toolchain::Store::new(locations.toolchains_dir()).with_interrupt(interrupted);
     let download = ampoule_download::HttpDownload::new();
     let say = |line: &str| progress(Event::Pack(line));
     let mounts = packs

@@ -5,6 +5,8 @@
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 use ampoule_sandbox::DiskWriter;
 use sha2::{Digest, Sha256};
@@ -17,6 +19,8 @@ use crate::{Download, Pack, ToolchainError};
 #[derive(Debug, Clone)]
 pub struct Store {
     root: PathBuf,
+    /// The flag an interruption sets; a pack's image stops being written when it is set (ADR 0056).
+    interrupted: Arc<AtomicBool>,
 }
 
 /// Checks of packs that run while the caller goes on: [`PackCheck::wait`] gives the first failure.
@@ -216,7 +220,16 @@ fn remove_tree(path: &Path) -> io::Result<()> {
 impl Store {
     /// The store under `root`, made when first written.
     pub fn new(root: impl Into<PathBuf>) -> Store {
-        Store { root: root.into() }
+        Store {
+            root: root.into(),
+            interrupted: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// This store, stopping a pack's image when `interrupted` is set (ADR 0056).
+    pub fn with_interrupt(mut self, interrupted: Arc<AtomicBool>) -> Store {
+        self.interrupted = interrupted;
+        self
     }
 
     /// The image file `pack` has, or will have, in the store.
@@ -335,14 +348,21 @@ impl Store {
             )?;
             progress(&format!("writing the disk image of {label}"));
             let part = dir.join(format!(".pack-{me}.img"));
-            let written = writer.write(&tree, &part).map_err(|error| match error {
-                ampoule_sandbox::Error::GrantEntryUnsupported { entry, .. } => {
-                    ToolchainError::Invalid {
-                        detail: format!("{} has a name a disk image cannot hold", entry.display()),
-                    }
-                }
-                other => ToolchainError::StoreFailed(io::Error::other(other.to_string())),
-            })?;
+            let written =
+                writer
+                    .write(&tree, &part, &self.interrupted)
+                    .map_err(|error| match error {
+                        ampoule_sandbox::Error::GrantEntryUnsupported { entry, .. } => {
+                            ToolchainError::Invalid {
+                                detail: format!(
+                                    "{} has a name a disk image cannot hold",
+                                    entry.display()
+                                ),
+                            }
+                        }
+                        ampoule_sandbox::Error::Interrupted => ToolchainError::Interrupted,
+                        other => ToolchainError::StoreFailed(io::Error::other(other.to_string())),
+                    })?;
             let image = self.image(pack);
             let stamp_part = dir.join(format!(".stamp-{me}"));
             fs::write(&stamp_part, format!("{}\n", written.digest))

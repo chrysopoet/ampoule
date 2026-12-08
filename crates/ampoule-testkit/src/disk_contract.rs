@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 use ampoule_sandbox::{DiskWriter, Error};
 use sha2::{Digest, Sha256};
@@ -66,6 +67,11 @@ macro_rules! disk_contract {
             }
 
             #[test]
+            fn a_set_cancel_stops_the_write_and_leaves_no_image() {
+                $crate::disk_contract::a_set_cancel_stops_the_write_and_leaves_no_image(&subject());
+            }
+
+            #[test]
             #[cfg(unix)]
             fn a_folder_is_measured_by_its_files_and_their_sizes() {
                 $crate::disk_contract::a_folder_is_measured_by_its_files_and_their_sizes(&subject());
@@ -113,10 +119,18 @@ pub fn the_same_folder_gives_the_same_bytes(subject: &dyn Subject) {
     let source = folder(&[("a.txt", "one"), ("sub/b.txt", "two")]);
     let out = tempfile::tempdir().expect("a folder");
     let first = writer
-        .write(source.path(), &out.path().join("1.img"))
+        .write(
+            source.path(),
+            &out.path().join("1.img"),
+            &AtomicBool::new(false),
+        )
         .expect("a first image");
     let second = writer
-        .write(source.path(), &out.path().join("2.img"))
+        .write(
+            source.path(),
+            &out.path().join("2.img"),
+            &AtomicBool::new(false),
+        )
         .expect("a second image");
     assert_eq!(first, second);
     assert_eq!(
@@ -131,10 +145,18 @@ pub fn another_folder_gives_another_digest(subject: &dyn Subject) {
     let (one, two) = (folder(&[("a.txt", "one")]), folder(&[("a.txt", "two")]));
     let out = tempfile::tempdir().expect("a folder");
     let a = writer
-        .write(one.path(), &out.path().join("1.img"))
+        .write(
+            one.path(),
+            &out.path().join("1.img"),
+            &AtomicBool::new(false),
+        )
         .expect("image");
     let b = writer
-        .write(two.path(), &out.path().join("2.img"))
+        .write(
+            two.path(),
+            &out.path().join("2.img"),
+            &AtomicBool::new(false),
+        )
         .expect("image");
     assert_ne!(a.digest, b.digest);
 }
@@ -145,7 +167,9 @@ pub fn the_digest_is_the_sha256_of_the_file_and_the_size_is_its_length(subject: 
     let source = folder(&[("a.txt", "one")]);
     let out = tempfile::tempdir().expect("a folder");
     let image = out.path().join("1.img");
-    let made = writer.write(source.path(), &image).expect("an image");
+    let made = writer
+        .write(source.path(), &image, &AtomicBool::new(false))
+        .expect("an image");
     let bytes = fs::read(&image).expect("read");
     assert_eq!(made.digest, sha256_hex(&bytes));
     assert_eq!(made.bytes, bytes.len() as u64);
@@ -161,7 +185,11 @@ pub fn symlinks_and_nested_folders_are_kept_without_error(subject: &dyn Subject)
     std::os::unix::fs::symlink("/nowhere", source.path().join("dangling")).expect("a link");
     let out = tempfile::tempdir().expect("a folder");
     let made = writer
-        .write(source.path(), &out.path().join("1.img"))
+        .write(
+            source.path(),
+            &out.path().join("1.img"),
+            &AtomicBool::new(false),
+        )
         .expect("an image");
     assert_eq!(made.skipped, 0);
 }
@@ -178,7 +206,11 @@ pub fn a_special_file_is_skipped_and_counted(subject: &dyn Subject) {
     assert!(status.success());
     let out = tempfile::tempdir().expect("a folder");
     let made = writer
-        .write(source.path(), &out.path().join("1.img"))
+        .write(
+            source.path(),
+            &out.path().join("1.img"),
+            &AtomicBool::new(false),
+        )
         .expect("an image");
     assert_eq!(made.skipped, 1);
 }
@@ -196,7 +228,7 @@ pub fn a_name_that_is_not_utf8_is_refused(subject: &dyn Subject) {
     }
     let out = tempfile::tempdir().expect("a folder");
     let image = out.path().join("1.img");
-    match writer.write(source.path(), &image) {
+    match writer.write(source.path(), &image, &AtomicBool::new(false)) {
         Err(Error::GrantEntryUnsupported { entry, .. }) => {
             assert!(entry.as_os_str().as_bytes().ends_with(b"bad-\xff-name"));
         }
@@ -213,15 +245,35 @@ pub fn a_failure_leaves_no_image(subject: &dyn Subject) {
     let out = tempfile::tempdir().expect("a folder");
     let image = out.path().join("no-such-folder").join("1.img");
     assert!(matches!(
-        writer.write(source.path(), &image),
+        writer.write(source.path(), &image, &AtomicBool::new(false)),
         Err(Error::GrantImageFailed(_))
     ));
     assert!(!image.exists());
     let missing = out.path().join("not-there");
     let image = out.path().join("2.img");
     assert!(matches!(
-        writer.write(&missing, &image),
+        writer.write(&missing, &image, &AtomicBool::new(false)),
         Err(Error::GrantImageFailed(_))
+    ));
+    assert!(!image.exists());
+    assert_eq!(
+        fs::read_dir(out.path()).expect("list").count(),
+        0,
+        "no half-written file is left"
+    );
+}
+
+/// Once the cancel flag is set, the write stops: it returns [`Error::Interrupted`] and nothing is
+/// left at the image's path (ADR 0056).
+pub fn a_set_cancel_stops_the_write_and_leaves_no_image(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let source = folder(&[("a.txt", "one"), ("sub/b.txt", "two")]);
+    let out = tempfile::tempdir().expect("a folder");
+    let image = out.path().join("1.img");
+    let cancel = AtomicBool::new(true);
+    assert!(matches!(
+        writer.write(source.path(), &image, &cancel),
+        Err(Error::Interrupted)
     ));
     assert!(!image.exists());
     assert_eq!(
@@ -238,7 +290,9 @@ pub fn an_image_that_is_there_is_replaced(subject: &dyn Subject) {
     let out = tempfile::tempdir().expect("a folder");
     let image: &Path = &out.path().join("1.img");
     fs::write(image, "old").expect("an old file");
-    let made = writer.write(source.path(), image).expect("an image");
+    let made = writer
+        .write(source.path(), image, &AtomicBool::new(false))
+        .expect("an image");
     assert_eq!(made.digest, sha256_hex(&fs::read(image).expect("read")));
 }
 
@@ -274,7 +328,9 @@ pub fn an_image_is_readable_by_its_owner_only(subject: &dyn Subject) {
     let source = folder(&[("a.txt", "secret")]);
     let out = tempfile::tempdir().expect("a folder");
     let image = out.path().join("1.img");
-    writer.write(source.path(), &image).expect("an image");
+    writer
+        .write(source.path(), &image, &AtomicBool::new(false))
+        .expect("an image");
     let mode = fs::metadata(&image).expect("meta").permissions().mode() & 0o777;
     assert_eq!(mode & 0o077, 0, "the image's mode is {mode:o}");
 }

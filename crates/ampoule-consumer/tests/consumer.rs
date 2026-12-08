@@ -1311,6 +1311,38 @@ mod grant_disks {
     }
 
     #[test]
+    fn an_interrupt_while_an_image_is_written_stops_the_request_before_anything_is_copied() {
+        let place = place();
+        let many = folder_of(&place, "many", 1200, 20);
+        let (cloner, machine, egress) = (
+            DiskCloner::new(&place.copies),
+            FakeMachine::default(),
+            FakeEgress::default(),
+        );
+        let writer = FakeDiskWriter::default();
+        let interrupted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let sandbox = Sandbox::new(
+            &cloner,
+            &machine,
+            &egress,
+            &TreeImages,
+            ampoule_testkit::FAKE_BUILD,
+        )
+        .with_interrupt(interrupted)
+        .with_disks(&writer, &place.scratch);
+        let error = sandbox
+            .open(request(
+                &place,
+                vec![grant(&many, "/vendor", Access::ReadOnly)],
+            ))
+            .err()
+            .expect("an error");
+        assert_eq!(error.code(), ampoule_sandbox::ErrorCode::Interrupted);
+        assert_eq!(entries(&place.copies), 0, "nothing was copied");
+        assert_eq!(entries(&place.scratch), 0, "no image was left");
+    }
+
+    #[test]
     #[cfg(unix)]
     fn a_name_that_is_not_utf8_refuses_the_run_and_names_the_grant() {
         use ampoule_sandbox::Error;
@@ -1415,6 +1447,29 @@ mod toolchains {
 
     fn entries(dir: &Path) -> usize {
         fs::read_dir(dir).map(|d| d.count()).unwrap_or(0)
+    }
+
+    #[test]
+    fn an_interrupt_while_a_pack_image_is_written_keeps_nothing() {
+        let (bytes, sha) = archive();
+        let download = FakeDownload::default();
+        download.serve("/tool.tar.gz", bytes);
+        let tree = tree_of(&download, &sha);
+        let catalog = catalog(&sha, &tree);
+        let pack = catalog
+            .find(
+                &ToolchainRef::parse("tool@1.0").unwrap(),
+                std::env::consts::ARCH,
+            )
+            .unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let interrupted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let store = Store::new(home.path().join("toolchains")).with_interrupt(interrupted);
+        let error = store
+            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
+            .expect_err("an error");
+        assert_eq!(error.code(), "toolchain_interrupted");
+        assert!(!store.image(pack).exists(), "no image was kept");
     }
 
     #[test]

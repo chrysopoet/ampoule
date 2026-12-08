@@ -89,7 +89,14 @@ pub fn all_codes() -> Vec<&'static str> {
     codes.extend(["no_workspace", "secret_unreadable", "data"]);
     codes.extend(ampoule_receipt::Error::CODES);
     codes.extend(ampoule_toolchain::ToolchainError::CODES);
-    codes
+    // The sandbox's `interrupted` is the same outcome as the command's, so it is listed once.
+    let mut unique: Vec<&'static str> = Vec::with_capacity(codes.len());
+    for code in codes {
+        if !unique.contains(&code) {
+            unique.push(code);
+        }
+    }
+    unique
 }
 
 impl CliError {
@@ -109,8 +116,11 @@ impl CliError {
         match self {
             Self::Usage(_) | Self::Supervisor(Error::NoProgram) | Self::PolicyExists(_) => 2,
             Self::Supervisor(Error::NotStarted { .. } | Error::Machine(_)) => 1,
-            // Interrupted (Ctrl-C), as every product's command reports it.
-            Self::Supervisor(Error::Interrupted) => 130,
+            // Interrupted (Ctrl-C or SIGTERM), as every product's command reports it: also while a
+            // disk image is being written (ADR 0056).
+            Self::Supervisor(Error::Interrupted)
+            | Self::Sandbox(SandboxError::Interrupted)
+            | Self::Toolchain(ampoule_toolchain::ToolchainError::Interrupted) => 130,
             Self::Sandbox(error) => match error {
                 SandboxError::PolicyInvalid(_)
                 | SandboxError::SecretMissing { .. }
@@ -259,6 +269,14 @@ mod tests {
             1
         );
         assert_eq!(CliError::Supervisor(Error::Interrupted).exit_code(), 130);
+        assert_eq!(
+            CliError::Sandbox(SandboxError::Interrupted).exit_code(),
+            130
+        );
+        assert_eq!(
+            CliError::Toolchain(ampoule_toolchain::ToolchainError::Interrupted).exit_code(),
+            130
+        );
         assert_eq!(
             CliError::Sandbox(SandboxError::SecretMissing { name: "T".into() }).exit_code(),
             2

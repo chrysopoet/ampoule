@@ -2,7 +2,7 @@
 number: 0056
 title: "A world without a copy: the workspace read-only, a writable layer over it, and the changeset read from the layer"
 type: piece
-status: Proposed
+status: Approved
 date: 2026-12-08
 amends: [0002, 0046, 0055]
 needs: [0002, 0013, 0022, 0038, 0045, 0046, 0054, 0055]
@@ -101,11 +101,11 @@ The likely cause of the `rm -r` failure is that the share's directory listing re
 | `rm -r` of a folder that exists in the workspace succeeds in the guest and lists the folder and its files as deleted | Real-VM run with the patched libkrun: `changes: 2 added, 1 changed, 5 deleted`, the folder and its three entries among them. Fails with Homebrew's libkrun |
 | The workspace holds no change until apply | Consumer test |
 | Listing a layer of 100 entries over a workspace of 1,000,000 does not take longer than over one of 10,000 | Real-VM test, measured with ledgerbook |
-| A build in the guest over the share, against the same build over a clone, within a limit decided after the measurement in Open questions | Real-VM test, measured with ledgerbook |
+| A build in the guest over the share, against the same build over a clone, within 5 % of the clone (decided 2026-12-08; measured in Measured after the build) | Real-VM test, measured with ledgerbook |
 
-### Proposed answers to the open questions, from the build
+### Answers to the open questions, from the build
 
-Built on a branch at the owner's request (2026-12-08); each is for the owner to approve with this ADR.
+Built on a branch at the owner's request (2026-12-08). Approved by the owner with this ADR; the open questions below say which are decided and which are not.
 
 - **The folder-delete failure is libkrun's listing; ampoule pins a patched libkrun.** Read in libkrun 1.19.8 and on its main branch (`devices/src/virtio/fs/macos/passthrough.rs`): a stat reads a special file's type from `user.containers.override_stat`, but a listing passes macOS's `d_type`, a regular file; overlayfs looks for whiteouts only among entries listed as character devices, so a folder holding one is never empty. The patch makes a listing of a writable share report the attribute's type for an empty regular file; a read-only share, the workspace, pays nothing. Checked in a real VM: `rm -r` of a workspace folder through the overlay fails with Homebrew's libkrun and succeeds with the patched one. The build is `libkrun/lock` (upstream at a pinned commit, the patch by its digest) and `libkrun/build`; on macOS the runner loads that build alone, and says how to make it when it is missing. The patch is to go upstream, and the pin is dropped when a release has it.
 - **A conflict is judged against the start of the session that first changed the path.** The host's creation time of an upper file is not the copy-up time: copy-up gives the file the workspace's older modification time, and macOS then moves its creation time back to it (seen on the real share). So a layer keeps, for each changed path, the start of the session in which it was first listed, recorded when the session ends; a change of the workspace at that path after that time is `workspace_changed`. A user's edit made during a session before the agent touched the path is refused too: never a missed conflict, at worst one to settle by hand. After an apply the reference is the workspace's own change time right after the write. A folder is judged by its entries, never by its time (ADR 0045).
@@ -128,7 +128,24 @@ Batch `20261208T133816-9ff6`, 2026-12-08, on the machine above. Each run is `vm 
 
 The spreads do not overlap in any row (`ledgerbook compare`). The layer's start does not grow with the workspace. The clone's grows with it, by about 74 ms per thousand entries.
 
-**Not measured yet:** reads in the guest over the share against a clone, with and without DAX (`shm_size` is 0 today), and a real build over the share.
+**Read speed and a real build (2026-12-08, after the figures above).** Recorded with ledgerbook: `layer-read` (batch `20261208T144158-379f`) and `layer-build` (batch `20261208T145549-4f89`), specs in `measurements/ampoule/adr-0056/`.
+
+Read: every file of a generated tree of 100,000 files of 64 bytes, read in the guest with `find | xargs cat`. The time is read inside the guest from `/proc/uptime` (10 ms). Median (min–max), three runs each:
+
+| Cell | Read |
+|---|---|
+| host | 3,237 ms (3,222–3,247) |
+| layer (main) | 17,760 ms (17,720–18,050) |
+| layer, 8 GiB guest | 17,850 ms |
+| clone (`c1941ab`) | 22,850 ms (22,760–22,860) |
+| DAX window, no `dax` mount (control) | 16,870 ms (16,710–16,940) |
+| DAX window, `dax=always` mount | 16,940 ms (16,780–17,060) |
+
+The DAX cell's mount reported DAX in every run, so DAX was active; it made no difference for small files. More guest memory made none. Permission semantics 2 (`LinuxSimplifiedFixedOwner`) could not be tried: libkrun 1.19.8 refuses the share with `EINVAL`, because that mode needs an owner set through a call its C API does not have. The server's cache policy is set in newer libkrun's Rust builder only, so it was not tried.
+
+Real project, a Rust workspace of 55 members and 505 packages (batch `20261208T154202-f4e1`, specs in `measurements/ampoule/adr-0056/`): a cold `cargo build --workspace --offline --locked` of that workspace in the guest with 16 GiB and 14 vCPU, vendored sources and the sibling repositories it names by path as read-only grants. Median (min–max), three runs each, all passed: layer 18,810 ms (18,760–19,420), clone 18,910 ms (18,770–18,990). `ledgerbook compare`: difference of medians 100 ms, within the noise. With 8 GiB the link of its largest binary was killed by the OOM killer, so the guest needs 16 GiB for this workspace.
+
+Build: a generated crate with the 350 registry dependencies of ampoule's lock, `cargo build --offline --locked` from cold in the guest, 8 GiB and 14 vCPU, the vendored sources a read-only grant at `/vendor` in both cells. Median (min–max), three runs each, all passed: layer 17,140 ms (16,930–19,740), clone 17,070 ms (16,840–17,390). `ledgerbook compare`: difference of medians −70 ms, within the noise. The project is a stand-in, not ampoule's own source, and the cells differ in binary and image.
 
 ## Consequences
 
@@ -139,12 +156,12 @@ The spreads do not overlap in any row (`ledgerbook compare`). The layer's start 
 - The clone, the two snapshots and the threads that read them ([ADR 0013](0013-a-workspace-read-by-several-threads.md)) leave the start path.
 
 **Negative**
-- Reads in the guest are 6 to 8 times slower than on the host in the one measurement taken. A build may feel it. It is not known whether the clone is faster.
+- Reads in the guest are about 5.5 times slower than on the host for many small files (17.8 s against 3.2 s for 100,000 files). None of the settings reachable here removes it (DAX, guest memory). A real build over the layer is as fast as over the clone, since a build is mostly compiling (see Measured after the build).
 - Deleting a folder that exists in the workspace failed over a share with libkrun as released. ampoule now loads only its own build of libkrun, with a patch that lists whiteouts with their type (`libkrun/`). It is to be offered upstream.
 - A conflict check without a start snapshot is weaker (see Open questions).
 - The layer's contents are a file-sharing server's encoding of the guest's file types. A change of that encoding in libkrun breaks the reading of the changeset. A test of the real encoding runs with the real VM tests.
 - The kept-copy interface changes (no clone, a layer): a caller built on ADR 0046's clone breaks. Breaking is allowed before ampoule is public (chrysopoet/0006).
-- **A defect found on the way, not decided here:** `ampoule vm run` ignored SIGTERM while it built a disk image. A start that waits on a long phase must stop on SIGTERM.
+- **A defect found on the way, and its fix:** SIGTERM sets the interrupt flag, as Ctrl-C does, but the disk-image writer (`DiskWriter::write`) did not check it, so `ampoule vm run` finished a disk-image write before it stopped. Decided by the owner (2026-12-08): the port takes a cancel, which the writer checks between entries, and it returns interrupted and removes the partial image (contract tests cover it). A start that waits on a long phase must stop on SIGTERM.
 
 ## Alternatives considered
 
@@ -159,11 +176,12 @@ The spreads do not overlap in any row (`ledgerbook compare`). The layer's start 
 
 ## Open questions
 
-- **Deleting a folder over a share fails.** The owner decides how to go on. The ways seen:
+- **Deleting a folder over a share fails. Decided by the owner (2026-12-08): keep the patched libkrun** (see Answers to the open questions). The other ways seen, not taken:
   - **Fix the server's directory listing** so that a whiteout is listed as a character device. It lives in libkrun, not in ampoule; a report or a patch upstream, and a pinned fix until then. Recommended to look at first, since it keeps the layer readable on the host.
   - **A writable block device as the layer** (libkrun's `add_disk` without read-only, an ext4 image made on the host). It avoids the problem, but the host cannot read an ext4 image on macOS, so the changeset would be read through a guest, and a world would have to start to list or apply. The image has no loop support, which a block device does not need.
   - **Accept the limit** and say so: `rm -r` of an existing folder fails. Rejected by the criteria above unless the owner decides otherwise.
-- **How a conflict is found without a start snapshot.** ADR 0054 refuses a path the workspace changed since the copy was made. With no snapshot, the workspace's state at the guest's first write is not known. Options: record the workspace's stat of each path when it first appears in the layer (needs the guest's help), compare at list and at apply only (catches a change between those two), or rely on ADR 0055's scope of no edits during a session and say so. The owner decides.
-- **Is the read speed acceptable?** First measure a real build in the guest over the share and over a clone, through ledgerbook, and the clone's own read speed. The ways to improve it are a larger guest memory for the page cache and the server's cache setting, neither tried.
-- **A Linux host.** Whether the file-sharing server there writes the same attribute or a real character device, and whether it needs a privilege. Not checked.
-- **A glossary term.** The writable layer, as a term, is not in the glossary yet, and *world* and *kept copy* say "a clone of the workspace". The glossary changes with the approval of this ADR.
+- **How a conflict is found without a start snapshot.** Open, by the owner's choice (2026-12-08): to be analysed in a separate ADR. ADR 0054 refuses a path the workspace changed since the copy was made. With no snapshot, the workspace's state at the guest's first write is not known. Options: record the workspace's stat of each path when it first appears in the layer (needs the guest's help), compare at list and at apply only (catches a change between those two), or rely on ADR 0055's scope of no edits during a session and say so. The owner decides.
+- **Is the read speed acceptable?** Decided by the owner (2026-12-08): keep the layer as it is, with no prefetch and no disk image of the workspace. Revisit if a read-heavy workload appears. Small-file reads through the share stay about 5.5 times slower than the host; the real-workspace build and the generated build (both under Measured after the build) show no slowdown against the clone. The options measured and not taken: parallel readers (about 2.2 times faster with four), an erofs image of the read-only lower (about 5.5 times faster end to end for 100,000 files, written on every start), and a libkrun patch (the profile caps its gain near the metadata share).
+- **A Linux host.** Decided by the owner (2026-12-08): deferred to the Linux steps of the plan, as chrysopoet/0006 requires. Until then it is not verified: whether the file-sharing server there writes the same attribute or a real character device, and whether it needs a privilege.
+- **A glossary term.** Decided by the owner (2026-12-08) with the approval of this ADR: the writable layer is added to the glossary, and *world* and *kept copy* no longer say "a clone of the workspace".
+- **Status.** Approved by the owner (2026-12-08).
