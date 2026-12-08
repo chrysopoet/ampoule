@@ -2,7 +2,7 @@
 number: 0065
 title: "The agent gives each host folder it mounts a read-ahead of 1 MiB"
 type: decision
-status: Proposed
+status: Approved
 date: 2026-12-08
 amends: [0056]
 needs: [0004, 0056]

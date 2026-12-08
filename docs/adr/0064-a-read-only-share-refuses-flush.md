@@ -2,7 +2,7 @@
 number: 0064
 title: "A read-only share refuses flush, so closing a file costs no request"
 type: decision
-status: Proposed
+status: Approved
 date: 2026-12-08
 amends: [0059]
 needs: [0059, 0063]

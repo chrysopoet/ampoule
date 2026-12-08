@@ -2,7 +2,7 @@
 number: 0062
 title: "A read-only share reports a file's mode and owner as the host has them, and does not read the override attribute"
 type: decision
-status: Proposed
+status: Approved
 date: 2026-12-08
 amends: [0056]
 needs: [0056, 0060]
