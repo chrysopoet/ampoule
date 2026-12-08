@@ -311,6 +311,49 @@ fn a_read_only_share_reports_the_host_mode_and_owner() {
     guest.stop().unwrap();
 }
 
+/// A read-only share's folders are listed from the guest's cache (ADR 0063), and a file the host
+/// adds is listed once the folder's attributes are refreshed, within the attribute timeout.
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_read_only_share_lists_from_its_cache_and_sees_a_new_file() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("d")).unwrap();
+    for name in ["a", "b"] {
+        std::fs::write(folder.path().join("d").join(name), name).unwrap();
+    }
+    let machine = Real.machine();
+    let world = Real.world(vec![Grant {
+        host: folder.path().to_path_buf(),
+        guest: "/share".into(),
+        access: Access::ReadOnly,
+    }]);
+    let (mut guest, _) =
+        ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
+    let mut list = || {
+        let outcome = guest.exec(&command(&["ls", "/share/d"])).unwrap();
+        assert_eq!(outcome.exit, GuestExit::Code(0));
+        String::from_utf8_lossy(&outcome.stdout)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(list(), "a b");
+    assert_eq!(list(), "a b");
+    std::fs::write(folder.path().join("d/c"), "c").unwrap();
+    let started = std::time::Instant::now();
+    loop {
+        if list() == "a b c" {
+            break;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the new file was not listed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    guest.stop().unwrap();
+}
+
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_stopped_guest_reports_the_memory_its_world_held() {
