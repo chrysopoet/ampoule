@@ -102,6 +102,12 @@ pub fn a_kept_copy_outlives_its_value_and_is_applied_later(subject: &dyn Subject
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, id);
     assert_eq!(listed[0].source, scratch.source);
+    let info = scratch.kept.info(&id).unwrap();
+    assert_eq!(
+        (info.id, info.source, info.made),
+        (id.clone(), listed[0].source.clone(), listed[0].made),
+        "one copy's info is its entry in the list"
+    );
     let mut again = scratch.kept.open(&id).unwrap();
     let pending = again.list().unwrap();
     assert_eq!(pending.changeset.added, [Change::file("made.txt")]);
@@ -198,6 +204,7 @@ pub fn an_unknown_id_is_refused(subject: &dyn Subject) {
     let id = KeptId::parse("0123456789abcdef0123456789abcdef").unwrap();
     let code = |result: Result<(), Error>| result.err().map(|e| e.code());
     let unknown = Some(ErrorCode::KeptCopyUnknown);
+    assert_eq!(code(scratch.kept.info(&id).map(|_| ())), unknown);
     assert_eq!(code(scratch.kept.open(&id).map(|_| ())), unknown);
     assert_eq!(
         code(scratch.kept.open_for_session(&id).map(|_| ())),

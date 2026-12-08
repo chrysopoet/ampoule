@@ -1070,18 +1070,25 @@ impl KeptCopies for LayerKept {
             let Some(id) = entry.file_name().to_str().and_then(KeptId::parse) else {
                 continue;
             };
-            // A folder still being made has no state yet, and is not a kept layer.
-            let Ok(state) = State::load(&entry.path()) else {
-                continue;
-            };
-            found.push(KeptInfo {
-                id,
-                source: state.source,
-                made: state.made,
-            });
+            // A folder of another kind of kept copy is not read: its state can be very large.
+            if let Ok(info) = self.info(&id) {
+                found.push(info);
+            }
         }
         found.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(found)
+    }
+
+    fn info(&self, id: &KeptId) -> Result<KeptInfo, Error> {
+        let unknown = || Error::KeptCopyUnknown { id: id.to_string() };
+        let home = self.home(id)?;
+        // A folder still being made has no state yet, and is not a kept layer.
+        let state = State::load(&home).map_err(|_| unknown())?;
+        Ok(KeptInfo {
+            id: id.clone(),
+            source: state.source,
+            made: state.made,
+        })
     }
 
     fn open(&self, id: &KeptId) -> Result<Box<dyn Workspace>, Error> {
@@ -1384,6 +1391,36 @@ mod tests {
         drop(held);
         store.delete(&id).unwrap();
         assert!(store.list().unwrap().is_empty());
+    }
+
+    /// Regression: listing read the state of every folder in the store, such as the 2 GB state of
+    /// a disk copy, and each start of a world listed the store twice. A folder with no layer is
+    /// not a kept layer, whatever its state holds, and is not read.
+    #[test]
+    fn a_folder_without_a_layer_is_not_a_kept_layer() {
+        let s = scratch();
+        let mut workspace = LayerCloner::new(&s.base)
+            .with_kept(&s.kept)
+            .clone_workspace(&s.source)
+            .unwrap();
+        let id = workspace.keep().unwrap();
+        drop(workspace);
+        let other = "0123456789abcdef0123456789abcdef";
+        fs::create_dir_all(s.kept.join(other)).unwrap();
+        fs::copy(
+            s.kept.join(id.as_str()).join(STATE),
+            s.kept.join(other).join(STATE),
+        )
+        .unwrap();
+        let store = LayerKept::new(&s.kept);
+        let listed = store.list().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, id);
+        let other = KeptId::parse(other).unwrap();
+        assert_eq!(
+            store.info(&other).err().unwrap().code(),
+            ampoule_sandbox::ErrorCode::KeptCopyUnknown
+        );
     }
 
     #[test]
