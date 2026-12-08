@@ -4,4 +4,5 @@
 #   build NAME              the name of the build: its folder under ~/.chrysopoet/ampoule/libkrun
 source https://github.com/containers/libkrun.git v1.19.8 c4d283c233bc0ae1993c289ec2a1b4da2242f1f8
 patch list-special-file-types.patch 4a0c0bedda47387f19d689c4e4f0667b075256fbdb28f4cecdbadbc949904f2c
-build 1.19.8-ampoule.1
+patch read-only-share-without-open.patch 9fd7d47c738ff6f013111afab3486e8ca17392af29fce22e5899356f30575885
+build 1.19.8-ampoule.2

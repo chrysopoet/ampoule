@@ -147,6 +147,57 @@ fn a_guest_has_no_network_device_and_no_other_mount() {
     guest.stop().unwrap();
 }
 
+/// A read-only share is read without open and release (ADR 0059): the guest reads whole files, a
+/// range of a large one, an empty one and a script it runs, and still cannot write.
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_read_only_share_is_read_without_a_handle() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = tempfile::tempdir().unwrap();
+    let big: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(folder.path().join("big"), &big).unwrap();
+    std::fs::write(folder.path().join("small"), "hello").unwrap();
+    std::fs::write(folder.path().join("empty"), "").unwrap();
+    std::fs::create_dir(folder.path().join("sub")).unwrap();
+    let script = folder.path().join("sub/run.sh");
+    std::fs::write(&script, "#!/bin/sh\necho ran\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let machine = Real.machine();
+    let world = Real.world(vec![Grant {
+        host: folder.path().to_path_buf(),
+        guest: "/share".into(),
+        access: Access::ReadOnly,
+    }]);
+    let (mut guest, _) =
+        ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
+    let text =
+        "wc -c < /share/big; od -An -tu1 -j 2999995 -N 5 /share/big; cat /share/small; echo; \
+                wc -c < /share/empty; /share/sub/run.sh; cat /share/small /share/small; echo; \
+                if echo x > /share/new 2>/dev/null; then echo wrote; else echo refused; fi";
+    let outcome = guest.exec(&command(&["sh", "-c", text])).unwrap();
+    assert_eq!(outcome.exit, GuestExit::Code(0));
+    let lines: Vec<String> = String::from_utf8_lossy(&outcome.stdout)
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    let tail: Vec<String> = big[2_999_995..].iter().map(|b| b.to_string()).collect();
+    assert_eq!(
+        lines,
+        [
+            "3000000",
+            &tail.join(" "),
+            "hello",
+            "0",
+            "ran",
+            "hellohello",
+            "refused"
+        ]
+    );
+    guest.stop().unwrap();
+}
+
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_stopped_guest_reports_the_memory_its_world_held() {
