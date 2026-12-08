@@ -115,6 +115,12 @@ pub fn parse_overlay(text: &str) -> Result<Option<OverlaySpec>, String> {
     }
 }
 
+/// The read-ahead of each host folder the guest mounts, in KiB (ADR 0065). The kernel gives a
+/// FUSE mount 128; one large file read once takes a third less time from 512 up, and no more less
+/// beyond.
+#[cfg(target_os = "linux")]
+const SHARE_READ_AHEAD_KB: u32 = 1024;
+
 /// The guest's first steps: the system's folders, the host folders of `mounts` (the value of
 /// `AMPOULE_MOUNTS`), the read-only disks of `disks` (the value of `AMPOULE_DISKS`), and `dummy0`
 /// removed. Each failure is said on standard error; none stops the agent, so the host's start checks
@@ -139,6 +145,11 @@ pub fn start(mounts: &str, disks: &str, overlay: &str) {
                 if let Err(error) = sys::mount_fs("virtiofs", &spec.tag, &spec.path, spec.read_only)
                 {
                     say(&format!("cannot mount {}", spec.path), error);
+                } else if let Err(error) = sys::set_read_ahead(&spec.path, SHARE_READ_AHEAD_KB) {
+                    say(
+                        &format!("cannot set the read-ahead of {}", spec.path),
+                        error,
+                    );
                 }
             }
         }

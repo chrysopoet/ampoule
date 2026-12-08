@@ -329,6 +329,15 @@ fn a_read_only_share_lists_from_its_cache_and_sees_a_new_file() {
     }]);
     let (mut guest, _) =
         ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
+    // The agent gave the share a read-ahead of 1 MiB (ADR 0065).
+    let read_ahead = guest
+        .exec(&command(&[
+            "sh",
+            "-c",
+            "cat /sys/class/bdi/$(mountpoint -d /share)/read_ahead_kb",
+        ]))
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&read_ahead.stdout).trim(), "1024");
     let mut list = || {
         let outcome = guest.exec(&command(&["ls", "/share/d"])).unwrap();
         assert_eq!(outcome.exit, GuestExit::Code(0));
