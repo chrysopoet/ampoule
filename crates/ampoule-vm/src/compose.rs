@@ -1,4 +1,4 @@
-//! The composition of the VM sandbox (ADR 0056), moved here from the command so another product
+//! The composition of the VM sandbox (ADR 0049), moved here from the command so another product
 //! runs the same one.
 
 use std::io;
@@ -24,9 +24,9 @@ use crate::VmError;
 /// A step of [`Vm::prepare`] that takes time, for a caller to show: each is one line of progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event<'a> {
-    /// The base image is being fetched (ADR 0032).
+    /// The base image is being fetched (ADR 0028).
     Image(&'a str),
-    /// A toolchain pack is being fetched (ADR 0030).
+    /// A toolchain pack is being fetched (ADR 0027).
     Pack(&'a str),
 }
 
@@ -87,12 +87,12 @@ impl Vm {
         &self.locations
     }
 
-    /// The store of kept copies (ADR 0053).
+    /// The store of kept copies (ADR 0046).
     pub fn kept(&self) -> DiskKept {
         DiskKept::new(self.locations.kept_dir())
     }
 
-    /// The policy file of the workspace of `dir`, when `dir` is in a workspace (ADR 0055), for
+    /// The policy file of the workspace of `dir`, when `dir` is in a workspace (ADR 0048), for
     /// [`Source::find`]. Nothing is made.
     pub fn workspace_policy(&self, dir: &Path) -> Option<PathBuf> {
         let source = std::fs::canonicalize(dir).ok()?;
@@ -101,7 +101,7 @@ impl Vm {
     }
 
     /// The catalog's packs for the policy's `toolchains`, with the lock beside a policy that is a
-    /// file (ADR 0042). Nothing is fetched, so a pack the catalog does not have is refused before
+    /// file (ADR 0036). Nothing is fetched, so a pack the catalog does not have is refused before
     /// anything is made.
     pub fn packs(&self, file: &PolicyFile, source: &Source) -> Result<Vec<Pack>, VmError> {
         let refs = ampoule_policy::toolchains_of(&file.toolchains)?;
@@ -194,7 +194,7 @@ impl Vm {
         self.open_with(prepared, None)
     }
 
-    /// Opens a sandbox session on the kept copy `id` (ADR 0053), as it was left (ADR 0064). The
+    /// Opens a sandbox session on the kept copy `id` (ADR 0046), as it was left (ADR 0055). The
     /// request's source is the project the copy was made from.
     pub fn open_kept(&self, id: &KeptId, prepared: Prepared) -> Result<VmSession, VmError> {
         self.open_with(prepared, Some(id))
@@ -218,7 +218,7 @@ impl Vm {
             self.runner.clone(),
         )
         .with_socket_folder(folder);
-        // A read-only grant of many small files is given as a disk (ADR 0044), written in a folder
+        // A read-only grant of many small files is given as a disk (ADR 0038), written in a folder
         // of the workspace that only the user can read, and removed as the run ends.
         let writer = ampoule_erofs::ErofsWriter;
         let sandbox = Sandbox::new(
@@ -242,7 +242,7 @@ impl Vm {
         })
     }
 
-    /// The signature of a receipt in its JSON form, with this user's key (ADR 0019).
+    /// The signature of a receipt in its JSON form, with this user's key (ADR 0016).
     pub fn sign(&self, receipt: &Json) -> Result<Json, VmError> {
         let key = ampoule_receipt::ReceiptKey::load_or_create(&self.locations.receipt_key_file())?;
         Ok(key.sign(receipt)?)
@@ -267,7 +267,7 @@ impl Prepared {
         });
     }
 
-    /// Adds a host socket the guest reaches at its port (ADR 0054), checked by the same rules as
+    /// Adds a host socket the guest reaches at its port (ADR 0047), checked by the same rules as
     /// the policy's when the session opens.
     pub fn add_socket(&mut self, socket: HostSocket) {
         self.request.sockets.push(socket);
@@ -280,13 +280,13 @@ impl VmSession {
         &mut self.session
     }
 
-    /// A handle to the session's copy (ADR 0053).
+    /// A handle to the session's copy (ADR 0046).
     pub fn changes(&self) -> Result<Changes, VmError> {
         Ok(self.session.changes()?)
     }
 
     /// Ends the session and gives its run, whose receipt says where the policy was read from
-    /// (ADR 0055).
+    /// (ADR 0048).
     pub fn finish(self) -> Result<Run, VmError> {
         let VmSession {
             session, source, ..
@@ -298,7 +298,7 @@ impl VmSession {
 }
 
 /// Each pack fetched, if this machine does not have it yet; the check of the packs runs beside the
-/// boot, and is waited for before the first command (ADR 0030).
+/// boot, and is waited for before the first command (ADR 0027).
 fn ensure_packs(
     locations: &Locations,
     packs: &[Pack],
@@ -326,7 +326,7 @@ fn ensure_packs(
 }
 
 /// Fetches the base image this build pins, when the policy names it and this machine does not have
-/// it (ADR 0032): its archive from the lock's URL, checked against the lock's SHA-256, unpacked,
+/// it (ADR 0028): its archive from the lock's URL, checked against the lock's SHA-256, unpacked,
 /// and its tree checked against its digest, through the same mechanism as a toolchain pack. Another
 /// image is not fetched: the caller then finds it missing.
 fn fetch_image(image: &Path, digest: &str, progress: &dyn Fn(Event<'_>)) -> Result<(), VmError> {

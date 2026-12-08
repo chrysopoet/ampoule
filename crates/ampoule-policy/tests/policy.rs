@@ -240,7 +240,7 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
     );
 }
 
-/// The default policy (ADR 0026): the lock's base image, the workspace alone, and sizes from the
+/// The default policy (ADR 0023): the lock's base image, the workspace alone, and sizes from the
 /// machine.
 #[test]
 fn the_default_policy_is_the_locks_base_image_and_nothing_else() {
@@ -267,7 +267,7 @@ fn an_architecture_with_no_pinned_base_image_has_no_default() {
     assert_eq!(error.code(), ampoule_sandbox::ErrorCode::SandboxUnsupported);
 }
 
-/// The toolchains list (ADR 0030): exact `TOOL@VERSION` references, one for each tool.
+/// The toolchains list (ADR 0027): exact `TOOL@VERSION` references, one for each tool.
 #[test]
 fn toolchains_are_read_and_a_bad_or_second_one_for_a_tool_is_refused() {
     let read = policy(
@@ -289,7 +289,7 @@ fn toolchains_are_read_and_a_bad_or_second_one_for_a_tool_is_refused() {
     }
 }
 
-/// Host ports (ADR 0034): `127.0.0.1:PORT`, once each; not 0 or the guest's proxy port.
+/// Host ports (ADR 0030): `127.0.0.1:PORT`, once each; not 0 or the guest's proxy port.
 #[test]
 fn ports_are_read_and_another_address_zero_the_proxy_port_or_twice_is_refused() {
     let read = policy(
@@ -320,7 +320,7 @@ fn ports_are_read_and_another_address_zero_the_proxy_port_or_twice_is_refused() 
     }
 }
 
-/// Host sockets (ADR 0054): a path under `~/` is made absolute, and a port that is 0, the proxy
+/// Host sockets (ADR 0047): a path under `~/` is made absolute, and a port that is 0, the proxy
 /// port, a host port or another socket's is refused, as a relative path is.
 #[test]
 fn sockets_are_read_and_a_taken_port_or_a_relative_path_is_refused() {
@@ -371,7 +371,7 @@ fn sockets_are_read_and_a_taken_port_or_a_relative_path_is_refused() {
     ));
 }
 
-/// The guest's proxy port (ADR 0037): 27631 by default, any other port when set, and never a host port.
+/// The guest's proxy port (ADR 0033): 27631 by default, any other port when set, and never a host port.
 #[test]
 fn the_proxy_port_is_the_default_or_the_policy_s_and_no_host_port_may_be_it() {
     let read = policy(&full(), &value).unwrap();
@@ -450,7 +450,7 @@ fn a_secret_bound_to_a_pattern_or_to_any_host_is_refused() {
     }
 }
 
-/// Which policy a run reads (ADR 0055): a file given wins, then standard input when it carries one,
+/// Which policy a run reads (ADR 0048): a file given wins, then standard input when it carries one,
 /// then the workspace's file when it is there, then the default.
 #[test]
 fn the_source_of_a_policy_is_the_file_then_standard_input_then_the_workspace_then_the_default() {
@@ -490,7 +490,7 @@ fn the_source_of_a_policy_is_the_file_then_standard_input_then_the_workspace_the
     assert_eq!(names, ["file", "standard_input", "workspace", "default"]);
 }
 
-/// The file `policy init` writes reads back as the default policy (ADR 0055).
+/// The file `policy init` writes reads back as the default policy (ADR 0048).
 #[test]
 fn the_default_text_reads_as_the_default_policy() {
     let text = ampoule_policy::default_text("aarch64", 8).unwrap();
@@ -502,7 +502,7 @@ fn the_default_text_reads_as_the_default_policy() {
 }
 
 /// The text with detected packs reads back with exactly those packs, and with none it is the
-/// default text (ADR 0059).
+/// default text (ADR 0051).
 #[test]
 fn the_text_with_detected_toolchains_reads_back_with_them() {
     let detected = [

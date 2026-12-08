@@ -11,7 +11,7 @@ pub struct Answer {
     pub report: Option<String>,
     pub json: Json,
     /// The exit code when the command did only some of what it was asked, such as an apply that
-    /// refused a path (ADR 0063); 0 when it did all of it.
+    /// refused a path (ADR 0054); 0 when it did all of it.
     pub exit: u8,
 }
 

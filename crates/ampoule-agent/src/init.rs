@@ -1,4 +1,4 @@
-//! What the agent does first, as the guest's first process (ADR 0029): mount what commands need, then
+//! What the agent does first, as the guest's first process (ADR 0026): mount what commands need, then
 //! the host folders the guest was given, and remove the kernel's `dummy0` interface. It needs no
 //! tool of the image. A step that fails is said on standard error, and the start checks then refuse
 //! the guest, since its mounts or interfaces are not what the grants say.

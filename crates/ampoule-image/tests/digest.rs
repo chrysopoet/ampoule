@@ -1,4 +1,4 @@
-//! The tree digest (ADR 0011): what changes it, what does not, and what it refuses. Unix only: a
+//! The tree digest (ADR 0009): what changes it, what does not, and what it refuses. Unix only: a
 //! guest image is a Linux tree, and Windows has no digest of one.
 #![cfg(unix)]
 

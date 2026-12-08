@@ -106,7 +106,7 @@ impl Machine for KrunMachine {
 
 /// libkrun loads libkrunfw by its bare name, and macOS looks for that only in `/usr/local/lib` and
 /// `/usr/lib` unless told. Homebrew installs it in `/opt/homebrew/lib`, so the runner is told to look
-/// there too. Where the libraries are found is decided with the distribution (ADR 0004).
+/// there too. Where the libraries are found is decided with the distribution (ADR 0002).
 #[cfg(target_os = "macos")]
 fn with_library_path(start: Start) -> Start {
     start.env(
@@ -304,7 +304,7 @@ impl Guest for KrunGuest {
         };
         write_request(&mut stream, &request).map_err(|e| self.broken(e))?;
         // The caller's keys and sizes go to the agent on the same connection, until the command
-        // ends (ADR 0033).
+        // ends (ADR 0029).
         let mut forward = stream.try_clone().map_err(|e| self.lost(e))?;
         let done = Arc::new(AtomicBool::new(false));
         let stop = done.clone();
@@ -344,7 +344,7 @@ enum Answer {
 }
 
 /// Reads the output of a command into the buffers, up to [`OUTPUT_LIMIT`] per stream, until its
-/// answer, and gives each piece to the sink as it comes (ADR 0024). `None` when the connection ended
+/// answer, and gives each piece to the sink as it comes (ADR 0021). `None` when the connection ended
 /// cleanly before an answer.
 fn read_answer(
     stream: &mut UnixStream,
@@ -444,7 +444,7 @@ impl Watch {
 /// The trust bundle of a guest's root, which its HTTPS clients check certificates against.
 pub const TRUST_BUNDLE: &str = "etc/ssl/certs/ca-certificates.crt";
 
-/// Adds the certificate `pem` to the trust bundle of the root `image` (ADR 0020). The root is the
+/// Adds the certificate `pem` to the trust bundle of the root `image` (ADR 0017). The root is the
 /// run's own clone of the image, so the image itself is never changed.
 pub fn trust_in(image: &std::path::Path, pem: &str) -> io::Result<()> {
     use std::io::Write;

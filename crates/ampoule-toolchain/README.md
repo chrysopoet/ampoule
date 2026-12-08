@@ -1,30 +1,30 @@
 # ampoule-toolchain
 
-Toolchain packs ([ADR 0022](../../docs/adr/0022-toolchain-packs.md), [ADR 0030](../../docs/adr/0030-toolchain-packs-as-built.md)): official toolchains, fetched by the host from a catalog, checked by the digest of each download and of the assembled tree, and mounted read-only in the guest at `/toolchains/<tool>`. It depends on `ampoule-sandbox` and `ampoule-image`, and on no adapter: downloads go through its `Download` port.
+Toolchain packs ([ADR 0019](../../docs/adr/0019-toolchain-packs.md), [ADR 0027](../../docs/adr/0027-toolchain-packs-as-built.md)): official toolchains, fetched by the host from a catalog, checked by the digest of each download and of the assembled tree, and mounted read-only in the guest at `/toolchains/<tool>`. It depends on `ampoule-sandbox` and `ampoule-image`, and on no adapter: downloads go through its `Download` port.
 
 ## Interface
 
 | Item | Is |
 |---|---|
 | `Catalog` | The packs that can be fetched: `builtin()` (this build's [`toolchains/catalog`](../../toolchains/catalog)), `parse`, `find(reference, arch)`, `packs` |
-| `Pack`, `Part`, `Layout`, `Script` | One tool, version and architecture: its downloads (each with its URL, SHA-256 and layout: `Top`, `Rust`, `Root` or `Apk`), the scripts written after them ([ADR 0045](../../docs/adr/0045-a-gcc-pack-in-place-of-zig.md)), the omitted paths, and the digest of its tree |
+| `Pack`, `Part`, `Layout`, `Script` | One tool, version and architecture: its downloads (each with its URL, SHA-256 and layout: `Top`, `Rust`, `Root` or `Apk`), the scripts written after them ([ADR 0039](../../docs/adr/0039-a-gcc-pack-in-place-of-zig.md)), the omitted paths, and the digest of its tree |
 | `ToolchainRef`, `REFERENCE_PATTERN` | A pack as a policy names it, `TOOL@VERSION`, and the pattern of one for a schema |
-| `Store`, `PackImage` | The packs on this machine, `<store>/<tree digest>/pack.img` with its stamp `pack.img.sha256` ([ADR 0043](../../docs/adr/0043-toolchain-packs-as-read-only-disks.md)): `ensure` fetches, checks and unpacks a pack the first time, writes its tree as a read-only disk image through a `DiskWriter`, stamps the image's SHA-256 and removes the tree; every time after it reads the image once and checks it against the stamp; `assemble` builds one without a known digest, for the catalog's maintainer |
-| `resolve`, `read_lock`, `add_to_lock`, `lock_path`, `Catalog::with_lock` | Versions resolved on the user's machine ([ADR 0042](../../docs/adr/0042-toolchain-versions-resolved-on-the-users-machine.md)): `resolve` finds a pack's parts in the vendor's published lists (node, go, rust), downloads and checks them, and returns the pack with the digest of its tree; `add_to_lock` writes its rows to the lock; `read_lock` reads it (no file is an empty lock); `with_lock` adds a lock's packs to the shipped catalog, marked `resolved`, and refuses a row that differs from a shipped one (`toolchain_lock_conflict`) |
-| `fetch_into` | The one fetch for a pack and for the guest image ([ADR 0032](../../docs/adr/0032-the-image-fetched-on-first-use.md)): parts downloaded and checked, unpacked beside the destination, the tree checked, one rename; nothing kept from a failure |
+| `Store`, `PackImage` | The packs on this machine, `<store>/<tree digest>/pack.img` with its stamp `pack.img.sha256` ([ADR 0037](../../docs/adr/0037-toolchain-packs-as-read-only-disks.md)): `ensure` fetches, checks and unpacks a pack the first time, writes its tree as a read-only disk image through a `DiskWriter`, stamps the image's SHA-256 and removes the tree; every time after it reads the image once and checks it against the stamp; `assemble` builds one without a known digest, for the catalog's maintainer |
+| `resolve`, `read_lock`, `add_to_lock`, `lock_path`, `Catalog::with_lock` | Versions resolved on the user's machine ([ADR 0036](../../docs/adr/0036-toolchain-versions-resolved-on-the-users-machine.md)): `resolve` finds a pack's parts in the vendor's published lists (node, go, rust), downloads and checks them, and returns the pack with the digest of its tree; `add_to_lock` writes its rows to the lock; `read_lock` reads it (no file is an empty lock); `with_lock` adds a lock's packs to the shipped catalog, marked `resolved`, and refuses a row that differs from a shipped one (`toolchain_lock_conflict`) |
+| `fetch_into` | The one fetch for a pack and for the guest image ([ADR 0028](../../docs/adr/0028-the-image-fetched-on-first-use.md)): parts downloaded and checked, unpacked beside the destination, the tree checked, one rename; nothing kept from a failure |
 | `Download` | The port that fetches a URL into a file; [`ampoule-download`](../ampoule-download/README.md) is the adapter |
 | `ToolchainError` | `toolchain_unknown`, `toolchain_fetch_failed`, `toolchain_mismatch`, `toolchain_invalid`, `toolchain_store_failed`, `toolchain_catalog_invalid`, `toolchain_lock_conflict`, from `code()`; `CODES` lists them |
 
 ## The catalog
 
-`toolchains/catalog` has `part TOOL VERSION ARCH LAYOUT URL SHA256` lines (one or more for a pack, https only; gzip or xz), `script TOOL VERSION ARCH PATH SCRIPT` lines (a script of this crate written at `PATH` in the pack), and one `tree TOOL VERSION ARCH DIGEST` line for each pack. `ampoule-toolchain-catalog TOOL VERSION [ARCH]` (in `ampoule-download`) writes a pack's lines from the vendor's checksums.
+`toolchains/catalog` has `part TOOL VERSION ARCH LAYOUT URL SHA256` lines (one or more for a pack, https only; gzip or xz), `script TOOL VERSION ARCH PATH SCRIPT` lines (a script of this crate written at `PATH` in the pack), and one `tree TOOL VERSION ARCH DIGEST` line for each pack. The resolver behind `ampoule toolchain lock` (ADR 0036) writes a pack's lines from the vendor's checksums.
 
 | Layout | The pack gets |
 |---|---|
 | `top` | the content of the archive's one top folder (Node, Go) |
 | `rust` | the files a Rust component installer's `manifest.in` lists, where its `install.sh` would put them; the script is never run |
 | `root` | a whole root, as the guest image's archive: no top folder, and links may be absolute (they are resolved in the guest) |
-| `apk` | a Wolfi package ([ADR 0045](../../docs/adr/0045-a-gcc-pack-in-place-of-zig.md)): its gzip members are one tar, written as a root; the entries with a leading dot (signature, `.PKGINFO`, install scripts) are skipped and never run; a hard link becomes a copy; several packages make one tree, and a file in two of them is refused |
+| `apk` | a Wolfi package ([ADR 0039](../../docs/adr/0039-a-gcc-pack-in-place-of-zig.md)): its gzip members are one tar, written as a root; the entries with a leading dot (signature, `.PKGINFO`, install scripts) are skipped and never run; a hard link becomes a copy; several packages make one tree, and a file in two of them is refused |
 
 ## The lock
 

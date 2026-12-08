@@ -34,7 +34,7 @@ pub struct Grant {
     pub access: Access,
 }
 
-/// A read-only disk image that the guest mounts at `guest` (ADR 0043): a file system image on the host
+/// A read-only disk image that the guest mounts at `guest` (ADR 0037): a file system image on the host
 /// that the machine attaches as a block device, and the guest's first process mounts read-only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Disk {
@@ -49,35 +49,35 @@ pub struct Disk {
 pub struct World {
     /// The folder that is the guest's root.
     pub image: PathBuf,
-    /// The SHA-256 of the image, in lowercase hex, as the image's build states it (ADR 0006). The
+    /// The SHA-256 of the image, in lowercase hex, as the image's build states it (ADR 0004). The
     /// receipt records it; ampoule does not check it against the folder.
     pub image_digest: String,
     /// The host folders the guest sees. It sees no other, and has no network device.
     pub grants: Vec<Grant>,
-    /// The read-only disks the guest has (ADR 0043), in the order the machine attaches them.
+    /// The read-only disks the guest has (ADR 0037), in the order the machine attaches them.
     pub disks: Vec<Disk>,
     /// The guest's memory, in MiB.
     pub memory_mib: u32,
     /// The guest's processors.
     pub cpus: u8,
-    /// The Unix socket of the relay that carries the guest's requests (ADR 0005), reached by the guest
+    /// The Unix socket of the relay that carries the guest's requests (ADR 0003), reached by the guest
     /// at vsock port 6000. `None` gives the guest no way out at all.
     pub relay: Option<PathBuf>,
     /// A certificate, in PEM, that the guest's HTTPS clients must trust: the relay's authority for
-    /// this run (ADR 0020). The adapter adds it to the trust bundle of the guest's root, which is the
+    /// this run (ADR 0017). The adapter adds it to the trust bundle of the guest's root, which is the
     /// run's own clone of the image. `None` adds nothing.
     pub trust: Option<String>,
-    /// The host ports the guest may reach (ADR 0034), each with the Unix socket of its link on the
+    /// The host ports the guest may reach (ADR 0030), each with the Unix socket of its link on the
     /// host; the guest reaches each at its own `127.0.0.1` and the same port.
     pub ports: Vec<(u16, PathBuf)>,
-    /// The loopback port in the guest where the agent takes requests to the relay (ADR 0037). No
+    /// The loopback port in the guest where the agent takes requests to the relay (ADR 0033). No
     /// host port may be it.
     pub proxy_port: u16,
 }
 
 impl World {
     /// What the guest must report as mounted: the grants, and each disk as a read-only grant. The
-    /// start checks compare the guest with this (ADR 0004, ADR 0043).
+    /// start checks compare the guest with this (ADR 0002, ADR 0037).
     pub fn expected_mounts(&self) -> Vec<Grant> {
         self.grants
             .iter()
@@ -147,8 +147,8 @@ impl World {
     }
 }
 
-/// Whether a host port may be granted beside the guest's proxy port `proxy_port` (ADR 0034, ADR
-/// 0037): any but 0 and the proxy port.
+/// Whether a host port may be granted beside the guest's proxy port `proxy_port` (ADR 0030, ADR
+/// 0033): any but 0 and the proxy port.
 pub fn host_port_allowed(port: u16, proxy_port: u16) -> bool {
     port != 0 && port != proxy_port
 }
@@ -184,7 +184,7 @@ pub enum Stream {
     Stderr,
 }
 
-/// Where a command's output goes as it comes (ADR 0024): called with each piece, with its stream, in
+/// Where a command's output goes as it comes (ADR 0021): called with each piece, with its stream, in
 /// the order the command wrote it on that stream. It gets all the output, also past
 /// [`OUTPUT_LIMIT`].
 #[derive(Clone)]
@@ -221,12 +221,12 @@ pub struct GuestCommand {
     /// Variables to set, on top of the guest's.
     pub env: Vec<(OsString, OsString)>,
     /// How long the command may run. At the limit the guest stops it, and `exec` returns
-    /// [`GuestExit::TimedOut`] with the output so far (ADR 0009).
+    /// [`GuestExit::TimedOut`] with the output so far (ADR 0007).
     pub timeout: Option<Duration>,
     /// Set by the caller when it is interrupted (as on Ctrl-C). A set flag stops the command, and
-    /// `exec` returns [`GuestExit::Interrupted`] (ADR 0009).
+    /// `exec` returns [`GuestExit::Interrupted`] (ADR 0007).
     pub interrupted: Option<Arc<AtomicBool>>,
-    /// Where the output goes as it comes, besides the outcome (ADR 0024). `None` keeps it only in the
+    /// Where the output goes as it comes, besides the outcome (ADR 0021). `None` keeps it only in the
     /// outcome.
     pub output: Option<OutputSink>,
 }
@@ -241,7 +241,7 @@ impl GuestCommand {
     }
 }
 
-/// What the caller of a terminal run sends while it runs (ADR 0033).
+/// What the caller of a terminal run sends while it runs (ADR 0029).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalEvent {
     /// Bytes typed into the terminal.
@@ -319,7 +319,7 @@ pub trait Guest {
     /// is [`Error::GuestLost`].
     fn exec(&mut self, command: &GuestCommand) -> Result<GuestOutcome, Error>;
 
-    /// Runs `command` on a terminal of `rows` and `cols` in the guest (ADR 0033): `events` carries the
+    /// Runs `command` on a terminal of `rows` and `cols` in the guest (ADR 0029): `events` carries the
     /// input and the new sizes until the command ends; what the terminal shows goes to the command's
     /// sink, as standard output. The outcome is as for [`Guest::exec`].
     fn terminal(
@@ -331,11 +331,11 @@ pub trait Guest {
     ) -> Result<GuestOutcome, Error>;
 
     /// Ends the guest, and with it everything that runs in it, and returns the memory it held
-    /// (ADR 0040).
+    /// (ADR 0035).
     fn stop(self: Box<Self>) -> Result<Usage, Error>;
 }
 
-/// The memory a guest's world held, from its boot until it was stopped (ADR 0040), in bytes. Each
+/// The memory a guest's world held, from its boot until it was stopped (ADR 0035), in bytes. Each
 /// figure means what the supervisor's [`sequester::Stopped`] says of the process that holds the world,
 /// and is `None` where the system gives none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

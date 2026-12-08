@@ -1,5 +1,5 @@
 //! The ports of the workspace: the folder a command writes to instead of the caller's, and the
-//! store of kept copies (ADR 0005, ADR 0053).
+//! store of kept copies (ADR 0003, ADR 0046).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -16,7 +16,7 @@ pub trait Cloner {
     fn clone_workspace(&self, source: &Path) -> Result<Box<dyn Workspace>, Error>;
 }
 
-/// The id of a kept copy: 32 lowercase hex digits (ADR 0053).
+/// The id of a kept copy: 32 lowercase hex digits (ADR 0046).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeptId(String);
 
@@ -58,7 +58,7 @@ impl fmt::Display for KeptId {
     }
 }
 
-/// What a listing found (ADR 0053): the changes, and the entry each listed path had in the copy
+/// What a listing found (ADR 0046): the changes, and the entry each listed path had in the copy
 /// then, so an apply writes what was listed and nothing newer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pending {
@@ -102,7 +102,7 @@ pub trait Workspace: Send {
     }
 
     /// Writes each path of `pending` to the caller's folder, as it was listed, on its own (ADR
-    /// 0063). A path that is no longer as it was listed is refused with [`Error::ChangeMoved`], and a
+    /// 0054). A path that is no longer as it was listed is refused with [`Error::ChangeMoved`], and a
     /// path the caller's folder changed where it would write is refused with
     /// [`Error::WorkspaceChanged`] ([`Changeset::check_applicable`]). A refused path is not written;
     /// every other path is, and is named in the result when it was not. Each file is written beside
@@ -113,26 +113,26 @@ pub trait Workspace: Send {
     /// change of the copy: a file, a link, a directory, or nothing. Reverting a directory reverts
     /// what is below it too. A path the caller's folder changed as well is a conflict: with
     /// [`Conflicts::Take`] it is reverted like the others, and with [`Conflicts::Skip`] it is left
-    /// and named (ADR 0063). The starting point moves for the reverted paths.
+    /// and named (ADR 0054). The starting point moves for the reverted paths.
     fn revert(&mut self, changes: &Changeset, conflicts: Conflicts) -> Result<Reverted, Error>;
 
-    /// The copy's changes as one git patch against the base commit (ADR 0063).
+    /// The copy's changes as one git patch against the base commit (ADR 0054).
     fn patch(&self) -> Result<String, Error>;
 
     /// Creates branch `name` in the project's repository, with one commit on the base commit that
-    /// holds the copy's changes (ADR 0063). Returns the commit's id.
+    /// holds the copy's changes (ADR 0054). Returns the commit's id.
     fn branch(&self, name: &str) -> Result<String, Error>;
 
-    /// The project's ignore files as they were when the copy was made (ADR 0025): every
+    /// The project's ignore files as they were when the copy was made (ADR 0022): every
     /// `.gitignore`, and `.git/info/exclude` first. A command's later change to them does not change
     /// this.
     fn ignore_files(&self) -> &[IgnoreFile];
 
-    /// Keeps the copy on disk under an id, so it outlives this value (ADR 0053). Keeping a kept copy
+    /// Keeps the copy on disk under an id, so it outlives this value (ADR 0046). Keeping a kept copy
     /// returns its id.
     fn keep(&mut self) -> Result<KeptId, Error>;
 
-    /// Ends the sandbox session's hold on the copy, once its guest is stopped (ADR 0064): a kept
+    /// Ends the sandbox session's hold on the copy, once its guest is stopped (ADR 0055): a kept
     /// copy's session lease is released, so the copy can be reverted and opened by another session
     /// while the caller still holds this value. A copy with no session has nothing to end.
     fn end_session(&mut self) {}
@@ -142,7 +142,7 @@ pub trait Workspace: Send {
     fn discard(self: Box<Self>) -> Result<(), Error>;
 }
 
-/// One path an apply did not write, and why (ADR 0063).
+/// One path an apply did not write, and why (ADR 0054).
 #[derive(Debug)]
 pub struct Refusal {
     /// The path, relative to the folder.
@@ -151,7 +151,7 @@ pub struct Refusal {
     pub error: Error,
 }
 
-/// What an apply wrote, and the paths it refused (ADR 0063).
+/// What an apply wrote, and the paths it refused (ADR 0054).
 #[derive(Debug, Default)]
 pub struct Applied {
     /// The changes written to the caller's folder.
@@ -160,17 +160,17 @@ pub struct Applied {
     pub refused: Vec<Refusal>,
 }
 
-/// What a revert does with a path that the caller's folder changed as well (ADR 0063).
+/// What a revert does with a path that the caller's folder changed as well (ADR 0054).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Conflicts {
-    /// Revert it: the caller's present version wins (ADR 0053). For a path the caller names.
+    /// Revert it: the caller's present version wins (ADR 0046). For a path the caller names.
     Take,
     /// Leave it, and name it in the result. For a revert of every change, which must not decide a
     /// conflict for the caller.
     Skip,
 }
 
-/// What a revert reverted, and the conflicts it left (ADR 0063).
+/// What a revert reverted, and the conflicts it left (ADR 0054).
 #[derive(Debug, Default)]
 pub struct Reverted {
     /// The changes reverted in the copy.
@@ -190,7 +190,7 @@ pub struct KeptInfo {
     pub made: u64,
 }
 
-/// The store of kept copies (ADR 0053). Any number of processes may use it at once: each operation
+/// The store of kept copies (ADR 0046). Any number of processes may use it at once: each operation
 /// that writes a copy's state holds that copy's lock while it runs.
 pub trait KeptCopies: Send + Sync {
     /// Every kept copy, in id order.
@@ -208,7 +208,7 @@ pub trait KeptCopies: Send + Sync {
     fn discard(&self, id: &KeptId) -> Result<(), Error>;
 }
 
-/// What was applied and reverted through a [`Changes`] handle, for the receipt (ADR 0053).
+/// What was applied and reverted through a [`Changes`] handle, for the receipt (ADR 0046).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChangesLog {
     /// Every path applied, in the order applied.
@@ -218,7 +218,7 @@ pub struct ChangesLog {
 }
 
 /// A handle to one copy's changes, shared by a sandbox session and any thread of its caller
-/// (ADR 0053): it lists, applies and reverts while another thread waits for a command.
+/// (ADR 0046): it lists, applies and reverts while another thread waits for a command.
 #[derive(Clone)]
 pub struct Changes {
     workspace: Arc<Mutex<Option<Box<dyn Workspace>>>>,
@@ -309,7 +309,7 @@ impl Changes {
         self.log.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
-    /// Ends the sandbox session's hold on the copy (ADR 0064), see [`Workspace::end_session`].
+    /// Ends the sandbox session's hold on the copy (ADR 0055), see [`Workspace::end_session`].
     pub(crate) fn end_session(&self) {
         if let Some(workspace) = self.lock().as_mut() {
             workspace.end_session();

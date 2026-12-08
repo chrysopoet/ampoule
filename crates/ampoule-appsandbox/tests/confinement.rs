@@ -1,4 +1,4 @@
-//! The native sandbox on this Mac (ADR 0017, ADR 0021, ADR 0049). These tests make helpers, sign them, and leave their
+//! The native sandbox on this Mac (ADR 0014, ADR 0018, ADR 0042). These tests make helpers, sign them, and leave their
 //! containers for good (at most four for each profile of the `test` pool), so they are ignored by
 //! default:
 //!
@@ -175,7 +175,7 @@ fn a_program_that_listens_on_the_loopback_may_and_one_that_does_not_cannot() {
 #[test]
 #[ignore = "makes and signs App Sandbox helpers, whose containers stay"]
 fn programs_of_different_profiles_share_containers_and_never_at_once() {
-    // ADR 0050: a container is taken from the pool's free list by any profile, and is
+    // ADR 0043: a container is taken from the pool's free list by any profile, and is
     // different for programs running at once. Each run starts empty.
     let dir = tempfile::tempdir().unwrap();
     let library = dir.path().join("library");
@@ -221,7 +221,7 @@ fn programs_of_different_profiles_share_containers_and_never_at_once() {
 #[test]
 #[ignore = "makes and signs App Sandbox helpers, whose containers stay"]
 fn four_programs_of_four_profiles_at_once_each_have_a_container() {
-    // ADR 0050: concurrent programs never share a container, and each profile's helper runs in
+    // ADR 0043: concurrent programs never share a container, and each profile's helper runs in
     // whichever container the free list gives it.
     let dir = tempfile::tempdir().unwrap();
     let script = r#"pwd >&2; echo >&2"#;

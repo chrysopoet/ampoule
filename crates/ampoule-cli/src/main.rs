@@ -84,14 +84,14 @@ enum Command {
         #[command(subcommand)]
         command: ReceiptCommand,
     },
-    /// Kept copies of the VM sandbox (ADR 0053): a copy kept after a sandbox session with `vm
+    /// Kept copies of the VM sandbox (ADR 0046): a copy kept after a sandbox session with `vm
     /// session --keep`, whose changes are listed, applied and reverted, as often as wanted, and which
-    /// a later session opens with --kept (ADR 0064).
+    /// a later session opens with --kept (ADR 0055).
     Kept {
         #[command(subcommand)]
         command: KeptCommand,
     },
-    /// The workspace's policy (ADR 0055): the file the VM sandbox reads when no --policy is given.
+    /// The workspace's policy (ADR 0048): the file the VM sandbox reads when no --policy is given.
     Policy {
         #[command(subcommand)]
         command: PolicyCommand,
@@ -200,7 +200,7 @@ enum ToolchainCommand {
     /// schema`.
     Lock {
         /// The policy file whose lock is written. Without it, the policy of the workspace of the
-        /// current folder (ADR 0055), as `ampoule policy path` shows it.
+        /// current folder (ADR 0048), as `ampoule policy path` shows it.
         #[arg(long, value_name = "FILE")]
         policy: Option<PathBuf>,
         /// The packs to lock, each TOOL@VERSION with an exact version, such as go@1.27.5. The
@@ -293,7 +293,7 @@ enum VmCommand {
     },
     /// Run a program on a terminal in the VM sandbox over a copy of the project in DIR, with this
     /// terminal attached: keys and the window's size go to the guest, what the program shows comes
-    /// back (ADR 0033). For an interactive program, such as a shell or an agent. Needs a terminal;
+    /// back (ADR 0029). For an interactive program, such as a shell or an agent. Needs a terminal;
     /// for a script, use vm session. The changes are discarded unless --apply, and standard error
     /// says what the run did when the program ends.
     Shell {
@@ -335,7 +335,7 @@ enum VmCommand {
         /// that changed in the project meanwhile is left out and named (exit code 2); the others are applied.
         #[arg(long)]
         apply: bool,
-        /// Keep the copy at the end of input instead of discarding it (ADR 0053); the finished
+        /// Keep the copy at the end of input instead of discarding it (ADR 0046); the finished
         /// event gives its id, for `ampoule kept` and a later --kept.
         #[arg(long)]
         keep: bool,
@@ -389,7 +389,7 @@ fn main() -> ExitCode {
             } else {
                 answer.text
             });
-            // A command that did only some of what it was asked says so in its exit code (ADR 0063).
+            // A command that did only some of what it was asked says so in its exit code (ADR 0054).
             if answer.exit != 0 {
                 return ExitCode::from(answer.exit);
             }
@@ -518,7 +518,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = (workspace, init, policy, timeout, apply, argv, as_json);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
+                        reason: "the VM sandbox is Unix only so far (ADR 0003)",
                     },
                 ))
             }
@@ -553,7 +553,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = (workspace, init, policy, apply, keep, kept);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
+                        reason: "the VM sandbox is Unix only so far (ADR 0003)",
                     },
                 ))
             }
@@ -586,7 +586,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = (workspace, init, policy, apply, argv);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
+                        reason: "the VM sandbox is Unix only so far (ADR 0003)",
                     },
                 ))
             }
@@ -640,7 +640,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = command;
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
+                        reason: "the VM sandbox is Unix only so far (ADR 0003)",
                     },
                 ))
             }
@@ -658,7 +658,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = command;
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
+                        reason: "the VM sandbox is Unix only so far (ADR 0003)",
                     },
                 ))
             }
@@ -675,7 +675,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = (policy, refs);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR 0005)",
+                        reason: "the VM sandbox is Unix only so far (ADR 0003)",
                     },
                 ))
             }
@@ -706,7 +706,7 @@ mod tests {
     }
 
     /// The start-here text names both sandboxes, each with what it gives and what it gives up
-    /// (ADR 0021).
+    /// (ADR 0018).
     #[test]
     fn the_start_here_text_names_both_sandboxes_with_their_trade_off() {
         let vm = START_HERE.find("the VM sandbox:").expect("the VM sandbox");

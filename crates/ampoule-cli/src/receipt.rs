@@ -1,4 +1,4 @@
-//! `ampoule receipt verify` and `ampoule receipt key` (ADR 0019). The rules are the receipt crate's;
+//! `ampoule receipt verify` and `ampoule receipt key` (ADR 0016). The rules are the receipt crate's;
 //! this module reads the document and prints.
 
 use std::fs;

@@ -1,4 +1,4 @@
-//! The machine adapter of ampoule on libkrun (ADR 0004, ADR 0005): [`KrunMachine`] boots a microVM
+//! The machine adapter of ampoule on libkrun (ADR 0002, ADR 0003): [`KrunMachine`] boots a microVM
 //! and returns a [`Guest`](ampoule_sandbox::Guest) that drives the agent in it over vsock.
 //!
 //! libkrun's `krun_start_enter` takes over the process that calls it, so the VM runs in a **runner**,

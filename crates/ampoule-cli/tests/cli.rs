@@ -64,7 +64,7 @@ fn json_error(output: &Output, exit: i32) -> String {
     value["error"]["code"].as_str().unwrap().to_string()
 }
 
-/// `ampoule toolchain lock` (ADR 0042). What needs the network, resolving a pack that the shipped
+/// `ampoule toolchain lock` (ADR 0036). What needs the network, resolving a pack that the shipped
 /// catalog lacks, is checked in the consumer's tests with a fake download; here the command's shape.
 mod toolchain {
     use super::*;
@@ -159,7 +159,7 @@ mod toolchain {
 
     #[test]
     fn the_arguments_are_required() {
-        // Without --policy, the workspace's policy (ADR 0055): a home with no workspace has none.
+        // Without --policy, the workspace's policy (ADR 0048): a home with no workspace has none.
         let home = tempfile::tempdir().unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_ampoule"))
             .args(["--json", "toolchain", "lock", "go@1.0"])
@@ -253,15 +253,15 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .as_array()
         .unwrap()
         .len();
-    // Seven of the command's own, then the sandbox's seventeen (ADR 0011 adds `image_mismatch`, ADR
-    // 0044 the two of a grant's image, ADR 0046 `socket_path_too_long`, ADR 0053 `change_moved`,
-    // `kept_copy_busy` and `kept_copy_unknown`, and ADR 0063 the patch's and the branch's four), the
-    // locations' three (ADR 0009), the receipt's three (ADR 0019) and the toolchains' seven (ADR 0030,
-    // ADR 0042); and `policy_exists` (ADR 0055).
+    // Seven of the command's own, then the sandbox's seventeen (ADR 0009 adds `image_mismatch`, ADR
+    // 0038 the two of a grant's image, ADR 0040 `socket_path_too_long`, ADR 0046 `change_moved`,
+    // `kept_copy_busy` and `kept_copy_unknown`, and ADR 0054 the patch's and the branch's four), the
+    // locations' three (ADR 0007), the receipt's three (ADR 0016) and the toolchains' seven (ADR 0027,
+    // ADR 0036); and `policy_exists` (ADR 0048).
     assert_eq!(codes, 41);
 }
 
-/// `ampoule vm run` (ADR 0009, ADR 0021). The refusals need no machine; the real run is opt-in below.
+/// `ampoule vm run` (ADR 0007, ADR 0018). The refusals need no machine; the real run is opt-in below.
 mod vm {
     use super::*;
 
@@ -298,7 +298,7 @@ mod vm {
     }
 
     /// With no policy, `vm session`, and `vm run` on a terminal, take the default policy (ADR
-    /// 0026): standard error says so, and the run looks for the base image this build pins.
+    /// 0023): standard error says so, and the run looks for the base image this build pins.
     #[test]
     fn with_no_policy_the_default_names_the_base_image() {
         let place = first_use();
@@ -360,7 +360,7 @@ mod vm {
         }
     }
 
-    /// `vm shell` needs a terminal; with none it refuses, and names `vm session` (ADR 0033).
+    /// `vm shell` needs a terminal; with none it refuses, and names `vm session` (ADR 0029).
     #[test]
     fn a_shell_with_no_terminal_is_refused_and_names_vm_session() {
         let place = first_use();
@@ -660,7 +660,7 @@ mod vm {
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
         assert_matches("vm_run", &value);
-        // The world held at least the guest's kernel and agent (ADR 0040).
+        // The world held at least the guest's kernel and agent (ADR 0035).
         let usage = &value["usage"];
         let held = usage["peak_footprint_bytes"]
             .as_u64()
@@ -671,7 +671,7 @@ mod vm {
             fs::read_to_string(real.project.join("notes.txt")).unwrap(),
             "before"
         );
-        // Its signature verifies, with this user's key (ADR 0019).
+        // Its signature verifies, with this user's key (ADR 0016).
         let mut verify = Command::new(env!("CARGO_BIN_EXE_ampoule"))
             .args(["--json", "receipt", "verify"])
             .env("HOME", &real.home)
@@ -705,7 +705,7 @@ mod vm {
         assert!(real.project.join("added.txt").exists());
     }
 
-    /// A real sandbox session through the command (ADR 0024): the second command sees the first's
+    /// A real sandbox session through the command (ADR 0021): the second command sees the first's
     /// file, a line that is not a command is refused and the session goes on, every event matches
     /// its schema, and the finished event's receipt lists every command and verifies.
     #[test]
@@ -808,7 +808,7 @@ mod vm {
         assert_eq!(verify.wait_with_output().unwrap().status.code(), Some(0));
     }
 
-    /// A sandbox session with no policy runs on the base image this build pins (ADR 0026). The test
+    /// A sandbox session with no policy runs on the base image this build pins (ADR 0023). The test
     /// image must be that image.
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
@@ -863,7 +863,7 @@ mod vm {
 
     /// A request to a host the policy does not allow is refused with the line that allows it, in
     /// the guest and in the command's events; with that line in the policy, the next session
-    /// reaches the host's relay (ADR 0028).
+    /// reaches the host's relay (ADR 0025).
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
@@ -931,7 +931,7 @@ mod vm {
             .all(|d| d["allowed"] == true));
     }
 
-    /// Node, Go and Rust from their packs start in a guest (ADR 0030): the policy names them, the
+    /// Node, Go and Rust from their packs start in a guest (ADR 0027): the policy names them, the
     /// host fetches them (or clones them from this user's store, when it has them, to spare the
     /// network), and the receipt names each pack. Needs the network when the store does not have them.
     #[test]
@@ -1035,7 +1035,7 @@ mod vm {
         assert_eq!(tools, ["node", "go", "rust"]);
     }
 
-    /// The C compiler pack (ADR 0031): with Zig's pack, C builds and runs, Rust links a crate whose
+    /// The C compiler pack (ADR 0039): C builds and runs, Rust links a crate whose
     /// build script compiles C with `cc` and `ar` from PATH, and cgo builds; no variable is set. Needs
     /// the network when this user's store does not have the packs.
     #[test]
@@ -1115,7 +1115,7 @@ mod vm {
     }
 
     /// A program the caller keeps on the host runs in the guest from a read-only grant, as a whole
-    /// agent harness would (ADR 0038): it needs no pack and nothing of ampoule's. It writes to the
+    /// agent harness would (ADR 0034): it needs no pack and nothing of ampoule's. It writes to the
     /// workspace and to the guest's own `/tmp`; only the workspace is in the changeset, and the
     /// granted folder cannot be written. The program is a shell script, not a harness: what ampoule
     /// provides is the same for any program.
@@ -1231,7 +1231,7 @@ mod vm {
             .collect()
     }
 
-    /// `vm shell` on a terminal (ADR 0033), driven through `script`, which gives it one: the program
+    /// `vm shell` on a terminal (ADR 0029), driven through `script`, which gives it one: the program
     /// in the guest has a terminal of its own and the caller's TERM, and the report follows.
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
@@ -1270,7 +1270,7 @@ mod vm {
     }
 
     /// Without --json, `vm run` writes the command's output as it comes, to ampoule's own streams
-    /// (ADR 0024).
+    /// (ADR 0021).
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
@@ -1294,7 +1294,7 @@ mod vm {
     }
 
     /// A command cannot change the image: what it writes outside its grants is lost with the run,
-    /// and the next run starts from the same image (ADR 0004, ADR 0011).
+    /// and the next run starts from the same image (ADR 0002, ADR 0009).
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
@@ -1400,7 +1400,7 @@ mod vm {
     }
 
     /// Ctrl-C during a sandbox session stops its command, discards its copy, applies nothing and
-    /// exits 130 (ADR 0024).
+    /// exits 130 (ADR 0021).
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
@@ -1466,7 +1466,7 @@ mod vm {
     }
 }
 
-/// `ampoule native run` (ADR 0017, ADR 0021).
+/// `ampoule native run` (ADR 0014, ADR 0018).
 mod native {
     use super::*;
 
@@ -1563,7 +1563,7 @@ mod native {
     }
 
     /// A real native run on this Mac, without --gpu: the report says plainly that the GPU could not
-    /// be withheld, and the JSON says `enforced: false` (ADR 0021). It needs the helper beside the binary (`cargo build
+    /// be withheld, and the JSON says `enforced: false` (ADR 0018). It needs the helper beside the binary (`cargo build
     /// --workspace`), and makes a helper whose container stays.
     #[cfg(target_os = "macos")]
     #[test]
@@ -1595,7 +1595,7 @@ mod native {
     }
 }
 
-/// `ampoule receipt` (ADR 0019): a receipt signed with the user's key verifies; a changed one exits 3.
+/// `ampoule receipt` (ADR 0016): a receipt signed with the user's key verifies; a changed one exits 3.
 mod receipt {
     use super::*;
 
@@ -1655,7 +1655,7 @@ mod receipt {
         })
     }
 
-    /// The finished event of a sandbox session is in its schema, and verifies (ADR 0024).
+    /// The finished event of a sandbox session is in its schema, and verifies (ADR 0021).
     #[test]
     fn a_sandbox_sessions_finished_event_verifies() {
         let home = tempfile::tempdir().unwrap();
@@ -1727,7 +1727,7 @@ mod receipt {
     }
 }
 
-/// `ampoule kept` (ADR 0053): a kept copy made through the library in a scratch home, then listed,
+/// `ampoule kept` (ADR 0046): a kept copy made through the library in a scratch home, then listed,
 /// shown, applied in part, reverted and discarded through the command, each answer checked
 /// against its schema, and each refusal by its code and exit.
 #[cfg(unix)]
@@ -1770,7 +1770,7 @@ mod kept_commands {
     }
 
     /// A project in git with one commit, and a kept copy of it with a new file, a changed file, and a
-    /// file the user changed meanwhile: a conflict (ADR 0063).
+    /// file the user changed meanwhile: a conflict (ADR 0054).
     fn git_copy(home: &Home) -> (std::path::PathBuf, String) {
         let project = home.project.parent().unwrap().join("git-project");
         fs::create_dir_all(&project).unwrap();
@@ -1953,7 +1953,7 @@ mod kept_commands {
     }
 }
 
-/// The workspace's policy (ADR 0055): `policy init` writes it once, `policy path` finds it, a VM
+/// The workspace's policy (ADR 0048): `policy init` writes it once, `policy path` finds it, a VM
 /// sandbox command with no `--policy` reads it, and `toolchain lock` with none locks it.
 #[cfg(unix)]
 mod workspace_policy {
@@ -2022,7 +2022,7 @@ mod workspace_policy {
     }
 
     /// In a Rust project, the first policy names the catalog's Rust pack and its linker, gcc,
-    /// with the file that showed them, and locks them beside the policy (ADR 0059, ADR 0060).
+    /// with the file that showed them, and locks them beside the policy (ADR 0051, ADR 0052).
     #[test]
     fn policy_init_names_and_locks_the_projects_toolchains() {
         let place = place();

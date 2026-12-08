@@ -1,4 +1,4 @@
-//! The download adapter of ampoule (ADR 0030): [`HttpDownload`] fetches a file over HTTPS, with the
+//! The download adapter of ampoule (ADR 0027): [`HttpDownload`] fetches a file over HTTPS, with the
 //! web's root certificates, following redirects, and writes it to a file. It decides nothing about
 //! what it fetched: the toolchain store checks every download against the catalog's digest.
 

@@ -1,12 +1,12 @@
-//! The native sandbox of ampoule on macOS (ADR 0017, ADR 0021): [`AppSandbox`] implements the core's
+//! The native sandbox of ampoule on macOS (ADR 0014, ADR 0018): [`AppSandbox`] implements the core's
 //! [`Confiner`] with a pool of App Sandbox helpers that it makes, signs ad hoc and reuses. Each slot
 //! of a pool is a folder with a copy of the helper `ampoule-cell`, whose embedded bundle identifier
 //! is the slot's, signed with the entitlements the program needs. A start empties the slot's
 //! container, links each file into it, and starts the helper, which becomes the program, working in
-//! its container. Nothing is copied: the program's folder and its files are read in place (ADR 0049),
+//! its container. Nothing is copied: the program's folder and its files are read in place (ADR 0042),
 //! granted read-only. The App Sandbox cannot
 //! withhold the GPU: a program opens Metal whatever it is signed with. Nor can it withhold a socket
-//! in the container (ADR 0046): a request's socket is bound there, and the caller connects through a
+//! in the container (ADR 0040): a request's socket is bound there, and the caller connects through a
 //! link in an owner-only folder. On other systems every start is refused as unsupported.
 //!
 //! Every program it needs (`codesign`, the helper) is started through the supervisor's
@@ -27,7 +27,7 @@ use sequester::{
 use sha2::{Digest, Sha256};
 
 /// The bundle identifier embedded in the built helper, which each container's copy replaces with its
-/// own of the same length (ADR 0017, ADR 0050).
+/// own of the same length (ADR 0014, ADR 0043).
 pub const PLACEHOLDER_IDENTIFIER: &str = "org.chrysopoet.ampoule.cell.00000000.00000000";
 
 /// Runs programs under the App Sandbox, from pools of helpers in a folder of its own.
@@ -70,7 +70,7 @@ impl AppSandbox {
     }
 
     /// The bundle identifier of container `index` of the pool. It names the pool and the index, not a
-    /// profile, so the helpers of every profile run in the same containers (ADR 0050).
+    /// profile, so the helpers of every profile run in the same containers (ADR 0043).
     pub fn identifier(&self, index: usize) -> String {
         format!("{CELL_PREFIX}{}.{index:08x}", pool_hash(&self.pool))
     }
@@ -103,7 +103,7 @@ impl AppSandbox {
         }
     }
 
-    /// Takes an idle container of the pool, or the next one when all are busy (ADR 0050). The list has
+    /// Takes an idle container of the pool, or the next one when all are busy (ADR 0043). The list has
     /// no cap, so a start never waits: it grows with the programs running at once, and a container
     /// is reused by any profile once its program has stopped.
     fn take_container(&self) -> Result<(usize, File), Error> {
@@ -169,7 +169,7 @@ impl AppSandbox {
     }
 }
 
-/// The user's id, which a run in place must own its folder by (ADR 0049). Windows has none, and its
+/// The user's id, which a run in place must own its folder by (ADR 0042). Windows has none, and its
 /// adapter refuses every start before this is asked.
 fn owner() -> u32 {
     #[cfg(unix)]
@@ -205,7 +205,7 @@ impl Confiner for AppSandbox {
         })?;
         self.make_helper(&dir, &identifier, &entitlements)?;
         let container = self.container(&identifier);
-        // The link is named for the container, which one run holds at a time (ADR 0050).
+        // The link is named for the container, which one run holds at a time (ADR 0043).
         let socket = match &request.socket {
             Some(name) => Some(SocketLink::make(
                 &self.sockets,
@@ -214,14 +214,14 @@ impl Confiner for AppSandbox {
             )?),
             None => None,
         };
-        // The program runs where its folder is (ADR 0049): the caller's folder is read in place and
+        // The program runs where its folder is (ADR 0042): the caller's folder is read in place and
         // never removed.
         let failed = Error::WorkspaceFailed;
         let folder = fs::canonicalize(&request.folder).map_err(failed)?;
         empty(&container).map_err(failed)?;
         let files = container.join("files");
         fs::create_dir_all(&files).map_err(failed)?;
-        // Each file is a link to the caller's file, read in place (ADR 0049) under the read-only
+        // Each file is a link to the caller's file, read in place (ADR 0042) under the read-only
         // exception the helper is signed with. Emptying the container removes the link, never
         // what it points at.
         for file in &request.files {
@@ -259,13 +259,13 @@ impl Confiner for AppSandbox {
         })
     }
 
-    /// The App Sandbox gives a confined program Metal whatever it is signed with (ADR 0021).
+    /// The App Sandbox gives a confined program Metal whatever it is signed with (ADR 0018).
     fn can_withhold_gpu(&self) -> bool {
         false
     }
 
     /// The App Sandbox lets a confined program make a socket in its container whatever it is signed
-    /// with (ADR 0046).
+    /// with (ADR 0040).
     fn can_withhold_socket(&self) -> bool {
         false
     }
@@ -275,7 +275,7 @@ impl Confiner for AppSandbox {
 const CELL_PREFIX: &str = "org.chrysopoet.ampoule.cell.";
 
 /// A program running in a container. Stopping or dropping it empties the container, and frees it for
-/// the next program when the lock is dropped (ADR 0050).
+/// the next program when the lock is dropped (ADR 0043).
 struct Confined {
     service: Box<dyn Service>,
     container: PathBuf,
@@ -324,7 +324,7 @@ impl Drop for Confined {
 }
 
 /// The entitlements of a helper for `request`, as a property list: the App Sandbox, serving on the
-/// network when the program listens, and a read-only exception for what is read in place (ADR 0049):
+/// network when the program listens, and a read-only exception for what is read in place (ADR 0042):
 /// the program's folder, each read-only folder and each file, by its path and, when it differs, its
 /// real path.
 pub fn entitlements(request: &NativeRequest) -> String {
@@ -556,7 +556,7 @@ mod tests {
         assert!(plain.contains("com.apple.security.app-sandbox"));
         assert!(!plain.contains("network.server"));
         assert!(!plain.contains("network.client"));
-        // The program's own folder is read in place (ADR 0049), so it is always granted read-only.
+        // The program's own folder is read in place (ADR 0042), so it is always granted read-only.
         assert!(plain.contains("<string>/e/</string>"));
         assert!(!plain.contains("/opt/py"));
         let serving = entitlements(&request(true, vec![PathBuf::from("/opt/py<3>")]));

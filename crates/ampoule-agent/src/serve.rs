@@ -17,7 +17,7 @@ pub const BUILD: &str = concat!("ampoule-agent ", env!("CARGO_PKG_VERSION"));
 ///
 /// While a command runs the host sends nothing on its connection, so the agent watches `from`: when
 /// the connection ends, as at a time limit or an interruption, or anything arrives, the command's
-/// process group is killed (ADR 0024).
+/// process group is killed (ADR 0021).
 pub fn serve(
     from: &mut (impl Read + AsFd + Send),
     to: &mut (impl Write + Send),
@@ -32,7 +32,7 @@ pub fn serve(
             }
             Request::Run(request) => run::run(&request, &to, from.as_fd())?,
             Request::Terminal { run, rows, cols } => {
-                // A terminal run is the last request of its connection (ADR 0033).
+                // A terminal run is the last request of its connection (ADR 0029).
                 return run::terminal(&run, rows, cols, &to, from);
             }
             // Input and sizes belong to a terminal run, and come only while one runs.

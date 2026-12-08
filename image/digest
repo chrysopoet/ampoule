@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prints the digest of a folder, as a run checks an image's (ADR 0011): `image/digest DIR`. It runs
+# Prints the digest of a folder, as a run checks an image's (ADR 0009): `image/digest DIR`. It runs
 # ampoule's own digest program from this repository, so it needs cargo, not Docker. The digest is the
 # same on every host: it counts paths, kinds, modes, file contents and link targets only.
 set -eu

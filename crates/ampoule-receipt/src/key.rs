@@ -1,4 +1,4 @@
-//! The user's receipt key (ADR 0019, ADR 0051): an Ed25519 key and an ML-DSA-65 key, kept as their
+//! The user's receipt key (ADR 0016, ADR 0044): an Ed25519 key and an ML-DSA-65 key, kept as their
 //! two seeds in a file readable by its owner only, made the first time it is needed.
 
 use std::fs;

@@ -1,4 +1,4 @@
-//! `ampoule kept` (ADR 0053): the kept copies of the VM sandbox, listed, shown, applied, reverted,
+//! `ampoule kept` (ADR 0046): the kept copies of the VM sandbox, listed, shown, applied, reverted,
 //! and discarded. The rules are the libraries': what changed, whether it may be applied, and
 //! where kept copies are. This module reads the arguments, asks when it must, and prints.
 
@@ -31,9 +31,9 @@ pub enum Action {
     },
     /// Remove a copy.
     Discard { id: String, yes: bool },
-    /// The copy's changes as a git patch, to standard output or to a file (ADR 0063).
+    /// The copy's changes as a git patch, to standard output or to a file (ADR 0054).
     Patch { id: String, out: Option<PathBuf> },
-    /// A branch in the source's repository, with the copy's changes as one commit (ADR 0063).
+    /// A branch in the source's repository, with the copy's changes as one commit (ADR 0054).
     Branch { id: String, name: String },
 }
 
@@ -234,7 +234,7 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
             let listed = copy.list()?;
             let wanted = chosen(&listed, &paths)?;
             // A bulk revert leaves a conflict for the person to name; a named one takes the caller's
-            // version (ADR 0063).
+            // version (ADR 0054).
             let conflicts = if paths.is_empty() {
                 confirm(
                     &format!("revert all {} changes of the copy", wanted.len()),

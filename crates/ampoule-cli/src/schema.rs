@@ -36,7 +36,7 @@ pub fn document() -> Json {
             },
             "change": {
                 "type": "object", "required": ["path", "kind"], "additionalProperties": false,
-                "description": "One path of a changeset and what it is: after the change when added or changed, before it when deleted (ADR 0052).",
+                "description": "One path of a changeset and what it is: after the change when added or changed, before it when deleted (ADR 0045).",
                 "properties": {
                     "path": {"type": "string"},
                     "kind": {"enum": ["file", "symlink", "directory"]}
@@ -47,32 +47,32 @@ pub fn document() -> Json {
             "vm_run": vm_run_output(),
             "vm_session_event": crate::session::events_schema(vm_run_output()),
             "receipt_verify": { "type": "object", "required": ["valid", "public_key", "this_users_key"], "additionalProperties": false,
-                "description": "A receipt that verified (ADR 0019). One that does not is an error, receipt_invalid, exit 3.",
+                "description": "A receipt that verified (ADR 0016). One that does not is an error, receipt_invalid, exit 3.",
                 "properties": {
                     "valid": { "const": true },
-                    "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "The public key that signed it, in hex: the Ed25519 key, then the ML-DSA-65 key (ADR 0051)." },
+                    "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "The public key that signed it, in hex: the Ed25519 key, then the ML-DSA-65 key (ADR 0044)." },
                     "this_users_key": { "type": "boolean", "description": "Whether that key is this user's. Whether to trust another key is the verifier's to decide." },
                 } },
             "toolchain_lock": lock_schema(),
             "receipt_key": { "type": "object", "required": ["public_key"], "additionalProperties": false,
-                "properties": { "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "This user's public key, in hex: the Ed25519 key, then the ML-DSA-65 key (ADR 0051)." } } },
+                "properties": { "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "This user's public key, in hex: the Ed25519 key, then the ML-DSA-65 key (ADR 0044)." } } },
             "native_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail", "gpu", "socket"], "additionalProperties": false,
-                "description": "How a program run by `native run` ended (ADR 0017, ADR 0018, ADR 0021, ADR 0046).",
+                "description": "How a program run by `native run` ended (ADR 0014, ADR 0015, ADR 0018, ADR 0040).",
                 "properties": {
                     "exit_code": { "type": ["integer", "null"], "description": "The program's exit code; null when a signal ended it." },
                     "peak_memory_bytes": { "type": "integer", "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes: the helper becomes the program." },
                     "peak_footprint_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "macOS: the lifetime peak physical footprint of the program's own process, which counts the GPU memory it held. Null elsewhere." },
-                    "group_peak_footprint_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "macOS: the sum of the lifetime peak physical footprints of the processes of the program's group at its stop (ADR 0003). Null elsewhere." },
+                    "group_peak_footprint_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "macOS: the sum of the lifetime peak physical footprints of the processes of the program's group at its stop. Null elsewhere." },
                     "group_peak_memory_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "Linux and Windows: the sum of the lifetime peak resident memory of the group's processes at its stop. Null on macOS." },
                     "stderr_tail": { "type": "string", "description": "The last 64 KiB at most of the program's standard error, as UTF-8 with invalid bytes replaced." },
                     "gpu": { "type": "object", "required": ["granted", "enforced"], "additionalProperties": false,
-                        "description": "The GPU grant (ADR 0021): a grant, and whether it is a guarantee.",
+                        "description": "The GPU grant (ADR 0018): a grant, and whether it is a guarantee.",
                         "properties": {
                             "granted": { "type": "boolean", "description": "Whether the caller granted the GPU, with --gpu." },
                             "enforced": { "type": "boolean", "description": "Whether the system can withhold the GPU, so the grant holds: true on Linux, false on macOS, whose App Sandbox gives every program the GPU." },
                         } },
                     "socket": { "type": "object", "required": ["granted", "enforced", "path"], "additionalProperties": false,
-                        "description": "The socket grant (ADR 0046): a grant, whether a program without one is kept from making one, and the path a caller connected to.",
+                        "description": "The socket grant (ADR 0040): a grant, whether a program without one is kept from making one, and the path a caller connected to.",
                         "properties": {
                             "granted": { "type": "boolean", "description": "Whether the caller named a socket, with --socket." },
                             "enforced": { "type": "boolean", "description": "Whether the system keeps a program without --socket from making a socket in its own folder: true on Linux, false on macOS." },
@@ -83,11 +83,11 @@ pub fn document() -> Json {
         },
     });
     let path = json!({"type": "object", "required": ["path", "exists"], "additionalProperties": false,
-        "description": "The workspace's policy file (ADR 0055) and whether it is there.",
+        "description": "The workspace's policy file (ADR 0048) and whether it is there.",
         "properties": {"path": {"type": "string"}, "exists": {"type": "boolean"}}});
     let mut init = path.clone();
     init["required"] = json!(["path", "exists", "toolchains"]);
-    init["description"] = json!("The workspace's policy file, written (ADR 0055), and the project's toolchains it names, locked beside it (ADR 0059).");
+    init["description"] = json!("The workspace's policy file, written (ADR 0048), and the project's toolchains it names, locked beside it (ADR 0051).");
     init["properties"]["toolchains"] = json!({"type": "array", "items": {
     "type": "object", "required": ["toolchain", "file", "pin_not_in_catalog"], "additionalProperties": false,
     "properties": {
@@ -103,7 +103,7 @@ pub fn document() -> Json {
     document
 }
 
-/// The `--json` output of `vm run` (ADR 0009, ADR 0021): the outcome, the changes, the receipt (ADR 0008),
+/// The `--json` output of `vm run` (ADR 0007, ADR 0018): the outcome, the changes, the receipt (ADR 0006),
 /// and whether they were applied. The receipt holds no secret value.
 fn vm_run_output() -> Json {
     json!({
@@ -119,7 +119,7 @@ fn vm_run_output() -> Json {
             }},
             "changeset": {"$ref": "#/$defs/changeset"},
             "usage": {"type": "object", "required": ["peak_memory_bytes", "peak_footprint_bytes", "group_peak_memory_bytes", "group_peak_footprint_bytes"], "additionalProperties": false,
-                "description": "The memory the world held, from its boot until it was stopped, read from the process that holds it (ADR 0040). Not in the receipt.",
+                "description": "The memory the world held, from its boot until it was stopped, read from the process that holds it (ADR 0035). Not in the receipt.",
                 "properties": {
                     "peak_memory_bytes": {"type": "integer", "minimum": 0, "description": "The largest resident memory of the process that holds the world."},
                     "peak_footprint_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "macOS: its lifetime peak physical footprint, which counts the guest's memory that resident memory leaves out. Null elsewhere."},
@@ -128,7 +128,7 @@ fn vm_run_output() -> Json {
                 }},
             "receipt": {"type": "object", "additionalProperties": false, "properties": {
                 "image_digest": {"type": "string"},
-                "grants": {"type": "array", "description": "The folders the guest had, the workspace first. A read-only grant of many small files is a disk, an image written when the run started; the others are shares (ADR 0044).", "items": {"type": "object", "required": ["host", "guest", "access", "transport"], "additionalProperties": false, "properties": {
+                "grants": {"type": "array", "description": "The folders the guest had, the workspace first. A read-only grant of many small files is a disk, an image written when the run started; the others are shares (ADR 0038).", "items": {"type": "object", "required": ["host", "guest", "access", "transport"], "additionalProperties": false, "properties": {
                     "host": {"type": "string"},
                     "guest": {"type": "string"},
                     "access": {"enum": ["ro", "rw"]},
@@ -141,42 +141,42 @@ fn vm_run_output() -> Json {
                 "decisions": {"type": "array"},
                 "changeset": {"type": "object"},
                 "checks": {"type": "object"},
-                "ports": {"type": "array", "description": "The host ports the guest could reach (ADR 0034).", "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
-                "sockets": {"type": "array", "description": "The host sockets the guest could reach, each at its port (ADR 0054).", "items": {"type": "object", "required": ["path", "port"], "additionalProperties": false, "properties": {
+                "ports": {"type": "array", "description": "The host ports the guest could reach (ADR 0030).", "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
+                "sockets": {"type": "array", "description": "The host sockets the guest could reach, each at its port (ADR 0047).", "items": {"type": "object", "required": ["path", "port"], "additionalProperties": false, "properties": {
                     "path": {"type": "string"},
                     "port": {"type": "integer", "minimum": 1, "maximum": 65535}
                 }}},
-                "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted, each as a read-only disk (ADR 0030, ADR 0043).", "items": {"type": "object", "required": ["tool", "version", "digest", "image_digest", "resolved"], "additionalProperties": false, "properties": {
+                "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted, each as a read-only disk (ADR 0027, ADR 0037).", "items": {"type": "object", "required": ["tool", "version", "digest", "image_digest", "resolved"], "additionalProperties": false, "properties": {
                     "tool": {"type": "string"},
                     "version": {"type": "string"},
                     "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The digest of the pack's tree, which the catalog names."},
-                    "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the pack's disk image, which the guest ran (ADR 0043)."},
-                    "resolved": {"type": "boolean", "description": "True when the pack's rows were resolved on this machine and pinned in the lock, and not reviewed and shipped with the build: its trust is the vendor's checksum, taken once (ADR 0042)."}
+                    "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the pack's disk image, which the guest ran (ADR 0037)."},
+                    "resolved": {"type": "boolean", "description": "True when the pack's rows were resolved on this machine and pinned in the lock, and not reviewed and shipped with the build: its trust is the vendor's checksum, taken once (ADR 0036)."}
                 }}},
                 "ignored": {"type": "object", "required": ["added", "changed", "deleted"], "additionalProperties": false,
-                    "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0025).",
+                    "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them (ADR 0022).",
                     "properties": {
                         "added": {"type": "integer", "minimum": 0},
                         "changed": {"type": "integer", "minimum": 0},
                         "deleted": {"type": "integer", "minimum": 0}
                     }},
-                "commands": {"type": "array", "description": "Every command, in order (ADR 0024).", "items": {"type": "object", "required": ["argv", "exit"], "additionalProperties": false, "properties": {
+                "commands": {"type": "array", "description": "Every command, in order (ADR 0021).", "items": {"type": "object", "required": ["argv", "exit"], "additionalProperties": false, "properties": {
                     "argv": {"type": "array", "items": {"type": "string"}},
                     "exit": {"description": "How it ended: {code}, {signal}, {timed_out: true}, {interrupted: true}, {not_started: reason}."}
                 }}},
-                "policy": {"enum": ["file", "standard_input", "workspace", "default", null], "description": "Where the policy was read from (ADR 0055): a file given with --policy, standard input, the workspace's policy, or the default."},
-                "applied": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order (ADR 0053)."},
-                "reverted": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths reverted in the copy during the session, in order (ADR 0053)."}
+                "policy": {"enum": ["file", "standard_input", "workspace", "default", null], "description": "Where the policy was read from (ADR 0048): a file given with --policy, standard input, the workspace's policy, or the default."},
+                "applied": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order (ADR 0046)."},
+                "reverted": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths reverted in the copy during the session, in order (ADR 0046)."}
             }},
             "signature": {"type": "object", "required": ["algorithm", "public_key", "value"], "additionalProperties": false,
-                "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 0019, ADR 0051); `receipt verify` checks it, and both parts must verify.",
+                "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 0016, ADR 0044); `receipt verify` checks it, and both parts must verify.",
                 "properties": {
                     "algorithm": {"const": ampoule_receipt::ALGORITHM},
                     "public_key": {"type": "string", "pattern": public_key_pattern(), "description": "The Ed25519 public key, then the ML-DSA-65 public key, in hex."},
                     "value": {"type": "string", "pattern": format!("^[0-9a-f]{{{}}}$", 2 * ampoule_receipt::SIGNATURE_BYTES), "description": "The Ed25519 signature, then the ML-DSA-65 signature, in hex."},
                 }},
             "applied": {"type": "boolean"},
-            "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0028)."}
+            "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow (ADR 0025)."}
         }
     })
 }
@@ -187,7 +187,7 @@ fn lock_schema() -> Json {
         "type": "object",
         "required": ["lock", "packs"],
         "additionalProperties": false,
-        "description": "What `toolchain lock` did (ADR 0042): the lock file beside the policy, and each pack asked for.",
+        "description": "What `toolchain lock` did (ADR 0036): the lock file beside the policy, and each pack asked for.",
         "properties": {
             "lock": {"type": "string", "description": "The lock file's path: the policy file's, with the extension `lock`."},
             "packs": {"type": "array", "items": {
@@ -224,12 +224,12 @@ fn lock_file_schema() -> Json {
     })
 }
 
-/// The pattern of a receipt's public key in hex, from the receipt crate's length (ADR 0051).
+/// The pattern of a receipt's public key in hex, from the receipt crate's length (ADR 0044).
 fn public_key_pattern() -> String {
     format!("^[0-9a-f]{{{}}}$", 2 * ampoule_receipt::PUBLIC_KEY_BYTES)
 }
 
-/// The schemas of the `--json` outputs of `kept` (ADR 0053), by name.
+/// The schemas of the `--json` outputs of `kept` (ADR 0046), by name.
 fn kept_schemas() -> Vec<(&'static str, Json)> {
     let changeset = json!({"$ref": "#/$defs/changeset"});
     let info = json!({
@@ -261,7 +261,7 @@ fn kept_schemas() -> Vec<(&'static str, Json)> {
             json!({"type": "object", "required": ["applied", "refused"], "additionalProperties": false,
             "properties": {
                 "applied": changeset,
-                "refused": {"type": "array", "description": "The paths not written, in path order, each with the code that kept it (ADR 0063). The command exits 2 when there is one.", "items": {
+                "refused": {"type": "array", "description": "The paths not written, in path order, each with the code that kept it (ADR 0054). The command exits 2 when there is one.", "items": {
                     "type": "object", "required": ["path", "code", "message"], "additionalProperties": false,
                     "properties": {
                         "path": {"type": "string"},
@@ -276,14 +276,14 @@ fn kept_schemas() -> Vec<(&'static str, Json)> {
             json!({"type": "object", "required": ["reverted", "skipped"], "additionalProperties": false,
             "properties": {
                 "reverted": changeset,
-                "skipped": {"type": "array", "items": {"type": "string"}, "description": "The conflicts left, in path order: changed on both sides, and not named. The command exits 2 when there is one (ADR 0063)."}
+                "skipped": {"type": "array", "items": {"type": "string"}, "description": "The conflicts left, in path order: changed on both sides, and not named. The command exits 2 when there is one (ADR 0054)."}
             }}),
         ),
         (
             "kept_patch",
             json!({"oneOf": [
                 {"type": "object", "required": ["patch"], "additionalProperties": false,
-                 "properties": {"patch": {"type": "string", "description": "The changes as a git patch against the base commit, for `git apply` (ADR 0063)."}}},
+                 "properties": {"patch": {"type": "string", "description": "The changes as a git patch against the base commit, for `git apply` (ADR 0054)."}}},
                 {"type": "object", "required": ["written", "bytes"], "additionalProperties": false,
                  "properties": {"written": {"type": "string"}, "bytes": {"type": "integer", "minimum": 0}}}
             ]}),
@@ -293,7 +293,7 @@ fn kept_schemas() -> Vec<(&'static str, Json)> {
             json!({"type": "object", "required": ["branch", "commit"], "additionalProperties": false,
             "properties": {
                 "branch": {"type": "string"},
-                "commit": {"type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The commit made on the base commit, in the project's repository (ADR 0063)."}
+                "commit": {"type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The commit made on the base commit, in the project's repository (ADR 0054)."}
             }}),
         ),
         (

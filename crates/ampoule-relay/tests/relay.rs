@@ -402,7 +402,7 @@ fn a_tunnel_to_another_port_is_refused_and_the_answer_names_the_port() {
 
 #[test]
 fn a_tunnel_to_a_host_with_a_secret_is_inspected_never_carried_blind() {
-    // ADR 0020: a bound host is inspected, not tunnelled; bytes sent before the relay's answer are
+    // ADR 0017: a bound host is inspected, not tunnelled; bytes sent before the relay's answer are
     // never carried to the host, and the refusal is recorded. The inspection itself is in
     // tests/inspect.rs.
     let (_folder, relay) = open_to(echo(), &tunnel_rules());

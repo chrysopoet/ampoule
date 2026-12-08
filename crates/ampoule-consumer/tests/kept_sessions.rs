@@ -1,4 +1,4 @@
-//! A product's agent loop over a kept copy (ADR 0053, ADR 0064), through ampoule's libraries alone:
+//! A product's agent loop over a kept copy (ADR 0046, ADR 0055), through ampoule's libraries alone:
 //! changes applied from another thread while a command runs, a revert refused while the session
 //! holds the copy, and a copy kept and a later session on it. The copy is the real adapter; the
 //! machine is the fake, which runs a few made-up programs.
@@ -63,7 +63,7 @@ fn command(args: &[&str]) -> GuestCommand {
 
 /// While a command runs, another thread applies a change to the project through the session's
 /// handle, and tries to revert one: the apply is made, the revert is refused with `kept_copy_busy`
-/// (ADR 0064). The receipt says what was applied, and nothing was reverted.
+/// (ADR 0055). The receipt says what was applied, and nothing was reverted.
 #[test]
 fn changes_are_applied_from_another_thread_while_a_command_runs_and_a_revert_waits() {
     let place = place();
@@ -132,7 +132,7 @@ fn changes_are_applied_from_another_thread_while_a_command_runs_and_a_revert_wai
     assert!(run.receipt.reverted.is_empty());
     assert_eq!(run.receipt.changeset.added, [Change::file("late.txt")]);
     // The session has ended, so the copy is no longer held: a caller reverts it while the run lives
-    // (ADR 0064).
+    // (ADR 0055).
     let mut after = kept.open(&id).unwrap();
     after
         .revert(
@@ -194,7 +194,7 @@ fn a_kept_copy_is_opened_by_a_later_session_that_sees_the_earlier_changes() {
     }
 }
 
-/// A session opens a kept copy as it was left (ADR 0064): a change the project folder received
+/// A session opens a kept copy as it was left (ADR 0055): a change the project folder received
 /// after the copy was made is not taken in, and the session's command reads the copy's version.
 #[test]
 fn a_session_opens_a_kept_copy_as_it_was_left_and_takes_in_no_project_change() {
@@ -221,7 +221,7 @@ fn a_session_opens_a_kept_copy_as_it_was_left_and_takes_in_no_project_change() {
 }
 
 /// A host socket in a request is checked before anything starts, and a granted one is named in the
-/// receipt (ADR 0054).
+/// receipt (ADR 0047).
 #[test]
 fn a_host_socket_is_checked_before_anything_starts_and_named_in_the_receipt() {
     use ampoule_sandbox::HostSocket;

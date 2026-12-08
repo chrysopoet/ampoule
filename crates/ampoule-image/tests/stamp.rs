@@ -1,4 +1,4 @@
-//! The stamp of a checked image (ADR 0015): when it is used, and when the folder is hashed again.
+//! The stamp of a checked image (ADR 0012): when it is used, and when the folder is hashed again.
 #![cfg(unix)]
 
 use std::fs;

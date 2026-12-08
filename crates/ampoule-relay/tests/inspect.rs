@@ -1,4 +1,4 @@
-//! HTTPS inspection (ADR 0020), against a stand-in HTTPS host on this machine whose certificate a test
+//! HTTPS inspection (ADR 0017), against a stand-in HTTPS host on this machine whose certificate a test
 //! authority signed. The guest's side is played by a TLS client that trusts the relay's authority.
 
 #![cfg(unix)]
@@ -308,7 +308,7 @@ fn both_connections_of_an_inspected_tunnel_use_the_post_quantum_hybrid_key_excha
     let (reply, guest_side) =
         guest_with_handshake(&*relay, "bound.test", "bound.test", false, REQUEST).unwrap();
     assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
-    // A full handshake, without a retry: the first message offered the hybrid group (ADR 0051).
+    // A full handshake, without a retry: the first message offered the hybrid group (ADR 0044).
     let hybrid = (
         Some(rustls::NamedGroup::X25519MLKEM768),
         Some(rustls::HandshakeKind::Full),

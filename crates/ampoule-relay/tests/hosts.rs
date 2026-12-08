@@ -1,4 +1,4 @@
-//! The host entries of the policy through the relay (ADR 0035): a suffix pattern reaches the hosts
+//! The host entries of the policy through the relay (ADR 0031): a suffix pattern reaches the hosts
 //! under it, and a name that resolves to a private address is refused, with nothing connected.
 //! Unix only, as the relay is.
 #![cfg(unix)]

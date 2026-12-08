@@ -1,4 +1,4 @@
-//! HTTPS inspection (ADR 0020): a certificate authority made for the relay's life, and the one
+//! HTTPS inspection (ADR 0017): a certificate authority made for the relay's life, and the one
 //! request of a tunnel to a host with a secret bound to it, read inside TLS so the placeholder can
 //! be replaced. The relay checks the server name the guest sends, resolves the host itself, and
 //! checks the host's certificate.
@@ -102,7 +102,7 @@ pub(crate) fn roots(pem: Option<&str>) -> Result<RootCertStore, String> {
 }
 
 /// The cryptography of both connections: rustls's `aws-lc-rs` provider, whose key exchange offers
-/// the post-quantum hybrid X25519MLKEM768 first (ADR 0051).
+/// the post-quantum hybrid X25519MLKEM768 first (ADR 0044).
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }

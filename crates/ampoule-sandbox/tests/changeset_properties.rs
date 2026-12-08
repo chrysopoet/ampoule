@@ -1,4 +1,4 @@
-//! Property tests of the changeset (ADR 0012, ADR 0052). The seed and the number of cases are
+//! Property tests of the changeset (ADR 0010, ADR 0045). The seed and the number of cases are
 //! fixed, so every run checks the same inputs.
 //!
 //! Over generated pairs of snapshots, files, links and directories mixed: a changeset lists each

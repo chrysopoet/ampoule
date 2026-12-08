@@ -7,7 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 
 /// The ampoule and sequester crates each crate may depend on in its normal `[dependencies]`
-/// section. sequester is the supervisor, another product (ADR 0062): its core is a port every
+/// section. sequester is the supervisor, another product (ADR 0053): its core is a port every
 /// crate may use, and its process adapter is taken only where programs are started for real.
 fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
@@ -17,7 +17,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-sandbox",
             "ampoule-toolchain",
         ],
-        // ADR 0005: the core of the sandbox knows no adapter, and an adapter knows only the core.
+        // ADR 0003: the core of the sandbox knows no adapter, and an adapter knows only the core.
         "ampoule-sandbox" => &["sequester"],
         "ampoule-clone" => &["ampoule-sandbox", "ampoule-walk"],
         "ampoule-walk" => &[],
@@ -25,24 +25,24 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-agent" => &["ampoule-wire"],
         "ampoule-krun" => &["sequester", "ampoule-sandbox", "ampoule-wire"],
         "ampoule-relay" => &["ampoule-sandbox"],
-        // ADR 0011: the image's digest, the adapter of the core's `Images` port.
+        // ADR 0009: the image's digest, the adapter of the core's `Images` port.
         "ampoule-image" => &["ampoule-sandbox", "ampoule-walk"],
-        // ADR 0017: the native sandbox on macOS starts every process through the supervisor's port.
+        // ADR 0014: the native sandbox on macOS starts every process through the supervisor's port.
         "ampoule-appsandbox" => &["sequester", "ampoule-sandbox"],
-        // ADR 0018: the native sandbox on Linux, the same shape as on macOS.
+        // ADR 0015: the native sandbox on Linux, the same shape as on macOS.
         "ampoule-landlock" => &["sequester", "ampoule-sandbox"],
-        // ADR 0019: the receipt's form and signature, a library over the core.
+        // ADR 0016: the receipt's form and signature, a library over the core.
         "ampoule-receipt" => &["sequester", "ampoule-sandbox"],
         // A stand-in for a product that depends on ampoule: its tests do the using.
         "ampoule-consumer" => &[],
-        // ADR 0009: the command composes the adapters and the libraries; it holds no rule of its own.
+        // ADR 0007: the command composes the adapters and the libraries; it holds no rule of its own.
         "ampoule-data" => &[],
         "ampoule-policy" => &["ampoule-sandbox", "ampoule-toolchain"],
         "ampoule-toolchain" => &["ampoule-sandbox", "ampoule-image"],
         "ampoule-download" => &["ampoule-toolchain"],
-        // ADR 0043: the adapter of the core's `DiskWriter` port, on the library of an erofs writer.
+        // ADR 0037: the adapter of the core's `DiskWriter` port, on the library of an erofs writer.
         "ampoule-erofs" => &["ampoule-sandbox"],
-        // ADR 0056: the VM sandbox's composition is a library, and the command calls it; the command
+        // ADR 0049: the VM sandbox's composition is a library, and the command calls it; the command
         // uses no adapter of the VM sandbox itself.
         "ampoule-vm" => &[
             "ampoule-sandbox",
@@ -133,7 +133,7 @@ fn uses_unsafe(source: &str) -> bool {
         })
 }
 
-/// ADR 0001, amended by ADR 0005 and ADR 0062: only the platform adapters have `unsafe` code.
+/// ADR 0001, amended by ADR 0003 and ADR 0053: only the platform adapters have `unsafe` code.
 #[test]
 fn only_the_platform_adapters_have_unsafe_code() {
     let crates_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");

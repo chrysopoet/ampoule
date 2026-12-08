@@ -65,7 +65,7 @@ pub enum PolicyProblem {
     DuplicateGuestPath(String),
     /// A folder that does not exist.
     FolderMissing(PathBuf),
-    /// A disk image that is not a file (ADR 0043).
+    /// A disk image that is not a file (ADR 0037).
     FileMissing(PathBuf),
     /// An image digest that is not 64 lowercase hex digits.
     BadImageDigest(String),
@@ -75,16 +75,16 @@ pub enum PolicyProblem {
     Syntax(String),
     /// A grant's folder is not absolute and not under `~/`.
     BadGrantPath(String),
-    /// A `review` pattern that is empty or more than one line (ADR 0025).
+    /// A `review` pattern that is empty or more than one line (ADR 0022).
     BadReviewPattern(String),
-    /// A `toolchains` entry that is not `TOOL@VERSION`, or a second one for a tool (ADR 0030).
+    /// A `toolchains` entry that is not `TOOL@VERSION`, or a second one for a tool (ADR 0027).
     BadToolchain(String),
     /// A `ports` entry that is not `127.0.0.1:PORT`, is port 0 or the guest's proxy port, or is named
-    /// twice (ADR 0034, ADR 0037).
+    /// twice (ADR 0030, ADR 0033).
     BadPort(String),
-    /// A `sockets` entry whose path is not absolute (ADR 0054).
+    /// A `sockets` entry whose path is not absolute (ADR 0047).
     BadSocketPath(String),
-    /// A `proxy_port` that is 0 (ADR 0037).
+    /// A `proxy_port` that is 0 (ADR 0033).
     BadProxyPort(u16),
     /// The guest has no memory.
     NoMemory,
@@ -107,14 +107,14 @@ pub enum PolicyProblem {
     NativeFileName(String),
     /// A native sandbox's socket name that is not letters, digits, `.`, `_` and `-`, is longer than
     /// [`crate::MAX_SOCKET_NAME_BYTES`], or `{socket}` in an argument of a request without a socket
-    /// (ADR 0046).
+    /// (ADR 0040).
     NativeSocketName(String),
     /// A native sandbox's program that runs in place, or a folder on the way to it, that another
     /// user could change: not owned by the user or by root, or writable by group or others, and
-    /// not sticky (ADR 0049).
+    /// not sticky (ADR 0042).
     NativeNotPrivate(PathBuf),
     /// A request to open a sandbox session on a kept copy names another source than the copy's
-    /// (ADR 0053).
+    /// (ADR 0046).
     KeptSourceDiffers(PathBuf),
     /// A secret bound to a host that the rules do not allow.
     BindingOutsideHosts {
@@ -125,7 +125,7 @@ pub enum PolicyProblem {
     },
 }
 
-/// Which start check a guest failed ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.md)).
+/// Which start check a guest failed ([ADR 0002](../../docs/adr/0002-the-sandbox-mechanism.md)).
 /// Nothing ran in a guest that failed one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartCheckFailure {
@@ -184,7 +184,7 @@ pub enum Error {
         /// The secret's name.
         name: String,
     },
-    /// The image is not the one the request names: its digest is another (ADR 0011). Nothing was
+    /// The image is not the one the request names: its digest is another (ADR 0009). Nothing was
     /// booted.
     ImageMismatch {
         /// The digest the request names.
@@ -193,10 +193,10 @@ pub enum Error {
         found: String,
     },
     /// The disk image of a read-only grant could not be written, for instance because the disk is
-    /// full (ADR 0044). Nothing was started, and no image was left behind.
+    /// full (ADR 0038). Nothing was started, and no image was left behind.
     GrantImageFailed(io::Error),
     /// A read-only grant's folder holds an entry that a disk image cannot hold: a name that is not
-    /// UTF-8 (ADR 0044). Nothing was started.
+    /// UTF-8 (ADR 0038). Nothing was started.
     GrantEntryUnsupported {
         /// The grant's guest path.
         grant: String,
@@ -204,7 +204,7 @@ pub enum Error {
         entry: PathBuf,
     },
     /// The path a caller would connect to for a native program's socket is longer than the system
-    /// allows for a Unix socket (ADR 0046). Nothing was started.
+    /// allows for a Unix socket (ADR 0040). Nothing was started.
     SocketPathTooLong {
         /// The path.
         path: PathBuf,
@@ -212,34 +212,34 @@ pub enum Error {
         limit: usize,
     },
     /// A path of the copy changed after it was listed, so what would be applied is not what was
-    /// reviewed (ADR 0053). Nothing was written; the caller lists again.
+    /// reviewed (ADR 0046). Nothing was written; the caller lists again.
     ChangeMoved {
         /// The first such path, relative to the copy.
         path: PathBuf,
     },
     /// A kept copy is in use: a sandbox session runs on it, so it cannot be opened for a second
-    /// session, discarded, or reverted while the session runs (ADR 0053, ADR 0064).
+    /// session, discarded, or reverted while the session runs (ADR 0046, ADR 0055).
     KeptCopyBusy {
         /// The kept copy's id.
         id: String,
     },
-    /// No kept copy has this id (ADR 0053).
+    /// No kept copy has this id (ADR 0046).
     KeptCopyUnknown {
         /// The id asked for.
         id: String,
     },
     /// The project is not a git repository with a commit, so a patch or a branch has no base (ADR
-    /// 0063). Nothing was written.
+    /// 0054). Nothing was written.
     NotARepository,
     /// `git`, which a patch or a branch runs, is not on the `PATH`, or it failed in a way that is not
-    /// a refusal (ADR 0063). Nothing was written to the project.
+    /// a refusal (ADR 0054). Nothing was written to the project.
     GitUnavailable(io::Error),
-    /// The branch already exists in the project's repository (ADR 0063). Nothing was written.
+    /// The branch already exists in the project's repository (ADR 0054). Nothing was written.
     BranchExists {
         /// The branch's name.
         name: String,
     },
-    /// The branch name is not one git allows (ADR 0063). Nothing was written.
+    /// The branch name is not one git allows (ADR 0054). Nothing was written.
     BranchInvalid {
         /// The name asked for.
         name: String,

@@ -1,4 +1,4 @@
-//! The network rules of a command's world (ADR 0004, ADR 0005): the hosts a guest may reach, the
+//! The network rules of a command's world (ADR 0002, ADR 0003): the hosts a guest may reach, the
 //! secrets bound to hosts, and what each request decided. The rules are pure. An adapter that carries
 //! requests asks them, and carries out their answer.
 
@@ -66,7 +66,7 @@ impl fmt::Debug for Host {
     }
 }
 
-/// A host entry of the policy (ADR 0035): a name, which allows that host only, or a suffix pattern
+/// A host entry of the policy (ADR 0031): a name, which allows that host only, or a suffix pattern
 /// `*.name`, which allows every host under `name` at any depth, but not `name` itself.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HostRule {
@@ -74,7 +74,7 @@ pub enum HostRule {
     Name(Host),
     /// A suffix: the host name after `*.`. Matches whole labels only.
     Suffix(Host),
-    /// Every host, written as `*` (ADR 0036). The user takes the risk of granting it.
+    /// Every host, written as `*` (ADR 0032). The user takes the risk of granting it.
     Any,
 }
 
@@ -120,7 +120,7 @@ impl HostRule {
     }
 }
 
-/// Whether an address is one a guest may reach (ADR 0035): not loopback, private, link-local,
+/// Whether an address is one a guest may reach (ADR 0031): not loopback, private, link-local,
 /// unique local, shared (100.64/10), documentation, benchmark, multicast, unspecified or broadcast.
 /// An IPv4-mapped IPv6 address is judged as its IPv4 address.
 pub fn is_public(address: IpAddr) -> bool {
@@ -164,7 +164,7 @@ fn embedded(high: u16, low: u16) -> Ipv4Addr {
     Ipv4Addr::new((high >> 8) as u8, high as u8, (low >> 8) as u8, low as u8)
 }
 
-/// Whether an IPv4 address is one a guest may reach (ADR 0035).
+/// Whether an IPv4 address is one a guest may reach (ADR 0031).
 fn is_public_v4(v4: Ipv4Addr) -> bool {
     let [a, b, c, _] = v4.octets();
     !(v4.is_private()
@@ -183,7 +183,7 @@ fn is_public_v4(v4: Ipv4Addr) -> bool {
         || a >= 240)
 }
 
-/// The placeholder a guest holds in place of the secret `name` (ADR 0004). It is fixed, so it is
+/// The placeholder a guest holds in place of the secret `name` (ADR 0002). It is fixed, so it is
 /// the same on every run, and holds nothing of the value.
 pub fn placeholder_for(name: &str) -> String {
     format!("ampoule-placeholder-{name}")
@@ -250,12 +250,12 @@ pub struct SecretBinding {
 pub struct Decision {
     /// The host the request was for.
     pub host: String,
-    /// The port: the `Host` header's, or 80 for plain HTTP; the port of a tunnel (ADR 0010).
+    /// The port: the `Host` header's, or 80 for plain HTTP; the port of a tunnel (ADR 0008).
     pub port: u16,
     /// The entry of the policy that allowed the host, as written (`api.example.com`,
-    /// `*.example.com`); `None` when it was refused (ADR 0035).
+    /// `*.example.com`); `None` when it was refused (ADR 0031).
     pub allowed_by: Option<String>,
-    /// The address the relay connected to, or the private address it refused (ADR 0035); `None`
+    /// The address the relay connected to, or the private address it refused (ADR 0031); `None`
     /// when the request never reached an address.
     pub address: Option<IpAddr>,
     /// The path of the request, without its query. Empty for a tunnel, which has no path.
@@ -345,7 +345,7 @@ impl EgressRules {
         }
     }
 
-    /// The verdict on a tunnel (`CONNECT`) to `host` and `port` (ADR 0010). The first refusal that
+    /// The verdict on a tunnel (`CONNECT`) to `host` and `port` (ADR 0008). The first refusal that
     /// applies is the answer: a host not allowed, a port other than 443, or a host with a secret bound,
     /// which needs inspection that a tunnel does not have.
     pub fn tunnel(&self, host: &Host, port: u16) -> Tunnel {
@@ -380,7 +380,7 @@ impl EgressRules {
         }
     }
 
-    /// The body of the answer to a request to an address that is not public (ADR 0035). No policy
+    /// The body of the answer to a request to an address that is not public (ADR 0031). No policy
     /// line can allow it, so the body has none.
     pub fn private_body(host: &Host) -> String {
         format!(
@@ -405,7 +405,7 @@ impl EgressRules {
         )
     }
 
-    /// The body of the answer to a request that was refused (ADR 0028): its code, the host, and the
+    /// The body of the answer to a request that was refused (ADR 0025): its code, the host, and the
     /// policy line that would allow it, or `null` when the host is allowed and a line cannot help.
     /// Host names need no escaping; the line's quotes are escaped.
     pub fn denied_body(&self, host: &Host) -> String {
@@ -425,7 +425,7 @@ impl EgressRules {
     }
 
     /// The policy's `hosts` line with `adding` added after the hosts it has, each once, as TOML
-    /// (ADR 0028): the line a user puts in place of theirs to allow those hosts.
+    /// (ADR 0025): the line a user puts in place of theirs to allow those hosts.
     pub fn hosts_line(&self, adding: &[Host]) -> String {
         let mut hosts: Vec<String> = self.hosts.iter().map(HostRule::text).collect();
         for host in adding {
@@ -514,10 +514,10 @@ fn replace_all(text: &[u8], from: &[u8], to: &[u8]) -> (Vec<u8>, usize) {
 pub const TUNNEL_PORT: u16 = 443;
 
 /// The port of a plain HTTP request: the one a request names, or this one. Another port is refused
-/// (ADR 0010).
+/// (ADR 0008).
 pub const PLAIN_PORT: u16 = 80;
 
-/// The verdict on a tunnel (ADR 0010).
+/// The verdict on a tunnel (ADR 0008).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tunnel {
     /// The tunnel may be opened.
@@ -536,18 +536,18 @@ pub trait Egress {
     /// Opens a relay that enforces `rules`. Fails with [`Error::EgressFailed`] when it cannot listen.
     fn open(&self, rules: &EgressRules) -> Result<Box<dyn Relay>, Error>;
 
-    /// Opens a link to `port` on the host's `127.0.0.1` (ADR 0034). The core has decided the port
+    /// Opens a link to `port` on the host's `127.0.0.1` (ADR 0030). The core has decided the port
     /// is granted; the adapter only carries. Fails with [`Error::EgressFailed`] when it cannot
     /// listen.
     fn open_port(&self, port: u16) -> Result<Box<dyn PortLink>, Error>;
 
-    /// Opens a link to the Unix socket `path` of the host (ADR 0054), connected when each of the
+    /// Opens a link to the Unix socket `path` of the host (ADR 0047), connected when each of the
     /// guest's connections comes. The core has decided the socket is granted; the adapter only
     /// carries. Fails with [`Error::EgressFailed`] when it cannot listen.
     fn open_socket(&self, path: &Path) -> Result<Box<dyn PortLink>, Error>;
 }
 
-/// A link to a port of the host's loopback (ADR 0034), or to a socket of the host (ADR 0054): a Unix
+/// A link to a port of the host's loopback (ADR 0030), or to a socket of the host (ADR 0047): a Unix
 /// socket whose every connection is carried there. Dropping it closes it.
 pub trait PortLink: Send {
     /// The Unix socket the guest's connections come to.
@@ -556,7 +556,7 @@ pub trait PortLink: Send {
     fn close(self: Box<Self>);
 }
 
-/// A Unix socket of the host that a guest reaches at `127.0.0.1:port` (ADR 0054). Like a port, it
+/// A Unix socket of the host that a guest reaches at `127.0.0.1:port` (ADR 0047). Like a port, it
 /// is a grant of everything that serves there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostSocket {
@@ -566,7 +566,7 @@ pub struct HostSocket {
     pub port: u16,
 }
 
-/// The guest's proxy port when the policy sets none (ADR 0037): the loopback port in the guest where
+/// The guest's proxy port when the policy sets none (ADR 0033): the loopback port in the guest where
 /// the agent takes HTTP and HTTPS requests to the relay. A host port may not be the proxy port.
 pub const DEFAULT_PROXY_PORT: u16 = 27631;
 
@@ -581,7 +581,7 @@ pub trait Relay {
     /// Closes the relay, waits for the requests in progress, and returns every decision.
     fn close(self: Box<Self>) -> Result<Vec<Decision>, Error>;
 
-    /// The certificate, in PEM, of the authority the relay inspects HTTPS with (ADR 0020), which the
+    /// The certificate, in PEM, of the authority the relay inspects HTTPS with (ADR 0017), which the
     /// guest must trust; `None` for a relay that does not inspect.
     fn trust_anchor(&self) -> Option<String> {
         None

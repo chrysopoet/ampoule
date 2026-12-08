@@ -1,6 +1,0 @@
-# The policy of the many-worlds measurement (ampoule ADR 0039), the same as ADR 0013's:
-# the workspace alone, no host, no grant. The digest is the image's tree digest in image/lock.
-image_digest = "3aeb9e5a7d0926b4c40f7244c6dd1db940412fc800761d58e62c9d6dfabc2478"
-memory_mib = 512
-cpus = 2
-hosts = []

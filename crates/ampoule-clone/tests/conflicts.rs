@@ -1,5 +1,5 @@
 //! A conflict (a path both the copy and the caller's folder changed) is never decided by a bulk
-//! revert, and a named revert takes the caller's version (ADR 0063).
+//! revert, and a named revert takes the caller's version (ADR 0054).
 
 use std::fs;
 use std::path::Path;

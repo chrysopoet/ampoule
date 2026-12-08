@@ -1,4 +1,4 @@
-//! The store of packs (ADR 0030, ADR 0043): `<store>/<tree digest>/pack.img`, a read-only disk image
+//! The store of packs (ADR 0027, ADR 0037): `<store>/<tree digest>/pack.img`, a read-only disk image
 //! written from the pack's checked tree the first time a policy names it, and checked against the
 //! SHA-256 in its stamp, `pack.img.sha256`, every time after. The tree is not kept.
 
@@ -66,7 +66,7 @@ fn sha256_of(path: &Path) -> io::Result<String> {
 
 /// Fetches `parts`, each checked against its SHA-256, unpacks them (leaving out the paths `omits`
 /// names) into a folder of its own beside `dest`, lets `finish` add to the tree, checks the tree against `tree`, and moves it to `dest` in
-/// one rename (ADR 0030, ADR 0032: the same for a pack and for the guest image). On any failure
+/// one rename (ADR 0027, ADR 0028: the same for a pack and for the guest image). On any failure
 /// nothing is kept. A `dest` another run put there first is taken as done.
 pub fn fetch_into(
     parts: &[crate::Part],
@@ -177,7 +177,7 @@ fn write_scripts(pack: &Pack, tree: &Path) -> Result<(), ToolchainError> {
     Ok(())
 }
 
-/// A pack that is ready to mount (ADR 0043): its image file, and the SHA-256 of that file, which the
+/// A pack that is ready to mount (ADR 0037): its image file, and the SHA-256 of that file, which the
 /// stamp holds and a run's receipt names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackImage {
@@ -298,7 +298,7 @@ impl Store {
     }
 
     /// Checks `packs` on threads of their own, while the caller goes on (such as booting a guest),
-    /// and returns the check to wait for before any command uses them (ADR 0030).
+    /// and returns the check to wait for before any command uses them (ADR 0027).
     pub fn check_in_background(&self, packs: &[Pack]) -> PackCheck {
         let handles = packs
             .iter()

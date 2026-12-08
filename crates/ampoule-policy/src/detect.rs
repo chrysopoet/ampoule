@@ -1,7 +1,7 @@
-//! The toolchains a project uses, read from its marker files (ADR 0059): `Cargo.toml` or
+//! The toolchains a project uses, read from its marker files (ADR 0051): `Cargo.toml` or
 //! `rust-toolchain.toml` for `rust`, `package.json` for `node`, `go.mod` for `go`. The version is the
 //! project's own pin when the catalog has it, else the catalog's newest for the architecture. A
-//! Rust project also brings `gcc`, the linker Rust calls as `cc` on Linux (ADR 0060).
+//! Rust project also brings `gcc`, the linker Rust calls as `cc` on Linux (ADR 0052).
 
 use std::fs;
 use std::path::Path;
@@ -87,7 +87,7 @@ pub fn detect(folder: &Path, catalog: &Catalog, arch: &str) -> Vec<Detected> {
     found
 }
 
-/// The pack a Rust project links with: `gcc`, whose `bin/cc` Rust calls (ADR 0060).
+/// The pack a Rust project links with: `gcc`, whose `bin/cc` Rust calls (ADR 0052).
 const LINKER: &str = "gcc";
 
 /// The catalog's newest version of `tool` for `arch`.

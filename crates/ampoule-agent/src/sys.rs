@@ -24,7 +24,7 @@ pub fn reap_group(group: i32) {
     }
 }
 
-/// Starts `command` in a session of its own (ADR 0027): it has no controlling terminal, so nothing
+/// Starts `command` in a session of its own (ADR 0024): it has no controlling terminal, so nothing
 /// it runs can wait on one, and the session is its process group, whose id is its process id.
 pub fn in_own_session(command: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;
@@ -41,7 +41,7 @@ pub fn in_own_session(command: &mut std::process::Command) {
 }
 
 /// Starts `command` in a session of its own whose controlling terminal is its standard input, which
-/// the caller has made a terminal (ADR 0033).
+/// the caller has made a terminal (ADR 0029).
 pub fn in_own_session_with_terminal(command: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;
     // SAFETY: the closure runs in the child between fork and exec, and calls only `setsid` and
@@ -59,7 +59,7 @@ pub fn in_own_session_with_terminal(command: &mut std::process::Command) {
     }
 }
 
-/// A pseudo-terminal of `rows` and `cols`: its controlling end and its terminal end (ADR 0033).
+/// A pseudo-terminal of `rows` and `cols`: its controlling end and its terminal end (ADR 0029).
 pub fn open_terminal(
     rows: u16,
     cols: u16,

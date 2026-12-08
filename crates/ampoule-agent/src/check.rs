@@ -1,4 +1,4 @@
-//! What the guest looks like, for the start checks of ADR 0004.
+//! What the guest looks like, for the start checks of ADR 0002.
 
 use std::fs;
 use std::io;
@@ -17,7 +17,7 @@ pub fn interfaces_from<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Stri
 }
 
 /// The host folders and disks mounted in the guest, from the text of `/proc/mounts`: the lines whose
-/// file system is `virtiofs` (a host folder) or `erofs` (a read-only disk, ADR 0043), except the
+/// file system is `virtiofs` (a host folder) or `erofs` (a read-only disk, ADR 0037), except the
 /// root, which is the image and not a host folder. A path is written with octal escapes (`\040` for a
 /// space), which are read.
 pub fn mounts_from(proc_mounts: &str) -> Vec<Mount> {

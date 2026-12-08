@@ -1,4 +1,4 @@
-//! The git steps of a patch and of a branch of a kept copy (ADR 0063). This module is the only code
+//! The git steps of a patch and of a branch of a kept copy (ADR 0054). This module is the only code
 //! that runs `git`. The patch and the branch are written in a scratch repository, with a copy of the
 //! copy's objects, so nothing is written into the copy's own `.git`, which would be a change of the
 //! copy. Every call runs without a shell.
@@ -108,7 +108,7 @@ pub(crate) fn branch(
 }
 
 /// Builds `index` as `base` with the changeset applied to it: each file and link of the copy as it
-/// is now, and each deleted path removed. The files are hashed in one git process, as ADR 0063
+/// is now, and each deleted path removed. The files are hashed in one git process, as ADR 0054
 /// measured it; a link is hashed by its target.
 fn stage(scratch: &Scratch, root: &Path, base: &str, changes: &Changeset) -> Result<(), Error> {
     run(scratch.git(root).args(["read-tree", base]), None)?;
@@ -247,7 +247,7 @@ struct Scratch {
 impl Scratch {
     /// A scratch repository whose objects are a copy of the copy's. Git refreshes the time of an
     /// object it finds in an alternate store, which would change the copy, so the copy's objects are
-    /// copied, by cloning where the system can (ADR 0063).
+    /// copied, by cloning where the system can (ADR 0054).
     fn new(root: &Path) -> Result<Scratch, Error> {
         let dir = tempfile::tempdir().map_err(Error::WorkspaceFailed)?;
         let git_dir = dir.path().join("scratch.git");

@@ -1,7 +1,7 @@
 //! The workspace adapter of ampoule: a [`Cloner`] that copies a folder on this machine, cloning
 //! (copy-on-write) where the file system can and copying where it cannot, a [`Workspace`] that reads
-//! what changed from the files' change times and applies and reverts it (ADR 0005, ADR 0053,
-//! ADR 0064), and [`DiskKept`], the store of kept copies. It holds no rule of its own:
+//! what changed from the files' change times and applies and reverts it (ADR 0003, ADR 0046,
+//! ADR 0055), and [`DiskKept`], the store of kept copies. It holds no rule of its own:
 //! what changed and whether it may be applied are decided by `ampoule-sandbox`.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
@@ -65,7 +65,7 @@ impl DiskCloner {
     }
 
     /// This cloner, whose workspaces are kept in `kept`, the folder of a [`DiskKept`], when
-    /// [`Workspace::keep`] is called (ADR 0053). `kept` has to be on the same file system as `base`.
+    /// [`Workspace::keep`] is called (ADR 0046). `kept` has to be on the same file system as `base`.
     /// Without it, keeping a workspace fails.
     pub fn with_kept(mut self, kept: impl Into<PathBuf>) -> DiskCloner {
         self.kept = Some(kept.into());
@@ -129,7 +129,7 @@ fn start(source: &Path, root: &Path, strategy: Strategy, home: &Path) -> io::Res
     })
 }
 
-/// The project's ignore files in the copy just made, which is the project as it was (ADR 0025):
+/// The project's ignore files in the copy just made, which is the project as it was (ADR 0022):
 /// `.git/info/exclude` first, then every `.gitignore` found in `snapshot`, in path order.
 fn ignore_files(root: &Path, snapshot: &Snapshot) -> io::Result<Vec<IgnoreFile>> {
     let read = |path: &Path| -> io::Result<String> {
@@ -168,7 +168,7 @@ enum Place {
     Kept {
         dir: PathBuf,
         id: KeptId,
-        /// The session lease, held while a sandbox session uses this workspace (ADR 0064).
+        /// The session lease, held while a sandbox session uses this workspace (ADR 0055).
         session: Option<File>,
     },
 }
@@ -205,7 +205,7 @@ fn lock(dir: &Path) -> io::Result<Locked> {
     Ok(Locked(file))
 }
 
-/// Reads a kept copy's state, finishing an apply that a crash interrupted (ADR 0053): the commit is
+/// Reads a kept copy's state, finishing an apply that a crash interrupted (ADR 0046): the commit is
 /// run again, which skips what was done, and the starting points move as the apply would have
 /// moved them. The caller holds the lock.
 fn load(dir: &Path) -> io::Result<State> {
@@ -256,7 +256,7 @@ impl DiskWorkspace {
             .unwrap_or_default()
     }
 
-    /// The session lease of a kept copy, taken for a write into it (ADR 0064): refused with
+    /// The session lease of a kept copy, taken for a write into it (ADR 0055): refused with
     /// [`Error::KeptCopyBusy`] while a sandbox session holds it. A temporary copy has none.
     fn lease(&self) -> Result<Option<File>, Error> {
         match &self.place {
@@ -267,7 +267,7 @@ impl DiskWorkspace {
         }
     }
 
-    /// The base commit the copy was made from, for a patch (ADR 0063). A copy made from a folder
+    /// The base commit the copy was made from, for a patch (ADR 0054). A copy made from a folder
     /// that is not a git repository with a commit has none.
     fn base(&self) -> Result<String, Error> {
         let state = self.read_state()?;
@@ -315,7 +315,7 @@ impl DiskWorkspace {
 }
 
 /// Writes `changes` from `root` to `state.source`, as they were seen, each path on its own (ADR
-/// 0063): a path that is no longer as it was seen is not written, and is returned as refused. The
+/// 0054): a path that is no longer as it was seen is not written, and is returned as refused. The
 /// others are staged, checked again, noted in the journal of a kept copy, committed, and their
 /// starting points moved.
 fn write_out(
@@ -467,7 +467,7 @@ impl Workspace for DiskWorkspace {
     }
 
     fn revert(&mut self, changes: &Changeset, conflicts: Conflicts) -> Result<Reverted, Error> {
-        // The copy is written, so no session may open on it while this runs (ADR 0064).
+        // The copy is written, so no session may open on it while this runs (ADR 0055).
         let _lease = self.lease()?;
         self.with_state(|state, root, _| {
             let failed = Error::WorkspaceFailed;
@@ -566,7 +566,7 @@ impl Workspace for DiskWorkspace {
     }
 }
 
-/// The store of kept copies in one folder (ADR 0053): each copy is `<id>/root`, beside its state,
+/// The store of kept copies in one folder (ADR 0046): each copy is `<id>/root`, beside its state,
 /// its lock and its session lease.
 #[derive(Debug, Clone)]
 pub struct DiskKept {
@@ -687,7 +687,7 @@ mod tests {
 
     /// An apply stopped after its journal and part of its commit, as by a crash, is finished when
     /// the kept copy is next opened: every listed path reaches the source, and none is listed again
-    /// (ADR 0053).
+    /// (ADR 0046).
     #[test]
     fn an_apply_cut_short_after_its_journal_is_finished_at_the_next_open() {
         let scratch = tempfile::tempdir().unwrap();

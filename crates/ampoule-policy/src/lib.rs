@@ -1,4 +1,4 @@
-//! The sandbox policy file (ADR 0009): what a command may see and reach, written in TOML so a person
+//! The sandbox policy file (ADR 0007): what a command may see and reach, written in TOML so a person
 //! can read and review it. [`parse`] reads the file, and [`Policy::from_file`] checks it against the
 //! sandbox's rules and gives the grants, the network rules and the sizes of a run. [`schema`]
 //! describes the file as JSON Schema, from the same field names the parser reads.
@@ -42,24 +42,24 @@ pub struct PolicyFile {
     /// The secrets, each with the hosts it may be sent to.
     #[serde(default)]
     pub secrets: Vec<SecretEntry>,
-    /// Paths reviewed even when the project's ignore rules cover them, in their syntax (ADR 0025).
+    /// Paths reviewed even when the project's ignore rules cover them, in their syntax (ADR 0022).
     #[serde(default)]
     pub review: Vec<String>,
-    /// The toolchain packs the guest mounts, each `TOOL@VERSION` (ADR 0030).
+    /// The toolchain packs the guest mounts, each `TOOL@VERSION` (ADR 0027).
     #[serde(default)]
     pub toolchains: Vec<String>,
-    /// Ports of the host's loopback the guest may reach, each `127.0.0.1:PORT` (ADR 0034).
+    /// Ports of the host's loopback the guest may reach, each `127.0.0.1:PORT` (ADR 0030).
     #[serde(default)]
     pub ports: Vec<String>,
-    /// The guest's proxy port (ADR 0037); [`DEFAULT_PROXY_PORT`] when absent.
+    /// The guest's proxy port (ADR 0033); [`DEFAULT_PROXY_PORT`] when absent.
     #[serde(default)]
     pub proxy_port: Option<u16>,
-    /// Unix sockets of the host the guest may reach, each at a loopback port (ADR 0054).
+    /// Unix sockets of the host the guest may reach, each at a loopback port (ADR 0047).
     #[serde(default)]
     pub sockets: Vec<SocketEntry>,
 }
 
-/// A Unix socket of the host, and the guest's port it is reached at (ADR 0054).
+/// A Unix socket of the host, and the guest's port it is reached at (ADR 0047).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SocketEntry {
@@ -122,15 +122,15 @@ pub struct Policy {
     pub grants: Vec<Grant>,
     /// The network rules, with the secrets' values.
     pub rules: EgressRules,
-    /// Paths reviewed even when ignored (ADR 0025).
+    /// Paths reviewed even when ignored (ADR 0022).
     pub review: Vec<String>,
-    /// The toolchain packs, one for each tool (ADR 0030).
+    /// The toolchain packs, one for each tool (ADR 0027).
     pub toolchains: Vec<ToolchainRef>,
-    /// The host ports the guest may reach (ADR 0034).
+    /// The host ports the guest may reach (ADR 0030).
     pub ports: Vec<u16>,
-    /// The guest's proxy port (ADR 0037).
+    /// The guest's proxy port (ADR 0033).
     pub proxy_port: u16,
-    /// The host sockets the guest may reach (ADR 0054).
+    /// The host sockets the guest may reach (ADR 0047).
     pub sockets: Vec<ampoule_sandbox::HostSocket>,
 }
 
@@ -280,11 +280,11 @@ pub fn toolchains_of(list: &[String]) -> Result<Vec<ToolchainRef>, Error> {
     Ok(refs)
 }
 
-/// The lock of the guest images this build was made with (ADR 0006): its `image-sha256` lines name
+/// The lock of the guest images this build was made with (ADR 0004): its `image-sha256` lines name
 /// the `base` image of each architecture.
 const IMAGE_LOCK: &str = include_str!("../../../image/lock");
 
-/// The memory of the default policy's guest, in MiB (ADR 0026).
+/// The memory of the default policy's guest, in MiB (ADR 0023).
 pub const DEFAULT_MEMORY_MIB: u32 = 2048;
 
 /// The digest of the `base` image that this build's lock pins for `arch` (as Rust names it, such as
@@ -301,7 +301,7 @@ pub fn base_image_digest(arch: &str) -> Option<String> {
     })
 }
 
-/// The archive of a base image that this build's lock pins (ADR 0032): what a run fetches when the
+/// The archive of a base image that this build's lock pins (ADR 0028): what a run fetches when the
 /// machine has no image.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageAsset {
@@ -332,7 +332,7 @@ pub fn base_image_asset(arch: &str) -> Option<ImageAsset> {
     })
 }
 
-/// Where a run's policy comes from (ADR 0055), as a caller finds it: the file it was given, a
+/// Where a run's policy comes from (ADR 0048), as a caller finds it: the file it was given, a
 /// policy on standard input, the workspace's own, or the default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -367,7 +367,7 @@ impl Source {
         }
     }
 
-    /// The lock of the policy's packs: the file beside it with the extension `lock` (ADR 0042), for
+    /// The lock of the policy's packs: the file beside it with the extension `lock` (ADR 0036), for
     /// a policy that is a file.
     pub fn lock(&self) -> Option<PathBuf> {
         match self {
@@ -390,7 +390,7 @@ impl Source {
     }
 }
 
-/// The default policy as a file for a person to edit (ADR 0055): the default's values, then every
+/// The default policy as a file for a person to edit (ADR 0048): the default's values, then every
 /// other field written out as a comment that says what it does. [`parse`] reads it as
 /// [`default_file`].
 pub fn default_text(arch: &str, processors: usize) -> Result<String, Error> {
@@ -398,7 +398,7 @@ pub fn default_text(arch: &str, processors: usize) -> Result<String, Error> {
 }
 
 /// The default policy's text, as [`default_text`], with `toolchains` naming the `detected` packs,
-/// each with a comment on the file that showed it (ADR 0059). With none, it is [`default_text`].
+/// each with a comment on the file that showed it (ADR 0051). With none, it is [`default_text`].
 pub fn text_with_toolchains(
     arch: &str,
     processors: usize,
@@ -406,7 +406,7 @@ pub fn text_with_toolchains(
 ) -> Result<String, Error> {
     let file = default_file(arch, processors)?;
     Ok(format!(
-        r#"# The policy of this workspace's runs in ampoule's VM sandbox (ADR 0055). Every field is
+        r#"# The policy of this workspace's runs in ampoule's VM sandbox (ADR 0048). Every field is
 # described by `ampoule schema`, under input.
 
 image_digest = "{digest}"   # the base image this build pins
@@ -444,7 +444,7 @@ fn toolchains_lines(detected: &[Detected]) -> String {
     if detected.is_empty() {
         return "# toolchains = [\"rust@1.100.1\"]           # packs from the catalog; another version: `ampoule toolchain lock`\n".to_string();
     }
-    let mut text = String::from("toolchains = [                           # packs from the catalog, found in the project (ADR 0059)\n");
+    let mut text = String::from("toolchains = [                           # packs from the catalog, found in the project (ADR 0051)\n");
     for d in detected {
         let note = match &d.pin_not_in_catalog {
             Some(pin) => format!(
@@ -459,7 +459,7 @@ fn toolchains_lines(detected: &[Detected]) -> String {
     text
 }
 
-/// The default policy (ADR 0026): the workspace alone, no host, no secret, the `base` image this
+/// The default policy (ADR 0023): the workspace alone, no host, no secret, the `base` image this
 /// build pins for `arch`, [`DEFAULT_MEMORY_MIB`] of memory, and half of `processors`, at least 1
 /// and at most 8. An architecture with no pinned base image has no default: `sandbox_unsupported`.
 pub fn default_file(arch: &str, processors: usize) -> Result<PolicyFile, Error> {
@@ -501,14 +501,14 @@ pub fn schema() -> serde_json::Value {
         "maxLength": 253,
         "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
     });
-    // A host entry (ADR 0035, ADR 0036): a host name, `*.` followed by one, which allows every host under
+    // A host entry (ADR 0031, ADR 0032): a host name, `*.` followed by one, which allows every host under
     // it, or `*`, which allows every host.
     let host_entry = serde_json::json!({
         "type": "string",
         "maxLength": 255,
         "pattern": "^(\\*|(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)$"
     });
-    // Without `proxy_port`, the default proxy port may not be granted (ADR 0037). A `ports` entry
+    // Without `proxy_port`, the default proxy port may not be granted (ADR 0033). A `ports` entry
     // equal to a `proxy_port` the file sets is refused by the parser: the schema cannot compare two
     // fields' values.
     let default_proxy = format!("127.0.0.1:{DEFAULT_PROXY_PORT}");
@@ -546,13 +546,13 @@ pub fn schema() -> serde_json::Value {
             "hosts": {
                 "type": "array",
                 "default": [],
-                "description": "The hosts the relay allows, and nothing else: a host name, a pattern `*.name` that allows every host under name at any depth (not name itself), or `*`, which allows every host and is the user's risk to take (ADR 0036). Private and special addresses are refused whatever the list says.",
+                "description": "The hosts the relay allows, and nothing else: a host name, a pattern `*.name` that allows every host under name at any depth (not name itself), or `*`, which allows every host and is the user's risk to take (ADR 0032). Private and special addresses are refused whatever the list says.",
                 "items": host_entry
             },
             "ports": {
                 "type": "array",
                 "default": [],
-                "description": "Ports of the host's loopback the guest may reach, at its own 127.0.0.1 and the same port, each 127.0.0.1:PORT, once; not 0, and not the guest's proxy port: proxy_port, or 27631 when it is absent (ADR 0034, ADR 0037). Everything that listens there is granted.",
+                "description": "Ports of the host's loopback the guest may reach, at its own 127.0.0.1 and the same port, each 127.0.0.1:PORT, once; not 0, and not the guest's proxy port: proxy_port, or 27631 when it is absent (ADR 0030, ADR 0033). Everything that listens there is granted.",
                 "items": {
                     "type": "string",
                     "pattern": "^127\\.0\\.0\\.1:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$"
@@ -562,7 +562,7 @@ pub fn schema() -> serde_json::Value {
             "sockets": {
                 "type": "array",
                 "default": [],
-                "description": "Unix sockets of the host the guest may reach, each at its own 127.0.0.1 and the port given (ADR 0054). A port is not 0, not the proxy port, and not a port of `ports` or of another socket. Everything that serves on the socket is granted.",
+                "description": "Unix sockets of the host the guest may reach, each at its own 127.0.0.1 and the port given (ADR 0047). A port is not 0, not the proxy port, and not a port of `ports` or of another socket. Everything that serves on the socket is granted.",
                 "items": {
                     "type": "object",
                     "required": ["path", "port"],
@@ -578,18 +578,18 @@ pub fn schema() -> serde_json::Value {
                 "minimum": 1,
                 "maximum": 65535,
                 "default": DEFAULT_PROXY_PORT,
-                "description": "The loopback port in the guest where commands' HTTP and HTTPS requests go to the relay, given to them as HTTP_PROXY and HTTPS_PROXY (ADR 0037). Set it only when a port the project needs in the guest is the default. No entry of ports may be it."
+                "description": "The loopback port in the guest where commands' HTTP and HTTPS requests go to the relay, given to them as HTTP_PROXY and HTTPS_PROXY (ADR 0033). Set it only when a port the project needs in the guest is the default. No entry of ports may be it."
             },
             "toolchains": {
                 "type": "array",
                 "default": [],
-                "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool (ADR 0030). The host fetches a pack the first time.",
+                "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool (ADR 0027). The host fetches a pack the first time.",
                 "items": {"type": "string", "pattern": ampoule_toolchain::REFERENCE_PATTERN}
             },
             "review": {
                 "type": "array",
                 "default": [],
-                "description": "Paths reviewed, and applied, even when the project's ignore files cover them, in the ignore files' syntax, such as dist/ or .env.example (ADR 0025). Without them, an ignored path a command changed is left out of the review and not applied.",
+                "description": "Paths reviewed, and applied, even when the project's ignore files cover them, in the ignore files' syntax, such as dist/ or .env.example (ADR 0022). Without them, an ignored path a command changed is left out of the review and not applied.",
                 "items": {"type": "string", "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$"}
             },
             "secrets": {

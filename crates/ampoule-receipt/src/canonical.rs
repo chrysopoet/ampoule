@@ -1,4 +1,4 @@
-//! The canonical bytes of a JSON value (ADR 0019): no spaces, the keys of every object in byte order,
+//! The canonical bytes of a JSON value (ADR 0016): no spaces, the keys of every object in byte order,
 //! strings escaped as JSON escapes them. Written here, so they do not depend on the order of
 //! `serde_json`'s maps, which a feature of another crate can change.
 

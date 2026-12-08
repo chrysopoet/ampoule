@@ -1,4 +1,4 @@
-//! A patch and a branch of a kept copy (ADR 0063), against real git. A project's base is its `HEAD`
+//! A patch and a branch of a kept copy (ADR 0054), against real git. A project's base is its `HEAD`
 //! when the copy was made; a patch applies to a clean checkout of that base, and a branch is one
 //! commit on it in the project's repository.
 

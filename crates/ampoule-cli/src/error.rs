@@ -59,9 +59,9 @@ pub enum CliError {
     Data(DataError),
     /// A receipt or its key. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
-    /// A toolchain pack (ADR 0030). Its code is the toolchain crate's.
+    /// A toolchain pack (ADR 0027). Its code is the toolchain crate's.
     Toolchain(ampoule_toolchain::ToolchainError),
-    /// `policy init` found the workspace's policy there already (ADR 0055). `policy init` is Unix
+    /// `policy init` found the workspace's policy there already (ADR 0048). `policy init` is Unix
     /// only, as the VM sandbox is, but its code is in the schema on every system.
     #[cfg_attr(not(unix), allow(dead_code))]
     PolicyExists(std::path::PathBuf),
@@ -132,7 +132,7 @@ impl CliError {
                 | DataError::BadDigest(_),
             ) => 2,
             Self::Data(_) => 1,
-            // ADR 0019: a receipt that does not verify is exit 3, ampoule's own code.
+            // ADR 0016: a receipt that does not verify is exit 3, ampoule's own code.
             Self::Receipt(ampoule_receipt::Error::Invalid(_)) => 3,
             Self::Receipt(ampoule_receipt::Error::Malformed(_)) => 2,
             Self::Receipt(ampoule_receipt::Error::Key(_)) => 1,

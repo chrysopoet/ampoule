@@ -1,6 +1,6 @@
 # ampoule-krun
 
-The machine adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on libkrun ([ADR 0004](../../docs/adr/0004-the-sandbox-mechanism.md), [ADR 0005](../../docs/adr/0005-the-command-sandbox.md)). It depends on `ampoule`, `ampoule-sandbox` and `ampoule-wire`, and must not depend on any other adapter: the program that starts the runner is given by the caller.
+The machine adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on libkrun ([ADR 0002](../../docs/adr/0002-the-sandbox-mechanism.md), [ADR 0003](../../docs/adr/0003-the-command-sandbox.md)). It depends on `ampoule`, `ampoule-sandbox` and `ampoule-wire`, and must not depend on any other adapter: the program that starts the runner is given by the caller.
 
 ## What it does
 
@@ -17,10 +17,10 @@ The machine adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on libk
 
 - **The image folder as its root,** shared over virtio-fs. The guest writes to its root, so a caller passes a clone of the image, never the image.
 - **Each grant as a virtio-fs share,** read-only enforced by the host as well as the guest.
-- **Each disk of the world** (`--disk IMAGE GUEST`, [ADR 0043](../../docs/adr/0043-toolchain-packs-as-read-only-disks.md)) as a read-only block device, a raw image only, attached in the order given, so the guest sees them as `/dev/vda`, `/dev/vdb` and so on (its root is a virtio-fs folder, not a disk). The runner sets `AMPOULE_DISKS` to their guest paths, in that order, and the agent mounts each as erofs, read-only.
+- **Each disk of the world** (`--disk IMAGE GUEST`, [ADR 0037](../../docs/adr/0037-toolchain-packs-as-read-only-disks.md)) as a read-only block device, a raw image only, attached in the order given, so the guest sees them as `/dev/vda`, `/dev/vdb` and so on (its root is a virtio-fs folder, not a disk). The runner sets `AMPOULE_DISKS` to their guest paths, in that order, and the agent mounts each as erofs, read-only.
 - **No network device.** The implicit vsock device that passes the guest's sockets to the host is off. The vsock ports are the agent's (5000, reached at a Unix socket the runner makes) and, with a relay, the relay's (6000, which the guest connects to and libkrun passes to the relay's Unix socket).
-- **With a relay,** the runner sets `AMPOULE_PROXY_PORT` to the world's proxy port (`--proxy-port`, [ADR 0037](../../docs/adr/0037-the-proxy-port-as-a-setting.md)) and `HTTP_PROXY`/`http_proxy` (and the HTTPS ones) for the agent and its commands, so their HTTP clients go through the agent's loopback port to the relay.
-- **A world's `trust`** (the relay's authority, ADR 0020) is added to `/etc/ssl/certs/ca-certificates.crt` of the world's root before it boots. The root is the run's own clone of the image.
+- **With a relay,** the runner sets `AMPOULE_PROXY_PORT` to the world's proxy port (`--proxy-port`, [ADR 0033](../../docs/adr/0033-the-proxy-port-as-a-setting.md)) and `HTTP_PROXY`/`http_proxy` (and the HTTPS ones) for the agent and its commands, so their HTTP clients go through the agent's loopback port to the relay.
+- **A world's `trust`** (the relay's authority, ADR 0017) is added to `/etc/ssl/certs/ca-certificates.crt` of the world's root before it boots. The root is the run's own clone of the image.
 
 ## Errors
 
@@ -45,7 +45,7 @@ The machine contract of [`ampoule-testkit`](../ampoule-testkit/README.md) runs a
 AMPOULE_TEST_IMAGE=PATH/rootfs cargo test -p ampoule-krun --test machine -- --ignored
 ```
 
-`examples/boot.rs` measures one guest's life (the boot until its agent answers, the start checks, `true`, the stop) and prints it as one ledgerbook run, so `ledgerbook run -- target/release/examples/boot RUNNER IMAGE` records it ([ADR 0013](../../docs/adr/0013-the-command-sandbox-against-its-criteria.md)).
+`examples/boot.rs` measures one guest's life (the boot until its agent answers, the start checks, `true`, the stop) and prints it as one ledgerbook run, so `ledgerbook run -- target/release/examples/boot RUNNER IMAGE` records it ([ADR 0011](../../docs/adr/0011-the-command-sandbox-against-its-criteria.md)).
 
 The time limit and the interruption of a command are enforced by a watch on the connection: when either passes, the connection is ended, the output so far is returned, and the guest is stopped by its run.
 
