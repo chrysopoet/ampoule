@@ -1,0 +1,35 @@
+diff --git a/src/devices/src/virtio/fs/macos/passthrough.rs b/src/devices/src/virtio/fs/macos/passthrough.rs
+index 9d8a3eea..ca86609c 100644
+--- a/src/devices/src/virtio/fs/macos/passthrough.rs
++++ b/src/devices/src/virtio/fs/macos/passthrough.rs
+@@ -1825,6 +1825,11 @@ impl FileSystem for PassthroughFs {
+         _flags: u32,
+     ) -> io::Result<usize> {
+         debug!("read: {inode:?}");
++        if handle == 0 {
++            // The kernel was told not to open files (a read-only share), so it reads without a handle.
++            let f = self.open_inode(inode, libc::O_RDONLY)?;
++            return w.write_from(&f, size as usize, offset);
++        }
+         let data = self
+             .handles
+             .read()
+diff --git a/src/devices/src/virtio/fs/read_only.rs b/src/devices/src/virtio/fs/read_only.rs
+index 22f96880..26e0ed8f 100644
+--- a/src/devices/src/virtio/fs/read_only.rs
++++ b/src/devices/src/virtio/fs/read_only.rs
+@@ -115,8 +115,12 @@ impl FileSystem for PassthroughFsRo {
+         kill_priv: bool,
+         flags: u32,
+     ) -> io::Result<(Option<Handle>, OpenOptions)> {
+-        let ro_flags = read_only_open_flags(flags)?;
+-        self.inner.open(ctx, inode, kill_priv, ro_flags)
++        read_only_open_flags(flags)?;
++        // Nothing is written through this share, so a file needs no handle. The refusal tells the
++        // kernel never to send open or release for the share: each is a round trip through the
++        // VMM, and a read is then served from the inode alone (see `PassthroughFs::read`).
++        let _ = (ctx, inode, kill_priv);
++        Err(crate::virtio::linux_errno::enosys())
+     }
+ 
+     fn read<W: io::Write + ZeroCopyWriter>(
