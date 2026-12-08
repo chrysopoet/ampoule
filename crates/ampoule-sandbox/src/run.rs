@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use crate::{
-    boot_checked, Changes, Changeset, Cloner, CommandRecord, Decision, DiskWriter, Egress,
+    boot_checked, Applied, Changes, Changeset, Cloner, CommandRecord, Decision, DiskWriter, Egress,
     EgressRules, Error, Grant, GrantRecord, GrantTransport, Guest, GuestCommand, GuestOutcome,
     GuestReport, IgnoreRules, Images, Machine, Receipt, Relay, Usage, Workspace, World,
 };
@@ -148,9 +148,9 @@ pub struct Run {
 
 impl Run {
     /// Writes the reviewed changes, the receipt's changeset, to the caller's folder, as they are
-    /// now in the copy. Refused with [`Error::WorkspaceChanged`], writing nothing, when a path they
-    /// touch changed meanwhile.
-    pub fn apply(&mut self) -> Result<Changeset, Error> {
+    /// now in the copy, path by path (ADR 0063). A path that changed in the caller's folder meanwhile
+    /// is refused with [`Error::WorkspaceChanged`] and not written; the others are.
+    pub fn apply(&mut self) -> Result<Applied, Error> {
         let pending = self.workspace.list()?.only(&self.receipt.changeset);
         self.workspace.apply(&pending)
     }

@@ -47,6 +47,10 @@ pub(crate) struct State {
     pub(crate) copy_before: Snapshot,
     /// The project's ignore files as the copy was made.
     pub(crate) ignore_files: Vec<IgnoreFile>,
+    /// The source's `HEAD` commit when the copy was made, which a patch and a branch are made against
+    /// (ADR 0063). None when the source was not a git repository with a commit then. A copy's own
+    /// `HEAD` may move, so it is not read from the copy.
+    pub(crate) base: Option<String>,
     /// For each path a fork published here, who published it.
     pub(crate) published_by: BTreeMap<PathBuf, PublishedBy>,
 }
@@ -196,6 +200,7 @@ impl State {
                 "source_before": snapshot_json(&self.source_before)?,
                 "copy_before": snapshot_json(&self.copy_before)?,
                 "ignore_files": ignore,
+                "base": self.base,
                 "published_by": published,
             }),
         )
@@ -228,6 +233,12 @@ impl State {
                 })
             })
             .collect::<io::Result<_>>()?;
+        // A state written before ADR 0063 has no base: such a copy has none, and a patch refuses it.
+        let base = match value.get("base") {
+            None | Some(Json::Null) => None,
+            Some(Json::String(commit)) => Some(commit.clone()),
+            Some(_) => return Err(invalid("base")),
+        };
         let mut published_by = BTreeMap::new();
         for (path, by) in field("published_by")?
             .as_object()
@@ -258,6 +269,7 @@ impl State {
             source_before: snapshot_of(field("source_before")?)?,
             copy_before: snapshot_of(field("copy_before")?)?,
             ignore_files,
+            base,
             published_by,
         })
     }

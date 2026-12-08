@@ -119,7 +119,10 @@ impl CliError {
                 | SandboxError::WorkspaceChanged { .. }
                 | SandboxError::ChangeMoved { .. }
                 | SandboxError::KeptCopyBusy { .. }
-                | SandboxError::KeptCopyUnknown { .. } => 2,
+                | SandboxError::KeptCopyUnknown { .. }
+                | SandboxError::NotARepository
+                | SandboxError::BranchExists { .. }
+                | SandboxError::BranchInvalid { .. } => 2,
                 _ => 1,
             },
             Self::Data(

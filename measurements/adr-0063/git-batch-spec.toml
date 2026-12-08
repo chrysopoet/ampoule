@@ -1,0 +1,23 @@
+# ampoule ADR 0063 (proposed): hashing N changed files for a branch's commit, in one git process
+# (`hash-object --stdin-paths`), on the same 30,587-file git fixture as git-plumbing-spec.toml. The
+# list of files is read in prepare, not timed. The files' contents are the same in every run, so
+# their objects exist after the first run: the cost is the lookup and the write check, not a new
+# object's compression. Run from this repository:
+#   ledgerbook spec run measurements/adr-0063/git-batch-spec.toml
+spec = 1
+measurement = "kept-git"
+command = ["sh", "-c", "cd /tmp/ampoule-git-bench && head -{files} /tmp/ampoule-git-bench.list | git hash-object -w --stdin-paths >/dev/null && echo '{{\"measurement\":\"kept-git\",\"observations\":[]}}'"]
+prepare = ["sh", "-c", "cd /tmp/ampoule-git-bench && find . -type f | head -1000 > /tmp/ampoule-git-bench.list"]
+timeout = "2m"
+repeat = 10
+warmup = 2
+group = "batch-{files}"
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores"
+git = "2.54.0"
+fixture = "30,587 files, one commit, .git 197 MB, in /tmp/ampoule-git-bench"
+what = "ADR 0063: the blobs of N changed files written by one git process, for a branch's commit"
+
+[grid]
+files = [1, 100, 1000]

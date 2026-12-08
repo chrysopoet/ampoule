@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ampoule_sandbox::{
-    Change, Changeset, Cloner, Error, ErrorCode, KeptCopies, KeptId, Provenance,
+    Change, Changeset, Cloner, Conflicts, Error, ErrorCode, KeptCopies, KeptId, Provenance,
 };
 use tempfile::TempDir;
 
@@ -253,10 +253,13 @@ pub fn a_conflict_is_never_written_over_and_a_revert_settles_it(subject: &dyn Su
     );
     assert_eq!(read(b_copy.root(), "README.md").as_deref(), Some("b's"));
     b_copy
-        .revert(&Changeset {
-            changed: vec![Change::file("README.md")],
-            ..Changeset::default()
-        })
+        .revert(
+            &Changeset {
+                changed: vec![Change::file("README.md")],
+                ..Changeset::default()
+            },
+            Conflicts::Take,
+        )
         .unwrap();
     assert_eq!(read(b_copy.root(), "README.md").as_deref(), Some("a's"));
     let published = b_copy.publish(&by(1)).unwrap();
@@ -349,17 +352,20 @@ pub fn two_forks_over_many_rounds_never_lose_a_write(subject: &dyn Subject) {
                 conflict_count += 1;
                 // Settle as an agent would: take the parent's version of each conflict, and go on.
                 let conflicts = published.conflicts.clone();
-                copy.revert(&Changeset {
-                    changed: conflicts
-                        .iter()
-                        .map(|path| Change::file(path.clone()))
-                        .collect(),
-                    added: conflicts
-                        .iter()
-                        .map(|path| Change::file(path.clone()))
-                        .collect(),
-                    ..Changeset::default()
-                })
+                copy.revert(
+                    &Changeset {
+                        changed: conflicts
+                            .iter()
+                            .map(|path| Change::file(path.clone()))
+                            .collect(),
+                        added: conflicts
+                            .iter()
+                            .map(|path| Change::file(path.clone()))
+                            .collect(),
+                        ..Changeset::default()
+                    },
+                    Conflicts::Take,
+                )
                 .unwrap();
                 for path in &conflicts {
                     let name = path.to_string_lossy().into_owned();

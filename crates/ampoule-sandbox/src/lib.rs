@@ -45,8 +45,8 @@ pub use native::{
     MAX_SOCKET_NAME_BYTES, MAX_SOCKET_PATH_BYTES, SOCKET_PLACEHOLDER,
 };
 pub use workspace::{
-    Changes, ChangesLog, Cloner, KeptCopies, KeptId, KeptInfo, Pending, Provenance, Published,
-    Refreshed, Workspace,
+    Applied, Changes, ChangesLog, Cloner, Conflicts, KeptCopies, KeptId, KeptInfo, Pending,
+    Provenance, Published, Refreshed, Refusal, Reverted, Workspace,
 };
 
 pub use receipt::{

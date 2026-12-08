@@ -118,8 +118,9 @@ enum KeptCommand {
     },
     /// Write a kept copy's changes to its source: the project, or for a fork its parent copy. With
     /// PATHs, only the changes at or below them; without, all of them, after a confirmation (or
-    /// --yes). Refused, writing nothing, when a path changed in the copy since it was listed
-    /// (change_moved) or in the source meanwhile (workspace_changed).
+    /// --yes). Each path is written on its own: a path changed in the copy since it was listed
+    /// (change_moved), or in the source meanwhile (workspace_changed), is left out and named, and exit
+    /// code 2 says so; the others are written.
     Apply {
         /// The kept copy's id.
         id: String,
@@ -154,6 +155,24 @@ enum KeptCommand {
         /// Remove it without asking.
         #[arg(long)]
         yes: bool,
+    },
+    /// Write a kept copy's changes as a git patch against the base commit the copy was made from,
+    /// which `git apply` takes. To standard output, or to FILE, which must not exist. Needs a
+    /// project in git (not_a_repository).
+    Patch {
+        /// The kept copy's id.
+        id: String,
+        /// Write the patch to this file instead of standard output.
+        #[arg(long, value_name = "FILE")]
+        out: Option<PathBuf>,
+    },
+    /// Make a branch in the project's repository, with the copy's changes as one commit on the base
+    /// commit the copy was made from. The working tree and the current branch are not changed.
+    Branch {
+        /// The kept copy's id.
+        id: String,
+        /// The new branch's name, which must not exist in the project (branch_exists).
+        name: String,
     },
 }
 
@@ -272,8 +291,8 @@ enum VmCommand {
         /// h. Without it, there is no limit.
         #[arg(long, value_parser = parse_duration)]
         timeout: Option<Duration>,
-        /// Apply the copy's changes to the project after the run. Refused, changing nothing, if a
-        /// file the run touched has changed meanwhile.
+        /// Apply the copy's changes to the project after the run. A file the run touched that changed
+        /// in the project meanwhile is left out and named (exit code 2); the others are applied.
         #[arg(long)]
         apply: bool,
         /// The command, then its arguments, after --. It runs with no shell.
@@ -295,8 +314,8 @@ enum VmCommand {
         /// The policy file, in TOML. Without it, the default policy.
         #[arg(long, value_name = "FILE")]
         policy: Option<PathBuf>,
-        /// Apply the changes to the project when the program ends. Refused, changing nothing, if a
-        /// file they touched has changed meanwhile.
+        /// Apply the changes to the project when the program ends. A file they touched that changed in
+        /// the project meanwhile is left out and named (exit code 2); the others are applied.
         #[arg(long)]
         apply: bool,
         /// The program, then its arguments, after --. Without it, sh.
@@ -320,8 +339,8 @@ enum VmCommand {
         /// the base image. Standard input carries the commands.
         #[arg(long, value_name = "FILE")]
         policy: Option<PathBuf>,
-        /// Apply the changes of every command to the project at the end of input. Refused, changing
-        /// nothing, if a file they touched has changed meanwhile.
+        /// Apply the changes of every command to the project at the end of input. A file they touched
+        /// that changed in the project meanwhile is left out and named (exit code 2); the others are applied.
         #[arg(long)]
         apply: bool,
         /// Keep the copy at the end of input instead of discarding it (ADR 0053); the finished
@@ -377,13 +396,18 @@ fn main() -> ExitCode {
             }
             if answer.json.is_null() {
                 // The command wrote its own output as it came (`vm session`).
-                return ExitCode::SUCCESS;
+                return ExitCode::from(answer.exit);
             }
-            write_out(&if as_json {
+            let status = write_out(&if as_json {
                 output::json_text(&answer.json)
             } else {
                 answer.text
-            })
+            });
+            // A command that did only some of what it was asked says so in its exit code (ADR 0063).
+            if answer.exit != 0 {
+                return ExitCode::from(answer.exit);
+            }
+            status
         }
         Err(error) => {
             report(&error, as_json);
@@ -471,6 +495,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
         Command::Schema => {
             let document = schema::document();
             Ok(output::Answer {
+                exit: 0,
                 text: output::json_text(&document),
                 report: None,
                 json: document,
@@ -623,6 +648,8 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     }
                     KeptCommand::Fork { id } => kept::Action::Fork { id },
                     KeptCommand::Discard { id, yes } => kept::Action::Discard { id, yes },
+                    KeptCommand::Patch { id, out } => kept::Action::Patch { id, out },
+                    KeptCommand::Branch { id, name } => kept::Action::Branch { id, name },
                 })
             }
             #[cfg(not(unix))]

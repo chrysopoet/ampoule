@@ -83,6 +83,10 @@
                 "change_moved",
                 "kept_copy_busy",
                 "kept_copy_unknown",
+                "not_a_repository",
+                "git_unavailable",
+                "branch_exists",
+                "branch_invalid",
                 "no_workspace",
                 "secret_unreadable",
                 "data",
@@ -355,10 +359,57 @@
       "properties": {
         "applied": {
           "$ref": "#/$defs/changeset"
+        },
+        "refused": {
+          "description": "The paths not written, in path order, each with the code that kept it (ADR 0063). The command exits 2 when there is one.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "enum": [
+                  "workspace_changed",
+                  "change_moved"
+                ]
+              },
+              "message": {
+                "description": "For people; its wording may change.",
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "type": "array"
         }
       },
       "required": [
-        "applied"
+        "applied",
+        "refused"
+      ],
+      "type": "object"
+    },
+    "kept_branch": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "commit": {
+          "description": "The commit made on the base commit, in the project's repository (ADR 0063).",
+          "pattern": "^[0-9a-f]{40,64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "branch",
+        "commit"
       ],
       "type": "object"
     },
@@ -445,15 +496,57 @@
       ],
       "type": "object"
     },
+    "kept_patch": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "patch": {
+              "description": "The changes as a git patch against the base commit, for `git apply` (ADR 0063).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "patch"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "written": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "written",
+            "bytes"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "kept_revert": {
       "additionalProperties": false,
       "properties": {
         "reverted": {
           "$ref": "#/$defs/changeset"
+        },
+        "skipped": {
+          "description": "The conflicts left, in path order: changed on both sides, and not named. The command exits 2 when there is one (ADR 0063).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
-        "reverted"
+        "reverted",
+        "skipped"
       ],
       "type": "object"
     },

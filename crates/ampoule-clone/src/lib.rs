@@ -8,6 +8,7 @@
 #![warn(missing_docs)]
 
 mod copy;
+mod git;
 mod snapshot;
 mod state;
 mod sys;
@@ -19,8 +20,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use ampoule_sandbox::{
-    Change, Changeset, Cloner, Entry, Error, IgnoreFile, KeptCopies, KeptId, KeptInfo, Kind,
-    Pending, Provenance, Published, Refreshed, Snapshot, Workspace,
+    Applied, Change, Changeset, Cloner, Conflicts, Entry, Error, IgnoreFile, KeptCopies, KeptId,
+    KeptInfo, Kind, Pending, Provenance, Published, Refreshed, Refusal, Reverted, Snapshot,
+    Workspace,
 };
 use state::{Journal, PublishedBy, State, LOCK, ROOT, SESSION};
 use tempfile::TempDir;
@@ -123,6 +125,7 @@ fn start(source: &Path, root: &Path, strategy: Strategy, home: &Path) -> io::Res
         source_before,
         copy_before,
         ignore_files,
+        base: git::head_of(source),
         ..State::default()
     })
 }
@@ -299,6 +302,16 @@ impl DiskWorkspace {
             .unwrap_or_default()
     }
 
+    /// The base commit the copy was made from, for a patch (ADR 0063). A copy made from a folder
+    /// that is not a git repository with a commit has none.
+    fn base(&self) -> Result<String, Error> {
+        let state = self.read_state()?;
+        match state.base {
+            Some(base) if self.root.join(".git").exists() => Ok(base),
+            _ => Err(Error::NotARepository),
+        }
+    }
+
     /// The state as it is now: a kept copy's is read under its lock, a temporary one's is in
     /// memory.
     fn read_state(&self) -> Result<State, Error> {
@@ -336,39 +349,70 @@ impl DiskWorkspace {
     }
 }
 
-/// Writes `changes` from `root` to `state.source`, as they were seen: staged, checked again, noted
-/// in the journal of a kept copy, committed, and the starting points moved.
+/// Writes `changes` from `root` to `state.source`, as they were seen, each path on its own (ADR
+/// 0063): a path that is no longer as it was seen is not written, and is returned as refused. The
+/// others are staged, checked again, noted in the journal of a kept copy, committed, and their
+/// starting points moved.
 fn write_out(
     state: &mut State,
     root: &Path,
     journal_dir: Option<&Path>,
     changes: &Changeset,
     seen: &BTreeMap<PathBuf, Option<Entry>>,
-) -> Result<(), Error> {
+) -> Result<Vec<Refusal>, Error> {
     let failed = Error::WorkspaceFailed;
     let to = state.source.clone();
     write::stage(changes, root, &to).map_err(failed)?;
+    let mut refused = Vec::new();
+    let mut moved = Vec::new();
     for path in changes.paths() {
         let now = snapshot::entry_at(root, path).map_err(failed)?;
         if !same(now.as_ref(), seen.get(path).and_then(Option::as_ref)) {
-            write::unstage(changes, &to);
-            return Err(Error::ChangeMoved {
+            write::unstage(&only_paths(changes, &[path.to_path_buf()]), &to);
+            moved.push(path.to_path_buf());
+            refused.push(Refusal {
                 path: path.to_path_buf(),
+                error: Error::ChangeMoved {
+                    path: path.to_path_buf(),
+                },
             });
         }
     }
+    moved.sort();
+    let ready = without(changes, &moved);
+    let ready_seen: BTreeMap<PathBuf, Option<Entry>> = seen
+        .iter()
+        .filter(|(path, _)| moved.binary_search(path).is_err())
+        .map(|(path, entry)| (path.clone(), *entry))
+        .collect();
     if let Some(dir) = journal_dir {
         let journal = Journal {
-            changes: changes.clone(),
-            seen: seen.clone(),
+            changes: ready.clone(),
+            seen: ready_seen.clone(),
         };
         if let Err(error) = journal.save(dir) {
-            write::unstage(changes, &to);
+            write::unstage(&ready, &to);
             return Err(failed(error));
         }
     }
-    write::commit(changes, root, &to).map_err(failed)?;
-    move_starting_points(state, changes, seen, &to).map_err(failed)
+    write::commit(&ready, root, &to).map_err(failed)?;
+    move_starting_points(state, &ready, &ready_seen, &to).map_err(failed)?;
+    Ok(refused)
+}
+
+/// `set` without the changes of `paths`, which are sorted.
+fn without(set: &Changeset, paths: &[PathBuf]) -> Changeset {
+    let keep = |list: &[Change]| -> Vec<Change> {
+        list.iter()
+            .filter(|change| paths.binary_search(&change.path).is_err())
+            .cloned()
+            .collect()
+    };
+    Changeset {
+        added: keep(&set.added),
+        changed: keep(&set.changed),
+        deleted: keep(&set.deleted),
+    }
 }
 
 /// Each path of `changes` with its entry in `now`.
@@ -456,30 +500,44 @@ impl Workspace for DiskWorkspace {
         Ok(Pending { changeset, seen })
     }
 
-    fn apply(&mut self, pending: &Pending) -> Result<Changeset, Error> {
+    fn apply(&mut self, pending: &Pending) -> Result<Applied, Error> {
         self.with_state(|state, root, dir| {
             let failed = Error::WorkspaceFailed;
             let now = snapshot::take(root).map_err(failed)?;
-            let changes = Changeset::between(&state.copy_before, &now).only(&pending.changeset);
-            for path in changes.paths() {
-                let listed = pending.seen.get(path).and_then(Option::as_ref);
-                if !pending.seen.contains_key(path) || !same(now.get(path), listed) {
-                    return Err(Error::ChangeMoved {
-                        path: path.to_path_buf(),
-                    });
-                }
-            }
+            let listed = Changeset::between(&state.copy_before, &now).only(&pending.changeset);
             let current = snapshot::take(&state.source).map_err(failed)?;
-            changes.check_applicable(&state.source_before, &current)?;
-            let seen = seen_in(&changes, &now);
-            write_out(state, root, dir, &changes, &seen)?;
-            Ok(changes)
+            let (applicable, mut refused) = listed.split_applicable(&state.source_before, &current);
+            let mut moved: Vec<PathBuf> = applicable
+                .paths()
+                .filter(|path| {
+                    !pending.seen.contains_key(*path)
+                        || !same(
+                            now.get(path),
+                            pending.seen.get(*path).and_then(Option::as_ref),
+                        )
+                })
+                .map(Path::to_path_buf)
+                .collect();
+            moved.sort();
+            refused.extend(moved.iter().map(|path| Refusal {
+                path: path.clone(),
+                error: Error::ChangeMoved { path: path.clone() },
+            }));
+            let ready = without(&applicable, &moved);
+            let seen = seen_in(&ready, &now);
+            refused.extend(write_out(state, root, dir, &ready, &seen)?);
+            refused.sort_by(|a, b| a.path.cmp(&b.path));
+            Ok(Applied {
+                written: ready,
+                refused,
+            })
         })
     }
 
-    fn revert(&mut self, changes: &Changeset) -> Result<Changeset, Error> {
+    fn revert(&mut self, changes: &Changeset, conflicts: Conflicts) -> Result<Reverted, Error> {
         self.with_state(|state, root, _| {
-            let now = snapshot::take(root).map_err(Error::WorkspaceFailed)?;
+            let failed = Error::WorkspaceFailed;
+            let now = snapshot::take(root).map_err(failed)?;
             let copy_changes = Changeset::between(&state.copy_before, &now);
             let wanted: Vec<&Path> = changes.paths().collect();
             let mut paths: Vec<PathBuf> = copy_changes
@@ -488,9 +546,37 @@ impl Workspace for DiskWorkspace {
                 .map(Path::to_path_buf)
                 .collect();
             paths.sort();
-            take_from_source(state, root, &paths)?;
-            Ok(only_paths(&copy_changes, &paths))
+            let source_now = snapshot::take(&state.source).map_err(failed)?;
+            let source_changes = Changeset::between(&state.source_before, &source_now);
+            let on_source: std::collections::BTreeSet<&Path> = source_changes.paths().collect();
+            let (taken, skipped): (Vec<PathBuf>, Vec<PathBuf>) = match conflicts {
+                Conflicts::Take => (paths, Vec::new()),
+                Conflicts::Skip => paths
+                    .into_iter()
+                    .partition(|path| !on_source.contains(path.as_path())),
+            };
+            take_from_source(state, root, &taken)?;
+            Ok(Reverted {
+                reverted: only_paths(&copy_changes, &taken),
+                skipped,
+            })
         })
+    }
+
+    fn patch(&self) -> Result<String, Error> {
+        let base = self.base()?;
+        let changes = self.list()?.changeset;
+        git::patch(&self.root, &base, &changes)
+    }
+
+    fn branch(&self, name: &str) -> Result<String, Error> {
+        let state = self.read_state()?;
+        let base = state.base.clone().ok_or(Error::NotARepository)?;
+        if !state.source.join(".git").exists() {
+            return Err(Error::NotARepository);
+        }
+        let changes = self.list()?.changeset;
+        git::branch(&self.root, &base, &changes, &state.source, name)
     }
 
     fn refresh(&mut self) -> Result<Refreshed, Error> {
@@ -770,6 +856,7 @@ impl KeptCopies for DiskKept {
                 state.parent = Some(parent.clone());
                 state.made = now_seconds();
                 state.ignore_files = parent_state.ignore_files.clone();
+                state.base = parent_state.base.clone();
                 state.save(&dir)
             },
         );

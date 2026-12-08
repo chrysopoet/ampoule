@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ampoule_sandbox::{Change, Cloner, Error, ErrorCode, Kind};
+use ampoule_sandbox::{Change, Cloner, Conflicts, Error, ErrorCode, Kind};
 use tempfile::TempDir;
 
 /// How to make, for one adapter, the [`Cloner`] the cases need.
@@ -319,7 +319,7 @@ pub fn apply_makes_the_source_equal_the_copy(subject: &dyn Subject) {
     fs::remove_file(root.join("src/main.rs")).unwrap();
     let all = workspace.list().unwrap();
     let applied = workspace.apply(&all).unwrap();
-    assert_eq!(names(&applied.added), ["docs/", "docs/new.md"]);
+    assert_eq!(names(&applied.written.added), ["docs/", "docs/new.md"]);
     assert_eq!(tree(&scratch.source), tree(&root));
     assert!(workspace.changes().unwrap().is_empty());
     write(&root, "again.txt", "more");
@@ -344,8 +344,11 @@ pub fn apply_writes_only_the_changes_it_is_given(subject: &dyn Subject) {
     };
     let listed = workspace.list().unwrap().only(&wanted);
     let applied = workspace.apply(&listed).unwrap();
-    assert_eq!(names(&applied.added), ["kept.txt"]);
-    assert!(applied.changed.is_empty(), "README.md was not a change");
+    assert_eq!(names(&applied.written.added), ["kept.txt"]);
+    assert!(
+        applied.written.changed.is_empty(),
+        "README.md was not a change"
+    );
     assert!(scratch.source.join("kept.txt").exists());
     assert!(!scratch.source.join("left.txt").exists());
 }
@@ -383,15 +386,30 @@ pub fn apply_is_refused_when_the_source_changed_meanwhile(subject: &dyn Subject)
     write(workspace.root(), "README.md", "from the run");
     write(workspace.root(), "other.txt", "from the run");
     write(&scratch.source, "README.md", "from the user");
-    let before = files(&scratch.source);
     let all = workspace.list().unwrap();
-    match workspace.apply(&all) {
-        Err(error @ Error::WorkspaceChanged { .. }) => {
-            assert_eq!(error.code(), ErrorCode::WorkspaceChanged)
-        }
-        other => panic!("{:?}", other.map(|_| ())),
-    }
-    assert_eq!(files(&scratch.source), before);
+    let applied = workspace.apply(&all).unwrap();
+    assert_eq!(
+        refused_codes(&applied),
+        [("README.md".to_string(), ErrorCode::WorkspaceChanged)]
+    );
+    assert_eq!(names(&applied.written.added), ["other.txt"]);
+    assert_eq!(
+        fs::read_to_string(scratch.source.join("README.md")).unwrap(),
+        "from the user"
+    );
+    assert_eq!(
+        fs::read_to_string(scratch.source.join("other.txt")).unwrap(),
+        "from the run"
+    );
+}
+
+/// The paths an apply refused, with each one's code, in path order.
+fn refused_codes(applied: &ampoule_sandbox::Applied) -> Vec<(String, ErrorCode)> {
+    applied
+        .refused
+        .iter()
+        .map(|refusal| (refusal.path.display().to_string(), refusal.error.code()))
+        .collect()
 }
 
 /// A discarded copy, and a dropped one, are removed, and the source is as it was.
@@ -512,13 +530,24 @@ pub fn apply_never_removes_a_directory_holding_what_the_copy_did_not_see(subject
     fs::remove_dir_all(workspace.root().join("old")).unwrap();
     write(workspace.root(), "other.txt", "from the run");
     write(&scratch.source, "old/mine", "from the user");
-    let before = tree(&scratch.source);
     let all = workspace.list().unwrap();
-    match workspace.apply(&all) {
-        Err(Error::WorkspaceChanged { path }) => assert_eq!(path, PathBuf::from("old/mine")),
-        other => panic!("{:?}", other.map(|_| ())),
+    let applied = workspace.apply(&all).unwrap();
+    assert_eq!(
+        refused_codes(&applied),
+        [("old".to_string(), ErrorCode::WorkspaceChanged)]
+    );
+    match &applied.refused[0].error {
+        Error::WorkspaceChanged { path } => assert_eq!(path, &PathBuf::from("old/mine")),
+        other => panic!("{other:?}"),
     }
-    assert_eq!(tree(&scratch.source), before);
+    assert_eq!(
+        fs::read_to_string(scratch.source.join("old/mine")).unwrap(),
+        "from the user"
+    );
+    assert_eq!(
+        fs::read_to_string(scratch.source.join("other.txt")).unwrap(),
+        "from the run"
+    );
 }
 
 /// Several applies and a revert on one copy: the source ends with exactly the paths applied, and a
@@ -537,9 +566,18 @@ pub fn apply_revert_and_apply_again_leave_only_what_was_applied(subject: &dyn Su
         deleted: vec![],
     };
     let listed = workspace.list().unwrap().only(&wanted(&["a.txt"]));
-    assert_eq!(names(&workspace.apply(&listed).unwrap().added), ["a.txt"]);
     assert_eq!(
-        names(&workspace.revert(&wanted(&["b.txt"])).unwrap().added),
+        names(&workspace.apply(&listed).unwrap().written.added),
+        ["a.txt"]
+    );
+    assert_eq!(
+        names(
+            &workspace
+                .revert(&wanted(&["b.txt"]), Conflicts::Take)
+                .unwrap()
+                .reverted
+                .added
+        ),
         ["b.txt"]
     );
     assert!(
@@ -570,14 +608,17 @@ pub fn a_path_written_after_it_was_listed_is_refused_and_listed_again(subject: &
     write(&root, "other.txt", "other");
     let listed = workspace.list().unwrap();
     write(&root, "README.md", "second, after the listing");
-    let before = files(&scratch.source);
-    match workspace.apply(&listed) {
-        Err(error @ Error::ChangeMoved { .. }) => {
-            assert_eq!(error.code(), ErrorCode::ChangeMoved)
-        }
-        other => panic!("{:?}", other.map(|_| ())),
-    }
-    assert_eq!(files(&scratch.source), before);
+    let readme = fs::read_to_string(scratch.source.join("README.md")).unwrap();
+    let applied = workspace.apply(&listed).unwrap();
+    assert_eq!(
+        refused_codes(&applied),
+        [("README.md".to_string(), ErrorCode::ChangeMoved)]
+    );
+    assert_eq!(names(&applied.written.added), ["other.txt"]);
+    assert_eq!(
+        fs::read_to_string(scratch.source.join("README.md")).unwrap(),
+        readme
+    );
     let again = workspace.list().unwrap();
     assert_eq!(names(&again.changeset.changed), ["README.md"]);
     workspace.apply(&again).unwrap();
@@ -601,10 +642,11 @@ pub fn a_users_edit_during_an_apply_is_never_overwritten_later(subject: &dyn Sub
     workspace.apply(&listed).unwrap();
     write(&root, "src/main.rs", "the copy's edit, later");
     let listed = workspace.list().unwrap();
-    match workspace.apply(&listed) {
-        Err(Error::WorkspaceChanged { path }) => assert_eq!(path, PathBuf::from("src/main.rs")),
-        other => panic!("{:?}", other.map(|_| ())),
-    }
+    let applied = workspace.apply(&listed).unwrap();
+    assert_eq!(
+        refused_codes(&applied),
+        [("src/main.rs".to_string(), ErrorCode::WorkspaceChanged)]
+    );
     assert_eq!(
         fs::read_to_string(scratch.source.join("src/main.rs")).unwrap(),
         "the user's edit"
@@ -621,8 +663,8 @@ pub fn a_revert_takes_the_callers_present_version(subject: &dyn Subject) {
     write(&root, "README.md", "the copy's");
     write(&scratch.source, "README.md", "the user's");
     let all = workspace.list().unwrap().changeset;
-    let reverted = workspace.revert(&all).unwrap();
-    assert_eq!(names(&reverted.changed), ["README.md"]);
+    let reverted = workspace.revert(&all, Conflicts::Take).unwrap();
+    assert_eq!(names(&reverted.reverted.changed), ["README.md"]);
     assert_eq!(
         fs::read_to_string(root.join("README.md")).unwrap(),
         "the user's"
@@ -651,7 +693,7 @@ pub fn reverting_a_directory_reverts_what_is_below_it(subject: &dyn Subject) {
         deleted: vec![Change::directory("src")],
         ..Default::default()
     };
-    workspace.revert(&directories).unwrap();
+    workspace.revert(&directories, Conflicts::Take).unwrap();
     assert!(!root.join("made").exists());
     assert_eq!(tree(&root), tree(&scratch.source));
     assert!(workspace.list().unwrap().changeset.is_empty());

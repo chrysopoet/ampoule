@@ -11,7 +11,9 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 use ampoule_krun::KrunMachine;
-use ampoule_sandbox::{Access, ErrorCode, Grant, GuestCommand, GuestExit, Machine, World};
+use ampoule_sandbox::{
+    Access, Conflicts, ErrorCode, Grant, GuestCommand, GuestExit, Machine, World,
+};
 use ampoule_testkit::machine_contract::{command, Subject};
 use sequester_process::System;
 
@@ -1169,10 +1171,13 @@ fn a_revert_on_the_host_is_what_the_guest_reads_next() {
     assert_eq!(wrote.stdout, b"the-guest");
     let changes = session.changes().unwrap();
     changes
-        .revert(&Changeset {
-            changed: vec![Change::file("notes.txt")],
-            ..Changeset::default()
-        })
+        .revert(
+            &Changeset {
+                changed: vec![Change::file("notes.txt")],
+                ..Changeset::default()
+            },
+            Conflicts::Take,
+        )
         .unwrap();
     let again = session.exec(sh("cat notes.txt", &[])).unwrap();
     assert_eq!(

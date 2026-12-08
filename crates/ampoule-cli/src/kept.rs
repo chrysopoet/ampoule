@@ -5,7 +5,7 @@
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
-use ampoule_sandbox::{Change, Changeset, KeptCopies, KeptId, KeptInfo, Pending};
+use ampoule_sandbox::{Change, Changeset, Conflicts, KeptCopies, KeptId, KeptInfo, Pending};
 use serde_json::{json, Value as Json};
 
 use crate::error::CliError;
@@ -33,6 +33,10 @@ pub enum Action {
     Fork { id: String },
     /// Remove a copy.
     Discard { id: String, yes: bool },
+    /// The copy's changes as a git patch, to standard output or to a file (ADR 0063).
+    Patch { id: String, out: Option<PathBuf> },
+    /// A branch in the source's repository, with the copy's changes as one commit (ADR 0063).
+    Branch { id: String, name: String },
 }
 
 fn store() -> Result<impl KeptCopies, CliError> {
@@ -144,6 +148,7 @@ fn confirm(question: &str, id: &KeptId, yes: bool) -> Result<(), CliError> {
 
 fn answer(text: String, json: Json) -> Answer {
     Answer {
+        exit: 0,
         text,
         report: None,
         json,
@@ -199,27 +204,114 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
                 )?;
             }
             let applied = copy.apply(&listed.only(&wanted))?;
-            Ok(answer(
-                lines(&applied),
-                json!({ "applied": ampoule_receipt::changeset_json(&applied) }),
-            ))
+            let refused_json: Vec<Json> = applied
+                .refused
+                .iter()
+                .map(|refusal| {
+                    json!({
+                        "path": refusal.path.display().to_string(),
+                        "code": refusal.error.code().as_str(),
+                        "message": refusal.error.to_string(),
+                    })
+                })
+                .collect();
+            let refused_text: String = applied
+                .refused
+                .iter()
+                .map(|refusal| {
+                    format!(
+                        "! {}  {}\n",
+                        refusal.path.display(),
+                        refusal.error.code().as_str()
+                    )
+                })
+                .collect();
+            let mut out = answer(
+                format!("{}{}", lines(&applied.written), refused_text),
+                json!({
+                    "applied": ampoule_receipt::changeset_json(&applied.written),
+                    "refused": refused_json,
+                }),
+            );
+            out.exit = if refused_json.is_empty() { 0 } else { 2 };
+            Ok(out)
         }
         Action::Revert { id, paths, yes } => {
             let id = id_of(&id)?;
             let mut copy = store.open(&id)?;
             let listed = copy.list()?;
             let wanted = chosen(&listed, &paths)?;
-            if paths.is_empty() {
+            // A bulk revert leaves a conflict for the person to name; a named one takes the caller's
+            // version (ADR 0063).
+            let conflicts = if paths.is_empty() {
                 confirm(
                     &format!("revert all {} changes of the copy", wanted.len()),
                     &id,
                     yes,
                 )?;
+                Conflicts::Skip
+            } else {
+                Conflicts::Take
+            };
+            let reverted = copy.revert(&wanted, conflicts)?;
+            let skipped: Vec<String> = reverted
+                .skipped
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect();
+            let skipped_text: String = skipped
+                .iter()
+                .map(|path| {
+                    format!(
+                        "! {path}  changed on both sides; name it to take the source's version\n"
+                    )
+                })
+                .collect();
+            let mut out = answer(
+                format!("{}{}", lines(&reverted.reverted), skipped_text),
+                json!({
+                    "reverted": ampoule_receipt::changeset_json(&reverted.reverted),
+                    "skipped": skipped,
+                }),
+            );
+            out.exit = if skipped.is_empty() { 0 } else { 2 };
+            Ok(out)
+        }
+        Action::Patch { id, out } => {
+            let id = id_of(&id)?;
+            let copy = store.open(&id)?;
+            let patch = copy.patch()?;
+            match out {
+                None => Ok(answer(patch.clone(), json!({ "patch": patch }))),
+                Some(path) => {
+                    // A file that exists is not replaced: it may be the user's own.
+                    let mut file = std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&path)
+                        .map_err(|error| {
+                            CliError::Usage(format!(
+                                "{} cannot be created ({error}); choose a new file",
+                                path.display()
+                            ))
+                        })?;
+                    file.write_all(patch.as_bytes()).map_err(|error| {
+                        CliError::Sandbox(ampoule_sandbox::Error::WorkspaceFailed(error))
+                    })?;
+                    Ok(answer(
+                        String::new(),
+                        json!({ "written": path.display().to_string(), "bytes": patch.len() }),
+                    ))
+                }
             }
-            let reverted = copy.revert(&wanted)?;
+        }
+        Action::Branch { id, name } => {
+            let id = id_of(&id)?;
+            let copy = store.open(&id)?;
+            let commit = copy.branch(&name)?;
             Ok(answer(
-                lines(&reverted),
-                json!({ "reverted": ampoule_receipt::changeset_json(&reverted) }),
+                format!("{name} {commit}\n"),
+                json!({ "branch": name, "commit": commit }),
             ))
         }
         Action::Fork { id } => {

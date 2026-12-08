@@ -49,6 +49,10 @@ codes! {
     ChangeMoved => "change_moved", Error::ChangeMoved { path: PathBuf::from("src/main.rs") };
     KeptCopyBusy => "kept_copy_busy", Error::KeptCopyBusy { id: "0123456789abcdef0123456789abcdef".to_string() };
     KeptCopyUnknown => "kept_copy_unknown", Error::KeptCopyUnknown { id: "0123456789abcdef0123456789abcdef".to_string() };
+    NotARepository => "not_a_repository", Error::NotARepository;
+    GitUnavailable => "git_unavailable", Error::GitUnavailable(io::Error::other("example"));
+    BranchExists => "branch_exists", Error::BranchExists { name: "feature".to_string() };
+    BranchInvalid => "branch_invalid", Error::BranchInvalid { name: "a..b".to_string() };
 }
 
 /// What is wrong with a policy, or with a world made from it.
@@ -227,6 +231,22 @@ pub enum Error {
         /// The id asked for.
         id: String,
     },
+    /// The project is not a git repository with a commit, so a patch or a branch has no base (ADR
+    /// 0063). Nothing was written.
+    NotARepository,
+    /// `git`, which a patch or a branch runs, is not on the `PATH`, or it failed in a way that is not
+    /// a refusal (ADR 0063). Nothing was written to the project.
+    GitUnavailable(io::Error),
+    /// The branch already exists in the project's repository (ADR 0063). Nothing was written.
+    BranchExists {
+        /// The branch's name.
+        name: String,
+    },
+    /// The branch name is not one git allows (ADR 0063). Nothing was written.
+    BranchInvalid {
+        /// The name asked for.
+        name: String,
+    },
 }
 
 impl Error {
@@ -250,6 +270,10 @@ impl Error {
             Error::ChangeMoved { .. } => ErrorCode::ChangeMoved,
             Error::KeptCopyBusy { .. } => ErrorCode::KeptCopyBusy,
             Error::KeptCopyUnknown { .. } => ErrorCode::KeptCopyUnknown,
+            Error::NotARepository => ErrorCode::NotARepository,
+            Error::GitUnavailable(_) => ErrorCode::GitUnavailable,
+            Error::BranchExists { .. } => ErrorCode::BranchExists,
+            Error::BranchInvalid { .. } => ErrorCode::BranchInvalid,
         }
     }
 }
@@ -315,6 +339,13 @@ impl fmt::Display for Error {
                 "the kept copy {id} is in use by a sandbox session, or has forks"
             ),
             Error::KeptCopyUnknown { id } => write!(f, "there is no kept copy {id}"),
+            Error::NotARepository => write!(
+                f,
+                "the project is not a git repository with a commit, so there is no base for a patch or a branch"
+            ),
+            Error::GitUnavailable(error) => write!(f, "git could not be run, or it failed: {error}"),
+            Error::BranchExists { name } => write!(f, "the branch {name} already exists"),
+            Error::BranchInvalid { name } => write!(f, "{name} is not a valid branch name"),
         }
     }
 }
@@ -327,6 +358,7 @@ impl std::error::Error for Error {
             | Error::GuestLost(source)
             | Error::EgressFailed(source)
             | Error::GrantImageFailed(source)
+            | Error::GitUnavailable(source)
             | Error::SandboxUnavailable { source, .. } => Some(source),
             Error::WorkspaceChanged { .. }
             | Error::PolicyInvalid(_)
@@ -338,6 +370,9 @@ impl std::error::Error for Error {
             | Error::ChangeMoved { .. }
             | Error::KeptCopyBusy { .. }
             | Error::KeptCopyUnknown { .. }
+            | Error::NotARepository
+            | Error::BranchExists { .. }
+            | Error::BranchInvalid { .. }
             | Error::ImageMismatch { .. } => None,
         }
     }
