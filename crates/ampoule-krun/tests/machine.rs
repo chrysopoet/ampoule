@@ -84,6 +84,7 @@ impl Subject for Real {
             trust: None,
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            overlay: None,
             disks: vec![],
         }
     }
@@ -695,6 +696,7 @@ fn a_command_opens_a_tunnel_to_an_allowed_host_and_is_refused_for_another() {
         relay: Some(relay.address().to_path_buf()),
         trust: None,
         proxy_port: 3128,
+        overlay: None,
         ..Real.world(vec![])
     };
     let (mut guest, _) =

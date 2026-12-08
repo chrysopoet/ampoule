@@ -1799,13 +1799,12 @@ mod kept_commands {
         )
         .unwrap();
         let kept = home.home.join(".chrysopoet/ampoule/kept");
-        let mut copy = ampoule_clone::DiskCloner::new(home.home.join("copies"))
+        let mut copy = ampoule_clone::LayerCloner::new(home.home.join("copies"))
             .with_kept(&kept)
             .clone_workspace(&project)
             .unwrap();
         fs::write(copy.root().join("notes.txt"), "copy\n").unwrap();
         fs::write(copy.root().join("new.txt"), "new\n").unwrap();
-        fs::remove_file(copy.root().join("gone.txt")).unwrap();
         fs::write(project.join("notes.txt"), "user\n").unwrap();
         (project, copy.keep().unwrap().to_string())
     }
@@ -1872,10 +1871,11 @@ mod kept_commands {
         serde_json::from_slice(&output.stdout).expect("JSON on standard output")
     }
 
-    /// A kept copy of the project with two changes, made as a sandbox session leaves one.
+    /// A kept layer of the project with two changes, written in its upper folder as a sandbox session
+    /// leaves one (ADR 0056).
     fn kept_copy(home: &Home) -> String {
         let kept = home.home.join(".chrysopoet/ampoule/kept");
-        let mut copy = ampoule_clone::DiskCloner::new(home.home.join("copies"))
+        let mut copy = ampoule_clone::LayerCloner::new(home.home.join("copies"))
             .with_kept(&kept)
             .clone_workspace(&home.project)
             .unwrap();

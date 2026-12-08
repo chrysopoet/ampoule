@@ -13,6 +13,12 @@ use crate::{
 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
 pub const WORKSPACE_GUEST_PATH: &str = "/work";
+/// Where the guest sees ampoule's own folders, such as a layer's (ADR 0056). No grant may be under it.
+pub const RESERVED_GUEST_PATH: &str = "/.ampoule";
+/// Where the guest sees the caller's folder under a layer, read-only.
+const LAYER_LOWER_GUEST_PATH: &str = "/.ampoule/lower";
+/// Where the guest sees a layer's own folder, which it writes.
+const LAYER_GUEST_PATH: &str = "/.ampoule/layer";
 
 /// The `PATH` of a command, after the `bin` folders of the run's toolchain packs (ADR 0027): the
 /// image's own.
@@ -59,6 +65,7 @@ pub const NON_INTERACTIVE: &[(&str, &str)] = &[
 /// The ports of a run, each held by reference.
 pub struct Sandbox<'a> {
     cloner: &'a dyn Cloner,
+    image_cloner: Option<&'a dyn Cloner>,
     machine: &'a dyn Machine,
     egress: &'a dyn Egress,
     images: &'a dyn Images,
@@ -424,12 +431,20 @@ impl<'a> Sandbox<'a> {
     ) -> Sandbox<'a> {
         Sandbox {
             cloner,
+            image_cloner: None,
             machine,
             egress,
             images,
             expected_build: expected_build.into(),
             disks: None,
         }
+    }
+
+    /// This sandbox, cloning the guest's image with `image_cloner` and the caller's folder with the
+    /// cloner it was made with, which may be a layer's (ADR 0056). Without it, both are the same.
+    pub fn with_image_cloner(mut self, image_cloner: &'a dyn Cloner) -> Sandbox<'a> {
+        self.image_cloner = Some(image_cloner);
+        self
     }
 
     /// This sandbox, giving a read-only grant of many small files as a disk (ADR 0038): `writer`
@@ -509,7 +524,8 @@ impl<'a> Sandbox<'a> {
     fn clone_image(&self, request: &Request) -> Result<Box<dyn Workspace>, Error> {
         self.check_image(request)?;
         let image = self
-            .cloner
+            .image_cloner
+            .unwrap_or(self.cloner)
             .clone_workspace(&request.image)
             .map_err(|error| match error {
                 Error::WorkspaceCloneFailed(source) => {
@@ -576,13 +592,13 @@ impl<'a> Sandbox<'a> {
         request: Request,
         workspace: impl FnOnce(&Request) -> Result<Box<dyn Workspace>, Error>,
     ) -> Result<Session, Error> {
-        if request
-            .grants
-            .iter()
-            .any(|grant| grant.guest == WORKSPACE_GUEST_PATH)
-        {
+        if let Some(grant) = request.grants.iter().find(|grant| {
+            grant.guest == WORKSPACE_GUEST_PATH
+                || grant.guest == RESERVED_GUEST_PATH
+                || grant.guest.starts_with(&format!("{RESERVED_GUEST_PATH}/"))
+        }) {
             return Err(Error::PolicyInvalid(
-                crate::PolicyProblem::DuplicateGuestPath(WORKSPACE_GUEST_PATH.to_string()),
+                crate::PolicyProblem::DuplicateGuestPath(grant.guest.clone()),
             ));
         }
         check_sockets(&request)?;
@@ -630,23 +646,52 @@ impl<'a> Sandbox<'a> {
                 }
             }
         }
-        let workspace_grant = Grant {
-            host: workspace.root().to_path_buf(),
-            guest: WORKSPACE_GUEST_PATH.to_string(),
-            access: crate::Access::ReadWrite,
+        // A layer is two shares, the caller's folder read-only and the layer's own folder, with an
+        // overlay of them at /work (ADR 0056); a folder of its own is one share at /work.
+        let (workspace_grants, overlay) = match workspace.layer() {
+            Some(layer) => (
+                vec![
+                    Grant {
+                        host: layer.lower.clone(),
+                        guest: LAYER_LOWER_GUEST_PATH.to_string(),
+                        access: crate::Access::ReadOnly,
+                    },
+                    Grant {
+                        host: layer.dir.clone(),
+                        guest: LAYER_GUEST_PATH.to_string(),
+                        access: crate::Access::ReadWrite,
+                    },
+                ],
+                Some(crate::Overlay {
+                    target: WORKSPACE_GUEST_PATH.to_string(),
+                    lower: LAYER_LOWER_GUEST_PATH.to_string(),
+                    upper: format!("{LAYER_GUEST_PATH}/{}", crate::LAYER_UPPER),
+                    work: format!("{LAYER_GUEST_PATH}/{}", crate::LAYER_WORK),
+                }),
+            ),
+            None => (
+                vec![Grant {
+                    host: workspace.root().to_path_buf(),
+                    guest: WORKSPACE_GUEST_PATH.to_string(),
+                    access: crate::Access::ReadWrite,
+                }],
+                None,
+            ),
         };
-        records.insert(
-            0,
-            GrantRecord {
-                host: workspace_grant.host.clone(),
-                guest: workspace_grant.guest.clone(),
-                access: workspace_grant.access,
-                transport: GrantTransport::Share,
-                image_digest: None,
-                skipped: 0,
-            },
-        );
-        let mut grants = vec![workspace_grant];
+        for (n, grant) in workspace_grants.iter().enumerate() {
+            records.insert(
+                n,
+                GrantRecord {
+                    host: grant.host.clone(),
+                    guest: grant.guest.clone(),
+                    access: grant.access,
+                    transport: GrantTransport::Share,
+                    image_digest: None,
+                    skipped: 0,
+                },
+            );
+        }
+        let mut grants = workspace_grants;
         grants.extend(shares);
         // Each pack is a read-only disk, which the start checks see as a mount like any other (ADR 0037).
         let disks: Vec<crate::Disk> = request
@@ -676,6 +721,7 @@ impl<'a> Sandbox<'a> {
                 .map(|(port, link)| (port, link.address().to_path_buf()))
                 .collect(),
             proxy_port: request.proxy_port,
+            overlay,
         };
         match boot_checked(self.machine, &world, &self.expected_build) {
             Ok((guest, report)) => Ok(Session {

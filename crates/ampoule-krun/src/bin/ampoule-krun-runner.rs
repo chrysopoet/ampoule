@@ -78,6 +78,9 @@ fn main() {
     // With a relay, the agent serves the proxy port and commands use it for HTTP (ADR 0003). The port
     // is the policy's, given at boot, so the image holds none (ADR 0033).
     let mut env = env;
+    if let Some(overlay) = args.overlay_variable() {
+        env.push(format!("AMPOULE_OVERLAY={overlay}"));
+    }
     if args.relay.is_some() {
         let proxy = format!("http://127.0.0.1:{}", args.proxy_port);
         env.push(format!("AMPOULE_PROXY_PORT={}", args.proxy_port));

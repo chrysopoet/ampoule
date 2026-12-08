@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use ampoule_clone::{DiskCloner, DiskKept};
+use ampoule_clone::{DiskCloner, LayerCloner, LayerKept};
 use ampoule_data::{Hold, Locations, Workspace};
 use ampoule_krun::KrunMachine;
 use ampoule_policy::{Context, Policy, PolicyFile, Source};
@@ -88,8 +88,8 @@ impl Vm {
     }
 
     /// The store of kept copies (ADR 0046).
-    pub fn kept(&self) -> DiskKept {
-        DiskKept::new(self.locations.kept_dir())
+    pub fn kept(&self) -> LayerKept {
+        LayerKept::new(self.locations.kept_dir())
     }
 
     /// The policy file of the workspace of `dir`, when `dir` is in a workspace (ADR 0048), for
@@ -208,8 +208,11 @@ impl Vm {
             source,
         } = prepared;
         let hold = self.locations.hold(&workspace)?;
-        let cloner = DiskCloner::new(self.locations.copies_dir(&workspace)?)
-            .with_kept(self.locations.kept_dir());
+        // The project is not copied: the guest reads it through a layer (ADR 0056). Only the guest's
+        // image, which is small, is cloned for each run.
+        let copies = self.locations.copies_dir(&workspace)?;
+        let cloner = LayerCloner::new(&copies).with_kept(self.locations.kept_dir());
+        let image_cloner = DiskCloner::new(&copies);
         let store = self.kept();
         let folder = std::env::temp_dir();
         let egress = RelayEgress::new(folder.join("ampoule-relays"));
@@ -228,6 +231,7 @@ impl Vm {
             &ampoule_image::StampedImages,
             ampoule_agent::BUILD,
         )
+        .with_image_cloner(&image_cloner)
         .with_disks(&writer, self.locations.disks_dir(&workspace)?);
         let session = match kept {
             None => sandbox.open(request)?,

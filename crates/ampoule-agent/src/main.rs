@@ -11,6 +11,7 @@ fn main() {
     ampoule_agent::init::start(
         &std::env::var("AMPOULE_MOUNTS").unwrap_or_default(),
         &std::env::var("AMPOULE_DISKS").unwrap_or_default(),
+        &std::env::var("AMPOULE_OVERLAY").unwrap_or_default(),
     );
     let listener = match ampoule_agent::sys::listen_vsock(ampoule_wire::PORT) {
         Ok(listener) => listener,

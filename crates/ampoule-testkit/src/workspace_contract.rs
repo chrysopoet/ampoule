@@ -365,6 +365,7 @@ pub fn the_ignore_files_are_those_of_the_copy_as_it_was_made(subject: &dyn Subje
     write(workspace.root(), ".gitignore", "*\n");
     let files: Vec<(String, String)> = workspace
         .ignore_files()
+        .unwrap()
         .iter()
         .map(|file| (file.dir.to_string_lossy().into_owned(), file.text.clone()))
         .collect();

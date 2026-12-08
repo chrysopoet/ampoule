@@ -34,7 +34,7 @@ The machine adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on libk
 
 ## Setting up
 
-- **libkrun** is looked for at the file `AMPOULE_LIBKRUN` names, then in the usual places (`/opt/homebrew/lib`, `/usr/local/lib`). On macOS the runner is also told to look for libkrunfw in `/opt/homebrew/lib`. Where the libraries are found for a distributed build is decided with the distribution.
+- **libkrun** is looked for at the file `AMPOULE_LIBKRUN` names. On macOS ampoule loads only its pinned build (`sys::PINNED_BUILD`, `~/.chrysopoet/ampoule/libkrun/<build>/libkrun.dylib`): libkrun's release with the patch in [`libkrun/`](../../libkrun/lock), which lists the overlay's whiteouts with their type ([ADR 0056](../../docs/adr/0056-a-world-without-a-copy.md)). `libkrun/build` makes it. On Linux it is looked for in the usual places. On macOS the runner is also told to look for libkrunfw in `/opt/homebrew/lib`. Where the libraries are found for a distributed build is decided with the distribution.
 - **On macOS the runner must be signed** with `hypervisor.entitlements`, or the system refuses the hypervisor: `codesign -s - -f --entitlements crates/ampoule-krun/hypervisor.entitlements PATH`. The tests do it on a copy. Signing for distribution is not decided.
 
 ## Tests

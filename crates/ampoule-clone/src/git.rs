@@ -5,8 +5,6 @@
 
 use std::fs;
 use std::io::{self, Write};
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -39,9 +37,17 @@ pub(crate) fn head_of(source: &Path) -> Option<String> {
 }
 
 /// The copy's changes as one git patch against `base`, with `--binary`, which `git apply` takes.
-pub(crate) fn patch(root: &Path, base: &str, changes: &Changeset) -> Result<String, Error> {
-    let scratch = Scratch::new(root)?;
-    stage(&scratch, root, base, changes)?;
+/// The objects come from `objects`, the project's object folder, which is not written to; a file is
+/// executable when `executable` says so of its path.
+pub(crate) fn patch(
+    root: &Path,
+    objects: &Path,
+    base: &str,
+    changes: &Changeset,
+    executable: &dyn Fn(&Path) -> bool,
+) -> Result<String, Error> {
+    let scratch = Scratch::new(objects)?;
+    stage(&scratch, root, base, changes, executable)?;
     let patch = run(
         scratch.git(root).args([
             "diff",
@@ -64,12 +70,15 @@ pub(crate) fn patch(root: &Path, base: &str, changes: &Changeset) -> Result<Stri
 /// copy's changes, and returns the commit's id. The working tree, index and current branch of
 /// `source` are not changed. Nothing is written to `source` when the branch exists or is not a valid
 /// name.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn branch(
     root: &Path,
+    objects: &Path,
     base: &str,
     changes: &Changeset,
     source: &Path,
     name: &str,
+    executable: &dyn Fn(&Path) -> bool,
 ) -> Result<String, Error> {
     let full = format!("refs/heads/{name}");
     if !succeeds(git(source, None).args(["check-ref-format", &full]))? {
@@ -82,8 +91,8 @@ pub(crate) fn branch(
             name: name.to_string(),
         });
     }
-    let scratch = Scratch::new(root)?;
-    stage(&scratch, root, base, changes)?;
+    let scratch = Scratch::new(objects)?;
+    stage(&scratch, root, base, changes, executable)?;
     let tree = text(run(scratch.git(root).arg("write-tree"), None)?)?;
     let commit = text(run(
         scratch
@@ -110,7 +119,13 @@ pub(crate) fn branch(
 /// Builds `index` as `base` with the changeset applied to it: each file and link of the copy as it
 /// is now, and each deleted path removed. The files are hashed in one git process, as ADR 0054
 /// measured it; a link is hashed by its target.
-fn stage(scratch: &Scratch, root: &Path, base: &str, changes: &Changeset) -> Result<(), Error> {
+fn stage(
+    scratch: &Scratch,
+    root: &Path,
+    base: &str,
+    changes: &Changeset,
+    executable: &dyn Fn(&Path) -> bool,
+) -> Result<(), Error> {
     run(scratch.git(root).args(["read-tree", base]), None)?;
     // The copy's own git state (a commit made in the copy, say) is not part of the project's files.
     let outside = |list: &[Change]| -> Vec<Change> {
@@ -161,7 +176,7 @@ fn stage(scratch: &Scratch, root: &Path, base: &str, changes: &Changeset) -> Res
             ))));
         }
         for (change, id) in files.iter().zip(ids) {
-            let mode = if executable(&root.join(&change.path)) {
+            let mode = if executable(&change.path) {
                 "100755"
             } else {
                 "100644"
@@ -222,19 +237,8 @@ fn not_text(path: &Path) -> Error {
     ))
 }
 
-/// Whether a file is executable by its owner, which is the mode git records.
-#[cfg(unix)]
-fn executable(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|meta| meta.permissions().mode() & 0o100 != 0)
-}
-
-#[cfg(not(unix))]
-fn executable(_path: &Path) -> bool {
-    false
-}
-
 /// The scratch repository a patch or a branch is written in: a bare repository in a temporary folder,
-/// whose objects are the copy's (through its alternates), with its own index. It is removed with the
+/// with a copy of the project's objects and its own index. It is removed with the
 /// value.
 struct Scratch {
     _dir: tempfile::TempDir,
@@ -245,10 +249,10 @@ struct Scratch {
 }
 
 impl Scratch {
-    /// A scratch repository whose objects are a copy of the copy's. Git refreshes the time of an
-    /// object it finds in an alternate store, which would change the copy, so the copy's objects are
-    /// copied, by cloning where the system can (ADR 0054).
-    fn new(root: &Path) -> Result<Scratch, Error> {
+    /// A scratch repository whose objects are a copy of `objects`. Git refreshes the time of an
+    /// object it finds in an alternate store, which would change the copy or the project, so the
+    /// objects are copied, by cloning where the system can (ADR 0054).
+    fn new(objects: &Path) -> Result<Scratch, Error> {
         let dir = tempfile::tempdir().map_err(Error::WorkspaceFailed)?;
         let git_dir = dir.path().join("scratch.git");
         run(
@@ -257,14 +261,9 @@ impl Scratch {
                 .arg(&git_dir),
             None,
         )?;
-        let objects = git_dir.join("objects");
-        fs::remove_dir_all(&objects).map_err(Error::WorkspaceFailed)?;
-        copy::copy_tree(
-            &root.join(".git").join("objects"),
-            &objects,
-            Strategy::Clone,
-        )
-        .map_err(Error::WorkspaceFailed)?;
+        let own = git_dir.join("objects");
+        fs::remove_dir_all(&own).map_err(Error::WorkspaceFailed)?;
+        copy::copy_tree(objects, &own, Strategy::Clone).map_err(Error::WorkspaceFailed)?;
         Ok(Scratch {
             index: dir.path().join("index"),
             git_dir,

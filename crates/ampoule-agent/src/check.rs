@@ -17,7 +17,8 @@ pub fn interfaces_from<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Stri
 }
 
 /// The host folders and disks mounted in the guest, from the text of `/proc/mounts`: the lines whose
-/// file system is `virtiofs` (a host folder) or `erofs` (a read-only disk, ADR 0037), except the
+/// file system is `virtiofs` (a host folder), `erofs` (a read-only disk, ADR 0037) or `overlay` (the
+/// workspace over a layer, ADR 0056), except the
 /// root, which is the image and not a host folder. A path is written with octal escapes (`\040` for a
 /// space), which are read.
 pub fn mounts_from(proc_mounts: &str) -> Vec<Mount> {
@@ -31,10 +32,11 @@ pub fn mounts_from(proc_mounts: &str) -> Vec<Mount> {
                 fields.next()?,
                 fields.next()?,
             );
-            ((kind == "virtiofs" || kind == "erofs") && unescape(path) != "/").then(|| Mount {
-                path: unescape(path),
-                read_only: options.split(',').any(|option| option == "ro"),
-            })
+            ((kind == "virtiofs" || kind == "erofs" || kind == "overlay") && unescape(path) != "/")
+                .then(|| Mount {
+                    path: unescape(path),
+                    read_only: options.split(',').any(|option| option == "ro"),
+                })
         })
         .collect();
     found.sort_by(|a, b| a.path.cmp(&b.path));

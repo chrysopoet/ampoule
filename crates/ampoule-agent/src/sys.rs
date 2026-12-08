@@ -195,6 +195,33 @@ pub fn mount_fs(fstype: &str, source: &str, target: &str, read_only: bool) -> st
     Ok(())
 }
 
+/// Mounts the file system `fstype` from `source` at `target`, made if it is not there, with the
+/// options `data`, read-write.
+#[cfg(target_os = "linux")]
+pub fn mount_data(fstype: &str, source: &str, target: &str, data: &str) -> std::io::Result<()> {
+    use std::ffi::CString;
+    std::fs::create_dir_all(target)?;
+    let c = |text: &str| {
+        CString::new(text).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))
+    };
+    let (fstype, source, target, data) = (c(fstype)?, c(source)?, c(target)?, c(data)?);
+    // SAFETY: the four strings are valid, nul-terminated and live through the call; `mount` reads
+    // the data argument as a string of options.
+    let result = unsafe {
+        libc::mount(
+            source.as_ptr(),
+            target.as_ptr(),
+            fstype.as_ptr(),
+            0,
+            data.as_ptr().cast(),
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// Removes the network interface `name` over netlink (`RTM_DELLINK`). An interface that is not
 /// there is not an error.
 #[cfg(target_os = "linux")]
