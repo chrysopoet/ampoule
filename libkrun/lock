@@ -9,4 +9,5 @@ patch read-only-share-without-xattrs.patch 83609e798d6613433d78088e9ea2206dd5698
 patch read-only-share-keeps-recent-files.patch 061bb46e8b55c7080c9f015a0f84c5b24b8fe1eb258b37fa3b644b1a8b41e41a
 patch read-only-share-without-overrides.patch 59d126519b8e80cce8381a40498e1bc6c9315474383cde5ea50f057606057ee4
 patch read-only-share-caches-folders.patch 2a2b4b68c11aa4808b63ad8832c71b2a026cf5a4708bf2f6d35258c26a3ecd4c
-build 1.19.8-ampoule.6
+patch read-only-share-without-flush.patch 232547ca6cd09913e9fec7b18356d9f123fb4a9200433698f964618c3633ed44
+build 1.19.8-ampoule.7
