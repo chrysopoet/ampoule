@@ -35,8 +35,8 @@ fn main() -> ExitCode {
     let changes = workspace.changes().map(|changes| changes.is_empty());
     let read = ms(started);
     let started = Instant::now();
-    let removed = workspace.discard();
-    let discard = ms(started);
+    let removed = workspace.delete();
+    let delete = ms(started);
     if !matches!(changes, Ok(true)) || removed.is_err() {
         eprintln!("workspace: the copy changed or could not be removed");
         return ExitCode::from(1);
@@ -50,7 +50,7 @@ fn main() -> ExitCode {
         r#"{{"measurement":"workspace-phases","observations":[{},{},{}]}}"#,
         number("clone", clone),
         number("changes", read),
-        number("discard", discard)
+        number("delete", delete)
     );
     ExitCode::SUCCESS
 }

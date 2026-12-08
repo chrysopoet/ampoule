@@ -1,6 +1,6 @@
 //! Writing changes from one folder into another (ADR 0045, ADR 0046). An apply stages every file
 //! beside its place, then commits; a commit can be run again after a crash and finishes what the
-//! first one began. A mirror makes paths of one folder what they are in another, for a revert.
+//! first one began. A mirror makes paths of one folder what they are in another, for a discard.
 
 use std::fs;
 use std::io;

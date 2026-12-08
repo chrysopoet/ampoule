@@ -21,8 +21,8 @@ fn spawn(kept: &Path, id: &KeptId, role: &str) -> std::process::Child {
         .unwrap()
 }
 
-/// What a child does: `apply` lists and applies the even files many times, `revert` writes and
-/// reverts the odd ones, `hold` holds a session lease until it is killed.
+/// What a child does: `apply` lists and applies the even files many times, `discard` writes and
+/// discards the odd ones, `hold` holds a session lease until it is killed.
 #[test]
 fn child() {
     let Ok(job) = std::env::var(CHILD) else {
@@ -52,7 +52,7 @@ fn child() {
                 }
             }
         }
-        "revert" => {
+        "discard" => {
             for round in 0..30 {
                 let mut copy = kept.open(&id).unwrap();
                 let name = format!("f{}.txt", 2 * (round % 10) + 1);
@@ -68,7 +68,7 @@ fn child() {
                         .collect(),
                     ..Changeset::default()
                 };
-                copy.revert(&odd, Conflicts::Take).unwrap();
+                copy.discard(&odd, Conflicts::Take).unwrap();
             }
         }
         "hold" => {
@@ -120,14 +120,14 @@ fn place() -> Place {
     }
 }
 
-/// Two processes apply and revert one kept copy at the same time, many rounds: neither fails, the
+/// Two processes apply and discard one kept copy at the same time, many rounds: neither fails, the
 /// state stays whole, every even file was applied, and every odd file is the source's again.
 #[test]
-fn two_processes_apply_and_revert_one_kept_copy_and_its_state_stays_whole() {
+fn two_processes_apply_and_discard_one_kept_copy_and_its_state_stays_whole() {
     let place = place();
     let mut children = [
         spawn(&place.kept, &place.id, "apply"),
-        spawn(&place.kept, &place.id, "revert"),
+        spawn(&place.kept, &place.id, "discard"),
     ];
     for child in &mut children {
         assert!(child.wait().unwrap().success());
@@ -146,7 +146,7 @@ fn two_processes_apply_and_revert_one_kept_copy_and_its_state_stays_whole() {
 }
 
 /// A session lease held by another process refuses a second session with `kept_copy_busy`, and a
-/// discard; once that process is killed, the lease is free.
+/// delete; once that process is killed, the lease is free.
 #[test]
 fn a_lease_held_by_another_process_is_refused_and_freed_when_it_dies() {
     let place = place();
@@ -163,7 +163,7 @@ fn a_lease_held_by_another_process_is_refused_and_freed_when_it_dies() {
         Some(ErrorCode::KeptCopyBusy)
     );
     assert_eq!(
-        kept.discard(&place.id).err().map(|e| e.code()),
+        kept.delete(&place.id).err().map(|e| e.code()),
         Some(ErrorCode::KeptCopyBusy)
     );
     holder.kill().unwrap();

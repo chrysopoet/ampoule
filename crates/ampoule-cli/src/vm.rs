@@ -208,12 +208,12 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
     {
         let rules = prepared.request().rules.clone();
         // The packs are checked while the guest boots, and before the command runs: a session
-        // dropped on a failed check is discarded.
+        // dropped on a failed check is deleted.
         let mut session = vm.open(prepared)?;
         let outcome = session.session().exec(command)?;
         let mut run = session.finish()?;
         if matches!(outcome.exit, GuestExit::Interrupted) {
-            // Ctrl-C: the copy is discarded when the run is dropped, and the command ends as
+            // Ctrl-C: the copy is deleted when the run is dropped, and the command ends as
             // ampoule's interruption (exit 130), as `ampoule run` does.
             return Err(CliError::Supervisor(sequester::Error::Interrupted));
         }
@@ -224,7 +224,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
             Vec::new()
         };
         let applied = args.apply && refused.is_empty();
-        // Without --apply the copy is dropped at the end, which discards it.
+        // Without --apply the copy is dropped at the end, which deletes it.
         let line = policy_line(&rules, &run.receipt.decisions);
         let mut report = format!(
             "ampoule: {}; changes: {}; {}; {}\n",
@@ -359,7 +359,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
         let mut line_number = 0usize;
         loop {
             if flag.load(Ordering::SeqCst) {
-                // The session is dropped, which discards it.
+                // The session is dropped, which deletes it.
                 return Err(CliError::Supervisor(sequester::Error::Interrupted));
             }
             let line = match incoming.recv_timeout(LINE_POLL) {

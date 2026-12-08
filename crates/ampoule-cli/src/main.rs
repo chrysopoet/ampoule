@@ -64,7 +64,7 @@ struct Cli {
 enum Command {
     /// The VM sandbox: a Linux microVM over a copy of the project: the strongest isolation, the
     /// changes as a diff, the network only to named hosts; no GPU. A run has only what its policy
-    /// file grants: its folders, its hosts and its secrets. The copy's changes are discarded unless
+    /// file grants: its folders, its hosts and its secrets. The copy's changes are deleted unless
     /// --apply is given, and the report says what the run did. The policy is TOML; `ampoule schema`
     /// describes it. Unix only for now.
     Vm {
@@ -85,7 +85,7 @@ enum Command {
         command: ReceiptCommand,
     },
     /// Kept copies of the VM sandbox (ADR 0046): a copy kept after a sandbox session with `vm
-    /// session --keep`, whose changes are listed, applied and reverted, as often as wanted, and which
+    /// session --keep`, whose changes are listed, applied and discarded, as often as wanted, and which
     /// a later session opens with --kept (ADR 0055).
     Kept {
         #[command(subcommand)]
@@ -130,18 +130,18 @@ enum KeptCommand {
     },
     /// Put the source's present version back in the copy for its changes at or below each PATH;
     /// without PATHs, for all of them, after a confirmation (or --yes).
-    Revert {
+    Discard {
         /// The kept copy's id.
         id: String,
         /// Paths of the copy, relative to it.
         paths: Vec<PathBuf>,
-        /// Revert every change without asking.
+        /// Discard every change without asking.
         #[arg(long)]
         yes: bool,
     },
     /// Remove a kept copy, after the user types its id (or --yes). Refused while a sandbox session
     /// runs on it (kept_copy_busy).
-    Discard {
+    Delete {
         /// The kept copy's id.
         id: String,
         /// Remove it without asking.
@@ -294,7 +294,7 @@ enum VmCommand {
     /// Run a program on a terminal in the VM sandbox over a copy of the project in DIR, with this
     /// terminal attached: keys and the window's size go to the guest, what the program shows comes
     /// back (ADR 0029). For an interactive program, such as a shell or an agent. Needs a terminal;
-    /// for a script, use vm session. The changes are discarded unless --apply, and standard error
+    /// for a script, use vm session. The changes are deleted unless --apply, and standard error
     /// says what the run did when the program ends.
     Shell {
         /// The project folder: the shell works on a copy, and changes it only with --apply.
@@ -335,7 +335,7 @@ enum VmCommand {
         /// that changed in the project meanwhile is left out and named (exit code 2); the others are applied.
         #[arg(long)]
         apply: bool,
-        /// Keep the copy at the end of input instead of discarding it (ADR 0046); the finished
+        /// Keep the copy at the end of input instead of deleting it (ADR 0046); the finished
         /// event gives its id, for `ampoule kept` and a later --kept.
         #[arg(long)]
         keep: bool,
@@ -627,10 +627,10 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     KeptCommand::List => kept::Action::List,
                     KeptCommand::Show { id } => kept::Action::Show { id },
                     KeptCommand::Apply { id, paths, yes } => kept::Action::Apply { id, paths, yes },
-                    KeptCommand::Revert { id, paths, yes } => {
-                        kept::Action::Revert { id, paths, yes }
+                    KeptCommand::Discard { id, paths, yes } => {
+                        kept::Action::Discard { id, paths, yes }
                     }
-                    KeptCommand::Discard { id, yes } => kept::Action::Discard { id, yes },
+                    KeptCommand::Delete { id, yes } => kept::Action::Delete { id, yes },
                     KeptCommand::Patch { id, out } => kept::Action::Patch { id, out },
                     KeptCommand::Branch { id, name } => kept::Action::Branch { id, name },
                 })

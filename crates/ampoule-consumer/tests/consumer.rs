@@ -99,7 +99,7 @@ fn a_product_opens_a_relay_and_a_request_to_an_unlisted_host_is_refused() {
 }
 
 /// What a product does to run a command in a sandbox: one call, or a sandbox session of several
-/// commands, then read the receipt, then apply or discard. The copy and the relay are the real adapters; the machine is the fake, which runs a few
+/// commands, then read the receipt, then apply or delete. The copy and the relay are the real adapters; the machine is the fake, which runs a few
 /// made-up programs and writes into the granted folders.
 mod vm_run {
     use std::fs;
@@ -293,7 +293,7 @@ mod vm_run {
     }
 
     #[test]
-    fn discarding_the_run_leaves_the_project_as_it_was_and_removes_the_copy() {
+    fn deleting_the_run_leaves_the_project_as_it_was_and_removes_the_copy() {
         let place = place();
         let (cloner, machine, egress) = (
             DiskCloner::new(&place.copies),
@@ -316,7 +316,7 @@ mod vm_run {
             run.receipt.changeset.changed,
             [ampoule_sandbox::Change::file("notes.txt")]
         );
-        run.workspace.discard().unwrap();
+        run.workspace.delete().unwrap();
         assert_eq!(
             fs::read_to_string(place.project.join("notes.txt")).unwrap(),
             "before"
@@ -486,7 +486,7 @@ mod vm_run {
         assert_eq!(run.outcome.exit, GuestExit::TimedOut);
         assert_eq!(run.receipt.commands[0].exit, GuestExit::TimedOut);
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
-        run.workspace.discard().unwrap();
+        run.workspace.delete().unwrap();
         assert_eq!(entries(&place.copies), 0);
     }
 
@@ -554,7 +554,7 @@ mod vm_run {
             roots[0].display()
         );
         assert!(!roots[0].exists(), "the image's clone outlived the run");
-        run.workspace.discard().unwrap();
+        run.workspace.delete().unwrap();
         assert_eq!(entries(&place.copies), 0);
     }
 
@@ -699,7 +699,7 @@ mod vm_run {
         );
         for _ in 0..2 {
             let run = run(&sandbox, request(&place, &["exit", "0"])).unwrap();
-            run.workspace.discard().unwrap();
+            run.workspace.delete().unwrap();
         }
         fs::write(place.image.join("etc/os-release"), "changed").unwrap();
         // The stamp was for the image before the change: the adapter sees the change, hashes again,
@@ -813,9 +813,9 @@ mod vm_run {
         });
     }
 
-    /// A sandbox session nobody finishes is discarded when it is dropped.
+    /// A sandbox session nobody finishes is deleted when it is dropped.
     #[test]
-    fn dropping_a_sandbox_session_discards_it() {
+    fn dropping_a_sandbox_session_deletes_it() {
         let place = place();
         with_sandbox(&place, FakeMachine::default(), |sandbox| {
             let mut session = sandbox.open(world(&place)).unwrap();

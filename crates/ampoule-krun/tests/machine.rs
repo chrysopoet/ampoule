@@ -1132,12 +1132,12 @@ fn kept_request(project: &Path) -> ampoule_sandbox::Request {
     }
 }
 
-/// A revert between two sessions is what the next session's guest reads at its first command, and
+/// A discard between two sessions is what the next session's guest reads at its first command, and
 /// an apply from another thread while a command runs reaches the project (ADR 0046, ADR 0055). A
-/// revert while the session runs is refused: the guest never reads a copy the host is writing.
+/// discard while the session runs is refused: the guest never reads a copy the host is writing.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
-fn a_revert_between_sessions_is_what_the_next_guest_reads() {
+fn a_discard_between_sessions_is_what_the_next_guest_reads() {
     use ampoule_clone::{DiskCloner, DiskKept};
     use ampoule_relay::RelayEgress;
     use ampoule_sandbox::{Change, Changeset, Conflicts, ErrorCode, KeptCopies, Sandbox};
@@ -1182,11 +1182,11 @@ fn a_revert_between_sessions_is_what_the_next_guest_reads() {
         changed: vec![Change::file("notes.txt")],
         ..Changeset::default()
     };
-    let refused = changes.revert(&back, Conflicts::Take);
+    let refused = changes.discard(&back, Conflicts::Take);
     assert_eq!(
         refused.err().map(|error| error.code()),
         Some(ErrorCode::KeptCopyBusy),
-        "a revert while the session runs is refused"
+        "a discard while the session runs is refused"
     );
     // An apply from another thread while a command runs reaches the project.
     let applier_changes = changes.clone();
@@ -1209,13 +1209,13 @@ fn a_revert_between_sessions_is_what_the_next_guest_reads() {
     );
     let run = session.finish().unwrap();
     assert_eq!(run.receipt.applied, [Change::file("done.txt")]);
-    assert!(run.receipt.reverted.is_empty());
+    assert!(run.receipt.discarded.is_empty());
     drop(run);
 
-    // Between sessions the caller reverts. The next guest starts with an empty cache, and reads
+    // Between sessions the caller discards. The next guest starts with an empty cache, and reads
     // the user's version at its first command.
     let mut copy = kept.open(&id).unwrap();
-    copy.revert(&back, Conflicts::Take).unwrap();
+    copy.discard(&back, Conflicts::Take).unwrap();
     drop(copy);
     let mut next = sandbox
         .open_kept(&kept, &id, kept_request(&project))
@@ -1224,7 +1224,7 @@ fn a_revert_between_sessions_is_what_the_next_guest_reads() {
     assert_eq!(
         String::from_utf8_lossy(&again.stdout),
         "the user's",
-        "the next guest read the guest's version after a revert on the host"
+        "the next guest read the guest's version after a discard on the host"
     );
     next.finish().unwrap();
 }

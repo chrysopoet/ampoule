@@ -82,7 +82,7 @@ fn receipt() -> Receipt {
             },
         ],
         applied: vec![],
-        reverted: vec![],
+        discarded: vec![],
         sockets: vec![],
         policy: Some("workspace".into()),
     }
@@ -106,7 +106,7 @@ fn the_signed_bytes_of_a_receipt_are_pinned() {
     assert_eq!(
         text,
         format!(
-            "ampoule-receipt-15\n{{\"applied\":[],\"bindings\":[{{\"hosts\":[\"crates.io\"],\"name\":\"TOKEN\"}}],\"changeset\":{{\"added\":[{{\"kind\":\"file\",\"path\":\"new.txt\"}}],\"changed\":[],\"deleted\":[]}},\"checks\":{{\"build\":\"ampoule-agent 0.1.0\",\"interfaces\":[],\"mounts\":[{{\"path\":\"/work\",\"read_only\":false}}]}},\"commands\":[{{\"argv\":[\"make\",\"test\"],\"exit\":{{\"code\":0}}}},{{\"argv\":[\"sleep\",\"9\"],\"exit\":{{\"timed_out\":true}}}}],\"decisions\":[{{\"address\":\"93.184.216.34\",\"allowed\":true,\"allowed_by\":\"crates.io\",\"host\":\"crates.io\",\"path\":\"/api\",\"port\":80,\"substitutions\":1}}],\"grants\":[{{\"access\":\"rw\",\"guest\":\"/work\",\"host\":\"/copies/1/root\",\"transport\":\"share\"}},{{\"access\":\"ro\",\"guest\":\"/vendor\",\"host\":\"/home/me/vendor\",\"image_digest\":\"{}\",\"skipped\":2,\"transport\":\"disk\"}}],\"hosts\":[\"crates.io\"],\"ignored\":{{\"added\":2305,\"changed\":0,\"deleted\":1}},\"image_digest\":\"{}\",\"policy\":\"workspace\",\"ports\":[11434],\"reverted\":[],\"sockets\":[],\"toolchains\":[{{\"digest\":\"{}\",\"image_digest\":\"{}\",\"resolved\":true,\"tool\":\"go\",\"version\":\"1.27.4\"}}]}}",
+            "ampoule-receipt-16\n{{\"applied\":[],\"bindings\":[{{\"hosts\":[\"crates.io\"],\"name\":\"TOKEN\"}}],\"changeset\":{{\"added\":[{{\"kind\":\"file\",\"path\":\"new.txt\"}}],\"changed\":[],\"deleted\":[]}},\"checks\":{{\"build\":\"ampoule-agent 0.1.0\",\"interfaces\":[],\"mounts\":[{{\"path\":\"/work\",\"read_only\":false}}]}},\"commands\":[{{\"argv\":[\"make\",\"test\"],\"exit\":{{\"code\":0}}}},{{\"argv\":[\"sleep\",\"9\"],\"exit\":{{\"timed_out\":true}}}}],\"decisions\":[{{\"address\":\"93.184.216.34\",\"allowed\":true,\"allowed_by\":\"crates.io\",\"host\":\"crates.io\",\"path\":\"/api\",\"port\":80,\"substitutions\":1}}],\"discarded\":[],\"grants\":[{{\"access\":\"rw\",\"guest\":\"/work\",\"host\":\"/copies/1/root\",\"transport\":\"share\"}},{{\"access\":\"ro\",\"guest\":\"/vendor\",\"host\":\"/home/me/vendor\",\"image_digest\":\"{}\",\"skipped\":2,\"transport\":\"disk\"}}],\"hosts\":[\"crates.io\"],\"ignored\":{{\"added\":2305,\"changed\":0,\"deleted\":1}},\"image_digest\":\"{}\",\"policy\":\"workspace\",\"ports\":[11434],\"sockets\":[],\"toolchains\":[{{\"digest\":\"{}\",\"image_digest\":\"{}\",\"resolved\":true,\"tool\":\"go\",\"version\":\"1.27.4\"}}]}}",
             "d".repeat(64),
             "a".repeat(64),
             "b".repeat(64),

@@ -1,5 +1,5 @@
 //! A product's agent loop over a kept copy (ADR 0046, ADR 0055), through ampoule's libraries alone:
-//! changes applied from another thread while a command runs, a revert refused while the session
+//! changes applied from another thread while a command runs, a discard refused while the session
 //! holds the copy, and a copy kept and a later session on it. The copy is the real adapter; the
 //! machine is the fake, which runs a few made-up programs.
 
@@ -62,10 +62,10 @@ fn command(args: &[&str]) -> GuestCommand {
 }
 
 /// While a command runs, another thread applies a change to the project through the session's
-/// handle, and tries to revert one: the apply is made, the revert is refused with `kept_copy_busy`
-/// (ADR 0055). The receipt says what was applied, and nothing was reverted.
+/// handle, and tries to discard one: the apply is made, the discard is refused with `kept_copy_busy`
+/// (ADR 0055). The receipt says what was applied, and nothing was discarded.
 #[test]
-fn changes_are_applied_from_another_thread_while_a_command_runs_and_a_revert_waits() {
+fn changes_are_applied_from_another_thread_while_a_command_runs_and_a_discard_waits() {
     let place = place();
     let cloner = DiskCloner::new(&place.copies).with_kept(&place.kept);
     let kept = DiskKept::new(&place.kept);
@@ -101,7 +101,7 @@ fn changes_are_applied_from_another_thread_while_a_command_runs_and_a_revert_wai
         };
         changes.apply(&listed.only(&done)).unwrap();
         changes
-            .revert(
+            .discard(
                 &Changeset {
                     changed: vec![Change::file("notes.txt")],
                     ..Changeset::default()
@@ -117,7 +117,7 @@ fn changes_are_applied_from_another_thread_while_a_command_runs_and_a_revert_wai
     assert_eq!(
         reviewer.join().unwrap(),
         Some(ErrorCode::KeptCopyBusy),
-        "a revert while the session runs is refused"
+        "a discard while the session runs is refused"
     );
     assert_eq!(
         fs::read_to_string(place.project.join("done.txt")).unwrap(),
@@ -129,13 +129,13 @@ fn changes_are_applied_from_another_thread_while_a_command_runs_and_a_revert_wai
     );
     let run = session.finish().unwrap();
     assert_eq!(run.receipt.applied, [Change::file("done.txt")]);
-    assert!(run.receipt.reverted.is_empty());
+    assert!(run.receipt.discarded.is_empty());
     assert_eq!(run.receipt.changeset.added, [Change::file("late.txt")]);
-    // The session has ended, so the copy is no longer held: a caller reverts it while the run lives
+    // The session has ended, so the copy is no longer held: a caller discards it while the run lives
     // (ADR 0055).
     let mut after = kept.open(&id).unwrap();
     after
-        .revert(
+        .discard(
             &Changeset {
                 added: vec![Change::file("late.txt")],
                 ..Changeset::default()

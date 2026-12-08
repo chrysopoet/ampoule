@@ -41,16 +41,16 @@ macro_rules! workspace_contract {
                 apply_is_refused_when_the_source_changed_meanwhile
                 apply_writes_only_the_changes_it_is_given
                 the_ignore_files_are_those_of_the_copy_as_it_was_made
-                a_discarded_or_dropped_copy_is_gone
+                a_deleted_or_dropped_copy_is_gone
                 directories_made_and_removed_are_found
                 a_directory_is_not_changed_by_what_happens_inside_it
                 apply_makes_and_removes_directories_as_the_copy_holds_them
                 apply_never_removes_a_directory_holding_what_the_copy_did_not_see
-                apply_revert_and_apply_again_leave_only_what_was_applied
+                apply_discard_and_apply_again_leave_only_what_was_applied
                 a_path_written_after_it_was_listed_is_refused_and_listed_again
                 a_users_edit_during_an_apply_is_never_overwritten_later
-                a_revert_takes_the_callers_present_version
-                reverting_a_directory_reverts_what_is_below_it
+                a_discard_takes_the_callers_present_version
+                discarding_a_directory_discards_what_is_below_it
                 a_file_written_while_it_is_applied_is_applied_whole_or_refused
                 a_source_that_is_not_a_folder_is_refused
             );
@@ -412,8 +412,8 @@ fn refused_codes(applied: &ampoule_sandbox::Applied) -> Vec<(String, ErrorCode)>
         .collect()
 }
 
-/// A discarded copy, and a dropped one, are removed, and the source is as it was.
-pub fn a_discarded_or_dropped_copy_is_gone(subject: &dyn Subject) {
+/// A deleted copy, and a dropped one, are removed, and the source is as it was.
+pub fn a_deleted_or_dropped_copy_is_gone(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
     let before = files(&scratch.source);
@@ -421,7 +421,7 @@ pub fn a_discarded_or_dropped_copy_is_gone(subject: &dyn Subject) {
     let second = scratch.cloner.clone_workspace(&scratch.source).unwrap();
     let (first_root, second_root) = (first.root().to_path_buf(), second.root().to_path_buf());
     write(&first_root, "x", "x");
-    first.discard().unwrap();
+    first.delete().unwrap();
     drop(second);
     assert!(!first_root.exists() && !second_root.exists());
     assert_eq!(files(&scratch.source), before);
@@ -550,9 +550,9 @@ pub fn apply_never_removes_a_directory_holding_what_the_copy_did_not_see(subject
     );
 }
 
-/// Several applies and a revert on one copy: the source ends with exactly the paths applied, and a
-/// reverted path is the source's again in the copy (ADR 0046).
-pub fn apply_revert_and_apply_again_leave_only_what_was_applied(subject: &dyn Subject) {
+/// Several applies and a discard on one copy: the source ends with exactly the paths applied, and a
+/// discarded path is the source's again in the copy (ADR 0046).
+pub fn apply_discard_and_apply_again_leave_only_what_was_applied(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
@@ -573,9 +573,9 @@ pub fn apply_revert_and_apply_again_leave_only_what_was_applied(subject: &dyn Su
     assert_eq!(
         names(
             &workspace
-                .revert(&wanted(&["b.txt"]), Conflicts::Take)
+                .discard(&wanted(&["b.txt"]), Conflicts::Take)
                 .unwrap()
-                .reverted
+                .discarded
                 .added
         ),
         ["b.txt"]
@@ -653,9 +653,9 @@ pub fn a_users_edit_during_an_apply_is_never_overwritten_later(subject: &dyn Sub
     );
 }
 
-/// A revert puts the caller's present version in the copy, whatever it was when the copy was made,
+/// A discard puts the caller's present version in the copy, whatever it was when the copy was made,
 /// and settles a path both sides changed (ADR 0046).
-pub fn a_revert_takes_the_callers_present_version(subject: &dyn Subject) {
+pub fn a_discard_takes_the_callers_present_version(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
@@ -663,8 +663,8 @@ pub fn a_revert_takes_the_callers_present_version(subject: &dyn Subject) {
     write(&root, "README.md", "the copy's");
     write(&scratch.source, "README.md", "the user's");
     let all = workspace.list().unwrap().changeset;
-    let reverted = workspace.revert(&all, Conflicts::Take).unwrap();
-    assert_eq!(names(&reverted.reverted.changed), ["README.md"]);
+    let discarded = workspace.discard(&all, Conflicts::Take).unwrap();
+    assert_eq!(names(&discarded.discarded.changed), ["README.md"]);
     assert_eq!(
         fs::read_to_string(root.join("README.md")).unwrap(),
         "the user's"
@@ -679,9 +679,9 @@ pub fn a_revert_takes_the_callers_present_version(subject: &dyn Subject) {
     );
 }
 
-/// Reverting an added directory removes what the copy made below it too, and reverting a removed
+/// Discarding an added directory removes what the copy made below it too, and discarding a removed
 /// one brings back the source's files (ADR 0046).
-pub fn reverting_a_directory_reverts_what_is_below_it(subject: &dyn Subject) {
+pub fn discarding_a_directory_discards_what_is_below_it(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
@@ -693,7 +693,7 @@ pub fn reverting_a_directory_reverts_what_is_below_it(subject: &dyn Subject) {
         deleted: vec![Change::directory("src")],
         ..Default::default()
     };
-    workspace.revert(&directories, Conflicts::Take).unwrap();
+    workspace.discard(&directories, Conflicts::Take).unwrap();
     assert!(!root.join("made").exists());
     assert_eq!(tree(&root), tree(&scratch.source));
     assert!(workspace.list().unwrap().changeset.is_empty());

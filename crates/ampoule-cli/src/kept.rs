@@ -1,5 +1,5 @@
-//! `ampoule kept` (ADR 0046): the kept copies of the VM sandbox, listed, shown, applied, reverted,
-//! and discarded. The rules are the libraries': what changed, whether it may be applied, and
+//! `ampoule kept` (ADR 0046): the kept copies of the VM sandbox, listed, shown, applied, discarded,
+//! and deleted. The rules are the libraries': what changed, whether it may be applied, and
 //! where kept copies are. This module reads the arguments, asks when it must, and prints.
 
 use std::io::{self, BufRead, Write};
@@ -24,13 +24,13 @@ pub enum Action {
         yes: bool,
     },
     /// Put the source's version back in a copy.
-    Revert {
+    Discard {
         id: String,
         paths: Vec<PathBuf>,
         yes: bool,
     },
     /// Remove a copy.
-    Discard { id: String, yes: bool },
+    Delete { id: String, yes: bool },
     /// The copy's changes as a git patch, to standard output or to a file (ADR 0054).
     Patch { id: String, out: Option<PathBuf> },
     /// A branch in the source's repository, with the copy's changes as one commit (ADR 0054).
@@ -228,16 +228,16 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
             out.exit = if refused_json.is_empty() { 0 } else { 2 };
             Ok(out)
         }
-        Action::Revert { id, paths, yes } => {
+        Action::Discard { id, paths, yes } => {
             let id = id_of(&id)?;
             let mut copy = store.open(&id)?;
             let listed = copy.list()?;
             let wanted = chosen(&listed, &paths)?;
-            // A bulk revert leaves a conflict for the person to name; a named one takes the caller's
+            // A bulk discard leaves a conflict for the person to name; a named one takes the caller's
             // version (ADR 0054).
             let conflicts = if paths.is_empty() {
                 confirm(
-                    &format!("revert all {} changes of the copy", wanted.len()),
+                    &format!("discard all {} changes of the copy", wanted.len()),
                     &id,
                     yes,
                 )?;
@@ -245,8 +245,8 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
             } else {
                 Conflicts::Take
             };
-            let reverted = copy.revert(&wanted, conflicts)?;
-            let skipped: Vec<String> = reverted
+            let discarded = copy.discard(&wanted, conflicts)?;
+            let skipped: Vec<String> = discarded
                 .skipped
                 .iter()
                 .map(|path| path.display().to_string())
@@ -260,9 +260,9 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
                 })
                 .collect();
             let mut out = answer(
-                format!("{}{}", lines(&reverted.reverted), skipped_text),
+                format!("{}{}", lines(&discarded.discarded), skipped_text),
                 json!({
-                    "reverted": ampoule_receipt::changeset_json(&reverted.reverted),
+                    "discarded": ampoule_receipt::changeset_json(&discarded.discarded),
                     "skipped": skipped,
                 }),
             );
@@ -306,18 +306,18 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
                 json!({ "branch": name, "commit": commit }),
             ))
         }
-        Action::Discard { id, yes } => {
+        Action::Delete { id, yes } => {
             let id = id_of(&id)?;
             let info = info_of(&store, &id)?;
             confirm(
-                &format!("discard the kept copy of {}", info.source.display()),
+                &format!("delete the kept copy of {}", info.source.display()),
                 &id,
                 yes,
             )?;
-            store.discard(&id)?;
+            store.delete(&id)?;
             Ok(answer(
-                format!("discarded {id}\n"),
-                json!({ "discarded": id.as_str() }),
+                format!("deleted {id}\n"),
+                json!({ "deleted": id.as_str() }),
             ))
         }
     }

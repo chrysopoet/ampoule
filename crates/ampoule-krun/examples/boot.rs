@@ -64,7 +64,7 @@ fn measure(runner: PathBuf, image: PathBuf) -> Result<String, Box<dyn std::error
     if outcome.exit != GuestExit::Code(0) {
         return Err(format!("true ended with {:?}", outcome.exit).into());
     }
-    root.discard()?;
+    root.delete()?;
     let ms = |from: Instant, to: Instant| (to - from).as_secs_f64() * 1000.0;
     let number = |name: &str, value: f64| {
         format!(

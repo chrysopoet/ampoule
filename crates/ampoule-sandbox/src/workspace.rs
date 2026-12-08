@@ -85,15 +85,15 @@ impl Pending {
 }
 
 /// A copy of a caller's folder. A command writes to the copy, and the caller reads what changed,
-/// applies it, reverts it, or discards the whole copy. Dropping a workspace that is not kept
-/// discards it.
+/// applies it, discards it, or deletes the whole copy. Dropping a workspace that is not kept
+/// deletes it.
 pub trait Workspace: Send {
     /// The folder of the copy: what a command is given in place of the caller's folder.
     fn root(&self) -> &Path;
 
     /// What was added, changed and deleted in the copy since its starting point, with what each
     /// listed path is in the copy now. The starting point of a path is when the copy was made, or
-    /// when that path was last applied or reverted.
+    /// when that path was last applied or discarded.
     fn list(&self) -> Result<Pending, Error>;
 
     /// What [`Workspace::list`] would list, without what was seen.
@@ -110,11 +110,11 @@ pub trait Workspace: Send {
     fn apply(&mut self, pending: &Pending) -> Result<Applied, Error>;
 
     /// Puts back in the copy the caller's present version of each path of `changes` that is a
-    /// change of the copy: a file, a link, a directory, or nothing. Reverting a directory reverts
+    /// change of the copy: a file, a link, a directory, or nothing. Discarding a directory discards
     /// what is below it too. A path the caller's folder changed as well is a conflict: with
-    /// [`Conflicts::Take`] it is reverted like the others, and with [`Conflicts::Skip`] it is left
-    /// and named (ADR 0054). The starting point moves for the reverted paths.
-    fn revert(&mut self, changes: &Changeset, conflicts: Conflicts) -> Result<Reverted, Error>;
+    /// [`Conflicts::Take`] it is discarded like the others, and with [`Conflicts::Skip`] it is left
+    /// and named (ADR 0054). The starting point moves for the discarded paths.
+    fn discard(&mut self, changes: &Changeset, conflicts: Conflicts) -> Result<Discarded, Error>;
 
     /// The copy's changes as one git patch against the base commit (ADR 0054).
     fn patch(&self) -> Result<String, Error>;
@@ -133,13 +133,13 @@ pub trait Workspace: Send {
     fn keep(&mut self) -> Result<KeptId, Error>;
 
     /// Ends the sandbox session's hold on the copy, once its guest is stopped (ADR 0055): a kept
-    /// copy's session lease is released, so the copy can be reverted and opened by another session
+    /// copy's session lease is released, so the copy can be discarded and opened by another session
     /// while the caller still holds this value. A copy with no session has nothing to end.
     fn end_session(&mut self) {}
 
     /// Removes the copy, unless it is kept: a kept copy stays on disk, and only
-    /// [`KeptCopies::discard`] removes it. The caller's folder is as it was.
-    fn discard(self: Box<Self>) -> Result<(), Error>;
+    /// [`KeptCopies::delete`] removes it. The caller's folder is as it was.
+    fn delete(self: Box<Self>) -> Result<(), Error>;
 }
 
 /// One path an apply did not write, and why (ADR 0054).
@@ -160,21 +160,21 @@ pub struct Applied {
     pub refused: Vec<Refusal>,
 }
 
-/// What a revert does with a path that the caller's folder changed as well (ADR 0054).
+/// What a discard does with a path that the caller's folder changed as well (ADR 0054).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Conflicts {
-    /// Revert it: the caller's present version wins (ADR 0046). For a path the caller names.
+    /// Discard it: the caller's present version wins (ADR 0046). For a path the caller names.
     Take,
-    /// Leave it, and name it in the result. For a revert of every change, which must not decide a
+    /// Leave it, and name it in the result. For a discard of every change, which must not decide a
     /// conflict for the caller.
     Skip,
 }
 
-/// What a revert reverted, and the conflicts it left (ADR 0054).
+/// What a discard discarded, and the conflicts it left (ADR 0054).
 #[derive(Debug, Default)]
-pub struct Reverted {
-    /// The changes reverted in the copy.
-    pub reverted: Changeset,
+pub struct Discarded {
+    /// The changes discarded in the copy.
+    pub discarded: Changeset,
     /// The conflicts left, in path order; empty unless [`Conflicts::Skip`] was given.
     pub skipped: Vec<PathBuf>,
 }
@@ -196,7 +196,7 @@ pub trait KeptCopies: Send + Sync {
     /// Every kept copy, in id order.
     fn list(&self) -> Result<Vec<KeptInfo>, Error>;
 
-    /// The kept copy `id`, to list, apply and revert without a guest.
+    /// The kept copy `id`, to list, apply and discard without a guest.
     fn open(&self, id: &KeptId) -> Result<Box<dyn Workspace>, Error>;
 
     /// The kept copy `id` for a sandbox session, which holds its lease until the session ends
@@ -205,20 +205,20 @@ pub trait KeptCopies: Send + Sync {
     fn open_for_session(&self, id: &KeptId) -> Result<Box<dyn Workspace>, Error>;
 
     /// Removes the kept copy `id`. Refused with [`Error::KeptCopyBusy`] while a session holds it.
-    fn discard(&self, id: &KeptId) -> Result<(), Error>;
+    fn delete(&self, id: &KeptId) -> Result<(), Error>;
 }
 
-/// What was applied and reverted through a [`Changes`] handle, for the receipt (ADR 0046).
+/// What was applied and discarded through a [`Changes`] handle, for the receipt (ADR 0046).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChangesLog {
     /// Every path applied, in the order applied.
     pub applied: Vec<Change>,
-    /// Every path reverted, in the order reverted.
-    pub reverted: Vec<Change>,
+    /// Every path discarded, in the order discarded.
+    pub discarded: Vec<Change>,
 }
 
 /// A handle to one copy's changes, shared by a sandbox session and any thread of its caller
-/// (ADR 0046): it lists, applies and reverts while another thread waits for a command.
+/// (ADR 0046): it lists, applies and discards while another thread waits for a command.
 #[derive(Clone)]
 pub struct Changes {
     workspace: Arc<Mutex<Option<Box<dyn Workspace>>>>,
@@ -231,9 +231,9 @@ impl fmt::Debug for Changes {
     }
 }
 
-/// The error of a handle whose copy was discarded.
+/// The error of a handle whose copy was deleted.
 fn gone() -> Error {
-    Error::WorkspaceFailed(std::io::Error::other("the copy was discarded"))
+    Error::WorkspaceFailed(std::io::Error::other("the copy was deleted"))
 }
 
 impl Changes {
@@ -276,12 +276,12 @@ impl Changes {
         Ok(applied)
     }
 
-    /// See [`Workspace::revert`]. What it reverted is kept for the receipt.
-    pub fn revert(&self, changes: &Changeset, conflicts: Conflicts) -> Result<Reverted, Error> {
-        let reverted = self.with(|workspace| workspace.revert(changes, conflicts))?;
+    /// See [`Workspace::discard`]. What it discarded is kept for the receipt.
+    pub fn discard(&self, changes: &Changeset, conflicts: Conflicts) -> Result<Discarded, Error> {
+        let discarded = self.with(|workspace| workspace.discard(changes, conflicts))?;
         let mut log = self.log.lock().unwrap_or_else(|p| p.into_inner());
-        log.reverted.extend(all(&reverted.reverted));
-        Ok(reverted)
+        log.discarded.extend(all(&discarded.discarded));
+        Ok(discarded)
     }
 
     /// See [`Workspace::patch`].
@@ -304,7 +304,7 @@ impl Changes {
         self.with(|workspace| Ok(workspace.ignore_files().to_vec()))
     }
 
-    /// What was applied and reverted through this handle and its clones so far.
+    /// What was applied and discarded through this handle and its clones so far.
     pub fn log(&self) -> ChangesLog {
         self.log.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
@@ -318,9 +318,9 @@ impl Changes {
 
     /// Removes the copy, unless it is kept, in which case it stays for a later open. Every handle
     /// to it fails from then on.
-    pub fn discard(&self) -> Result<(), Error> {
+    pub fn delete(&self) -> Result<(), Error> {
         match self.lock().take() {
-            Some(workspace) => workspace.discard(),
+            Some(workspace) => workspace.delete(),
             None => Ok(()),
         }
     }
