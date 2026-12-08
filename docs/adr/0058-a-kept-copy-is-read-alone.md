@@ -2,7 +2,7 @@
 number: 0058
 title: "A kept copy is read alone: the store lists only its own kind, and one copy is described without the others"
 type: decision
-status: Proposed
+status: Approved
 date: 2026-12-08
 amends: [0046]
 needs: [0046, 0055, 0056]
