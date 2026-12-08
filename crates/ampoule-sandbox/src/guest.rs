@@ -404,6 +404,13 @@ pub fn verify_start(
     grants: &[Grant],
     expected_build: &str,
 ) -> Result<(), StartCheckFailure> {
+    // First: an agent of another build, such as one in an old image, may not set up what the later
+    // checks look for, and its own build is then the cause to report.
+    if report.build != expected_build {
+        return Err(StartCheckFailure::AgentBuild {
+            found: report.build.clone(),
+        });
+    }
     if let Some(name) = report.interfaces.first() {
         return Err(StartCheckFailure::NetworkInterface(name.clone()));
     }
@@ -420,11 +427,6 @@ pub fn verify_start(
         if !report.mounts.iter().any(|mount| mount.path == grant.guest) {
             return Err(StartCheckFailure::MissingMount(grant.guest.clone()));
         }
-    }
-    if report.build != expected_build {
-        return Err(StartCheckFailure::AgentBuild {
-            found: report.build.clone(),
-        });
     }
     Ok(())
 }
@@ -539,6 +541,18 @@ mod tests {
             StartCheckFailure::AgentBuild {
                 found: "agent 2".into()
             }
+        );
+    }
+
+    #[test]
+    fn an_agent_of_another_build_is_reported_before_the_mounts_it_did_not_make() {
+        let mut old = report(&[]);
+        old.build = "agent 0".into();
+        assert_eq!(
+            verify_start(&old, &grants(), "agent 1"),
+            Err(StartCheckFailure::AgentBuild {
+                found: "agent 0".into()
+            })
         );
     }
 
