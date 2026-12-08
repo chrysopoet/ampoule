@@ -152,6 +152,8 @@ fn the_real_runner_without_a_protocol_refuses_with_the_usage_code() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(ampoule_krun::runner::EXIT_USAGE));
+    // Its words tell a reader that the host is the older one (the wording is the thing under test).
+    assert!(String::from_utf8_lossy(&out.stderr).contains("host that started this runner is older"));
 }
 
 #[test]

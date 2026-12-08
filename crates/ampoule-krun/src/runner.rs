@@ -292,6 +292,13 @@ impl RunnerArgs {
                 other => return Err(format!("unknown argument {other}")),
             }
         }
+        // First, so a host that predates the protocol is told so, not that some other flag is missing.
+        if protocol.is_none() {
+            return Err(format!(
+                "--protocol is required: the host that started this runner is older than it, \
+                 so rebuild the host against this ampoule (this runner has protocol {PROTOCOL})"
+            ));
+        }
         let args = RunnerArgs {
             image: need(image, "--image")?,
             memory_mib: need(memory, "--memory")?,
@@ -304,7 +311,6 @@ impl RunnerArgs {
             disks,
             overlay,
         };
-        need(protocol, "--protocol")?;
         Ok(args)
     }
 
@@ -505,7 +511,9 @@ mod tests {
                 .collect()
         };
         let refused = |words: Vec<String>| RunnerArgs::parse(&words).unwrap_err();
-        assert!(refused(vec![]).contains("--image is required"));
+        assert!(refused(vec![]).contains("--protocol is required"));
+        assert!(refused(words(&[])[2..].to_vec()).contains("is older than it"));
+        assert!(refused(words(&[])[..2].to_vec()).contains("--image is required"));
         assert!(refused(words(&["--surprise"])).contains("unknown"));
         assert!(refused(words(&["--cpus", "3"])).contains("twice"));
         assert!(refused(words(&["--share", "g9", "/h", "/g", "maybe"])).contains("ro or rw"));
