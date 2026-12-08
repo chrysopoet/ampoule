@@ -162,26 +162,6 @@ impl Run {
     }
 }
 
-/// What the guest runs to forget what it cached of its files (ADR 0057): the kernel writes what is
-/// dirty, then drops its page cache, entries and inodes, so the next read asks the host again.
-const FORGET: &str = "sync && echo 3 > /proc/sys/vm/drop_caches";
-
-/// A new id for a sandbox session: 32 hex digits from the system's randomness.
-fn session_id() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let half = || {
-        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-        hasher.write_u128(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos(),
-        );
-        hasher.finish()
-    };
-    format!("{:016x}{:016x}", half(), half())
-}
-
 /// A sandbox session (ADR 0024): one guest over one copy, that runs commands one after another until
 /// it is finished. Each command sees what the ones before it wrote. Dropping it discards it: the
 /// guest is stopped, the relay closed, and both copies removed.
@@ -191,10 +171,6 @@ pub struct Session {
     grants: Vec<GrantRecord>,
     report: GuestReport,
     commands: Vec<CommandRecord>,
-    /// Its id, which each path it publishes is recorded with (ADR 0053).
-    id: String,
-    /// Whether each command refreshes the copy before and publishes it after (ADR 0053).
-    sync: bool,
 }
 
 /// What a sandbox session holds while it is open.
@@ -237,11 +213,15 @@ impl Open {
         // What a command wrote outside its grants goes with the image's clone, whatever happened.
         let removed = image.discard();
         match (stopped, decisions, removed) {
-            (Ok(usage), Ok(decisions), Ok(())) => Ok(Closed {
-                decisions,
-                workspace,
-                usage,
-            }),
+            (Ok(usage), Ok(decisions), Ok(())) => {
+                // The guest is stopped, so the copy is no longer written by it (ADR 0064).
+                workspace.end_session();
+                Ok(Closed {
+                    decisions,
+                    workspace,
+                    usage,
+                })
+            }
             (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => {
                 let _ = workspace.discard();
                 Err(error)
@@ -269,76 +249,10 @@ impl Session {
     /// Runs `command` in the guest, over the copy the commands before it wrote to, and returns how it
     /// ended. A command starts in `/work` unless it names another folder. Its exit, its time limit
     /// and its interruption are outcomes, and the sandbox session goes on. An error ends the sandbox
-    /// session: both copies are discarded, and every later call fails with
-    /// [`Error::GuestLost`].
-    ///
-    /// With sync on (ADR 0053), the copy first takes in what its parent changed, and after the
-    /// command its changes are published to the parent, whole or not at all; the outcome's `sync`
-    /// says what was taken, what was published and what conflicted.
+    /// session: both copies are discarded, and every later call fails with [`Error::GuestLost`].
     pub fn exec(&mut self, command: GuestCommand) -> Result<GuestOutcome, Error> {
         let command = self.prepare(command, true);
-        let taken = if self.sync {
-            Some(self.changes()?.refresh())
-        } else {
-            None
-        };
-        let taken = match taken.transpose() {
-            Ok(taken) => taken,
-            Err(error) => return Err(self.end_on(error)),
-        };
-        self.forget_if_stale()?;
-        let mut outcome = self.record(command, |guest, command| guest.exec(command))?;
-        if let Some(taken) = taken {
-            let by = crate::Provenance {
-                session: self.id.clone(),
-                command: self.commands.len() - 1,
-            };
-            let published = match self.changes()?.publish(&by) {
-                Ok(published) => published,
-                Err(error) => return Err(self.end_on(error)),
-            };
-            let mut conflicts = taken.conflicts;
-            conflicts.extend(published.conflicts);
-            conflicts.sort();
-            conflicts.dedup();
-            if let Some(last) = self.commands.last_mut() {
-                last.published = published.published.clone();
-                last.conflicts = conflicts.clone();
-            }
-            outcome.sync = Some(crate::SyncReport {
-                taken: taken.taken,
-                published: published.published,
-                conflicts,
-            });
-        }
-        Ok(outcome)
-    }
-
-    /// Makes the guest forget what it cached of the copy when the host changed it since (ADR 0057):
-    /// the guest's file system serves an entry and a size it has cached for some seconds, and the
-    /// share's cache cannot be turned off. The step is not a command of the session, and a guest
-    /// that cannot do it ends the session, so no command reads a stale copy.
-    fn forget_if_stale(&mut self) -> Result<(), Error> {
-        let open = self.open.as_mut().ok_or_else(ended)?;
-        if !open.workspace.take_stale() {
-            return Ok(());
-        }
-        let mut forget = GuestCommand::new(["sh", "-c", FORGET]);
-        forget.dir = Some("/".to_string());
-        forget.env = vec![("PATH".into(), DEFAULT_PATH.into())];
-        forget.timeout = Some(std::time::Duration::from_secs(30));
-        let forgot = open.guest.exec(&forget);
-        match forgot {
-            Ok(outcome) if outcome.exit == crate::GuestExit::Code(0) => Ok(()),
-            Ok(outcome) => Err(self.end_on(Error::WorkspaceFailed(std::io::Error::other(
-                format!(
-                    "the guest could not forget its cache of the copy: {:?}, {}",
-                    outcome.exit,
-                    String::from_utf8_lossy(&outcome.stderr)
-                ),
-            )))),
-            Err(error) => Err(self.end_on(error)),
-        }
+        self.record(command, |guest, command| guest.exec(command))
     }
 
     /// A handle to the session's copy, to list, apply and revert from any thread while a command
@@ -348,19 +262,6 @@ impl Session {
             .as_ref()
             .map(|open| open.workspace.clone())
             .ok_or_else(ended)
-    }
-
-    /// The session's id, which every path it publishes to a parent is recorded with.
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    /// Ends the sandbox session on `error`, discarding what it holds, and returns the error.
-    fn end_on(&mut self, error: Error) -> Error {
-        if let Some(open) = self.open.take() {
-            open.discard();
-        }
-        error
     }
 
     /// Runs `command` on a terminal of `rows` and `cols` (ADR 0033), as [`Session::exec`] runs one
@@ -426,8 +327,6 @@ impl Session {
                         .map(|arg| arg.to_string_lossy().into_owned())
                         .collect(),
                     exit: outcome.exit,
-                    published: Changeset::default(),
-                    conflicts: vec![],
                 });
                 Ok(outcome)
             }
@@ -643,7 +542,7 @@ impl<'a> Sandbox<'a> {
     /// Opens a sandbox session (ADR 0024): clones the request's folder, checks and clones the image,
     /// opens a relay, and boots and checks a guest. On any failure nothing is left behind.
     pub fn open(&self, request: Request) -> Result<Session, Error> {
-        self.open_with(request, false, |request| {
+        self.open_with(request, |request| {
             self.cloner.clone_workspace(&request.source)
         })
     }
@@ -651,16 +550,13 @@ impl<'a> Sandbox<'a> {
     /// Opens a sandbox session on the kept copy `id` of `kept` in place of a new clone (ADR 0053).
     /// The request's source must be the copy's source, or it is refused as
     /// [`crate::PolicyProblem::KeptSourceDiffers`]. A session already open on the copy refuses it
-    /// with [`Error::KeptCopyBusy`]. With `sync`, which only a fork may have
-    /// ([`crate::PolicyProblem::SyncWithoutParent`]), each command takes in what its parent changed
-    /// before it runs and publishes its changes to the parent after. On a failure the kept copy
-    /// stays as it was.
+    /// with [`Error::KeptCopyBusy`]. The copy is opened as it was left: nothing of the project
+    /// folder is taken in (ADR 0064). On a failure the kept copy stays as it was.
     pub fn open_kept(
         &self,
         kept: &dyn crate::KeptCopies,
         id: &crate::KeptId,
         request: Request,
-        sync: bool,
     ) -> Result<Session, Error> {
         let info = kept
             .list()?
@@ -672,18 +568,12 @@ impl<'a> Sandbox<'a> {
                 crate::PolicyProblem::KeptSourceDiffers(request.source.clone()),
             ));
         }
-        if sync && info.parent.is_none() {
-            return Err(Error::PolicyInvalid(
-                crate::PolicyProblem::SyncWithoutParent(id.to_string()),
-            ));
-        }
-        self.open_with(request, sync, |_| kept.open_for_session(id))
+        self.open_with(request, |_| kept.open_for_session(id))
     }
 
     fn open_with(
         &self,
         request: Request,
-        sync: bool,
         workspace: impl FnOnce(&Request) -> Result<Box<dyn Workspace>, Error>,
     ) -> Result<Session, Error> {
         if request
@@ -801,8 +691,6 @@ impl<'a> Sandbox<'a> {
                 grants: records,
                 report,
                 commands: vec![],
-                id: session_id(),
-                sync,
             }),
             Err(error) => {
                 for link in links {

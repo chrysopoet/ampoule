@@ -116,9 +116,6 @@ pub enum PolicyProblem {
     /// A request to open a sandbox session on a kept copy names another source than the copy's
     /// (ADR 0053).
     KeptSourceDiffers(PathBuf),
-    /// A sandbox session with sync asked for on a kept copy that is not a fork: sync publishes to a
-    /// parent, and a copy without one would publish into the caller's folder (ADR 0053).
-    SyncWithoutParent(String),
     /// A secret bound to a host that the rules do not allow.
     BindingOutsideHosts {
         /// The secret.
@@ -220,8 +217,8 @@ pub enum Error {
         /// The first such path, relative to the copy.
         path: PathBuf,
     },
-    /// A kept copy is in use: a sandbox session runs on it, or it has forks, so it cannot be opened
-    /// for a second session or discarded (ADR 0053).
+    /// A kept copy is in use: a sandbox session runs on it, so it cannot be opened for a second
+    /// session, discarded, or reverted while the session runs (ADR 0053, ADR 0064).
     KeptCopyBusy {
         /// The kept copy's id.
         id: String,
@@ -336,7 +333,7 @@ impl fmt::Display for Error {
             ),
             Error::KeptCopyBusy { id } => write!(
                 f,
-                "the kept copy {id} is in use by a sandbox session, or has forks"
+                "the kept copy {id} is in use by a sandbox session"
             ),
             Error::KeptCopyUnknown { id } => write!(f, "there is no kept copy {id}"),
             Error::NotARepository => write!(

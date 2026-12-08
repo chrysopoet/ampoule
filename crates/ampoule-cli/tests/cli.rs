@@ -1634,8 +1634,7 @@ mod receipt {
             "ignored": {"added": 0, "changed": 0, "deleted": 0},
             "toolchains": [],
             "ports": [],
-            "commands": [{"argv": ["true"], "exit": {"code": 0},
-                "published": {"added": [], "changed": [], "deleted": []}, "conflicts": []}],
+            "commands": [{"argv": ["true"], "exit": {"code": 0}}],
             "applied": [],
             "reverted": [],
             "sockets": [],
@@ -1729,7 +1728,7 @@ mod receipt {
 }
 
 /// `ampoule kept` (ADR 0053): a kept copy made through the library in a scratch home, then listed,
-/// shown, applied in part, reverted, forked and discarded through the command, each answer checked
+/// shown, applied in part, reverted and discarded through the command, each answer checked
 /// against its schema, and each refusal by its code and exit.
 #[cfg(unix)]
 mod kept_commands {
@@ -1887,7 +1886,7 @@ mod kept_commands {
     }
 
     #[test]
-    fn a_kept_copy_is_listed_shown_applied_in_part_reverted_forked_and_discarded() {
+    fn a_kept_copy_is_listed_shown_applied_in_part_reverted_and_discarded() {
         let home = home();
         assert_matches(
             "kept_list",
@@ -1925,20 +1924,13 @@ mod kept_commands {
         assert_matches("kept_revert", &reverted);
         assert_eq!(reverted["reverted"]["changed"][0]["path"], "notes.txt");
 
-        let fork = json_of(&kept_in(&home, &["--json", "kept", "fork", &id]));
-        assert_matches("kept_fork", &fork);
-        let fork_id = fork["id"].as_str().unwrap().to_string();
-        let busy = kept_in(&home, &["--json", "kept", "discard", &id, "--yes"]);
-        assert_eq!(json_error(&busy, 2), "kept_copy_busy");
-        let unasked = kept_in(&home, &["--json", "kept", "discard", &fork_id]);
+        let unasked = kept_in(&home, &["--json", "kept", "discard", &id]);
         assert_eq!(json_error(&unasked, 2), "usage");
-        for gone in [&fork_id, &id] {
-            let discarded = json_of(&kept_in(
-                &home,
-                &["--json", "kept", "discard", gone, "--yes"],
-            ));
-            assert_matches("kept_discard", &discarded);
-        }
+        let discarded = json_of(&kept_in(
+            &home,
+            &["--json", "kept", "discard", &id, "--yes"],
+        ));
+        assert_matches("kept_discard", &discarded);
         assert_eq!(
             json_of(&kept_in(&home, &["--json", "kept", "list"]))["kept"],
             serde_json::json!([])

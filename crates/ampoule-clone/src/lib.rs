@@ -1,7 +1,7 @@
 //! The workspace adapter of ampoule: a [`Cloner`] that copies a folder on this machine, cloning
 //! (copy-on-write) where the file system can and copying where it cannot, a [`Workspace`] that reads
-//! what changed from the files' change times and applies, reverts, refreshes and publishes it
-//! (ADR 0005, ADR 0053), and [`DiskKept`], the store of kept copies. It holds no rule of its own:
+//! what changed from the files' change times and applies and reverts it (ADR 0005, ADR 0053,
+//! ADR 0064), and [`DiskKept`], the store of kept copies. It holds no rule of its own:
 //! what changed and whether it may be applied are decided by `ampoule-sandbox`.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
@@ -21,10 +21,9 @@ use std::path::{Path, PathBuf};
 
 use ampoule_sandbox::{
     Applied, Change, Changeset, Cloner, Conflicts, Entry, Error, IgnoreFile, KeptCopies, KeptId,
-    KeptInfo, Kind, Pending, Provenance, Published, Refreshed, Refusal, Reverted, Snapshot,
-    Workspace,
+    KeptInfo, Kind, Pending, Refusal, Reverted, Snapshot, Workspace,
 };
-use state::{Journal, PublishedBy, State, LOCK, ROOT, SESSION};
+use state::{Journal, State, LOCK, ROOT, SESSION};
 use tempfile::TempDir;
 
 /// How a folder is copied.
@@ -169,8 +168,8 @@ enum Place {
     Kept {
         dir: PathBuf,
         id: KeptId,
-        /// The session lease, held while a sandbox session uses this workspace.
-        _session: Option<File>,
+        /// The session lease, held while a sandbox session uses this workspace (ADR 0064).
+        session: Option<File>,
     },
 }
 
@@ -248,51 +247,6 @@ fn same(a: Option<&Entry>, b: Option<&Entry>) -> bool {
     }
 }
 
-/// Paths of the source's changes and the copy's that are about the same thing (ADR 0053): the same
-/// path, unless both are directories now; a source change below a copy change that is no longer a
-/// directory; a copy change below a source change that is no longer a directory.
-fn conflicts(
-    source_changes: &Changeset,
-    copy_changes: &Changeset,
-    source_now: &Snapshot,
-    copy_now: &Snapshot,
-) -> Vec<PathBuf> {
-    let is_directory = |snapshot: &Snapshot, path: &Path| {
-        snapshot
-            .get(path)
-            .is_some_and(|entry| entry.kind == Kind::Directory)
-    };
-    let copy_paths: Vec<&Path> = copy_changes.paths().collect();
-    let mut found = vec![];
-    for path in source_changes.paths() {
-        let clash = copy_paths.iter().any(|other| {
-            if *other == path {
-                !(is_directory(source_now, path) && is_directory(copy_now, path))
-            } else if path.starts_with(other) {
-                !is_directory(copy_now, other)
-            } else if other.starts_with(path) {
-                !is_directory(source_now, path)
-            } else {
-                false
-            }
-        });
-        if clash {
-            found.push(path.to_path_buf());
-        }
-    }
-    for path in &copy_paths {
-        let below_a_removed_source_folder = source_changes.paths().any(|other| {
-            path.starts_with(other) && *path != other && !is_directory(source_now, other)
-        });
-        if below_a_removed_source_folder {
-            found.push(path.to_path_buf());
-        }
-    }
-    found.sort();
-    found.dedup();
-    found
-}
-
 impl DiskWorkspace {
     /// The copy's own folder, beside its files: where the clock is waited on.
     fn home(&self) -> PathBuf {
@@ -300,6 +254,17 @@ impl DiskWorkspace {
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_default()
+    }
+
+    /// The session lease of a kept copy, taken for a write into it (ADR 0064): refused with
+    /// [`Error::KeptCopyBusy`] while a sandbox session holds it. A temporary copy has none.
+    fn lease(&self) -> Result<Option<File>, Error> {
+        match &self.place {
+            Place::Temp { .. } => Ok(None),
+            Place::Kept { dir, id, .. } => DiskKept::take_lease(dir)?
+                .map(Some)
+                .ok_or_else(|| Error::KeptCopyBusy { id: id.to_string() }),
+        }
     }
 
     /// The base commit the copy was made from, for a patch (ADR 0063). A copy made from a folder
@@ -454,39 +419,6 @@ fn take_from_source(state: &mut State, root: &Path, paths: &[PathBuf]) -> Result
     Ok(())
 }
 
-/// Paths both sides made a directory at: not a conflict, and no longer a change of either side.
-fn align_directories(
-    state: &mut State,
-    source_changes: &mut Changeset,
-    copy_changes: &mut Changeset,
-    source_now: &Snapshot,
-    copy_now: &Snapshot,
-) {
-    let both: Vec<PathBuf> = source_changes
-        .paths()
-        .filter(|path| copy_changes.paths().any(|other| other == *path))
-        .filter(|path| {
-            [source_now, copy_now].iter().all(|snapshot| {
-                snapshot
-                    .get(path)
-                    .is_some_and(|entry| entry.kind == Kind::Directory)
-            })
-        })
-        .map(Path::to_path_buf)
-        .collect();
-    for path in &both {
-        state.source_before.set(path, source_now.get(path).copied());
-        state.copy_before.set(path, copy_now.get(path).copied());
-    }
-    let drop = |set: &mut Changeset| {
-        for list in [&mut set.added, &mut set.changed, &mut set.deleted] {
-            list.retain(|change| !both.contains(&change.path));
-        }
-    };
-    drop(source_changes);
-    drop(copy_changes);
-}
-
 impl Workspace for DiskWorkspace {
     fn root(&self) -> &Path {
         &self.root
@@ -535,6 +467,8 @@ impl Workspace for DiskWorkspace {
     }
 
     fn revert(&mut self, changes: &Changeset, conflicts: Conflicts) -> Result<Reverted, Error> {
+        // The copy is written, so no session may open on it while this runs (ADR 0064).
+        let _lease = self.lease()?;
         self.with_state(|state, root, _| {
             let failed = Error::WorkspaceFailed;
             let now = snapshot::take(root).map_err(failed)?;
@@ -579,95 +513,10 @@ impl Workspace for DiskWorkspace {
         git::branch(&self.root, &base, &changes, &state.source, name)
     }
 
-    fn refresh(&mut self) -> Result<Refreshed, Error> {
-        self.with_state(|state, root, _| {
-            let failed = Error::WorkspaceFailed;
-            let source_now = snapshot::take(&state.source).map_err(failed)?;
-            let copy_now = snapshot::take(root).map_err(failed)?;
-            let mut source_changes = Changeset::between(&state.source_before, &source_now);
-            let mut copy_changes = Changeset::between(&state.copy_before, &copy_now);
-            align_directories(
-                state,
-                &mut source_changes,
-                &mut copy_changes,
-                &source_now,
-                &copy_now,
-            );
-            let clashes = conflicts(&source_changes, &copy_changes, &source_now, &copy_now);
-            let mut taken: Vec<PathBuf> = source_changes
-                .paths()
-                .filter(|path| clashes.binary_search_by(|c| c.as_path().cmp(path)).is_err())
-                .map(Path::to_path_buf)
-                .collect();
-            taken.sort();
-            take_from_source(state, root, &taken)?;
-            let source_side: Vec<PathBuf> = source_changes.paths().map(Path::to_path_buf).collect();
-            Ok(Refreshed {
-                taken: only_paths(&source_changes, &taken),
-                conflicts: clashes
-                    .into_iter()
-                    .filter(|path| source_side.contains(path))
-                    .collect(),
-            })
-        })
-    }
-
-    fn publish(&mut self, by: &Provenance) -> Result<Published, Error> {
-        let fork = match &self.place {
-            Place::Kept { id, .. } => id.to_string(),
-            Place::Temp { .. } => String::new(),
-        };
-        self.with_state(|state, root, dir| {
-            let failed = Error::WorkspaceFailed;
-            // A fork writes into its parent's copy: the parent's lock is held while it does, so
-            // two forks never publish at once, nor a fork while the parent applies.
-            let parent_dir = match (&state.parent, dir.and_then(Path::parent)) {
-                (Some(parent), Some(base)) => Some(base.join(parent.as_str())),
-                _ => None,
-            };
-            let _parent_lock = match &parent_dir {
-                Some(parent_dir) => Some(lock(parent_dir).map_err(failed)?),
-                None => None,
-            };
-            let source_now = snapshot::take(&state.source).map_err(failed)?;
-            let copy_now = snapshot::take(root).map_err(failed)?;
-            let mut source_changes = Changeset::between(&state.source_before, &source_now);
-            let mut copy_changes = Changeset::between(&state.copy_before, &copy_now);
-            align_directories(
-                state,
-                &mut source_changes,
-                &mut copy_changes,
-                &source_now,
-                &copy_now,
-            );
-            let clashes = conflicts(&source_changes, &copy_changes, &source_now, &copy_now);
-            if !clashes.is_empty() {
-                return Ok(Published {
-                    published: Changeset::default(),
-                    conflicts: clashes,
-                });
-            }
-            let seen = seen_in(&copy_changes, &copy_now);
-            write_out(state, root, dir, &copy_changes, &seen)?;
-            if let Some(parent_dir) = &parent_dir {
-                let mut parent = load(parent_dir).map_err(failed)?;
-                for path in copy_changes.paths() {
-                    parent.published_by.insert(
-                        path.to_path_buf(),
-                        PublishedBy {
-                            fork: fork.clone(),
-                            session: by.session.clone(),
-                            command: by.command,
-                        },
-                    );
-                }
-                parent.save(parent_dir).map_err(failed)?;
-            }
-            Ok(Published {
-                published: copy_changes,
-                conflicts: vec![],
-            })
-        })
+    fn end_session(&mut self) {
+        if let Place::Kept { session, .. } = &mut self.place {
+            *session = None;
+        }
     }
 
     fn ignore_files(&self) -> &[IgnoreFile] {
@@ -704,7 +553,7 @@ impl Workspace for DiskWorkspace {
         self.place = Place::Kept {
             dir: target,
             id: id.clone(),
-            _session: None,
+            session: None,
         };
         Ok(id)
     }
@@ -722,25 +571,12 @@ impl Workspace for DiskWorkspace {
 #[derive(Debug, Clone)]
 pub struct DiskKept {
     base: PathBuf,
-    strategy: Strategy,
 }
 
 impl DiskKept {
-    /// The store in `base`, which is made when a copy is first kept or forked. A fork is cloned
-    /// where the system can.
+    /// The store in `base`, which is made when a copy is first kept.
     pub fn new(base: impl Into<PathBuf>) -> DiskKept {
-        DiskKept {
-            base: base.into(),
-            strategy: Strategy::Clone,
-        }
-    }
-
-    /// The store in `base`, whose forks are made with `strategy`.
-    pub fn with_strategy(base: impl Into<PathBuf>, strategy: Strategy) -> DiskKept {
-        DiskKept {
-            base: base.into(),
-            strategy,
-        }
+        DiskKept { base: base.into() }
     }
 
     /// The folder of the kept copy `id`, which must be there.
@@ -765,7 +601,7 @@ impl DiskKept {
             place: Place::Kept {
                 dir,
                 id: id.clone(),
-                _session: session,
+                session,
             },
             kept: Some(self.base.clone()),
         })
@@ -807,23 +643,10 @@ impl KeptCopies for DiskKept {
             found.push(KeptInfo {
                 id,
                 source: state.source,
-                parent: state.parent,
                 made: state.made,
-                forks: vec![],
             });
         }
         found.sort_by(|a, b| a.id.cmp(&b.id));
-        let parents: Vec<(KeptId, KeptId)> = found
-            .iter()
-            .filter_map(|info| info.parent.clone().map(|parent| (parent, info.id.clone())))
-            .collect();
-        for info in &mut found {
-            info.forks = parents
-                .iter()
-                .filter(|(parent, _)| *parent == info.id)
-                .map(|(_, fork)| fork.clone())
-                .collect();
-        }
         Ok(found)
     }
 
@@ -843,40 +666,9 @@ impl KeptCopies for DiskKept {
         Ok(Box::new(self.workspace(id, Some(lease))?))
     }
 
-    fn fork(&self, parent: &KeptId) -> Result<KeptId, Error> {
-        let failed = Error::WorkspaceFailed;
-        let parent_dir = self.dir(parent)?;
-        let _lock = lock(&parent_dir).map_err(failed)?;
-        let parent_state = load(&parent_dir).map_err(failed)?;
-        let id = KeptId::new_random();
-        let dir = self.base.join(id.as_str());
-        fs::create_dir_all(&dir).map_err(failed)?;
-        let made = start(&parent_dir.join(ROOT), &dir.join(ROOT), self.strategy, &dir).and_then(
-            |mut state| {
-                state.parent = Some(parent.clone());
-                state.made = now_seconds();
-                state.ignore_files = parent_state.ignore_files.clone();
-                state.base = parent_state.base.clone();
-                state.save(&dir)
-            },
-        );
-        if let Err(error) = made {
-            let _ = fs::remove_dir_all(&dir);
-            return Err(failed(error));
-        }
-        Ok(id)
-    }
-
     fn discard(&self, id: &KeptId) -> Result<(), Error> {
         let dir = self.dir(id)?;
         let busy = || Error::KeptCopyBusy { id: id.to_string() };
-        if self
-            .list()?
-            .iter()
-            .any(|info| info.parent.as_ref() == Some(id))
-        {
-            return Err(busy());
-        }
         let _lock = lock(&dir).map_err(Error::WorkspaceFailed)?;
         let Some(lease) = DiskKept::take_lease(&dir)? else {
             return Err(busy());

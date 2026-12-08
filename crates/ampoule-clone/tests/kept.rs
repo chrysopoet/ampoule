@@ -13,7 +13,7 @@ impl ampoule_testkit::kept_contract::Subject for With {
     }
 
     fn kept(&self, kept: &Path) -> Box<dyn KeptCopies> {
-        Box::new(DiskKept::with_strategy(kept, self.0))
+        Box::new(DiskKept::new(kept))
     }
 }
 

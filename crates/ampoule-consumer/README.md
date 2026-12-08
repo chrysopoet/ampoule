@@ -6,7 +6,7 @@ A stand-in for a product that starts programs. It has no code: its tests are the
 
 1. Copy a folder, run a command in the copy, read what it changed, and apply it.
 2. Run a command through `Sandbox::run` with the real copy and relay and a fake machine, read the receipt, and apply or discard the copy (ADR 0008).
-3. Keep a copy, apply and revert its changes from another thread and another process, and share forks between two agents in synced sessions (`tests/kept_sessions.rs`, `tests/kept_processes.rs`, ADR 0053).
+3. Keep a copy, apply and revert its changes from another thread and another process, and revert it between sessions (`tests/kept_sessions.rs`, `tests/kept_processes.rs`, ADR 0053, ADR 0064).
 4. Run a real sandbox session through `ampoule-vm` alone: prepare, open, run, finish, apply, sign (`tests/vm_library.rs`, ignored by default, ADR 0056).
 
 It is also the shortest example of how a product uses ampoule: read `tests/consumer.rs`.

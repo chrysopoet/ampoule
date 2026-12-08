@@ -35,7 +35,7 @@ pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{
     boot_checked, host_port_allowed, is_guest_path, verify_start, Access, Disk, Grant, Guest,
     GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink, Stream,
-    SyncReport, TerminalEvent, Usage, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
+    TerminalEvent, Usage, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
 };
 pub use ignore::{IgnoreFile, IgnoreRules};
 pub use image::Images;
@@ -46,7 +46,7 @@ pub use native::{
 };
 pub use workspace::{
     Applied, Changes, ChangesLog, Cloner, Conflicts, KeptCopies, KeptId, KeptInfo, Pending,
-    Provenance, Published, Refreshed, Refusal, Reverted, Workspace,
+    Refusal, Reverted, Workspace,
 };
 
 pub use receipt::{

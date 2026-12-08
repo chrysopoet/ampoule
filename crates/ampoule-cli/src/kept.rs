@@ -1,5 +1,5 @@
 //! `ampoule kept` (ADR 0053): the kept copies of the VM sandbox, listed, shown, applied, reverted,
-//! forked and discarded. The rules are the libraries': what changed, whether it may be applied, and
+//! and discarded. The rules are the libraries': what changed, whether it may be applied, and
 //! where kept copies are. This module reads the arguments, asks when it must, and prints.
 
 use std::io::{self, BufRead, Write};
@@ -29,8 +29,6 @@ pub enum Action {
         paths: Vec<PathBuf>,
         yes: bool,
     },
-    /// A new copy from a copy, whose source is that copy.
-    Fork { id: String },
     /// Remove a copy.
     Discard { id: String, yes: bool },
     /// The copy's changes as a git patch, to standard output or to a file (ADR 0063).
@@ -64,9 +62,7 @@ fn info_json(info: &KeptInfo, pending: usize) -> Json {
     json!({
         "id": info.id.as_str(),
         "source": info.source.display().to_string(),
-        "parent": info.parent.as_ref().map(KeptId::as_str),
         "made": info.made,
-        "forks": info.forks.iter().map(KeptId::as_str).collect::<Vec<_>>(),
         "pending": pending,
     })
 }
@@ -165,14 +161,10 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
             for info in store.list()? {
                 let pending = store.open(&info.id)?.list()?.changeset.len();
                 text.push_str(&format!(
-                    "{}  {} changes  {}{}\n",
+                    "{}  {} changes  {}\n",
                     info.id,
                     pending,
                     info.source.display(),
-                    info.parent
-                        .as_ref()
-                        .map(|parent| format!("  (fork of {parent})"))
-                        .unwrap_or_default()
                 ));
                 rows.push(info_json(&info, pending));
             }
@@ -313,11 +305,6 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
                 format!("{name} {commit}\n"),
                 json!({ "branch": name, "commit": commit }),
             ))
-        }
-        Action::Fork { id } => {
-            let id = id_of(&id)?;
-            let fork = store.fork(&id)?;
-            Ok(answer(format!("{fork}\n"), json!({ "id": fork.as_str() })))
         }
         Action::Discard { id, yes } => {
             let id = id_of(&id)?;

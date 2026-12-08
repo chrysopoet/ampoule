@@ -24,7 +24,7 @@ workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to disc
 | Entry | What it is |
 |---|---|
 | `root/` | The copy |
-| `state.json` | Its source, its parent, when it was kept, the starting point of each path on both sides, the ignore files as the copy was made, and who published each path to it |
+| `state.json` | Its source, when it was kept, the starting point of each path on both sides, and the ignore files as the copy was made |
 | `lock` | Locked by every operation that writes the state, while it runs |
 | `session` | Locked by the sandbox session that runs on the copy: its lease, with the process id and the time |
 | `applying.json` | The journal of an apply under way: written after every file is staged beside its place, removed once the state is written. The next operation that finds it runs the commit again, which skips what was done |
