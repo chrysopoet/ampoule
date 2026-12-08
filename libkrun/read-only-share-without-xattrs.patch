@@ -1,0 +1,17 @@
+diff --git a/src/devices/src/virtio/fs/read_only.rs b/src/devices/src/virtio/fs/read_only.rs
+index 26e0ed8f..4aa415bc 100644
+--- a/src/devices/src/virtio/fs/read_only.rs
++++ b/src/devices/src/virtio/fs/read_only.rs
+@@ -173,7 +173,11 @@ impl FileSystem for PassthroughFsRo {
+         name: &CStr,
+         size: u32,
+     ) -> io::Result<GetxattrReply> {
+-        self.inner.getxattr(ctx, inode, name, size)
++        // A share nothing writes to has no extended attribute a guest needs. The refusal tells the
++        // kernel never to ask for one on this share: an overlay over it asks for
++        // `trusted.overlay.origin` of every entry it looks up, a round trip through the VMM each.
++        let _ = (ctx, inode, name, size);
++        Err(crate::virtio::linux_errno::enosys())
+     }
+ 
+     fn listxattr(&self, ctx: Context, inode: Inode, size: u32) -> io::Result<ListxattrReply> {
