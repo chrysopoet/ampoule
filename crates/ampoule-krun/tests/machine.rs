@@ -198,6 +198,73 @@ fn a_read_only_share_is_read_without_a_handle() {
     guest.stop().unwrap();
 }
 
+/// An overlay over a read-only share lists, reads, copies up and deletes (ADR 0060): the share
+/// refuses extended attributes, and the overlay still works without them.
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn an_overlay_over_a_read_only_share_works_without_extended_attributes() {
+    let lower = tempfile::tempdir().unwrap();
+    let layer = tempfile::tempdir().unwrap();
+    std::fs::create_dir(layer.path().join("upper")).unwrap();
+    std::fs::create_dir(layer.path().join("work")).unwrap();
+    std::fs::create_dir(lower.path().join("sub")).unwrap();
+    std::fs::write(lower.path().join("a"), "A\n").unwrap();
+    std::fs::write(lower.path().join("sub/b"), "B\n").unwrap();
+
+    let machine = Real.machine();
+    let world = World {
+        overlay: Some(ampoule_sandbox::Overlay {
+            target: "/work".into(),
+            lower: "/lower".into(),
+            upper: "/layer/upper".into(),
+            work: "/layer/work".into(),
+        }),
+        ..Real.world(vec![
+            Grant {
+                host: lower.path().to_path_buf(),
+                guest: "/lower".into(),
+                access: Access::ReadOnly,
+            },
+            Grant {
+                host: layer.path().to_path_buf(),
+                guest: "/layer".into(),
+                access: Access::ReadWrite,
+            },
+        ])
+    };
+    let (mut guest, _) =
+        ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
+    let text = "find /work | sort | tr '\\n' ' '; echo; cat /work/a /work/sub/b; \
+                echo more >> /work/a; cat /work/a; echo new > /work/sub/c; rm -r /work/sub; ls /work";
+    let outcome = guest.exec(&command(&["sh", "-c", text])).unwrap();
+    assert_eq!(outcome.exit, GuestExit::Code(0));
+    let lines: Vec<String> = String::from_utf8_lossy(&outcome.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "/work /work/a /work/sub /work/sub/b ",
+            "A",
+            "B",
+            "A",
+            "more",
+            "a"
+        ]
+    );
+    guest.stop().unwrap();
+    // The share is never written: the edit is in the layer, and the workspace is as it was.
+    assert_eq!(
+        std::fs::read_to_string(lower.path().join("a")).unwrap(),
+        "A\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(layer.path().join("upper/a")).unwrap(),
+        "A\nmore\n"
+    );
+}
+
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_stopped_guest_reports_the_memory_its_world_held() {
