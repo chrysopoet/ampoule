@@ -195,6 +195,19 @@ pub fn mount_fs(fstype: &str, source: &str, target: &str, read_only: bool) -> st
     Ok(())
 }
 
+/// Sets the read-ahead of the file system mounted at `target` to `kib` KiB, through the backing
+/// device the kernel names by its numbers in `/sys/class/bdi`.
+#[cfg(target_os = "linux")]
+pub fn set_read_ahead(target: &str, kib: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let dev = std::fs::metadata(target)?.dev();
+    let (major, minor) = (libc::major(dev), libc::minor(dev));
+    std::fs::write(
+        format!("/sys/class/bdi/{major}:{minor}/read_ahead_kb"),
+        kib.to_string(),
+    )
+}
+
 /// Mounts the file system `fstype` from `source` at `target`, made if it is not there, with the
 /// options `data`, read-write.
 #[cfg(target_os = "linux")]
