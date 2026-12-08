@@ -1,6 +1,6 @@
 # ampoule
 
-Sandbox. A sealed vessel: what runs inside stays inside, in one of two sandboxes. The VM sandbox, `ampoule vm run`, runs a command in a Linux microVM over a copy of a project, reaching only the folders and hosts its policy grants, and returns what the command changed and a signed receipt of what it was allowed and did. The native sandbox, `ampoule native run`, runs the machine's own program under the system's own sandbox (the App Sandbox on macOS, Landlock on Linux), reading only its own files, with the GPU when it is granted. Both start, watch and stop their programs through [sequester](https://github.com/chrysopoet/sequester), the supervisor, another product.
+Sandbox. A sealed vessel: what runs inside stays inside, in one of two sandboxes. The VM sandbox, `ampoule vm run`, runs a command in a Linux microVM over a project's folder, with its writes kept in a layer apart, reaching only the folders and hosts its policy grants, and returns what the command changed and a signed receipt of what it was allowed and did. The native sandbox, `ampoule native run`, runs the machine's own program under the system's own sandbox (the App Sandbox on macOS, Landlock on Linux), reading only its own files, with the GPU when it is granted. Both start, watch and stop their programs through [sequester](https://github.com/chrysopoet/sequester), the supervisor, another product.
 
 Part of the [chrysopoet](https://github.com/chrysopoet) family. Stage: incubating ([ADR 0001](docs/adr/0001-ampoule-product.md)).
 
@@ -10,7 +10,7 @@ From a project's folder, on a Mac with libkrun:
 
 ```sh
 ampoule policy init --workspace . --init                                   # the project's policy: its folder alone, no host
-ampoule vm run --workspace . -- sh -c 'echo hello; echo note > note.txt'   # in a microVM over a copy: "changes: 1 added", not applied
+ampoule vm run --workspace . -- sh -c 'echo hello; echo note > note.txt'   # in a microVM over the folder: "changes: 1 added", not applied
 ```
 
 `ampoule schema` prints the shape of every `--json` output and every error code. Another product uses the libraries, not the command: see [`ampoule-consumer`](crates/ampoule-consumer/README.md).
@@ -20,7 +20,7 @@ ampoule vm run --workspace . -- sh -c 'echo hello; echo note > note.txt'   # in 
 | Component | Is |
 |---|---|
 | [`ampoule-sandbox`](crates/ampoule-sandbox/README.md) | The core of the sandbox: workspace ports, the rules that find what a run changed, the errors |
-| [`ampoule-clone`](crates/ampoule-clone/README.md) | The adapter that copies a folder, cloning where it can, and reads what changed |
+| [`ampoule-clone`](crates/ampoule-clone/README.md) | The adapter that gives a folder as a layer, or copies it, and reads what changed |
 | [`ampoule-wire`](crates/ampoule-wire/README.md) | The messages between the host and the agent in a guest, and their encoding |
 | [`ampoule-agent`](crates/ampoule-agent/README.md) | The first process of a guest: runs the commands the host sends and returns their output |
 | [`image`](image/README.md) | The guest image: a pinned, reproducible build of the root folder a sandbox boots |
@@ -48,6 +48,7 @@ The design is recorded in [`docs/adr/`](docs/adr/). Start with [ADR 0001](docs/a
 ## Build and test
 
 ```sh
+libkrun/build                              # on macOS: ampoule's pinned libkrun, into ~/.chrysopoet/ampoule/libkrun
 cargo install --path crates/ampoule-cli    # puts `ampoule` on your PATH
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 ```

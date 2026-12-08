@@ -1,0 +1,1439 @@
+//! A workspace that is a layer over the caller's folder (ADR 0056). Nothing is copied: the guest
+//! reads the caller's folder through a read-only share and writes an overlay's upper folder, which is
+//! a folder of the layer on this machine. The changes are read from that folder alone, so a start,
+//! a listing and an apply cost what was changed, not the size of the caller's folder.
+//!
+//! The upper folder is written by the guest's kernel through the file-sharing server. A special file
+//! the guest makes is an empty regular file here, with its real type in [`OVERRIDE`]; a deleted path
+//! is such a file of the character-device type (a whiteout), and a folder that replaced a deleted one
+//! carries [`OPAQUE`]. The overlay is mounted with redirects, metadata-only copies and the index off,
+//! so nothing else is written.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use ampoule_sandbox::{
+    Applied, Change, Changeset, Cloner, Conflicts, Discarded, Entry, Error, IgnoreFile, KeptCopies,
+    KeptId, KeptInfo, Kind, Layer, Pending, Refusal, Stamp, Workspace, LAYER_UPPER, LAYER_WORK,
+};
+use serde_json::{json, Map, Value as Json};
+use tempfile::TempDir;
+
+use crate::{git, sys, write};
+
+/// The attribute in which the file-sharing server keeps the owner and the mode the guest gave a
+/// path: `UID:GID:0MODE`, the mode in octal with its type bits.
+const OVERRIDE: &str = "user.containers.override_stat";
+/// The attribute overlayfs sets on a folder that replaced a deleted folder of the lower layer.
+const OPAQUE: &str = "trusted.overlay.opaque";
+/// The type bits of a mode, and the character-device type a whiteout has.
+#[cfg(unix)]
+const TYPE_BITS: u32 = 0o170_000;
+#[cfg(unix)]
+const CHAR_DEVICE: u32 = 0o020_000;
+
+/// The layer's folder, under a workspace's own folder.
+const LAYER: &str = "layer";
+/// The state file of a layer.
+const STATE: &str = "state.json";
+/// The lock every operation that writes the state takes.
+const LOCK: &str = "lock";
+/// The session lease, locked while a sandbox session runs on a kept layer (ADR 0055).
+const SESSION: &str = "session";
+
+/// A [`Cloner`] whose workspaces are layers (ADR 0056): each is a folder of its own under `base`,
+/// made at once whatever the size of the caller's folder.
+#[derive(Debug, Clone)]
+pub struct LayerCloner {
+    base: PathBuf,
+    kept: Option<PathBuf>,
+}
+
+impl LayerCloner {
+    /// A cloner that makes its layers under `base`, which is made if it is not there.
+    pub fn new(base: impl Into<PathBuf>) -> LayerCloner {
+        LayerCloner {
+            base: base.into(),
+            kept: None,
+        }
+    }
+
+    /// This cloner, whose layers are kept in `kept`, the folder of a [`LayerKept`], when
+    /// [`Workspace::keep`] is called (ADR 0046). `kept` has to be on the same file system as `base`.
+    pub fn with_kept(mut self, kept: impl Into<PathBuf>) -> LayerCloner {
+        self.kept = Some(kept.into());
+        self
+    }
+}
+
+impl Cloner for LayerCloner {
+    fn clone_workspace(&self, source: &Path) -> Result<Box<dyn Workspace>, Error> {
+        let failed = Error::WorkspaceCloneFailed;
+        if !source.is_dir() {
+            return Err(failed(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{} is not a folder", source.display()),
+            )));
+        }
+        fs::create_dir_all(&self.base).map_err(failed)?;
+        let dir = TempDir::with_prefix_in("layer-", &self.base).map_err(failed)?;
+        make_layer(dir.path()).map_err(failed)?;
+        let state = State {
+            source: source.to_path_buf(),
+            made: 0,
+            base: git::head_of(source),
+            session_started: now_in(dir.path()),
+            first_seen: BTreeMap::new(),
+        };
+        let home = dir.path().to_path_buf();
+        Ok(Box::new(LayerWorkspace::new(
+            &home,
+            Place::Temp {
+                dir: Some(dir),
+                state: Mutex::new(state),
+            },
+            self.kept.clone(),
+            source,
+        )))
+    }
+}
+
+/// Makes the layer's folders under a workspace's folder `home`.
+fn make_layer(home: &Path) -> io::Result<()> {
+    fs::create_dir_all(home.join(LAYER).join(LAYER_UPPER))?;
+    fs::create_dir_all(home.join(LAYER).join(LAYER_WORK))
+}
+
+/// What a layer keeps: the caller's folder, its commit, and what a conflict is judged against.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct State {
+    /// The caller's folder.
+    source: PathBuf,
+    /// When it was kept, in seconds since the Unix epoch; 0 before.
+    made: u64,
+    /// The caller's `HEAD` commit when the layer was made, for a patch and a branch (ADR 0054).
+    base: Option<String>,
+    /// When the latest sandbox session on the layer began.
+    session_started: Stamp,
+    /// For each changed path, the time after which a change of the caller's folder at that path is a
+    /// conflict: the start of the session in which the path was first changed, or the caller's own
+    /// change time right after the path was applied.
+    first_seen: BTreeMap<PathBuf, Stamp>,
+}
+
+fn stamp_json(stamp: Stamp) -> Json {
+    json!([stamp.seconds, stamp.nanoseconds])
+}
+
+fn stamp_of(value: &Json) -> Option<Stamp> {
+    let pair = value.as_array()?;
+    Some(Stamp {
+        seconds: pair.first()?.as_i64()?,
+        nanoseconds: u32::try_from(pair.get(1)?.as_u64()?).ok()?,
+    })
+}
+
+impl State {
+    fn load(home: &Path) -> io::Result<State> {
+        let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidData, format!("state: {what}"));
+        let value: Json = serde_json::from_slice(&fs::read(home.join(STATE))?)
+            .map_err(|error| bad(&error.to_string()))?;
+        let source = value["source"].as_str().ok_or_else(|| bad("no source"))?;
+        let mut first_seen = BTreeMap::new();
+        if let Some(map) = value["first_seen"].as_object() {
+            for (path, stamp) in map {
+                first_seen.insert(
+                    PathBuf::from(path),
+                    stamp_of(stamp).ok_or_else(|| bad("a time"))?,
+                );
+            }
+        }
+        Ok(State {
+            source: PathBuf::from(source),
+            made: value["made"].as_u64().unwrap_or(0),
+            base: value["base"].as_str().map(str::to_string),
+            session_started: stamp_of(&value["session_started"])
+                .ok_or_else(|| bad("no session start"))?,
+            first_seen,
+        })
+    }
+
+    fn save(&self, home: &Path) -> io::Result<()> {
+        let mut first_seen = Map::new();
+        for (path, stamp) in &self.first_seen {
+            first_seen.insert(path.to_string_lossy().into_owned(), stamp_json(*stamp));
+        }
+        let value = json!({
+            "source": self.source.to_string_lossy(),
+            "made": self.made,
+            "base": self.base,
+            "session_started": stamp_json(self.session_started),
+            "first_seen": first_seen,
+        });
+        let path = home.join(STATE);
+        let temp = home.join(format!(".{STATE}.tmp"));
+        fs::write(
+            &temp,
+            serde_json::to_vec_pretty(&value).map_err(io::Error::other)?,
+        )?;
+        fs::rename(temp, path)
+    }
+
+    /// The time after which a change of the caller's folder at `path` is a conflict.
+    fn reference(&self, path: &Path) -> Stamp {
+        self.first_seen
+            .get(path)
+            .copied()
+            .unwrap_or(self.session_started)
+    }
+}
+
+/// Now, by the file system's clock: the change time of a file written in `dir`. Linux stamps a file
+/// with a coarse clock that can be behind the system's, so a write just after `now()` could look
+/// older than it; the file system's own stamp cannot.
+fn now_in(dir: &Path) -> Stamp {
+    let clock = dir.join("clock");
+    let read = fs::write(&clock, b"").and_then(|()| fs::symlink_metadata(&clock));
+    let _ = fs::remove_file(&clock);
+    read.map_or_else(|_| now(), |meta| stamp(&meta))
+}
+
+/// Now, as a stamp.
+fn now() -> Stamp {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    Stamp {
+        seconds: i64::try_from(since.as_secs()).unwrap_or(i64::MAX),
+        nanoseconds: since.subsec_nanos(),
+    }
+}
+
+fn now_seconds() -> u64 {
+    u64::try_from(now().seconds).unwrap_or(0)
+}
+
+/// Where a layer lives: a temporary folder removed when it is dropped, or a kept layer's folder.
+#[derive(Debug)]
+enum Place {
+    Temp {
+        dir: Option<TempDir>,
+        state: Mutex<State>,
+    },
+    Kept {
+        id: KeptId,
+        /// The session lease, held while a sandbox session uses this layer (ADR 0055).
+        session: Option<File>,
+    },
+}
+
+/// A layer over a caller's folder, made by [`LayerCloner`] or opened from [`LayerKept`]. Dropping
+/// one that is not kept removes it.
+#[derive(Debug)]
+pub struct LayerWorkspace {
+    /// The workspace's own folder: the layer, the state, the lock.
+    home: PathBuf,
+    /// The overlay's upper folder.
+    upper: PathBuf,
+    /// The caller's folder.
+    source: PathBuf,
+    place: Place,
+    kept: Option<PathBuf>,
+}
+
+/// Holds a lock on a file until dropped.
+struct Locked(File);
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+fn lock(home: &Path) -> io::Result<Locked> {
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(home.join(LOCK))?;
+    file.lock()?;
+    Ok(Locked(file))
+}
+
+/// The session lease of `home`, taken without waiting; `None` when a session holds it.
+fn take_lease(home: &Path) -> Result<Option<File>, Error> {
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(home.join(SESSION))
+        .map_err(Error::WorkspaceFailed)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(error)) => Err(Error::WorkspaceFailed(error)),
+    }
+}
+
+/// What an entry of the upper folder is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Upper {
+    File,
+    Symlink,
+    Directory {
+        opaque: bool,
+    },
+    /// The path is deleted.
+    Whiteout,
+}
+
+/// The mode the guest gave `path`, from [`OVERRIDE`], with its type bits.
+fn override_mode(path: &Path) -> Option<u32> {
+    let value = sys::xattr(path, OVERRIDE)?;
+    let text = std::str::from_utf8(&value).ok()?;
+    let mode = text.trim_end_matches('\0').rsplit(':').next()?;
+    u32::from_str_radix(mode, 8).ok()
+}
+
+/// The permission bits of a file of the upper folder as the guest sees them.
+fn guest_permissions(path: &Path, meta: &fs::Metadata) -> u32 {
+    override_mode(path).map_or_else(|| host_permissions(meta), |mode| mode & 0o7777)
+}
+
+#[cfg(unix)]
+fn host_permissions(meta: &fs::Metadata) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o7777
+}
+
+#[cfg(not(unix))]
+fn host_permissions(_meta: &fs::Metadata) -> u32 {
+    0o644
+}
+
+#[cfg(unix)]
+fn set_permissions(path: &Path, mode: u32) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+}
+
+#[cfg(not(unix))]
+fn set_permissions(_path: &Path, _mode: u32) -> io::Result<()> {
+    Ok(())
+}
+
+/// A whiteout: a real character device numbered 0, or an empty file the server marked as one.
+#[cfg(unix)]
+fn is_whiteout(path: &Path, meta: &fs::Metadata) -> bool {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    if meta.file_type().is_char_device() {
+        return meta.rdev() == 0;
+    }
+    meta.is_file()
+        && meta.len() == 0
+        && override_mode(path).is_some_and(|mode| mode & TYPE_BITS == CHAR_DEVICE)
+}
+
+#[cfg(not(unix))]
+fn is_whiteout(_path: &Path, _meta: &fs::Metadata) -> bool {
+    false
+}
+
+fn classify(path: &Path) -> io::Result<Option<(Upper, fs::Metadata)>> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let kind = if is_whiteout(path, &meta) {
+        Upper::Whiteout
+    } else if meta.is_symlink() {
+        Upper::Symlink
+    } else if meta.is_dir() {
+        Upper::Directory {
+            opaque: sys::xattr(path, OPAQUE).is_some_and(|value| value.starts_with(b"y")),
+        }
+    } else if meta.is_file() {
+        Upper::File
+    } else {
+        // A device, a pipe or a socket the guest made is not a change of the project.
+        return Ok(None);
+    };
+    Ok(Some((kind, meta)))
+}
+
+#[cfg(unix)]
+fn stamp(meta: &fs::Metadata) -> Stamp {
+    use std::os::unix::fs::MetadataExt;
+    Stamp {
+        seconds: meta.ctime(),
+        nanoseconds: u32::try_from(meta.ctime_nsec()).unwrap_or(0),
+    }
+}
+
+#[cfg(not(unix))]
+fn stamp(meta: &fs::Metadata) -> Stamp {
+    let since = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .unwrap_or_default();
+    Stamp {
+        seconds: i64::try_from(since.as_secs()).unwrap_or(i64::MAX),
+        nanoseconds: since.subsec_nanos(),
+    }
+}
+
+fn kind_of(meta: &fs::Metadata) -> Option<Kind> {
+    if meta.is_symlink() {
+        Some(Kind::Symlink)
+    } else if meta.is_dir() {
+        Some(Kind::Directory)
+    } else if meta.is_file() {
+        Some(Kind::File)
+    } else {
+        None
+    }
+}
+
+fn lstat(path: &Path) -> io::Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Every entry of the upper folder, by path relative to it, parents before children.
+fn walk_upper(upper: &Path) -> io::Result<Vec<(PathBuf, Upper, fs::Metadata)>> {
+    let mut found = Vec::new();
+    let mut folders = vec![PathBuf::new()];
+    while let Some(folder) = folders.pop() {
+        let mut names: Vec<_> = match fs::read_dir(upper.join(&folder)) {
+            Ok(entries) => entries
+                .map(|entry| entry.map(|entry| entry.file_name()))
+                .collect::<io::Result<_>>()?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        names.sort();
+        for name in names {
+            let path = folder.join(name);
+            if let Some((kind, meta)) = classify(&upper.join(&path))? {
+                if matches!(kind, Upper::Directory { .. }) {
+                    folders.push(path.clone());
+                }
+                found.push((path, kind, meta));
+            }
+        }
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(found)
+}
+
+/// Every entry under `dir` of the caller's folder, with its kind, by path relative to `root`.
+fn below(root: &Path, dir: &Path) -> io::Result<Vec<(PathBuf, Kind)>> {
+    let mut found = Vec::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(root.join(&folder))? {
+            let entry = entry?;
+            let path = folder.join(entry.file_name());
+            let Some(kind) = kind_of(&fs::symlink_metadata(entry.path())?) else {
+                continue;
+            };
+            if kind == Kind::Directory {
+                folders.push(path.clone());
+            }
+            found.push((path, kind));
+        }
+    }
+    Ok(found)
+}
+
+/// Whether two regular files hold the same bytes.
+fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
+    let (mut a, mut b) = (File::open(a)?, File::open(b)?);
+    let (mut x, mut y) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
+    loop {
+        let n = read_full(&mut a, &mut x)?;
+        let m = read_full(&mut b, &mut y)?;
+        if n != m || x[..n] != y[..m] {
+            return Ok(false);
+        }
+        if n == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+fn read_full(file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        let n = file.read(&mut buf[filled..])?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+    }
+    Ok(filled)
+}
+
+/// Whether the upper folder's `path` differs from the caller's: a file copied up and left as it
+/// was, by an editor that opened it for writing, say, is not a change.
+fn differs(
+    upper: &Path,
+    source: &Path,
+    path: &Path,
+    kind: Upper,
+    meta: &fs::Metadata,
+    theirs: &fs::Metadata,
+) -> io::Result<bool> {
+    let (ours, theirs_path) = (upper.join(path), source.join(path));
+    Ok(match kind {
+        Upper::Symlink => {
+            !theirs.is_symlink() || fs::read_link(&ours)? != fs::read_link(&theirs_path)?
+        }
+        Upper::File => {
+            !theirs.is_file()
+                || meta.len() != theirs.len()
+                || guest_permissions(&ours, meta) != host_permissions(theirs)
+                || !same_bytes(&ours, &theirs_path)?
+        }
+        Upper::Directory { .. } | Upper::Whiteout => false,
+    })
+}
+
+/// The changes of the layer: read from its upper folder, with the caller's folder for what each
+/// path was. Each listed path comes with its entry in the upper folder, so an apply writes what was
+/// listed and nothing newer.
+fn changes(upper: &Path, source: &Path) -> io::Result<Pending> {
+    let mut set = Changeset::default();
+    let mut seen = BTreeMap::new();
+    let entries = walk_upper(upper)?;
+    let in_upper: BTreeSet<&Path> = entries.iter().map(|(path, ..)| path.as_path()).collect();
+    for (path, kind, meta) in &entries {
+        let theirs = lstat(&source.join(path))?;
+        let entry = |kind: Kind| {
+            Some(Entry {
+                kind,
+                changed: stamp(meta),
+            })
+        };
+        match (kind, &theirs) {
+            (Upper::Whiteout, None) => {}
+            (Upper::Whiteout, Some(theirs)) => {
+                let Some(their_kind) = kind_of(theirs) else {
+                    continue;
+                };
+                set.deleted.push(Change::new(path, their_kind));
+                seen.insert(path.clone(), None);
+                if their_kind == Kind::Directory {
+                    for (below, kind) in below(source, path)? {
+                        set.deleted.push(Change::new(&below, kind));
+                        seen.insert(below, None);
+                    }
+                }
+            }
+            (Upper::Directory { .. }, None) => {
+                set.added.push(Change::new(path, Kind::Directory));
+                seen.insert(path.clone(), entry(Kind::Directory));
+            }
+            (Upper::Directory { opaque }, Some(theirs)) => {
+                if !theirs.is_dir() {
+                    set.changed.push(Change::new(path, Kind::Directory));
+                    seen.insert(path.clone(), entry(Kind::Directory));
+                } else if *opaque {
+                    // The folder was deleted and made again: what the caller has in it and the
+                    // layer does not is deleted.
+                    for (below, kind) in below(source, path)? {
+                        if !in_upper.contains(below.as_path()) {
+                            set.deleted.push(Change::new(&below, kind));
+                            seen.insert(below, None);
+                        }
+                    }
+                }
+            }
+            (Upper::File | Upper::Symlink, None) => {
+                let kind = if *kind == Upper::File {
+                    Kind::File
+                } else {
+                    Kind::Symlink
+                };
+                set.added.push(Change::new(path, kind));
+                seen.insert(path.clone(), entry(kind));
+            }
+            (Upper::File | Upper::Symlink, Some(theirs)) => {
+                if differs(upper, source, path, *kind, meta, theirs)? {
+                    let kind = if *kind == Upper::File {
+                        Kind::File
+                    } else {
+                        Kind::Symlink
+                    };
+                    set.changed.push(Change::new(path, kind));
+                    seen.insert(path.clone(), entry(kind));
+                }
+            }
+        }
+    }
+    for list in [&mut set.added, &mut set.changed, &mut set.deleted] {
+        list.sort_by(|a, b| a.path.cmp(&b.path));
+        list.dedup_by(|a, b| a.path == b.path);
+    }
+    Ok(Pending {
+        changeset: set,
+        seen,
+    })
+}
+
+/// Whether the caller's folder changed `path` after `reference`. A folder's change time moves with
+/// every entry added to it or removed, so a folder is judged by its entries, each on its own, and
+/// never by its time (ADR 0045).
+fn changed_after(source: &Path, path: &Path, reference: Stamp) -> io::Result<bool> {
+    Ok(lstat(&source.join(path))?.is_some_and(|meta| !meta.is_dir() && stamp(&meta) > reference))
+}
+
+/// Writes one change from the upper folder to the caller's folder: a file or a link beside its place
+/// and renamed in, a folder made, a deleted path removed.
+fn write_one(upper: &Path, source: &Path, change: &Change, deleted: bool) -> io::Result<()> {
+    let target = source.join(&change.path);
+    if deleted {
+        return match lstat(&target)? {
+            Some(meta) if meta.is_dir() => fs::remove_dir_all(&target),
+            Some(_) => fs::remove_file(&target),
+            None => Ok(()),
+        };
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let ours = upper.join(&change.path);
+    match change.kind {
+        Kind::Directory => {
+            if let Some(meta) = lstat(&target)? {
+                if !meta.is_dir() {
+                    fs::remove_file(&target)?;
+                }
+            }
+            fs::create_dir_all(&target)?;
+            let meta = fs::symlink_metadata(&ours)?;
+            set_permissions(&target, guest_permissions(&ours, &meta))
+        }
+        Kind::File => {
+            let staged = write::beside(source, &change.path);
+            let _ = fs::remove_file(&staged);
+            fs::copy(&ours, &staged)?;
+            let meta = fs::symlink_metadata(&ours)?;
+            set_permissions(&staged, guest_permissions(&ours, &meta))?;
+            replace(&staged, &target)
+        }
+        Kind::Symlink => {
+            let staged = write::beside(source, &change.path);
+            let _ = fs::remove_file(&staged);
+            sys::symlink(&fs::read_link(&ours)?, &staged)?;
+            replace(&staged, &target)
+        }
+    }
+}
+
+/// Renames `staged` to `target`; a folder in the way is removed first.
+fn replace(staged: &Path, target: &Path) -> io::Result<()> {
+    if lstat(target)?.is_some_and(|meta| meta.is_dir()) {
+        fs::remove_dir_all(target)?;
+    }
+    fs::rename(staged, target)
+}
+
+/// Removes `path` of the upper folder, whatever it is.
+fn remove_upper(upper: &Path, path: &Path) -> io::Result<()> {
+    let target = upper.join(path);
+    match lstat(&target)? {
+        Some(meta) if meta.is_dir() => fs::remove_dir_all(target),
+        Some(_) => fs::remove_file(target),
+        None => Ok(()),
+    }
+}
+
+/// Copies `path` of the caller's folder into the upper folder, for a path hidden by an opaque
+/// folder, so a discard shows the caller's version again.
+fn copy_into_upper(upper: &Path, source: &Path, path: &Path) -> io::Result<()> {
+    let (from, to) = (source.join(path), upper.join(path));
+    let Some(meta) = lstat(&from)? else {
+        return Ok(());
+    };
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if meta.is_symlink() {
+        sys::symlink(&fs::read_link(&from)?, &to)
+    } else if meta.is_dir() {
+        fs::create_dir_all(&to)?;
+        for (below, _) in below(source, path)? {
+            copy_into_upper(upper, source, &below)?;
+        }
+        Ok(())
+    } else {
+        fs::copy(&from, &to).map(|_| ())
+    }
+}
+
+impl LayerWorkspace {
+    fn new(home: &Path, place: Place, kept: Option<PathBuf>, source: &Path) -> LayerWorkspace {
+        LayerWorkspace {
+            home: home.to_path_buf(),
+            upper: home.join(LAYER).join(LAYER_UPPER),
+            source: source.to_path_buf(),
+            place,
+            kept,
+        }
+    }
+
+    /// Runs `work` on the state; a kept layer's is read and written back under its lock.
+    fn with_state<T>(&self, work: impl FnOnce(&mut State) -> Result<T, Error>) -> Result<T, Error> {
+        let failed = Error::WorkspaceFailed;
+        match &self.place {
+            Place::Temp { state, .. } => work(&mut state.lock().unwrap_or_else(|p| p.into_inner())),
+            Place::Kept { .. } => {
+                let _lock = lock(&self.home).map_err(failed)?;
+                let mut state = State::load(&self.home).map_err(failed)?;
+                let before = state.clone();
+                let result = work(&mut state)?;
+                if state != before {
+                    state.save(&self.home).map_err(failed)?;
+                }
+                Ok(result)
+            }
+        }
+    }
+
+    /// The session lease of a kept layer, taken for a write into it (ADR 0055): refused with
+    /// [`Error::KeptCopyBusy`] while a sandbox session holds it.
+    fn lease(&self) -> Result<Option<File>, Error> {
+        match &self.place {
+            Place::Temp { .. } => Ok(None),
+            Place::Kept { id, .. } => take_lease(&self.home)?
+                .map(Some)
+                .ok_or_else(|| Error::KeptCopyBusy { id: id.to_string() }),
+        }
+    }
+
+    /// Records, for every changed path that has none, the start of the current session as the time
+    /// after which a change of the caller's folder at that path is a conflict.
+    fn record_first_seen(&self) -> Result<(), Error> {
+        let pending = changes(&self.upper, &self.source).map_err(Error::WorkspaceFailed)?;
+        self.with_state(|state| {
+            for path in pending.changeset.paths() {
+                let started = state.session_started;
+                state
+                    .first_seen
+                    .entry(path.to_path_buf())
+                    .or_insert(started);
+            }
+            Ok(())
+        })
+    }
+}
+
+impl Workspace for LayerWorkspace {
+    fn root(&self) -> &Path {
+        &self.upper
+    }
+
+    fn layer(&self) -> Option<Layer> {
+        Some(Layer {
+            lower: self.source.clone(),
+            dir: self.home.join(LAYER),
+        })
+    }
+
+    fn list(&self) -> Result<Pending, Error> {
+        changes(&self.upper, &self.source).map_err(Error::WorkspaceFailed)
+    }
+
+    fn apply(&mut self, pending: &Pending) -> Result<Applied, Error> {
+        let failed = Error::WorkspaceFailed;
+        let (upper, source) = (self.upper.clone(), self.source.clone());
+        self.with_state(|state| {
+            let now = changes(&upper, &source).map_err(failed)?;
+            let listed = now.changeset.only(&pending.changeset);
+            let mut written = Changeset::default();
+            let mut refused = Vec::new();
+            let mut order: Vec<(Change, bool)> = listed
+                .added
+                .iter()
+                .chain(&listed.changed)
+                .map(|change| (change.clone(), false))
+                .collect();
+            order.sort_by(|a, b| a.0.path.cmp(&b.0.path));
+            let mut deleted: Vec<(Change, bool)> = listed
+                .deleted
+                .iter()
+                .map(|change| (change.clone(), true))
+                .collect();
+            // Children go before their folder.
+            deleted.sort_by(|a, b| b.0.path.cmp(&a.0.path));
+            order.extend(deleted);
+            for (change, is_deleted) in order {
+                let path = change.path.clone();
+                let was = pending.seen.get(&path).copied().flatten();
+                let is = now.seen.get(&path).copied().flatten();
+                let moved = match (was, is) {
+                    (None, None) => false,
+                    (Some(a), Some(b)) => !a.same_as(&b),
+                    _ => true,
+                };
+                if moved || !pending.seen.contains_key(&path) {
+                    refused.push(Refusal {
+                        path: path.clone(),
+                        error: Error::ChangeMoved { path },
+                    });
+                    continue;
+                }
+                if changed_after(&source, &path, state.reference(&path)).map_err(failed)? {
+                    refused.push(Refusal {
+                        path: path.clone(),
+                        error: Error::WorkspaceChanged { path },
+                    });
+                    continue;
+                }
+                write_one(&upper, &source, &change, is_deleted).map_err(failed)?;
+                // What was written is now the caller's; a later change of theirs is a conflict.
+                match lstat(&source.join(&path)).map_err(failed)? {
+                    Some(meta) => {
+                        state.first_seen.insert(path.clone(), stamp(&meta));
+                    }
+                    None => {
+                        state.first_seen.remove(&path);
+                    }
+                }
+                let list = if is_deleted {
+                    &mut written.deleted
+                } else if listed.added.iter().any(|c| c.path == path) {
+                    &mut written.added
+                } else {
+                    &mut written.changed
+                };
+                list.push(change);
+            }
+            for list in [
+                &mut written.added,
+                &mut written.changed,
+                &mut written.deleted,
+            ] {
+                list.sort_by(|a, b| a.path.cmp(&b.path));
+            }
+            refused.sort_by(|a, b| a.path.cmp(&b.path));
+            Ok(Applied { written, refused })
+        })
+    }
+
+    fn discard(
+        &mut self,
+        changes_wanted: &Changeset,
+        conflicts: Conflicts,
+    ) -> Result<Discarded, Error> {
+        let failed = Error::WorkspaceFailed;
+        // The layer is written, so no session may open on it while this runs (ADR 0055).
+        let _lease = self.lease()?;
+        let (upper, source) = (self.upper.clone(), self.source.clone());
+        self.with_state(|state| {
+            let now = changes(&upper, &source).map_err(failed)?;
+            let wanted: Vec<&Path> = changes_wanted.paths().collect();
+            let mut paths: Vec<PathBuf> = now
+                .changeset
+                .paths()
+                .filter(|path| wanted.iter().any(|w| path.starts_with(w)))
+                .map(Path::to_path_buf)
+                .collect();
+            paths.sort();
+            let mut taken = Vec::new();
+            let mut skipped = Vec::new();
+            for path in paths {
+                let conflict =
+                    changed_after(&source, &path, state.reference(&path)).map_err(failed)?;
+                if conflict && conflicts == Conflicts::Skip {
+                    skipped.push(path);
+                } else {
+                    taken.push(path);
+                }
+            }
+            for path in &taken {
+                if lstat(&upper.join(path)).map_err(failed)?.is_some() {
+                    remove_upper(&upper, path).map_err(failed)?;
+                } else if !taken.iter().any(|t| t != path && path.starts_with(t)) {
+                    // Deleted under an opaque folder: the caller's version is put back above it.
+                    copy_into_upper(&upper, &source, path).map_err(failed)?;
+                }
+                state.first_seen.remove(path);
+            }
+            let discarded = Changeset {
+                added: keep_paths(&now.changeset.added, &taken),
+                changed: keep_paths(&now.changeset.changed, &taken),
+                deleted: keep_paths(&now.changeset.deleted, &taken),
+            };
+            Ok(Discarded { discarded, skipped })
+        })
+    }
+
+    fn patch(&self) -> Result<String, Error> {
+        let base = self.base()?;
+        let changes = self.list()?.changeset;
+        let upper = self.upper.clone();
+        git::patch(
+            &self.upper,
+            &self.source.join(".git").join("objects"),
+            &base,
+            &changes,
+            &|path| executable(&upper.join(path)),
+        )
+    }
+
+    fn branch(&self, name: &str) -> Result<String, Error> {
+        let base = self.base()?;
+        let changes = self.list()?.changeset;
+        let upper = self.upper.clone();
+        git::branch(
+            &self.upper,
+            &self.source.join(".git").join("objects"),
+            &base,
+            &changes,
+            &self.source,
+            name,
+            &|path| executable(&upper.join(path)),
+        )
+    }
+
+    fn ignore_files(&self) -> Result<Vec<IgnoreFile>, Error> {
+        let failed = Error::WorkspaceFailed;
+        let read = |path: &Path| -> Option<String> {
+            let path = self.source.join(path);
+            fs::symlink_metadata(&path)
+                .ok()
+                .filter(fs::Metadata::is_file)
+                .and_then(|_| fs::read(&path).ok())
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        };
+        let mut files = vec![];
+        if let Some(text) = read(Path::new(".git/info/exclude")) {
+            files.push(IgnoreFile {
+                dir: PathBuf::new(),
+                text,
+            });
+        }
+        // Only the folders above a change can hold an ignore file that speaks of it.
+        let mut folders = BTreeSet::from([PathBuf::new()]);
+        for (path, ..) in walk_upper(&self.upper).map_err(failed)? {
+            for folder in path.ancestors().skip(1) {
+                folders.insert(folder.to_path_buf());
+            }
+        }
+        for folder in folders {
+            if let Some(text) = read(&folder.join(".gitignore")) {
+                files.push(IgnoreFile { dir: folder, text });
+            }
+        }
+        Ok(files)
+    }
+
+    fn keep(&mut self) -> Result<KeptId, Error> {
+        let failed = Error::WorkspaceFailed;
+        self.record_first_seen()?;
+        let (dir, state) = match &mut self.place {
+            Place::Kept { id, .. } => return Ok(id.clone()),
+            Place::Temp { dir, state } => (dir, state),
+        };
+        let base = self.kept.clone().ok_or_else(|| {
+            failed(io::Error::other(
+                "this workspace has no place to be kept in",
+            ))
+        })?;
+        fs::create_dir_all(&base).map_err(failed)?;
+        let id = KeptId::new_random();
+        let target = base.join(id.as_str());
+        let temp = dir
+            .take()
+            .ok_or_else(|| failed(io::Error::other("the layer is gone")))?;
+        let from = temp.keep();
+        if let Err(error) = fs::rename(&from, &target) {
+            *dir = TempDir::with_prefix_in("gone-", from.parent().unwrap_or(&from)).ok();
+            let _ = fs::remove_dir_all(&from);
+            return Err(failed(error));
+        }
+        let mut state = state.get_mut().unwrap_or_else(|p| p.into_inner()).clone();
+        state.made = now_seconds();
+        state.save(&target).map_err(failed)?;
+        self.home = target.clone();
+        self.upper = target.join(LAYER).join(LAYER_UPPER);
+        self.place = Place::Kept {
+            id: id.clone(),
+            session: None,
+        };
+        Ok(id)
+    }
+
+    fn end_session(&mut self) {
+        let _ = self.record_first_seen();
+        if let Place::Kept { session, .. } = &mut self.place {
+            *session = None;
+        }
+    }
+
+    fn delete(self: Box<Self>) -> Result<(), Error> {
+        match self.place {
+            Place::Temp { dir: Some(dir), .. } => dir.close().map_err(Error::WorkspaceFailed),
+            Place::Temp { dir: None, .. } | Place::Kept { .. } => Ok(()),
+        }
+    }
+}
+
+impl LayerWorkspace {
+    /// The base commit, for a patch or a branch (ADR 0054).
+    fn base(&self) -> Result<String, Error> {
+        let base = self.with_state(|state| Ok(state.base.clone()))?;
+        match base {
+            Some(base) if self.source.join(".git").exists() => Ok(base),
+            _ => Err(Error::NotARepository),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn executable(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| guest_permissions(path, &meta) & 0o100 != 0)
+}
+
+#[cfg(not(unix))]
+fn executable(_path: &Path) -> bool {
+    false
+}
+
+fn keep_paths(list: &[Change], paths: &[PathBuf]) -> Vec<Change> {
+    list.iter()
+        .filter(|change| paths.binary_search(&change.path).is_ok())
+        .cloned()
+        .collect()
+}
+
+/// The store of kept layers in one folder (ADR 0046, ADR 0056): each is `<id>/layer`, beside its
+/// state, its lock and its session lease.
+#[derive(Debug, Clone)]
+pub struct LayerKept {
+    base: PathBuf,
+}
+
+impl LayerKept {
+    /// The store in `base`, which is made when a layer is first kept.
+    pub fn new(base: impl Into<PathBuf>) -> LayerKept {
+        LayerKept { base: base.into() }
+    }
+
+    fn home(&self, id: &KeptId) -> Result<PathBuf, Error> {
+        let home = self.base.join(id.as_str());
+        if home.join(LAYER).join(LAYER_UPPER).is_dir() {
+            Ok(home)
+        } else {
+            Err(Error::KeptCopyUnknown { id: id.to_string() })
+        }
+    }
+
+    fn workspace(&self, id: &KeptId, session: Option<File>) -> Result<LayerWorkspace, Error> {
+        let home = self.home(id)?;
+        let state = {
+            let _lock = lock(&home).map_err(Error::WorkspaceFailed)?;
+            State::load(&home).map_err(Error::WorkspaceFailed)?
+        };
+        Ok(LayerWorkspace::new(
+            &home,
+            Place::Kept {
+                id: id.clone(),
+                session,
+            },
+            Some(self.base.clone()),
+            &state.source,
+        ))
+    }
+}
+
+impl KeptCopies for LayerKept {
+    fn list(&self) -> Result<Vec<KeptInfo>, Error> {
+        let entries = match fs::read_dir(&self.base) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(error) => return Err(Error::WorkspaceFailed(error)),
+        };
+        let mut found = vec![];
+        for entry in entries {
+            let entry = entry.map_err(Error::WorkspaceFailed)?;
+            let Some(id) = entry.file_name().to_str().and_then(KeptId::parse) else {
+                continue;
+            };
+            // A folder still being made has no state yet, and is not a kept layer.
+            let Ok(state) = State::load(&entry.path()) else {
+                continue;
+            };
+            found.push(KeptInfo {
+                id,
+                source: state.source,
+                made: state.made,
+            });
+        }
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(found)
+    }
+
+    fn open(&self, id: &KeptId) -> Result<Box<dyn Workspace>, Error> {
+        Ok(Box::new(self.workspace(id, None)?))
+    }
+
+    fn open_for_session(&self, id: &KeptId) -> Result<Box<dyn Workspace>, Error> {
+        let home = self.home(id)?;
+        let Some(mut lease) = take_lease(&home)? else {
+            return Err(Error::KeptCopyBusy { id: id.to_string() });
+        };
+        use std::io::Write;
+        let _ = lease.set_len(0);
+        let _ = writeln!(lease, "{} {}", std::process::id(), now_seconds());
+        {
+            let _lock = lock(&home).map_err(Error::WorkspaceFailed)?;
+            let mut state = State::load(&home).map_err(Error::WorkspaceFailed)?;
+            state.session_started = now_in(&home);
+            state.save(&home).map_err(Error::WorkspaceFailed)?;
+        }
+        Ok(Box::new(self.workspace(id, Some(lease))?))
+    }
+
+    fn delete(&self, id: &KeptId) -> Result<(), Error> {
+        let home = self.home(id)?;
+        let _lock = lock(&home).map_err(Error::WorkspaceFailed)?;
+        let Some(lease) = take_lease(&home)? else {
+            return Err(Error::KeptCopyBusy { id: id.to_string() });
+        };
+        drop(lease);
+        let gone = self.base.join(format!(".deleting-{id}"));
+        fs::rename(&home, &gone).map_err(Error::WorkspaceFailed)?;
+        fs::remove_dir_all(&gone).map_err(Error::WorkspaceFailed)
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    struct Scratch {
+        _dir: TempDir,
+        source: PathBuf,
+        base: PathBuf,
+        kept: PathBuf,
+    }
+
+    fn scratch() -> Scratch {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("project");
+        put(&source, "src/main.rs", "fn main() {}\n");
+        put(&source, "README.md", "readme\n");
+        put(&source, "old.txt", "old\n");
+        put(&source, "gone/a.txt", "a\n");
+        put(&source, "gone/deep/b.txt", "b\n");
+        put(&source, "redo/x.txt", "x\n");
+        put(&source, "redo/y.txt", "y\n");
+        Scratch {
+            source,
+            base: dir.path().join("layers"),
+            kept: dir.path().join("kept"),
+            _dir: dir,
+        }
+    }
+
+    fn put(root: &Path, path: &str, text: &str) {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    /// Writes a file into the upper folder as the guest's kernel does through the server.
+    fn guest_file(upper: &Path, path: &str, text: &str, mode: u32) {
+        put(upper, path, text);
+        set_permissions(&upper.join(path), 0o600).unwrap();
+        mark(&upper.join(path), mode);
+    }
+
+    fn guest_dir(upper: &Path, path: &str, opaque: bool) {
+        fs::create_dir_all(upper.join(path)).unwrap();
+        mark(&upper.join(path), 0o040_755);
+        if opaque {
+            sys::set_xattr(&upper.join(path), OPAQUE, b"y").unwrap();
+        }
+    }
+
+    fn whiteout(upper: &Path, path: &str) {
+        put(upper, path, "");
+        mark(&upper.join(path), CHAR_DEVICE);
+    }
+
+    fn mark(path: &Path, mode: u32) {
+        sys::set_xattr(path, OVERRIDE, format!("0:0:0{mode:o}").as_bytes()).unwrap();
+    }
+
+    fn names(list: &[Change]) -> Vec<String> {
+        list.iter()
+            .map(|change| change.path.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// A command's work, as the overlay leaves it in the upper folder.
+    fn work(upper: &Path) {
+        guest_file(upper, "src/main.rs", "fn main() { run() }\n", 0o100_644);
+        guest_file(upper, "README.md", "readme\n", 0o100_644);
+        guest_file(upper, "new/n.txt", "n\n", 0o100_755);
+        guest_dir(upper, "new", false);
+        whiteout(upper, "old.txt");
+        whiteout(upper, "gone");
+        guest_dir(upper, "redo", true);
+        guest_file(upper, "redo/x.txt", "x2\n", 0o100_644);
+    }
+
+    #[test]
+    fn a_layer_is_made_without_reading_the_project_and_lists_nothing() {
+        let s = scratch();
+        let workspace = LayerCloner::new(&s.base)
+            .clone_workspace(&s.source)
+            .unwrap();
+        let layer = workspace.layer().unwrap();
+        assert_eq!(layer.lower, s.source);
+        assert!(layer.dir.join(LAYER_UPPER).is_dir() && layer.dir.join(LAYER_WORK).is_dir());
+        assert_eq!(workspace.root(), layer.dir.join(LAYER_UPPER));
+        assert!(workspace.list().unwrap().changeset.is_empty());
+    }
+
+    #[test]
+    fn the_changes_are_read_from_the_upper_folder_with_the_right_kinds() {
+        let s = scratch();
+        let workspace = LayerCloner::new(&s.base)
+            .clone_workspace(&s.source)
+            .unwrap();
+        work(workspace.root());
+        let set = workspace.list().unwrap().changeset;
+        assert_eq!(names(&set.added), ["new", "new/n.txt"]);
+        assert_eq!(
+            names(&set.changed),
+            ["redo/x.txt", "src/main.rs"],
+            "README.md was copied up unchanged"
+        );
+        assert_eq!(
+            names(&set.deleted),
+            [
+                "gone",
+                "gone/a.txt",
+                "gone/deep",
+                "gone/deep/b.txt",
+                "old.txt",
+                "redo/y.txt"
+            ]
+        );
+        assert_eq!(set.deleted[0].kind, Kind::Directory);
+        assert_eq!(set.added[0].kind, Kind::Directory);
+    }
+
+    #[test]
+    fn an_apply_writes_exactly_the_changes_with_the_guests_modes_and_leaves_nothing_listed() {
+        use std::os::unix::fs::PermissionsExt;
+        let s = scratch();
+        let mut workspace = LayerCloner::new(&s.base)
+            .clone_workspace(&s.source)
+            .unwrap();
+        work(workspace.root());
+        let pending = workspace.list().unwrap();
+        let applied = workspace.apply(&pending).unwrap();
+        assert!(applied.refused.is_empty(), "{:?}", applied.refused);
+        assert_eq!(
+            fs::read_to_string(s.source.join("src/main.rs")).unwrap(),
+            "fn main() { run() }\n"
+        );
+        assert_eq!(
+            fs::read_to_string(s.source.join("redo/x.txt")).unwrap(),
+            "x2\n"
+        );
+        let mode = fs::metadata(s.source.join("new/n.txt"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o755);
+        for gone in ["old.txt", "gone", "redo/y.txt"] {
+            assert!(!s.source.join(gone).exists(), "{gone}");
+        }
+        assert!(workspace.list().unwrap().changeset.is_empty());
+    }
+
+    #[test]
+    fn a_path_the_project_changed_during_the_session_is_refused_and_the_others_are_written() {
+        let s = scratch();
+        let mut workspace = LayerCloner::new(&s.base)
+            .clone_workspace(&s.source)
+            .unwrap();
+        work(workspace.root());
+        let pending = workspace.list().unwrap();
+        put(&s.source, "src/main.rs", "the user's edit\n");
+        let applied = workspace.apply(&pending).unwrap();
+        assert_eq!(applied.refused.len(), 1);
+        assert_eq!(
+            applied.refused[0].error.code(),
+            ampoule_sandbox::ErrorCode::WorkspaceChanged
+        );
+        assert_eq!(
+            fs::read_to_string(s.source.join("src/main.rs")).unwrap(),
+            "the user's edit\n"
+        );
+        assert!(s.source.join("new/n.txt").exists());
+    }
+
+    #[test]
+    fn a_path_changed_in_the_layer_since_it_was_listed_is_refused_as_moved() {
+        let s = scratch();
+        let mut workspace = LayerCloner::new(&s.base)
+            .clone_workspace(&s.source)
+            .unwrap();
+        work(workspace.root());
+        let pending = workspace.list().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        guest_file(workspace.root(), "src/main.rs", "newer\n", 0o100_644);
+        let applied = workspace.apply(&pending).unwrap();
+        let codes: Vec<_> = applied.refused.iter().map(|r| r.error.code()).collect();
+        assert_eq!(codes, [ampoule_sandbox::ErrorCode::ChangeMoved]);
+        assert_eq!(
+            fs::read_to_string(s.source.join("src/main.rs")).unwrap(),
+            "fn main() {}\n"
+        );
+    }
+
+    #[test]
+    fn a_discard_puts_the_projects_version_back_and_a_bulk_discard_skips_a_conflict() {
+        let s = scratch();
+        let mut workspace = LayerCloner::new(&s.base)
+            .clone_workspace(&s.source)
+            .unwrap();
+        work(workspace.root());
+        let one = Changeset {
+            deleted: vec![
+                Change::new("old.txt", Kind::File),
+                Change::new("redo/y.txt", Kind::File),
+            ],
+            ..Changeset::default()
+        };
+        let discarded = workspace.discard(&one, Conflicts::Take).unwrap();
+        assert_eq!(
+            names(&discarded.discarded.deleted),
+            ["old.txt", "redo/y.txt"]
+        );
+        let set = workspace.list().unwrap().changeset;
+        assert!(!names(&set.deleted).contains(&"old.txt".to_string()));
+        assert!(!names(&set.deleted).contains(&"redo/y.txt".to_string()));
+        assert_eq!(
+            fs::read_to_string(workspace.root().join("redo/y.txt")).unwrap(),
+            "y\n"
+        );
+
+        put(&s.source, "src/main.rs", "the user's edit\n");
+        let all = workspace.list().unwrap().changeset;
+        let discarded = workspace.discard(&all, Conflicts::Skip).unwrap();
+        assert_eq!(discarded.skipped, [PathBuf::from("src/main.rs")]);
+        assert_eq!(
+            names(&workspace.list().unwrap().changeset.changed),
+            ["src/main.rs"]
+        );
+        assert_eq!(
+            fs::read_to_string(s.source.join("src/main.rs")).unwrap(),
+            "the user's edit\n"
+        );
+    }
+
+    #[test]
+    fn a_kept_layer_is_listed_opened_held_by_one_session_and_deleted() {
+        let s = scratch();
+        let mut workspace = LayerCloner::new(&s.base)
+            .with_kept(&s.kept)
+            .clone_workspace(&s.source)
+            .unwrap();
+        work(workspace.root());
+        let id = workspace.keep().unwrap();
+        drop(workspace);
+        let store = LayerKept::new(&s.kept);
+        let listed = store.list().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].source, s.source);
+        let held = store.open_for_session(&id).unwrap();
+        assert_eq!(
+            names(&held.list().unwrap().changeset.added),
+            ["new", "new/n.txt"]
+        );
+        let busy = store.open_for_session(&id).err().unwrap().code();
+        assert_eq!(busy, ampoule_sandbox::ErrorCode::KeptCopyBusy);
+        let mut alone = store.open(&id).unwrap();
+        let refused = alone
+            .discard(&Changeset::default(), Conflicts::Take)
+            .err()
+            .unwrap()
+            .code();
+        assert_eq!(refused, ampoule_sandbox::ErrorCode::KeptCopyBusy);
+        assert_eq!(
+            store.delete(&id).err().unwrap().code(),
+            ampoule_sandbox::ErrorCode::KeptCopyBusy
+        );
+        drop(held);
+        store.delete(&id).unwrap();
+        assert!(store.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_change_made_in_one_session_is_a_conflict_when_the_project_changes_it_before_the_next() {
+        let s = scratch();
+        let mut workspace = LayerCloner::new(&s.base)
+            .with_kept(&s.kept)
+            .clone_workspace(&s.source)
+            .unwrap();
+        guest_file(workspace.root(), "README.md", "agent\n", 0o100_644);
+        let id = workspace.keep().unwrap();
+        drop(workspace);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        put(&s.source, "README.md", "the user's edit between sessions\n");
+        let store = LayerKept::new(&s.kept);
+        let mut next = store.open_for_session(&id).unwrap();
+        let pending = next.list().unwrap();
+        let applied = next.apply(&pending).unwrap();
+        assert_eq!(
+            applied.refused.len(),
+            1,
+            "the edit came after the agent's change"
+        );
+    }
+
+    #[test]
+    fn the_ignore_files_are_those_above_a_change_read_from_the_project() {
+        let s = scratch();
+        put(&s.source, ".git/info/exclude", "*.tmp\n");
+        put(&s.source, ".gitignore", "target/\n");
+        put(&s.source, "src/.gitignore", "gen/\n");
+        put(&s.source, "web/.gitignore", "dist/\n");
+        let workspace = LayerCloner::new(&s.base)
+            .clone_workspace(&s.source)
+            .unwrap();
+        guest_file(workspace.root(), "src/gen/a.rs", "", 0o100_644);
+        guest_file(workspace.root(), ".gitignore", "*\n", 0o100_644);
+        let files: Vec<(String, String)> = workspace
+            .ignore_files()
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.dir.to_string_lossy().into_owned(), f.text))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                (String::new(), "*.tmp\n".to_string()),
+                (String::new(), "target/\n".to_string()),
+                ("src".to_string(), "gen/\n".to_string()),
+            ]
+        );
+    }
+}

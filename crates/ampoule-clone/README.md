@@ -17,7 +17,24 @@ workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to dele
 # Ok::<(), ampoule_sandbox::Error>(())
 ```
 
+## Layer
+
+`LayerCloner::new(base)` is the `Cloner` the VM sandbox uses ([ADR 0056](../../docs/adr/0056-a-world-without-a-copy.md)). It copies nothing: its `LayerWorkspace` gives the caller's folder, read-only, as the lower layer of an overlay the guest mounts (`Workspace::layer`), and a folder of its own for what the command writes. `with_kept(dir)` keeps it into `dir`, and `LayerKept::new(dir)` is that store. Each layer is a folder `<id>/`:
+
+| Entry | What it is |
+|---|---|
+| `upper/` | What the command wrote, as overlayfs writes it. On macOS a whiteout or a special file is an empty file with the `user.containers.override_stat` attribute; a folder made again has `trusted.overlay.opaque` |
+| `work/` | overlayfs's own folder |
+| `state.json` | Its source, when it was made, the starting point after the last apply, when the session started, and when each path was first listed |
+
+- **What changed** is read from `upper/`: a file is changed when its bytes, size or mode differ from the caller's; a whiteout deletes the path and what is under it.
+- **A conflict** is a path of the caller's folder changed after the start of the session in which it was first listed, or after the last apply. Folders are not judged by time.
+- **The ignore files** are read from the caller's folder, for the folders above the changes.
+
 ## Kept copies
+
+The kept copies of `DiskCloner`, which the VM sandbox no longer uses.
+
 
 `DiskCloner::with_kept(dir)` keeps a workspace into `dir` on `keep`; `DiskKept::new(dir)` is the store ([ADR 0046](../../docs/adr/0046-a-kept-copy-applied-and-reverted-many-times.md)). Each kept copy is a folder `<id>/`:
 

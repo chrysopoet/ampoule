@@ -1,0 +1,42 @@
+#!/bin/sh
+# Builds the libkrun of `lock`: upstream at its pinned commit, with ampoule's patches, and installs
+# it as ~/.chrysopoet/ampoule/libkrun/<build>/libkrun.dylib, where the runner loads it (ADR 0056).
+# It needs git, Rust, and Homebrew's lld and dtc, as Homebrew's own build of libkrun does. Prints the
+# path of the library.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+die() { echo "libkrun: $1" >&2; exit "${2:-1}"; }
+entry() { awk -v k="$1" '$1 == k { $1 = ""; sub(/^ /, ""); print }' "$here/lock"; }
+
+set -- $(entry source)
+[ $# -eq 3 ] || die "lock: the source line is not URL TAG COMMIT" 2
+url=$1 tag=$2 commit=$3
+build=$(entry build)
+[ -n "$build" ] || die "lock: no build line" 2
+out="${AMPOULE_LIBKRUN_DIR:-$HOME/.chrysopoet/ampoule/libkrun}/$build"
+[ "$(uname -s)" = Darwin ] || die "only macOS loads a patched libkrun; elsewhere the system's is used" 2
+for tool in git cargo make; do command -v "$tool" >/dev/null || die "$tool is needed" 1; done
+lld=$(brew --prefix lld 2>/dev/null)/bin
+[ -x "$lld/ld.lld" ] || die "Homebrew's lld is needed: brew install lld dtc" 1
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+git clone -q --depth 1 --branch "$tag" "$url" "$work/libkrun"
+found=$(git -C "$work/libkrun" rev-parse HEAD)
+[ "$found" = "$commit" ] || die "the tag $tag names $found, not the pinned $commit" 1
+entry patch | while read -r file digest; do
+    [ "$(shasum -a 256 "$here/$file" | cut -d' ' -f1)" = "$digest" ] ||
+        die "the patch $file does not have its pinned digest" 1
+    git -C "$work/libkrun" apply "$here/$file"
+done
+# Its build scripts load libclang at run time; the Command Line Tools have one.
+clang_dir=$(xcode-select -p)/usr/lib
+[ -f "$clang_dir/libclang.dylib" ] || clang_dir=/Library/Developer/CommandLineTools/usr/lib
+mkdir -p "$work/lib"
+ln -s "$clang_dir/libclang.dylib" "$work/lib/libclang.dylib"
+(cd "$work/libkrun" && PATH="$lld:$PATH" LIBCLANG_PATH="$clang_dir" \
+    RUSTFLAGS="-C link-arg=-Wl,-rpath,$work/lib" make BLK=1 >&2)
+mkdir -p "$out"
+cp "$work/libkrun/target/release/libkrun.dylib" "$out/libkrun.dylib.tmp"
+mv "$out/libkrun.dylib.tmp" "$out/libkrun.dylib"
+echo "$out/libkrun.dylib"

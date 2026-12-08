@@ -56,6 +56,9 @@ pub struct RunnerArgs {
     pub ports: Vec<(u16, PathBuf)>,
     /// The loopback port in the guest where the agent takes requests to the relay (ADR 0033).
     pub proxy_port: u16,
+    /// The overlay the agent mounts over a layer (ADR 0056): target, lower, upper and work, as guest
+    /// paths.
+    pub overlay: Option<[String; 4]>,
 }
 
 impl RunnerArgs {
@@ -69,6 +72,14 @@ impl RunnerArgs {
             relay: world.relay.clone(),
             ports: world.ports.clone(),
             proxy_port: world.proxy_port,
+            overlay: world.overlay.as_ref().map(|o| {
+                [
+                    o.target.clone(),
+                    o.lower.clone(),
+                    o.upper.clone(),
+                    o.work.clone(),
+                ]
+            }),
             disks: world
                 .disks
                 .iter()
@@ -124,6 +135,10 @@ impl RunnerArgs {
         for disk in &self.disks {
             line.extend(["--disk".to_string(), path(&disk.image), disk.guest.clone()]);
         }
+        if let Some(overlay) = &self.overlay {
+            line.push("--overlay".to_string());
+            line.extend(overlay.iter().cloned());
+        }
         line
     }
 
@@ -137,6 +152,7 @@ impl RunnerArgs {
         let mut shares = vec![];
         let mut disks = vec![];
         let mut ports = vec![];
+        let mut overlay = None;
         let mut words = words.iter();
         let value = |words: &mut std::slice::Iter<String>, flag: &str| {
             words.next().cloned().ok_or(format!("{flag} needs a value"))
@@ -205,6 +221,15 @@ impl RunnerArgs {
                     let guest = value(&mut words, flag)?;
                     disks.push(DiskArg { image, guest });
                 }
+                "--overlay" => {
+                    let paths = [
+                        value(&mut words, flag)?,
+                        value(&mut words, flag)?,
+                        value(&mut words, flag)?,
+                        value(&mut words, flag)?,
+                    ];
+                    set(&mut overlay, flag, paths)?;
+                }
                 other => return Err(format!("unknown argument {other}")),
             }
         }
@@ -218,6 +243,7 @@ impl RunnerArgs {
             proxy_port: need(proxy_port, "--proxy-port")?,
             shares,
             disks,
+            overlay,
         })
     }
 
@@ -240,6 +266,12 @@ impl RunnerArgs {
 }
 
 impl RunnerArgs {
+    /// The `AMPOULE_OVERLAY` the first process of the guest reads: `TARGET:LOWER:UPPER:WORK`, or
+    /// nothing when there is no overlay. Guest paths hold no colon (`World::validate`).
+    pub fn overlay_variable(&self) -> Option<String> {
+        self.overlay.as_ref().map(|paths| paths.join(":"))
+    }
+
     /// The `AMPOULE_DISKS` the first process of the guest reads: the guest path of each disk, in the
     /// order the disks are attached, separated by commas. The agent mounts the first at `/dev/vda`,
     /// the second at `/dev/vdb`, and so on, read-only.
@@ -290,6 +322,7 @@ mod tests {
             trust: None,
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            overlay: None,
             disks: vec![],
         }
     }
@@ -420,6 +453,7 @@ mod relay_tests {
             trust: None,
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            overlay: None,
             disks: vec![],
         };
         let args = RunnerArgs::for_world(&world, "/tmp/ak/agent.sock");

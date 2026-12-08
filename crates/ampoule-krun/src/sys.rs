@@ -6,15 +6,26 @@ use std::ffi::{c_char, c_void, CString};
 use std::io;
 use std::path::Path;
 
-/// Where libkrun is looked for, in order, when `AMPOULE_LIBKRUN` does not name it. A bare name goes
-/// through the system's own search.
-const NAMES: &[&str] = &[
-    "libkrun.dylib",
-    "/opt/homebrew/lib/libkrun.dylib",
-    "/usr/local/lib/libkrun.dylib",
-    "libkrun.so.1",
-    "libkrun.so",
-];
+/// The build of libkrun macOS loads: upstream with ampoule's patch, built by `libkrun/build` into
+/// `~/.chrysopoet/ampoule/libkrun/<BUILD>/libkrun.dylib` (ADR 0056). It is the `build` line of
+/// `libkrun/lock`, which a test keeps equal.
+pub const PINNED_BUILD: &str = "1.19.8-ampoule.1";
+
+/// Where libkrun is looked for on Linux, in order, when `AMPOULE_LIBKRUN` does not name it. A bare
+/// name goes through the system's own search.
+#[cfg(not(target_os = "macos"))]
+const NAMES: &[&str] = &["libkrun.so.1", "libkrun.so"];
+
+/// The pinned build's path on this machine.
+pub fn pinned_path() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(
+        std::path::PathBuf::from(home)
+            .join(".chrysopoet/ampoule/libkrun")
+            .join(PINNED_BUILD)
+            .join("libkrun.dylib"),
+    )
+}
 
 /// The calls of libkrun that the runner makes. Each returns the library's result: zero or more on
 /// success, negative on failure.
@@ -51,19 +62,35 @@ unsafe fn symbol<T: Copy>(handle: *mut c_void, name: &str) -> io::Result<T> {
 }
 
 impl Krun {
-    /// Loads libkrun: from the file `AMPOULE_LIBKRUN` names if it is set, else from the usual places.
+    /// Loads libkrun: from the file `AMPOULE_LIBKRUN` names if it is set; else, on macOS, the pinned
+    /// build alone, since the system's lists a folder that holds a deleted path as not empty (ADR
+    /// 0056); else from the usual places.
     pub fn load() -> io::Result<Krun> {
         if let Some(path) = std::env::var_os("AMPOULE_LIBKRUN") {
             return Krun::open(Path::new(&path).to_string_lossy().as_ref());
         }
-        let mut last = io::Error::other("libkrun was not looked for");
-        for name in NAMES {
-            match Krun::open(name) {
-                Ok(krun) => return Ok(krun),
-                Err(error) => last = error,
+        #[cfg(target_os = "macos")]
+        {
+            let path = pinned_path().ok_or_else(|| io::Error::other("HOME is not set"))?;
+            if !path.is_file() {
+                return Err(io::Error::other(format!(
+                    "the patched libkrun {PINNED_BUILD} is not built at {}; run libkrun/build in ampoule's repository",
+                    path.display()
+                )));
             }
+            Krun::open(path.to_string_lossy().as_ref())
         }
-        Err(last)
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mut last = io::Error::other("libkrun was not looked for");
+            for name in NAMES {
+                match Krun::open(name) {
+                    Ok(krun) => return Ok(krun),
+                    Err(error) => last = error,
+                }
+            }
+            Err(last)
+        }
     }
 
     fn open(name: &str) -> io::Result<Krun> {
@@ -218,4 +245,17 @@ impl Drop for Krun {
 fn c_path(path: &Path) -> Option<CString> {
     use std::os::unix::ffi::OsStrExt;
     CString::new(path.as_os_str().as_bytes()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_pinned_build_is_the_one_the_lock_names() {
+        let lock = include_str!("../../../libkrun/lock");
+        let build = lock
+            .lines()
+            .find_map(|line| line.strip_prefix("build "))
+            .expect("a build line");
+        assert_eq!(build.trim(), super::PINNED_BUILD);
+    }
 }

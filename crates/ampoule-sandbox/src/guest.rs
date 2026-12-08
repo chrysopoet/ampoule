@@ -73,6 +73,23 @@ pub struct World {
     /// The loopback port in the guest where the agent takes requests to the relay (ADR 0033). No
     /// host port may be it.
     pub proxy_port: u16,
+    /// The overlay the guest mounts over a layer's folders, when the workspace is a layer (ADR
+    /// 0056). Its folders are guest paths of two grants.
+    pub overlay: Option<Overlay>,
+}
+
+/// An overlay the guest mounts (ADR 0056): `lower` read-only under `upper`, at `target`. Every path
+/// is a guest path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Overlay {
+    /// Where it is mounted.
+    pub target: String,
+    /// The read-only folder under it.
+    pub lower: String,
+    /// The folder its changes are written to.
+    pub upper: String,
+    /// The overlay's work folder, on the file system of `upper`.
+    pub work: String,
 }
 
 impl World {
@@ -86,6 +103,11 @@ impl World {
                 host: disk.image.clone(),
                 guest: disk.guest.clone(),
                 access: Access::ReadOnly,
+            }))
+            .chain(self.overlay.iter().map(|overlay| Grant {
+                host: PathBuf::new(),
+                guest: overlay.target.clone(),
+                access: Access::ReadWrite,
             }))
             .collect()
     }
@@ -108,6 +130,19 @@ impl World {
             if !disk.image.is_file() {
                 return invalid(PolicyProblem::FileMissing(disk.image.clone()));
             }
+        }
+        if let Some(overlay) = &self.overlay {
+            for path in [
+                &overlay.target,
+                &overlay.lower,
+                &overlay.upper,
+                &overlay.work,
+            ] {
+                if !is_guest_path(path) {
+                    return invalid(PolicyProblem::GuestPath(path.clone()));
+                }
+            }
+            seen.push(overlay.target.as_str());
         }
         for grant in &self.grants {
             let path = grant.guest.as_str();
@@ -535,6 +570,7 @@ mod world_tests {
             trust: None,
             ports: vec![],
             proxy_port: crate::DEFAULT_PROXY_PORT,
+            overlay: None,
             disks: vec![],
         }
     }

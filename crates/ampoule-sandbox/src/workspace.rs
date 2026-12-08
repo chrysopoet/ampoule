@@ -84,12 +84,34 @@ impl Pending {
     }
 }
 
+/// A workspace that is a layer over the caller's folder (ADR 0056): the guest sees `lower`, the
+/// caller's folder, read-only, with an overlay whose upper folder is `dir/upper` and whose work
+/// folder is `dir/work`. Nothing is copied, so a world's start does not depend on the folder's size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layer {
+    /// The caller's folder, which the guest reads and never writes.
+    pub lower: PathBuf,
+    /// The layer's own folder, written by the guest: it holds `upper` and `work`.
+    pub dir: PathBuf,
+}
+
+/// The folder of a layer's changes, under [`Layer::dir`].
+pub const LAYER_UPPER: &str = "upper";
+/// The overlay's work folder, under [`Layer::dir`].
+pub const LAYER_WORK: &str = "work";
+
 /// A copy of a caller's folder. A command writes to the copy, and the caller reads what changed,
 /// applies it, discards it, or deletes the whole copy. Dropping a workspace that is not kept
 /// deletes it.
 pub trait Workspace: Send {
-    /// The folder of the copy: what a command is given in place of the caller's folder.
+    /// The folder of the copy: what a command is given in place of the caller's folder. For a
+    /// [`Layer`], the folder of its changes, where each changed path is at its own place.
     fn root(&self) -> &Path;
+
+    /// The layer this workspace is, when it is one (ADR 0056); `None` for a folder of its own.
+    fn layer(&self) -> Option<Layer> {
+        None
+    }
 
     /// What was added, changed and deleted in the copy since its starting point, with what each
     /// listed path is in the copy now. The starting point of a path is when the copy was made, or
@@ -123,10 +145,10 @@ pub trait Workspace: Send {
     /// holds the copy's changes (ADR 0054). Returns the commit's id.
     fn branch(&self, name: &str) -> Result<String, Error>;
 
-    /// The project's ignore files as they were when the copy was made (ADR 0022): every
-    /// `.gitignore`, and `.git/info/exclude` first. A command's later change to them does not change
-    /// this.
-    fn ignore_files(&self) -> &[IgnoreFile];
+    /// The project's ignore files that speak of the copy's changes (ADR 0022): `.git/info/exclude`
+    /// first, then the `.gitignore` files, read from the caller's folder, so a command's change to
+    /// them does not change what is reviewed.
+    fn ignore_files(&self) -> Result<Vec<IgnoreFile>, Error>;
 
     /// Keeps the copy on disk under an id, so it outlives this value (ADR 0046). Keeping a kept copy
     /// returns its id.
@@ -301,7 +323,7 @@ impl Changes {
 
     /// The project's ignore files as the copy was made.
     pub fn ignore_files(&self) -> Result<Vec<IgnoreFile>, Error> {
-        self.with(|workspace| Ok(workspace.ignore_files().to_vec()))
+        self.with(|workspace| workspace.ignore_files())
     }
 
     /// What was applied and discarded through this handle and its clones so far.

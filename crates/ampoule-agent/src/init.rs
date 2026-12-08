@@ -69,12 +69,58 @@ pub fn parse_disks(text: &str) -> Result<Vec<(String, String)>, String> {
         .collect()
 }
 
+/// An overlay to mount, as `AMPOULE_OVERLAY` names it (ADR 0056).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlaySpec {
+    /// Where it is mounted.
+    pub target: String,
+    /// The read-only folder under it.
+    pub lower: String,
+    /// The folder its changes go to.
+    pub upper: String,
+    /// Its work folder.
+    pub work: String,
+}
+
+impl OverlaySpec {
+    /// The mount options: the layers, and every feature off that would write what the host cannot
+    /// read as a plain change (a redirect, a metadata-only copy, an index), so the host reads the
+    /// changes from the upper folder alone.
+    pub fn options(&self) -> String {
+        format!(
+            "lowerdir={},upperdir={},workdir={},redirect_dir=off,metacopy=off,index=off,xino=off",
+            self.lower, self.upper, self.work
+        )
+    }
+}
+
+/// Reads `AMPOULE_OVERLAY`: `TARGET:LOWER:UPPER:WORK`, every path absolute; empty is no overlay.
+pub fn parse_overlay(text: &str) -> Result<Option<OverlaySpec>, String> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let parts: Vec<&str> = text.split(':').collect();
+    match parts.as_slice() {
+        [target, lower, upper, work] if parts.iter().all(|p| p.starts_with('/')) => {
+            Ok(Some(OverlaySpec {
+                target: (*target).to_string(),
+                lower: (*lower).to_string(),
+                upper: (*upper).to_string(),
+                work: (*work).to_string(),
+            }))
+        }
+        _ => Err(format!(
+            "the overlay '{text}' is not four absolute paths TARGET:LOWER:UPPER:WORK"
+        )),
+    }
+}
+
 /// The guest's first steps: the system's folders, the host folders of `mounts` (the value of
 /// `AMPOULE_MOUNTS`), the read-only disks of `disks` (the value of `AMPOULE_DISKS`), and `dummy0`
 /// removed. Each failure is said on standard error; none stops the agent, so the host's start checks
 /// give the reason a guest is refused.
 #[cfg(target_os = "linux")]
-pub fn start(mounts: &str, disks: &str) {
+pub fn start(mounts: &str, disks: &str, overlay: &str) {
     use crate::sys;
     let say = |what: &str, error: std::io::Error| eprintln!("ampoule-agent: {what}: {error}");
     for (fstype, target) in [
@@ -106,6 +152,20 @@ pub fn start(mounts: &str, disks: &str) {
                 }
             }
         }
+        Err(problem) => eprintln!("ampoule-agent: {problem}"),
+    }
+    // The overlay goes last: its layers are host folders mounted above (ADR 0056).
+    match parse_overlay(overlay) {
+        Ok(Some(spec)) => {
+            if let Err(error) = sys::mount_data("overlay", "overlay", &spec.target, &spec.options())
+            {
+                say(
+                    &format!("cannot mount the overlay at {}", spec.target),
+                    error,
+                );
+            }
+        }
+        Ok(None) => {}
         Err(problem) => eprintln!("ampoule-agent: {problem}"),
     }
     // The guest kernel makes an interface that sends nothing anywhere; the start checks accept no
@@ -144,6 +204,23 @@ mod tests {
         for bad in ["g0", "g0=/work", "g0=/work:rx", "=/work:rw", "g0=work:rw"] {
             let error = parse_mounts(bad).unwrap_err();
             assert!(error.contains(bad), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn an_overlay_is_four_absolute_paths_with_every_extra_feature_off() {
+        let spec =
+            parse_overlay("/work:/.ampoule/lower:/.ampoule/layer/upper:/.ampoule/layer/work")
+                .unwrap()
+                .unwrap();
+        assert_eq!(spec.target, "/work");
+        assert_eq!(
+            spec.options(),
+            "lowerdir=/.ampoule/lower,upperdir=/.ampoule/layer/upper,workdir=/.ampoule/layer/work,redirect_dir=off,metacopy=off,index=off,xino=off"
+        );
+        assert_eq!(parse_overlay("").unwrap(), None);
+        for bad in ["/work:/a:/b", "/work:a:/b:/c", "/w:/a:/b:/c:/d"] {
+            assert!(parse_overlay(bad).unwrap_err().contains(bad), "{bad}");
         }
     }
 

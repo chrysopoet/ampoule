@@ -27,6 +27,9 @@ root=$(cd "$here/.." && pwd)
 # one. It is mounted read-only; nothing of it goes into the image.
 workroom=$(cd "$root/../../workroom/src" 2>/dev/null && pwd) ||
     die "workroom's repository is not at $root/../../workroom/src, where ampoule's manifests look for it" 2
+# The same holds for sequester, the supervisor ampoule starts its programs through.
+sequester=$(cd "$root/../../sequester/src" 2>/dev/null && pwd) ||
+    die "sequester's repository is not at $root/../../sequester/src, where ampoule's manifests look for it" 2
 
 images=${AMPOULE_IMAGES:-$HOME/.chrysopoet/ampoule/images}
 mkdir -p "$images/.downloads"
@@ -56,7 +59,7 @@ docker run --rm --network none -v "$work/packages:/packages:ro" -v "$work/packag
 # 2. The agent and the digest program, built static in the pinned Rust container, from the locked
 # sources. Two builds, so the digest program's dependencies cannot change the agent's.
 printf 'image: building the agent and the digest program\n' >&2
-docker run --rm -v "$root:/src:ro" -v "$workroom:/workroom/src:ro" -v "$work/agent:/out" \
+docker run --rm -v "$root:/src:ro" -v "$workroom:/workroom/src:ro" -v "$sequester:/sequester/src:ro" -v "$work/agent:/out" \
     -e SOURCE_DATE_EPOCH="$epoch" -e CARGO_INCREMENTAL=0 \
     -e CARGO_PROFILE_RELEASE_OPT_LEVEL=z -e CARGO_PROFILE_RELEASE_LTO=true \
     -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 -e CARGO_PROFILE_RELEASE_PANIC=abort \

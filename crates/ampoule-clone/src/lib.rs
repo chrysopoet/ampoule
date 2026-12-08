@@ -9,6 +9,7 @@
 
 mod copy;
 mod git;
+mod layer;
 mod snapshot;
 mod state;
 mod sys;
@@ -25,6 +26,8 @@ use ampoule_sandbox::{
 };
 use state::{Journal, State, LOCK, ROOT, SESSION};
 use tempfile::TempDir;
+
+pub use layer::{LayerCloner, LayerKept, LayerWorkspace};
 
 /// How a folder is copied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -500,7 +503,14 @@ impl Workspace for DiskWorkspace {
     fn patch(&self) -> Result<String, Error> {
         let base = self.base()?;
         let changes = self.list()?.changeset;
-        git::patch(&self.root, &base, &changes)
+        let root = self.root.clone();
+        git::patch(
+            &self.root,
+            &self.root.join(".git").join("objects"),
+            &base,
+            &changes,
+            &|path| executable(&root.join(path)),
+        )
     }
 
     fn branch(&self, name: &str) -> Result<String, Error> {
@@ -510,7 +520,16 @@ impl Workspace for DiskWorkspace {
             return Err(Error::NotARepository);
         }
         let changes = self.list()?.changeset;
-        git::branch(&self.root, &base, &changes, &state.source, name)
+        let root = self.root.clone();
+        git::branch(
+            &self.root,
+            &self.root.join(".git").join("objects"),
+            &base,
+            &changes,
+            &state.source,
+            name,
+            &|path| executable(&root.join(path)),
+        )
     }
 
     fn end_session(&mut self) {
@@ -519,8 +538,8 @@ impl Workspace for DiskWorkspace {
         }
     }
 
-    fn ignore_files(&self) -> &[IgnoreFile] {
-        &self.ignore
+    fn ignore_files(&self) -> Result<Vec<IgnoreFile>, Error> {
+        Ok(self.ignore.clone())
     }
 
     fn keep(&mut self) -> Result<KeptId, Error> {
@@ -564,6 +583,17 @@ impl Workspace for DiskWorkspace {
             Place::Temp { dir: None, .. } | Place::Kept { .. } => Ok(()),
         }
     }
+}
+
+#[cfg(unix)]
+fn executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path).is_ok_and(|meta| meta.permissions().mode() & 0o100 != 0)
+}
+
+#[cfg(not(unix))]
+fn executable(_path: &Path) -> bool {
+    false
 }
 
 /// The store of kept copies in one folder (ADR 0046): each copy is `<id>/root`, beside its state,

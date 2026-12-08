@@ -35,9 +35,9 @@ image/lock-packages wolfi-baselayout ca-certificates-bundle glibc ld-linux glibc
 
 `image/digest DIR` prints it, with ampoule's own digest program ([`ampoule-image`](../crates/ampoule-image/README.md), [ADR 0009](../docs/adr/0009-the-image-of-a-run.md)); it needs cargo, not Docker. It counts files, links, folders (an empty one too) and modes, and not owners or times. The build computes the image's digest with the same program, built in the pinned Rust container, and a run checks the same digest on its clone of the image before it boots.
 
-## Where the build looks for workroom
+## Where the build looks for workroom and sequester
 
-ampoule depends on workroom by path while both are developed side by side, so the build mounts workroom's repository, read-only, from beside this one (`../../workroom/src`). Nothing of it goes into the image.
+ampoule depends on workroom and sequester by path while they are developed side by side, so the build mounts their repositories, read-only, from beside this one (`../../workroom/src`, `../../sequester/src`). Nothing of them goes into the image.
 
 ## Test
 

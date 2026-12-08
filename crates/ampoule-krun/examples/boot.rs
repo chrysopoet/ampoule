@@ -50,6 +50,7 @@ fn measure(runner: PathBuf, image: PathBuf) -> Result<String, Box<dyn std::error
         trust: None,
         ports: vec![],
         proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+        overlay: None,
         disks: vec![],
     };
     let started = Instant::now();
