@@ -153,3 +153,19 @@ fn the_real_runner_without_a_protocol_refuses_with_the_usage_code() {
         .unwrap();
     assert_eq!(out.status.code(), Some(ampoule_krun::runner::EXIT_USAGE));
 }
+
+#[test]
+fn the_real_runner_prints_its_help_on_standard_output() {
+    for flag in ["--help", "-h"] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_ampoule-krun-runner"))
+            .arg(flag)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            ampoule_krun::runner::help()
+        );
+        assert!(out.stderr.is_empty());
+    }
+}
