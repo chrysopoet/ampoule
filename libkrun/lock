@@ -6,4 +6,5 @@ source https://github.com/containers/libkrun.git v1.19.8 c4d283c233bc0ae1993c289
 patch list-special-file-types.patch 4a0c0bedda47387f19d689c4e4f0667b075256fbdb28f4cecdbadbc949904f2c
 patch read-only-share-without-open.patch 9fd7d47c738ff6f013111afab3486e8ca17392af29fce22e5899356f30575885
 patch read-only-share-without-xattrs.patch 83609e798d6613433d78088e9ea2206dd5698d7746232613440c3069341b3b58
-build 1.19.8-ampoule.3
+patch read-only-share-keeps-recent-files.patch 061bb46e8b55c7080c9f015a0f84c5b24b8fe1eb258b37fa3b644b1a8b41e41a
+build 1.19.8-ampoule.4

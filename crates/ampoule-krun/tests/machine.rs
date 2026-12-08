@@ -159,6 +159,11 @@ fn a_read_only_share_is_read_without_a_handle() {
     std::fs::write(folder.path().join("big"), &big).unwrap();
     std::fs::write(folder.path().join("small"), "hello").unwrap();
     std::fs::write(folder.path().join("empty"), "").unwrap();
+    // More files than the file server keeps open (ADR 0061), read one after another and again.
+    std::fs::create_dir(folder.path().join("many")).unwrap();
+    for n in 1..=100 {
+        std::fs::write(folder.path().join(format!("many/{n}")), format!("{n}\n")).unwrap();
+    }
     std::fs::create_dir(folder.path().join("sub")).unwrap();
     let script = folder.path().join("sub/run.sh");
     std::fs::write(&script, "#!/bin/sh\necho ran\n").unwrap();
@@ -175,6 +180,7 @@ fn a_read_only_share_is_read_without_a_handle() {
     let text =
         "wc -c < /share/big; od -An -tu1 -j 2999995 -N 5 /share/big; cat /share/small; echo; \
                 wc -c < /share/empty; /share/sub/run.sh; cat /share/small /share/small; echo; \
+                for round in 1 2; do for n in $(seq 1 100); do cat /share/many/$n; done | awk '{s+=$1} END{print s}'; done; \
                 if echo x > /share/new 2>/dev/null; then echo wrote; else echo refused; fi";
     let outcome = guest.exec(&command(&["sh", "-c", text])).unwrap();
     assert_eq!(outcome.exit, GuestExit::Code(0));
@@ -192,6 +198,8 @@ fn a_read_only_share_is_read_without_a_handle() {
             "0",
             "ran",
             "hellohello",
+            "5050",
+            "5050",
             "refused"
         ]
     );
