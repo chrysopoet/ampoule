@@ -55,8 +55,26 @@ impl Client {
     }
 
     fn finish(mut self) -> Result<(), ampoule_wire::WireError> {
-        self.stream.shutdown(std::net::Shutdown::Both).unwrap();
+        // A server that ended the connection itself has closed its end, and on macOS a shutdown
+        // of a socket whose peer is closed fails with "not connected": the connection is over
+        // either way.
+        if let Err(error) = self.stream.shutdown(std::net::Shutdown::Both) {
+            assert_eq!(error.kind(), std::io::ErrorKind::NotConnected, "{error}");
+        }
         self.server.take().unwrap().join().unwrap()
+    }
+
+    /// Waits until the server has returned, without touching the connection.
+    fn wait_until_the_server_ends(&self) {
+        let server = self.server.as_ref().unwrap();
+        let started = Instant::now();
+        while !server.is_finished() {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "the server went on"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 
@@ -226,6 +244,8 @@ fn a_garbled_request_ends_the_connection_with_its_error() {
     use std::io::Write;
     let mut client = connect();
     client.stream.write_all(&[0, 0, 0, 1, 99]).unwrap();
+    // The server ends the connection before the client closes it, as it may on a loaded machine.
+    client.wait_until_the_server_ends();
     assert!(matches!(
         client.finish(),
         Err(ampoule_wire::WireError::UnknownTag(99))
