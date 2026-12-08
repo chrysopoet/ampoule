@@ -1,7 +1,7 @@
-//! The lines of `ampoule vm session` (ADR 0024): the command line it reads, checked against one table
+//! The lines of `ampoule vm session` (ADR 0021): the command line it reads, checked against one table
 //! of fields that also makes its schema, and the events it writes.
 //!
-//! `vm session` runs only on Unix (ADR 0005), so elsewhere only the schema is used; the parser and
+//! `vm session` runs only on Unix (ADR 0003), so elsewhere only the schema is used; the parser and
 //! its tests are kept on every system so the schema stays checked there too.
 #![cfg_attr(not(unix), allow(dead_code))]
 
@@ -236,7 +236,7 @@ pub fn events_schema(run_document: Json) -> Json {
         .expect("required fields")
         .push(json!("kept"));
     finished["properties"]["kept"] = json!({"type": ["string", "null"], "pattern": "^[0-9a-f]{32}$",
-        "description": "The id of the kept copy, with --keep or --kept (ADR 0053); null when the copy was discarded."});
+        "description": "The id of the kept copy, with --keep or --kept (ADR 0046); null when the copy was discarded."});
     finished["description"] = json!("The end of input: the changes of every command, the signed receipt (which `receipt verify` reads), and whether the changes were applied.");
     json!({
         "description": "One line of `vm session`'s standard output: one JSON object, one event.",
@@ -256,7 +256,7 @@ pub fn events_schema(run_document: Json) -> Json {
                 "command": {"type": "integer", "minimum": 0},
                 "exit": {"description": "How it ended: {code}, {signal}, {timed_out: true}, {not_started: reason}."},
                 "truncated": {"type": "boolean", "description": "Whether its output passed the limit a run keeps. The output events still carried all of it."},
-                "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host this command refused added; null when it refused none a line can allow (ADR 0028)."},
+                "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host this command refused added; null when it refused none a line can allow (ADR 0025)."},
              }},
             {"type": "object", "required": ["event", "line", "error"], "additionalProperties": false,
              "description": "A line that is not a command; nothing ran, and the sandbox session goes on.",

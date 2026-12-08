@@ -1,4 +1,4 @@
-//! The native sandbox on Linux (ADR 0018, ADR 0021), for real: these tests run wherever Linux has
+//! The native sandbox on Linux (ADR 0015, ADR 0018), for real: these tests run wherever Linux has
 //! Landlock ABI 6, such as the container of the cross-system check. The program is the crate's
 //! `probe` example, which reports what it may do.
 #![cfg(target_os = "linux")]

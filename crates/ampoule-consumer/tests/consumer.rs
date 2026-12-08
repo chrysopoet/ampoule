@@ -721,7 +721,7 @@ mod vm_run {
         body(&sandbox)
     }
 
-    /// A product runs several commands in one sandbox session (ADR 0024): each sees what the one
+    /// A product runs several commands in one sandbox session (ADR 0021): each sees what the one
     /// before it wrote, and one receipt and one changeset hold them all.
     #[test]
     fn a_sandbox_session_runs_commands_over_one_copy_with_one_receipt() {
@@ -832,7 +832,7 @@ mod vm_run {
         );
     }
 
-    /// What the project ignores stays out of the review and is not applied (ADR 0025): a build's
+    /// What the project ignores stays out of the review and is not applied (ADR 0022): a build's
     /// output is in the copy for the next command, not in the changeset.
     #[test]
     fn ignored_paths_stay_out_of_the_review_and_are_not_applied() {
@@ -871,7 +871,7 @@ mod vm_run {
     }
 
     /// The rules are the project's as the copy was made: a command that rewrites `.gitignore`
-    /// hides nothing, and its change to `.gitignore` is reviewed (ADR 0025).
+    /// hides nothing, and its change to `.gitignore` is reviewed (ADR 0022).
     #[test]
     fn a_command_cannot_hide_its_changes_by_rewriting_gitignore() {
         let place = place();
@@ -920,7 +920,7 @@ mod vm_run {
         assert!(place.project.join("dist/app.js").exists());
     }
 
-    /// Every command gets the non-interactive defaults, and its own variables win (ADR 0027).
+    /// Every command gets the non-interactive defaults, and its own variables win (ADR 0024).
     #[test]
     fn every_command_gets_the_non_interactive_defaults_under_its_own() {
         let place = place();
@@ -942,7 +942,7 @@ mod vm_run {
         assert_eq!(pagers.last().map(|l| **l), Some("PAGER=less"), "{text}");
     }
 
-    /// A product reads a command's output as it comes, through a sink (ADR 0024).
+    /// A product reads a command's output as it comes, through a sink (ADR 0021).
     #[test]
     fn a_product_reads_a_commands_output_as_it_comes() {
         use std::sync::{Arc, Mutex};
@@ -969,7 +969,7 @@ mod vm_run {
     }
 }
 
-/// What a product does to run a program in the native sandbox (ADR 0017, ADR 0021): a request, one
+/// What a product does to run a program in the native sandbox (ADR 0014, ADR 0018): a request, one
 /// start, a service it stops, and the GPU grant it reports. The fake confiner checks the request as
 /// the core does; the real ones are in `ampoule-appsandbox` and `ampoule-landlock`.
 mod native {
@@ -1014,7 +1014,7 @@ mod native {
     }
 
     /// A product names a socket, passes `{socket}` to its program, and gets the path to connect to,
-    /// with the grant that says whether a program without one is kept from making one (ADR 0046).
+    /// with the grant that says whether a program without one is kept from making one (ADR 0040).
     /// The connection itself is in the adapters' contract, which runs real programs.
     #[test]
     fn a_socket_is_named_and_its_path_comes_back() {
@@ -1043,7 +1043,7 @@ mod native {
     }
 }
 
-/// What a product gets when it asks for a read-only grant of a folder (ADR 0044): a folder of many
+/// What a product gets when it asks for a read-only grant of a folder (ADR 0038): a folder of many
 /// small files reaches the guest as a disk, written when the run starts and removed when it ends, and
 /// any other grant stays a share. The writer is the fake; the real one is `ampoule-erofs`.
 mod grant_disks {
@@ -1354,7 +1354,7 @@ mod grant_disks {
     }
 }
 
-/// What a product does to give a guest a toolchain (ADR 0030): find the pack in a catalog, have the
+/// What a product does to give a guest a toolchain (ADR 0027): find the pack in a catalog, have the
 /// store fetch it through a download, and mount it. The download is the fake, serving an archive
 /// built here; the real one is `ampoule-download`.
 mod toolchains {
@@ -1492,7 +1492,7 @@ mod toolchains {
             "{env}"
         );
         // The pack is a disk: the guest reports it as a read-only mount, and the receipt names both
-        // digests, the tree's and the image's (ADR 0043).
+        // digests, the tree's and the image's (ADR 0037).
         assert!(run
             .receipt
             .checks
@@ -1515,7 +1515,7 @@ mod toolchains {
         sha
     }
 
-    /// A product resolves a pack on its user's machine (ADR 0042), pins it in a lock beside the
+    /// A product resolves a pack on its user's machine (ADR 0036), pins it in a lock beside the
     /// policy, and finds it again through a catalog made of the shipped one and the lock.
     #[test]
     fn a_pack_is_resolved_pinned_in_a_lock_and_found_through_the_catalog() {
@@ -1648,7 +1648,7 @@ mod toolchains {
         assert!(error.to_string().contains("line 2"), "{error}");
     }
 
-    /// A product fetches a guest image as a pack is fetched (ADR 0032): a root archive, its absolute
+    /// A product fetches a guest image as a pack is fetched (ADR 0028): a root archive, its absolute
     /// links kept, checked against its digest; a wrong archive keeps nothing.
     #[test]
     fn an_image_is_fetched_by_the_same_mechanism_and_checked() {

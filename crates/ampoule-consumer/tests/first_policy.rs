@@ -1,4 +1,4 @@
-//! Another product offers its user a workspace's first policy (ADR 0059), with ampoule's library
+//! Another product offers its user a workspace's first policy (ADR 0051), with ampoule's library
 //! alone: what it would name, then the file written and locked, and never written twice.
 
 use std::fs;

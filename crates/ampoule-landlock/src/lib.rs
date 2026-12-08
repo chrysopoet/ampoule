@@ -1,9 +1,9 @@
-//! The native sandbox of ampoule on Linux (ADR 0018, ADR 0021): [`Landlock`] implements the core's
+//! The native sandbox of ampoule on Linux (ADR 0015, ADR 0018): [`Landlock`] implements the core's
 //! [`Confiner`] with the helper `ampoule-confine`, which confines itself with Landlock and seccomp
 //! and becomes the program. Nothing is copied: the program runs from its folder and reads its files
 //! in place. A run has a folder of its own, owner-only, removed when the program stops; the program
 //! works in it. The GPU's devices are granted only when the request asks for the GPU, and a socket
-//! can be made in the run's folder only when the request names one (ADR 0046), whose link the caller
+//! can be made in the run's folder only when the request names one (ADR 0040), whose link the caller
 //! connects to. On other systems every start is refused as unsupported.
 //!
 //! The helper is started through the supervisor's [`Program`] port, so this crate starts no process
@@ -162,7 +162,7 @@ fn link(_target: &Path, _at: &Path) -> io::Result<()> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 
-/// The user's id, which a run in place must own its folder by (ADR 0049). Windows has none, and its
+/// The user's id, which a run in place must own its folder by (ADR 0042). Windows has none, and its
 /// adapter refuses every start before this is asked.
 fn owner() -> u32 {
     #[cfg(unix)]
@@ -236,7 +236,7 @@ impl Confiner for Landlock {
     }
 }
 
-/// Where the program's standard error goes: the caller's file, or a file ampoule keeps (ADR 0048).
+/// Where the program's standard error goes: the caller's file, or a file ampoule keeps (ADR 0041).
 fn stderr(request: &NativeRequest) -> Stderr {
     match &request.stderr {
         Some(file) => Stderr::Append(file.clone()),

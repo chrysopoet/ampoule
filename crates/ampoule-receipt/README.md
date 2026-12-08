@@ -1,6 +1,6 @@
 # ampoule-receipt
 
-The receipt of a run in the VM sandbox as JSON, its canonical bytes, and its signature with Ed25519 and ML-DSA-65 together ([ADR 0019](../../docs/adr/0019-signed-receipts.md), [ADR 0051](../../docs/adr/0051-post-quantum-cryptography.md)). The command and any product render, sign and verify a receipt the same way through it.
+The receipt of a run in the VM sandbox as JSON, its canonical bytes, and its signature with Ed25519 and ML-DSA-65 together ([ADR 0016](../../docs/adr/0016-signed-receipts.md), [ADR 0044](../../docs/adr/0044-post-quantum-cryptography.md)). The command and any product render, sign and verify a receipt the same way through it.
 
 Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, [`ampoule-sandbox`](../ampoule-sandbox/README.md), `serde_json` and `aws-lc-rs` (Ed25519, ML-DSA-65 and the system's random source).
 
@@ -8,7 +8,7 @@ Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, [`ampo
 
 | Item | Is |
 |---|---|
-| `receipt_json(&Receipt)` | The receipt as JSON, in the shape `ampoule schema` describes under `vm_run`: with each command's `published` and `conflicts`, the session's `applied` and `reverted`, the `sockets` it could reach ([ADR 0054](../../docs/adr/0054-a-host-socket-as-a-grant.md)), and where its `policy` was read from ([ADR 0055](../../docs/adr/0055-a-policy-for-each-workspace.md)) ([ADR 0053](../../docs/adr/0053-a-kept-copy-applied-and-reverted-many-times.md)). No secret value |
+| `receipt_json(&Receipt)` | The receipt as JSON, in the shape `ampoule schema` describes under `vm_run`: with each command's `published` and `conflicts`, the session's `applied` and `reverted`, the `sockets` it could reach ([ADR 0047](../../docs/adr/0047-a-host-socket-as-a-grant.md)), and where its `policy` was read from ([ADR 0048](../../docs/adr/0048-a-policy-for-each-workspace.md)) ([ADR 0046](../../docs/adr/0046-a-kept-copy-applied-and-reverted-many-times.md)). No secret value |
 | `changes`, `changeset_json` | A list of changes, and a changeset, as JSON: each change `{"path", "kind"}` |
 | `canonical(&Json)` | Its canonical bytes: no spaces, every object's keys in byte order, strings escaped as JSON does, integers only |
 | `signed_bytes(&Json)` | `ampoule-receipt-15`, a newline, then the canonical bytes: what a signature is over |

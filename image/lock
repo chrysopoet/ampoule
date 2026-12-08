@@ -1,15 +1,15 @@
-# Every input of the guest image, pinned (ADR 0006, ADR 0032). One entry per line: a kind, then its values.
+# Every input of the guest image, pinned (ADR 0004, ADR 0028). One entry per line: a kind, then its values.
 # image/build refuses a line of a kind it does not know, and any input that does not match.
 #
 #   builder-image  IMAGE@sha256:DIGEST   checks the downloads
-#   rust-image     IMAGE@sha256:DIGEST   builds the agent and the digest program (ADR 0011)
+#   rust-image     IMAGE@sha256:DIGEST   builds the agent and the digest program (ADR 0009)
 #   resolver-image IMAGE@sha256:DIGEST   Wolfi: resolves the packages for image/lock-packages, and installs them,
-#                                        checked with its keys, into the tree (ADR 0032)
+#                                        checked with its keys, into the tree (ADR 0028)
 #   package        base ARCH URL SHA256  a package of the image
 #   epoch          SECONDS               SOURCE_DATE_EPOCH of the build
-#   image-sha256   base ARCH DIGEST      the tree digest of the finished image (ADR 0011), for one architecture
+#   image-sha256   base ARCH DIGEST      the tree digest of the finished image (ADR 0009), for one architecture
 #   image-asset    base ARCH URL SHA256  the image's archive, which a run fetches when the machine has no image
-#                                        (ADR 0035); image/build makes the same bytes
+#                                        (ADR 0031); image/build makes the same bytes
 
 builder-image  debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 resolver-image cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd

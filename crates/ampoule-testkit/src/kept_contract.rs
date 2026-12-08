@@ -1,4 +1,4 @@
-//! The contract of the [`KeptCopies`] port and of a kept copy (ADR 0053): the cases every adapter
+//! The contract of the [`KeptCopies`] port and of a kept copy (ADR 0046): the cases every adapter
 //! passes. An adapter describes how to make a cloner that keeps into a store, and the store, with a
 //! [`Subject`]; [`crate::kept_contract!`] turns every case into a test.
 
@@ -86,7 +86,7 @@ fn keep(scratch: &Scratch) -> KeptId {
 }
 
 /// A copy kept and dropped is listed with its source, and opened again from the store its changes
-/// are there to apply (ADR 0053).
+/// are there to apply (ADR 0046).
 pub fn a_kept_copy_outlives_its_value_and_is_applied_later(subject: &dyn Subject) {
     let scratch = scratch(subject);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
@@ -150,7 +150,7 @@ pub fn a_kept_copy_held_by_a_session_is_not_discarded(subject: &dyn Subject) {
 
 /// While a sandbox session holds the copy, a revert is refused with `kept_copy_busy` from the
 /// session's own handle and from a handle opened alone; listing and applying are not refused
-/// (ADR 0064). Once the session ends, the revert is made.
+/// (ADR 0055). Once the session ends, the revert is made.
 pub fn a_revert_is_refused_while_a_session_holds_the_copy(subject: &dyn Subject) {
     let scratch = scratch(subject);
     let id = keep(&scratch);

@@ -185,7 +185,7 @@ fn a_command_whose_connection_ends_is_stopped() {
     );
 }
 
-/// A command on a terminal (ADR 0033): it has the size it was given and a terminal of its own, the
+/// A command on a terminal (ADR 0029): it has the size it was given and a terminal of its own, the
 /// input sent reaches it, and what it writes comes back as standard output.
 #[test]
 fn a_command_on_a_terminal_reads_input_and_has_its_size() {

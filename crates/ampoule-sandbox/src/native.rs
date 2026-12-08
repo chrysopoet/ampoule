@@ -1,4 +1,4 @@
-//! The native sandbox (ADR 0017, ADR 0018, ADR 0021, ADR 0046): what a caller asks for when it runs
+//! The native sandbox (ADR 0014, ADR 0015, ADR 0018, ADR 0040): what a caller asks for when it runs
 //! a program under the system's own sandbox, the rules a request must meet, the GPU and socket
 //! grants, the link a caller connects to, and the port an adapter implements.
 
@@ -10,11 +10,11 @@ use crate::{Error, PolicyProblem};
 /// Stands, in a program's argument, for the folder where its files are, as the program sees it.
 pub const FILES_PLACEHOLDER: &str = "{files}";
 
-/// Stands, in a program's argument, for the path the program binds its socket at (ADR 0046): the
+/// Stands, in a program's argument, for the path the program binds its socket at (ADR 0040): the
 /// socket's name, relative to the program's working folder, which is the folder of the socket.
 pub const SOCKET_PLACEHOLDER: &str = "{socket}";
 
-/// The longest name of a socket (ADR 0046).
+/// The longest name of a socket (ADR 0040).
 pub const MAX_SOCKET_NAME_BYTES: usize = 32;
 
 /// The longest path of a Unix socket this system allows, without its ending zero byte: 103 on macOS,
@@ -42,13 +42,13 @@ pub struct NativeRequest {
     /// Whether the program may use the GPU. Off by default; where the system cannot withhold the
     /// GPU, [`GpuGrant::enforced`] says so.
     pub gpu: bool,
-    /// The name of a Unix socket the program may serve on (ADR 0046), in an owner-only folder.
+    /// The name of a Unix socket the program may serve on (ADR 0040), in an owner-only folder.
     /// [`SOCKET_PLACEHOLDER`] in an argument is replaced by the path it binds, and the caller gets
     /// the path to connect to in [`NativeRun::socket`]. Independent of `listen`: a program with a
     /// socket and without `listen` has no TCP at all.
     pub socket: Option<String>,
     /// An absolute path of the caller's file that the program's standard error is appended to as
-    /// it is written (ADR 0048), such as a server's log. `None`: ampoule keeps it, and only its tail
+    /// it is written (ADR 0041), such as a server's log. `None`: ampoule keeps it, and only its tail
     /// can be read.
     pub stderr: Option<PathBuf>,
 }
@@ -65,7 +65,7 @@ pub struct NativeRun {
 }
 
 /// What a run was granted of a socket, and whether the system could hold a program without one to
-/// it (ADR 0046).
+/// it (ADR 0040).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SocketGrant {
     /// Whether the caller asked for a socket.
@@ -97,7 +97,7 @@ pub fn check_socket_path(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// The link a caller connects to for a program's socket (ADR 0046): `<dir>/<name>`, pointing at the
+/// The link a caller connects to for a program's socket (ADR 0040): `<dir>/<name>`, pointing at the
 /// socket in the run's folder. The folder is made owner-only. Dropping the link removes it.
 #[derive(Debug)]
 pub struct SocketLink {
@@ -167,7 +167,7 @@ pub struct NativeFile {
 }
 
 /// What a run was granted of the GPU, and whether the system could hold the program to it
-/// (ADR 0021). A caller sees the difference between a grant and a guarantee.
+/// (ADR 0018). A caller sees the difference between a grant and a guarantee.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GpuGrant {
     /// What the caller asked for: [`NativeRequest::gpu`].
@@ -264,7 +264,7 @@ impl NativeRequest {
     }
 }
 
-/// Checks that a program can run in place (ADR 0049): its folder and the program are owned by
+/// Checks that a program can run in place (ADR 0042): its folder and the program are owned by
 /// `owner` and not writable by group or others, and every folder above the folder, after links are
 /// followed, is owned by `owner` or by root and is not writable by group or others, unless it is
 /// sticky (as `/tmp` is: another user cannot rename or remove an entry the owner made in it). Returns

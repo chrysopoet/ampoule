@@ -1,4 +1,4 @@
-//! Writing changes from one folder into another (ADR 0052, ADR 0053). An apply stages every file
+//! Writing changes from one folder into another (ADR 0045, ADR 0046). An apply stages every file
 //! beside its place, then commits; a commit can be run again after a crash and finishes what the
 //! first one began. A mirror makes paths of one folder what they are in another, for a revert.
 
@@ -117,7 +117,7 @@ pub(crate) fn commit(changes: &Changeset, from: &Path, to: &Path) -> io::Result<
 /// made, nothing removed. Removals go deepest first, a directory only with `rmdir`; directories are
 /// made parents first; files and links last.
 ///
-/// `to` is a copy a guest may have open through virtio-fs (ADR 0053). A file that is there already
+/// `to` is a copy a guest may have open through virtio-fs (ADR 0046). A file that is there already
 /// is written in place, keeping its inode: a guest that looked at it before sees a file replaced by
 /// a rename as missing for some seconds, until its cache of the entry runs out (measured with
 /// libkrun 1.19.8), while it sees an in-place write, a new file and a removal at once. A file that

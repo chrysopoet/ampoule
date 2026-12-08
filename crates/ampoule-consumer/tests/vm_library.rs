@@ -1,4 +1,4 @@
-//! A product runs ampoule's VM sandbox through `ampoule-vm` alone (ADR 0056), never through the
+//! A product runs ampoule's VM sandbox through `ampoule-vm` alone (ADR 0049), never through the
 //! command: prepare, open, run a command, finish, apply, and sign the receipt. It needs a real
 //! machine, so it is ignored by default:
 //!

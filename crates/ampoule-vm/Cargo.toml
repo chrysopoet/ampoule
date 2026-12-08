@@ -15,7 +15,7 @@ ampoule-toolchain = { path = "../ampoule-toolchain" }
 sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
 serde_json.workspace = true
 
-# The VM sandbox's platform adapters (Unix, ADR 0005).
+# The VM sandbox's platform adapters (Unix, ADR 0003).
 [target.'cfg(unix)'.dependencies]
 ampoule-agent = { path = "../ampoule-agent" }
 ampoule-clone = { path = "../ampoule-clone" }

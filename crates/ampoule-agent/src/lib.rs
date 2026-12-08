@@ -1,4 +1,4 @@
-//! The agent in an ampoule guest (ADR 0005): the logic that answers the host's requests. [`serve`]
+//! The agent in an ampoule guest (ADR 0003): the logic that answers the host's requests. [`serve`]
 //! reads [`Request`](ampoule_wire::Request)s from a connection and answers each: it says it is there,
 //! reports what the guest looks like, or runs a command and streams its output. The binary of this
 //! crate listens on vsock and calls [`serve`] for each connection; the logic knows no vsock, so the

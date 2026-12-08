@@ -1,4 +1,4 @@
-//! Which changes stay out of the review (ADR 0025): git's ignore rules, as the project's ignore
+//! Which changes stay out of the review (ADR 0022): git's ignore rules, as the project's ignore
 //! files said when the copy was made, less what the policy's `review` list names.
 
 use std::path::{Component, Path, PathBuf};
@@ -137,7 +137,7 @@ impl IgnoreRules {
 
     /// Whether the project's ignore rules cover `path`, relative to the project, which is of kind
     /// `kind`: it, or a folder it is in, is ignored. A rule for folders only, such as `target/`,
-    /// matches `path` itself only when it is a directory (ADR 0052). As in git, an entry in an
+    /// matches `path` itself only when it is a directory (ADR 0045). As in git, an entry in an
     /// ignored folder cannot be included again.
     pub fn ignores(&self, path: &Path, kind: Kind) -> bool {
         let Some(names) = names(path) else {

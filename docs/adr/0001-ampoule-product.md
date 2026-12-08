@@ -27,7 +27,7 @@ The measurement product decided, in its own ADR, that process supervision lives 
 
 ### What it is
 
-- **ampoule runs a program under supervision, and, later, in a sandbox.** It starts a program, waits for it with a limit, watches it while it runs, and stops it and everything it started. A sandbox adds a confinement to that start ([ADR 0002](0002-how-the-sandbox-mechanism-is-chosen.md)).
+- **ampoule runs a program under supervision, and, later, in a sandbox.** It starts a program, waits for it with a limit, watches it while it runs, and stops it and everything it started. A sandbox adds a confinement to that start ([ADR 0002](0002-the-sandbox-mechanism.md)).
 - **The supervisor is built first,** so another product can depend on it before the sandbox exists. The sandbox follows in its own pieces.
 - **The supervisor holds no sandbox.** A product that needs supervision only takes the core and the process adapter, and never a sandbox's dependencies.
 - **ampoule decides nothing about access.** What a program may touch is decided by the caller's access policy. ampoule enforces what it is given.
@@ -76,7 +76,7 @@ Set before the work, as organisation 0007-product-development.md requires.
   - The contract tests pass against the fake and against `ampoule-process`. They cover: a command's exit, time and output; a program that cannot start; a time limit that stops the whole group; a process left running by a command is stopped; a service's state, memory now, tail and peak at stop; the escalation from SIGTERM to SIGKILL; a dropped handle stops the service; `wait_ready` for a probe that answers, a program that exits first, and a limit; and interruption.
   - Every test of processes that the measurement product has today passes against `ampoule-process`, and that product's process code is deleted.
   - On macOS, a service that holds 100 MiB reports at least that footprint.
-- **Behaviour (sandbox):** set in the ADRs of its pieces ([ADR 0002](0002-how-the-sandbox-mechanism-is-chosen.md)).
+- **Behaviour (sandbox):** set in the ADRs of its pieces ([ADR 0002](0002-the-sandbox-mechanism.md)).
 - **Publish:**
   - It meets organisation 0006-compatibility.md.
   - Its API has not changed while the chrysopoet products were its only users.

@@ -10,7 +10,7 @@ publish.workspace = true
 sequester = { path = "../../../../sequester/src/crates/sequester" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 serde_json.workspace = true
-# Ed25519 and ML-DSA-65 (FIPS 204), and the system's random source (ADR 0051).
+# Ed25519 and ML-DSA-65 (FIPS 204), and the system's random source (ADR 0044).
 aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 
 [dev-dependencies]

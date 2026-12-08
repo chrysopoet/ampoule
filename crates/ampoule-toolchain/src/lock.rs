@@ -1,4 +1,4 @@
-//! The lock (ADR 0042): the rows of the packs a user resolved on this machine, in the catalog's own
+//! The lock (ADR 0036): the rows of the packs a user resolved on this machine, in the catalog's own
 //! text, in a file beside the policy. A run reads the policy's exact versions and takes each pack's
 //! rows from the shipped catalog or from the lock; nothing is resolved or downloaded for that. The
 //! file is written by [`add_to_lock`] and never by hand.
@@ -11,7 +11,7 @@ use crate::{Catalog, Pack, ToolchainError};
 
 /// The first lines of a lock file.
 const HEADER: &str =
-    "# The packs resolved on this machine (ADR 0042), in the catalog's own form.\n\
+    "# The packs resolved on this machine (ADR 0036), in the catalog's own form.\n\
 # Written by `ampoule toolchain lock`; do not edit by hand.\n";
 
 /// Reads the lock at `path`. A lock that is not there is an empty one: nothing is pinned yet. A row

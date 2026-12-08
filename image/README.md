@@ -1,6 +1,6 @@
 # image
 
-The guest image of the sandbox, and the scripts that build it ([ADR 0006](../docs/adr/0006-the-guest-image-is-reproducible.md), [ADR 0029](../docs/adr/0029-a-glibc-base-image.md)). The image is a folder: Wolfi's packages for a small glibc system (glibc, `busybox-full`, `libgcc`, `libatomic`, `libstdc++`, `zlib`, the CA bundle), so official Node, Rust and Go builds run in it, and the [agent](../crates/ampoule-agent/README.md) as `/usr/bin/ampoule-agent` (`/sbin` is a link to `/usr/bin`). The agent is the guest's first process: it mounts `/proc`, `/sys`, `/dev`, `/tmp` and the host folders, and removes the kernel's `dummy0` interface. Each run clones the image and the guest boots the clone, so a command cannot change the image. Languages come as toolchain packs ([ADR 0022](../docs/adr/0022-toolchain-packs.md)), not in the image.
+The guest image of the sandbox, and the scripts that build it ([ADR 0004](../docs/adr/0004-the-guest-image-is-reproducible.md), [ADR 0026](../docs/adr/0026-a-glibc-base-image.md)). The image is a folder: Wolfi's packages for a small glibc system (glibc, `busybox-full`, `libgcc`, `libatomic`, `libstdc++`, `zlib`, the CA bundle), so official Node, Rust and Go builds run in it, and the [agent](../crates/ampoule-agent/README.md) as `/usr/bin/ampoule-agent` (`/sbin` is a link to `/usr/bin`). The agent is the guest's first process: it mounts `/proc`, `/sys`, `/dev`, `/tmp` and the host folders, and removes the kernel's `dummy0` interface. Each run clones the image and the guest boots the clone, so a command cannot change the image. Languages come as toolchain packs ([ADR 0019](../docs/adr/0019-toolchain-packs.md)), not in the image.
 
 | Size | Entries |
 |---|---|
@@ -12,7 +12,7 @@ The guest image of the sandbox, and the scripts that build it ([ADR 0006](../doc
 image/build
 ```
 
-It needs Docker and the network, and prints the path of the folder. Beside the folder it writes `rootfs-ARCH.tar.gz`, the image's archive, the same bytes from every build ([ADR 0032](../docs/adr/0032-the-image-fetched-on-first-use.md)): the lock pins it as `image-asset base ARCH URL SHA256`, and a run on a machine with no image fetches it from that URL, a release asset of this repository, and checks it. The release is made by hand: a release named `image-<first 12 digits of the digest>` with the archive. Every step runs in a container pinned by digest, so the host's tools do not matter. The folder goes to `$AMPOULE_IMAGES/<digest>/rootfs` (default `~/.chrysopoet/ampoule/images`); downloads are kept beside it, by digest.
+It needs Docker and the network, and prints the path of the folder. Beside the folder it writes `rootfs-ARCH.tar.gz`, the image's archive, the same bytes from every build ([ADR 0028](../docs/adr/0028-the-image-fetched-on-first-use.md)): the lock pins it as `image-asset base ARCH URL SHA256`, and a run on a machine with no image fetches it from that URL, a release asset of this repository, and checks it. The release is made by hand: a release named `image-<first 12 digits of the digest>` with the archive. Every step runs in a container pinned by digest, so the host's tools do not matter. The folder goes to `$AMPOULE_IMAGES/<digest>/rootfs` (default `~/.chrysopoet/ampoule/images`); downloads are kept beside it, by digest.
 
 ## What is pinned
 
@@ -33,7 +33,7 @@ image/lock-packages wolfi-baselayout ca-certificates-bundle glibc ld-linux glibc
 
 ## The digest of a folder
 
-`image/digest DIR` prints it, with ampoule's own digest program ([`ampoule-image`](../crates/ampoule-image/README.md), [ADR 0011](../docs/adr/0011-the-image-of-a-run.md)); it needs cargo, not Docker. It counts files, links, folders (an empty one too) and modes, and not owners or times. The build computes the image's digest with the same program, built in the pinned Rust container, and a run checks the same digest on its clone of the image before it boots.
+`image/digest DIR` prints it, with ampoule's own digest program ([`ampoule-image`](../crates/ampoule-image/README.md), [ADR 0009](../docs/adr/0009-the-image-of-a-run.md)); it needs cargo, not Docker. It counts files, links, folders (an empty one too) and modes, and not owners or times. The build computes the image's digest with the same program, built in the pinned Rust container, and a run checks the same digest on its clone of the image before it boots.
 
 ## Where the build looks for workroom
 

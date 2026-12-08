@@ -1,4 +1,4 @@
-//! `ampoule toolchain lock` (ADR 0042): resolves the packs a policy needs on this machine and pins
+//! `ampoule toolchain lock` (ADR 0036): resolves the packs a policy needs on this machine and pins
 //! them in the lock beside the policy file. The rules are the toolchain crate's: how a pack is
 //! resolved, what a lock holds, and where it is. This module reads the arguments and prints.
 
@@ -13,7 +13,7 @@ use crate::output::Answer;
 
 /// What `toolchain lock` was given.
 pub struct LockArgs {
-    /// The policy file whose lock is written; `None` for the workspace's policy (ADR 0055).
+    /// The policy file whose lock is written; `None` for the workspace's policy (ADR 0048).
     pub policy: Option<PathBuf>,
     /// The packs to lock, each `TOOL@VERSION`.
     pub refs: Vec<String>,
@@ -52,7 +52,7 @@ pub fn lock(args: LockArgs) -> Result<Answer, CliError> {
     let policy = match &args.policy {
         Some(policy) => policy.clone(),
         None => {
-            // The workspace of the folder the command runs in (ADR 0055).
+            // The workspace of the folder the command runs in (ADR 0048).
             let locations = ampoule_data::Locations::here()?;
             let here = std::env::current_dir()
                 .map_err(|error| CliError::Data(ampoule_data::DataError::Io(error)))?;

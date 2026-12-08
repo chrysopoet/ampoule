@@ -1,5 +1,5 @@
 #!/bin/sh
-# Pins the packages of the image (ADR 0014, ADR 0029): `image/lock-packages PACKAGE...`. It resolves
+# Pins the packages of the image (ADR 0026): `image/lock-packages PACKAGE...`. It resolves
 # the packages and everything they need with Wolfi's apk in the pinned resolver container, downloads
 # each file, and writes one `package base ARCH URL SHA256` line for each into image/lock, in place of
 # the lines for this architecture. It needs Docker and the network. The image's digest is not

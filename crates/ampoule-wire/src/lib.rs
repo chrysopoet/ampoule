@@ -1,4 +1,4 @@
-//! The messages between the host and the agent in a guest, and their encoding (ADR 0005). The host
+//! The messages between the host and the agent in a guest, and their encoding (ADR 0003). The host
 //! sends a [`Request`]; the agent answers with [`Response`]s. Both travel as frames over the vsock
 //! connection: a length (4 bytes, big-endian, at most [`MAX_FRAME`]) and then that many bytes.
 //!
@@ -21,7 +21,7 @@ pub const PORT: u32 = 5000;
 /// The vsock port the guest's relay connection goes to, on the host. The host's relay listens for it.
 pub const RELAY_PORT: u32 = 6000;
 
-/// The vsock ports of the host ports a guest may reach (ADR 0034): a guest's connection to vsock port
+/// The vsock ports of the host ports a guest may reach (ADR 0030): a guest's connection to vsock port
 /// `HOST_PORT_BASE + PORT` is carried to `PORT` on the host's loopback. Above every 16-bit port, so it
 /// never meets [`PORT`] or [`RELAY_PORT`].
 pub const HOST_PORT_BASE: u32 = 65536;

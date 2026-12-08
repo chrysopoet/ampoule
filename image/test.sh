@@ -38,7 +38,7 @@ check "a missing lock is refused" sh -c "! AMPOULE_IMAGE_LOCK=$scratch/none $her
 sed '/^epoch/d' "$here/lock" > "$scratch/lock"
 check "a lock with no epoch is refused" sh -c "! AMPOULE_IMAGES=$scratch/no-epoch AMPOULE_IMAGE_LOCK=$scratch/lock $here/build"
 
-# ---- arguments, refused before anything is fetched (ADR 0029: one image, no variants)
+# ---- arguments, refused before anything is fetched (ADR 0026: one image, no variants)
 
 check "an argument to the build is refused" sh -c "! AMPOULE_IMAGES=$scratch/v1 $here/build rust"
 check "pinning with no package is refused" sh -c "! $here/lock-packages"

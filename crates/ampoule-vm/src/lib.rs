@@ -1,10 +1,10 @@
-//! The VM sandbox of ampoule, composed (ADR 0056): the policy found, the image and the packs fetched,
+//! The VM sandbox of ampoule, composed (ADR 0049): the policy found, the image and the packs fetched,
 //! the workspace held, and the real adapters put together, in the order a run needs them. The
 //! command calls it, and so does another product, so both run the same composition. It decides
 //! nothing the core decides: the policy's rules, a grant's checks and the changeset stay in
 //! `ampoule-sandbox` and `ampoule-policy`.
 //!
-//! Unix only, as the VM sandbox is (ADR 0005); elsewhere only [`VmError`] is here.
+//! Unix only, as the VM sandbox is (ADR 0003); elsewhere only [`VmError`] is here.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
@@ -32,7 +32,7 @@ pub enum VmError {
     Toolchain(ampoule_toolchain::ToolchainError),
     /// The receipt key could not be used. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
-    /// A policy is already at this path, so it is not written (ADR 0055): `policy_exists`.
+    /// A policy is already at this path, so it is not written (ADR 0048): `policy_exists`.
     PolicyExists(PathBuf),
 }
 
@@ -87,7 +87,7 @@ impl From<ampoule_receipt::Error> for VmError {
     }
 }
 
-/// The packs a first policy of the project at `project` would name (ADR 0059): its toolchains, from
+/// The packs a first policy of the project at `project` would name (ADR 0051): its toolchains, from
 /// its marker files, that this build's catalog has for this machine's architecture.
 pub fn propose_policy(project: &Path) -> Result<Vec<Detected>, VmError> {
     let catalog = ampoule_toolchain::Catalog::builtin()?;
@@ -98,7 +98,7 @@ pub fn propose_policy(project: &Path) -> Result<Vec<Detected>, VmError> {
     ))
 }
 
-/// Writes the first policy of the project at `project` at `path` (ADR 0055, ADR 0059): the default
+/// Writes the first policy of the project at `project` at `path` (ADR 0048, ADR 0051): the default
 /// policy with the packs [`propose_policy`] finds, locked beside it from the catalog, without the
 /// network. Refused with [`VmError::PolicyExists`] when a file is at `path`; an existing file is
 /// never changed. Returns the packs it named.

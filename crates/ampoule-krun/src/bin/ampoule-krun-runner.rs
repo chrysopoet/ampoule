@@ -42,7 +42,7 @@ fn main() {
         );
     }
     // The read-only disks, in the order the guest names them (`vda`, `vdb`, ...): attached read-only, and
-    // raw only (ADR 0043).
+    // raw only (ADR 0037).
     for (n, disk) in args.disks.iter().enumerate() {
         check(
             "add_disk",
@@ -58,7 +58,7 @@ fn main() {
             krun.add_vsock_connector(ctx, ampoule_wire::RELAY_PORT, relay),
         );
     }
-    // Each host port the guest may reach: its vsock port carried to the port's link (ADR 0034).
+    // Each host port the guest may reach: its vsock port carried to the port's link (ADR 0030).
     for (port, socket) in &args.ports {
         check(
             "add_vsock_connector",
@@ -75,15 +75,15 @@ fn main() {
         format!("AMPOULE_MOUNTS={}", args.mounts_variable()),
         format!("AMPOULE_DISKS={}", args.disks_variable()),
     ];
-    // With a relay, the agent serves the proxy port and commands use it for HTTP (ADR 0005). The port
-    // is the policy's, given at boot, so the image holds none (ADR 0037).
+    // With a relay, the agent serves the proxy port and commands use it for HTTP (ADR 0003). The port
+    // is the policy's, given at boot, so the image holds none (ADR 0033).
     let mut env = env;
     if args.relay.is_some() {
         let proxy = format!("http://127.0.0.1:{}", args.proxy_port);
         env.push(format!("AMPOULE_PROXY_PORT={}", args.proxy_port));
         env.push(format!("HTTP_PROXY={proxy}"));
         env.push(format!("http_proxy={proxy}"));
-        // HTTPS goes through the same port, as a tunnel (ADR 0010).
+        // HTTPS goes through the same port, as a tunnel (ADR 0008).
         env.push(format!("HTTPS_PROXY={proxy}"));
         env.push(format!("https_proxy={proxy}"));
     }

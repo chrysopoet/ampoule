@@ -24,7 +24,7 @@ ampoule-relay = { path = "../ampoule-relay", features = ["test-stand-ins"] }
 ampoule-testkit = { path = "../ampoule-testkit" }
 tempfile = "3"
 
-# The HTTPS stand-in of the real-machine test of inspection (ADR 0020), which runs on macOS only.
+# The HTTPS stand-in of the real-machine test of inspection (ADR 0017), which runs on macOS only.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }

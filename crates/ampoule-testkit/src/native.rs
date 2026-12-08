@@ -1,5 +1,5 @@
-//! A fake native sandbox, and the contract every [`Confiner`] passes (ADR 0017, ADR 0021,
-//! ADR 0046).
+//! A fake native sandbox, and the contract every [`Confiner`] passes (ADR 0014, ADR 0018,
+//! ADR 0040).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -219,7 +219,7 @@ pub fn a_program_serves_on_its_socket_until_it_is_stopped(subject: &dyn Subject)
 }
 
 /// A program's standard error is appended to the caller's file while it runs, after what the file
-/// held (ADR 0048).
+/// held (ADR 0041).
 pub fn a_programs_standard_error_goes_to_the_callers_file_as_it_runs(subject: &dyn Subject) {
     let dir = tempfile::tempdir().unwrap();
     let Some(mut request) = subject.serving(dir.path()) else {

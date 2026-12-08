@@ -25,7 +25,7 @@ pub struct Share {
     pub read_only: bool,
 }
 
-/// A read-only disk image attached to the guest (ADR 0043).
+/// A read-only disk image attached to the guest (ADR 0037).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiskArg {
     /// The image file on the host.
@@ -52,9 +52,9 @@ pub struct RunnerArgs {
     pub disks: Vec<DiskArg>,
     /// The relay's Unix socket, which the guest reaches at vsock port 6000.
     pub relay: Option<PathBuf>,
-    /// The host ports the guest may reach, each with its link's Unix socket (ADR 0034).
+    /// The host ports the guest may reach, each with its link's Unix socket (ADR 0030).
     pub ports: Vec<(u16, PathBuf)>,
-    /// The loopback port in the guest where the agent takes requests to the relay (ADR 0037).
+    /// The loopback port in the guest where the agent takes requests to the relay (ADR 0033).
     pub proxy_port: u16,
 }
 

@@ -1,4 +1,4 @@
-//! The contract of the [`DiskWriter`] port (ADR 0043, ADR 0044): the cases every adapter passes. They
+//! The contract of the [`DiskWriter`] port (ADR 0037, ADR 0038): the cases every adapter passes. They
 //! check what any image writer promises and need no reader of the image: the same folder gives the
 //! same bytes, the digest is the SHA-256 of the file, symlinks are kept, special files are skipped
 //! and counted, a name that is not UTF-8 is refused, and a failure leaves nothing.

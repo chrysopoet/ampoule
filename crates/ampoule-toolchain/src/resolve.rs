@@ -1,4 +1,4 @@
-//! Resolving a pack on this machine (ADR 0042): from the vendor's published checksums, the pack's
+//! Resolving a pack on this machine (ADR 0036): from the vendor's published checksums, the pack's
 //! parts; then the parts are downloaded, checked and assembled as a run would, and the digest of the
 //! tree is the pack's. What it returns is a [`Pack`] whose rows can go in a lock.
 
@@ -148,7 +148,7 @@ pub fn resolve(
 }
 
 /// The lock of the policy file `policy`: the same path with the extension replaced by `lock`, so
-/// `ampoule.toml` has `ampoule.lock` beside it (ADR 0042).
+/// `ampoule.toml` has `ampoule.lock` beside it (ADR 0036).
 pub fn lock_path(policy: &Path) -> std::path::PathBuf {
     policy.with_extension("lock")
 }

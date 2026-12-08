@@ -1,4 +1,4 @@
-//! Where libkrun has no released backend (Windows, ADR 0004), a request for a guest is refused.
+//! Where libkrun has no released backend (Windows, ADR 0002), a request for a guest is refused.
 
 use std::path::PathBuf;
 

@@ -1,10 +1,10 @@
-//! The relay of the sandbox (ADR 0004, ADR 0005): the host side of a guest's network. It carries a
+//! The relay of the sandbox (ADR 0002, ADR 0003): the host side of a guest's network. It carries a
 //! guest's plain HTTP requests to the hosts its rules allow, puts the real value of a bound secret in
 //! place of its placeholder on the way out, and answers every other request with `403` and the typed
 //! body `{"code":"egress_denied","host":…,"policy_line":…}`, whose line would allow the host (ADR
-//! 0028). Each connection carries one request, and is closed after its answer. The decisions are the
+//! 0025). Each connection carries one request, and is closed after its answer. The decisions are the
 //! rules' ([`ampoule_sandbox::EgressRules`]); this crate reads and writes the bytes and the sockets.
-//! HTTPS goes through as a tunnel or inspected (ADR 0010, ADR 0020).
+//! HTTPS goes through as a tunnel or inspected (ADR 0008, ADR 0017).
 //!
 //! The relay runs on Unix, where its socket is a Unix socket. A system without one has no relay.
 
@@ -68,7 +68,7 @@ impl RelayEgress {
         }
     }
 
-    /// Checks the certificates of inspected hosts (ADR 0020) against these roots, PEM certificates,
+    /// Checks the certificates of inspected hosts (ADR 0017) against these roots, PEM certificates,
     /// instead of the Mozilla roots. Tests use it with a stand-in host and an authority of their own.
     pub fn with_upstream_roots(mut self, pem: impl Into<String>) -> RelayEgress {
         self.roots = Some(pem.into());
@@ -76,7 +76,7 @@ impl RelayEgress {
     }
 
     /// A relay that connects to a host name with `resolve`, and refuses any address that is not public
-    /// (ADR 0035), as the product does.
+    /// (ADR 0031), as the product does.
     pub fn with_resolver(
         folder: impl Into<PathBuf>,
         resolve: impl Fn(&str) -> io::Result<SocketAddr> + Send + Sync + 'static,
@@ -91,7 +91,7 @@ impl RelayEgress {
 
     /// A relay that connects to a host name with `resolve` and does not check the address, so a test
     /// can send an allowed name to a stand-in server on this machine. Only tests use it: the product
-    /// refuses a private address, and a stand-in is on one (ADR 0035). It exists only with the
+    /// refuses a private address, and a stand-in is on one (ADR 0031). It exists only with the
     /// `test-stand-ins` feature, which the product never enables.
     #[cfg(feature = "test-stand-ins")]
     pub fn with_local_resolver(
@@ -181,13 +181,13 @@ impl Egress for RelayEgress {
 struct Shared {
     rules: EgressRules,
     resolve: Resolver,
-    /// Whether a name's address must be public (ADR 0035). Off only for a stand-in in a test.
+    /// Whether a name's address must be public (ADR 0031). Off only for a stand-in in a test.
     check_addresses: bool,
     decisions: Mutex<Vec<Decision>>,
     stop: AtomicBool,
     /// The roots an inspected host's certificate is checked against.
     roots: Arc<rustls::RootCertStore>,
-    /// The run's certificate authority, when a host is to be inspected (ADR 0020).
+    /// The run's certificate authority, when a host is to be inspected (ADR 0017).
     authority: Option<inspect::Authority>,
 }
 
@@ -307,7 +307,7 @@ fn exchange(client: &mut UnixStream, shared: &Shared) -> io::Result<()> {
     }
     let port = port_of(&parsed.host);
     let mut decision = shared.rules.decide(&host, port, &parsed.path);
-    // A plain request goes to port 80 only: a host's other ports are not the grant (ADR 0010).
+    // A plain request goes to port 80 only: a host's other ports are not the grant (ADR 0008).
     if port != PLAIN_PORT {
         decision.allowed = false;
         decision.allowed_by = None;
@@ -340,7 +340,7 @@ fn exchange(client: &mut UnixStream, shared: &Shared) -> io::Result<()> {
     carry(client, upstream, &rest)
 }
 
-/// A request for an `https://` URL, from a client that leaves TLS to the proxy (ADR 0020): the
+/// A request for an `https://` URL, from a client that leaves TLS to the proxy (ADR 0017): the
 /// relay makes the TLS connection to the host itself, on port 443 only, with the host's certificate
 /// checked, and replaces the placeholder for a host the secret is bound to.
 fn https_request(
@@ -388,7 +388,7 @@ fn https_request(
     Ok(())
 }
 
-/// Opens a tunnel (`CONNECT`, ADR 0010). The relay checks the host and the port, connects, answers
+/// Opens a tunnel (`CONNECT`, ADR 0008). The relay checks the host and the port, connects, answers
 /// `200`, and copies bytes both ways without reading them. A refusal is answered as the rules say
 /// and recorded.
 fn tunnel(
@@ -402,7 +402,7 @@ fn tunnel(
         return reply(client, "400 Bad Request", BAD_REQUEST);
     };
     let verdict = shared.rules.tunnel(&host, port);
-    // An inspected tunnel records the decision on its request instead (ADR 0020).
+    // An inspected tunnel records the decision on its request instead (ADR 0017).
     let inspected = verdict == Tunnel::NeedsInspection && shared.authority.is_some();
     if !inspected && verdict != Tunnel::Open {
         shared.record(shared.rules.tunnel_decision(&host, port));
@@ -446,7 +446,7 @@ fn tunnel(
     carry(client, upstream, rest)
 }
 
-/// Why a request could not be carried to its address: the address it names is not public (ADR 0035),
+/// Why a request could not be carried to its address: the address it names is not public (ADR 0031),
 /// or no connection to it could be made.
 pub(crate) enum Refusal {
     /// The name resolved to a private or special address, which no policy line allows.
@@ -456,7 +456,7 @@ pub(crate) enum Refusal {
 }
 
 /// Resolves `address` and connects to the address the resolver gives, with the time limits. The
-/// address must be public (ADR 0035), so a name that resolves to a private one is refused. Returns
+/// address must be public (ADR 0031), so a name that resolves to a private one is refused. Returns
 /// the stream and the address it reached.
 pub(crate) fn connect_public(
     shared: &Shared,
@@ -571,7 +571,7 @@ struct Parsed {
     /// The host the request is for: the authority of an absolute-form target, else the `Host` header.
     host: String,
     /// Whether the target is an `https://` URL: a proxy client that leaves TLS to the proxy, as
-    /// BusyBox `wget` does (ADR 0020).
+    /// BusyBox `wget` does (ADR 0017).
     https: bool,
 }
 

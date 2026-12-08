@@ -1,4 +1,4 @@
-//! Where ampoule keeps its files (ADR 0009). A project's copies and secrets are in its workspace,
+//! Where ampoule keeps its files (ADR 0007). A project's copies and secrets are in its workspace,
 //! in the folder workroom gives the product `ampoule`; the guest image is not per project, so it is
 //! in the product's own folder. No environment variable names a location.
 
@@ -20,11 +20,11 @@ pub const PRODUCT: &str = "ampoule";
 
 /// The folder, in a workspace's ampoule folder, where a run's copies are made.
 pub const COPIES_FOLDER: &str = "copies";
-/// The name of a workspace's policy file in ampoule's folder of it (ADR 0055).
+/// The name of a workspace's policy file in ampoule's folder of it (ADR 0048).
 pub const POLICY_FILE: &str = "policy.toml";
 
 /// The folder, in a workspace's ampoule folder, where the disk images of a run's read-only grants are
-/// written (ADR 0044).
+/// written (ADR 0038).
 pub const DISKS_FOLDER: &str = "disks";
 
 /// The folder, in a workspace's ampoule folder, where the secrets are kept.
@@ -196,7 +196,7 @@ impl Locations {
             .map_err(DataError::Workroom)
     }
 
-    /// The workspace's policy (ADR 0055): `policy.toml` in ampoule's folder of the workspace. Its
+    /// The workspace's policy (ADR 0048): `policy.toml` in ampoule's folder of the workspace. Its
     /// lock is beside it, `policy.lock`. The file may not exist.
     pub fn policy_file(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
         Ok(self.product_dir(workspace)?.join(POLICY_FILE))
@@ -209,7 +209,7 @@ impl Locations {
         Ok(dir)
     }
 
-    /// The folder the disk images of a run's read-only grants are written in (ADR 0044): made, for its
+    /// The folder the disk images of a run's read-only grants are written in (ADR 0038): made, for its
     /// owner only, when first asked for. A run removes its images as it ends.
     pub fn disks_dir(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
         let dir = self.product_dir(workspace)?.join(DISKS_FOLDER);
@@ -287,7 +287,7 @@ impl Locations {
 }
 
 impl Locations {
-    /// The store of toolchain packs: `<home>/.chrysopoet/ampoule/toolchains` (ADR 0030). It is not
+    /// The store of toolchain packs: `<home>/.chrysopoet/ampoule/toolchains` (ADR 0027). It is not
     /// per project: a pack is shared by every workspace.
     pub fn toolchains_dir(&self) -> PathBuf {
         workroom_fs::products_root(&self.home)
@@ -295,8 +295,8 @@ impl Locations {
             .join("toolchains")
     }
 
-    /// The store of kept copies (ADR 0053): `<home>/.chrysopoet/ampoule/kept`. A kept copy is not a
-    /// workspace's own: it outlives the sandbox session that made it (ADR 0064).
+    /// The store of kept copies (ADR 0046): `<home>/.chrysopoet/ampoule/kept`. A kept copy is not a
+    /// workspace's own: it outlives the sandbox session that made it (ADR 0055).
     pub fn kept_dir(&self) -> PathBuf {
         workroom_fs::products_root(&self.home)
             .join(PRODUCT)
@@ -306,7 +306,7 @@ impl Locations {
 
 impl Locations {
     /// The folder of the native sandbox's helpers on macOS: `<home>/.chrysopoet/ampoule/cells`
-    /// (ADR 0017). It is not per project.
+    /// (ADR 0014). It is not per project.
     pub fn cells_dir(&self) -> PathBuf {
         workroom_fs::products_root(&self.home)
             .join(PRODUCT)
@@ -315,7 +315,7 @@ impl Locations {
 }
 
 impl Locations {
-    /// The folder of the native runs on Linux: `<home>/.chrysopoet/ampoule/native-runs` (ADR 0018).
+    /// The folder of the native runs on Linux: `<home>/.chrysopoet/ampoule/native-runs` (ADR 0015).
     /// Each run has a folder in it, removed when the program stops.
     pub fn native_runs_dir(&self) -> PathBuf {
         workroom_fs::products_root(&self.home)
@@ -324,7 +324,7 @@ impl Locations {
     }
 
     /// The folder of the links a caller connects to for native programs' sockets:
-    /// `<home>/.chrysopoet/ampoule/sockets` (ADR 0046). Owner-only; each link goes when its program
+    /// `<home>/.chrysopoet/ampoule/sockets` (ADR 0040). Owner-only; each link goes when its program
     /// stops.
     pub fn sockets_dir(&self) -> PathBuf {
         workroom_fs::products_root(&self.home)
@@ -334,7 +334,7 @@ impl Locations {
 }
 
 impl Locations {
-    /// The user's receipt key: `<home>/.chrysopoet/ampoule/keys/receipt.key` (ADR 0019). It is not
+    /// The user's receipt key: `<home>/.chrysopoet/ampoule/keys/receipt.key` (ADR 0016). It is not
     /// per project.
     pub fn receipt_key_file(&self) -> PathBuf {
         workroom_fs::products_root(&self.home)
@@ -344,13 +344,13 @@ impl Locations {
     }
 }
 
-/// The Landlock helper `ampoule-confine` installed beside the `ampoule` binary `exe` (ADR 0018). It
+/// The Landlock helper `ampoule-confine` installed beside the `ampoule` binary `exe` (ADR 0015). It
 /// is never looked for on the `PATH`.
 pub fn confine_beside(exe: &Path) -> PathBuf {
     exe.with_file_name("ampoule-confine")
 }
 
-/// The App Sandbox helper `ampoule-cell` installed beside the `ampoule` binary `exe` (ADR 0017). It
+/// The App Sandbox helper `ampoule-cell` installed beside the `ampoule` binary `exe` (ADR 0014). It
 /// is never looked for on the `PATH`.
 pub fn cell_beside(exe: &Path) -> PathBuf {
     exe.with_file_name("ampoule-cell")

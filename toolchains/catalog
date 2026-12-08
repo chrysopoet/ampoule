@@ -1,4 +1,4 @@
-# Toolchain packs (ADR 0030, ADR 0045). A pack's rows are reviewed, one change per pack; a user pins others with `ampoule toolchain lock` (ADR 0042).
+# Toolchain packs (ADR 0027, ADR 0039). A pack's rows are reviewed, one change per pack; a user pins others with `ampoule toolchain lock` (ADR 0036).
 part node 26.14.0 aarch64 top https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-arm64.tar.gz 206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7
 tree node 26.14.0 aarch64 817cb7404381424f119a48ed638266a4b3a61df6f39392792e264fcf46dc939e
 part go 1.27.4 aarch64 top https://dl.google.com/go/go1.27.4.linux-arm64.tar.gz 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92
@@ -8,7 +8,7 @@ part rust 1.100.1 aarch64 rust https://static.rust-lang.org/dist/2026-11-27/carg
 part rust 1.100.1 aarch64 rust https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-unknown-linux-gnu.tar.gz 49d26d5591cb129588397dfb4fd3156206a9f5ab8323bb189533536f0fc88ba0
 tree rust 1.100.1 aarch64 e4d6be657a5ea85749d60e1bce33f32a25ff4926a56e2d010a9e61428f9842e6
 
-# gcc 16.2.0 (ADR 0045): Wolfi's packages from the repository the image's packages come from, pinned like them. `apk fetch --recursive`
+# gcc 16.2.0 (ADR 0039): Wolfi's packages from the repository the image's packages come from, pinned like them. `apk fetch --recursive`
 # of gcc, binutils, glibc-dev and linux-headers in the image's resolver container, less wolfi-baselayout and ca-certificates-bundle, which
 # the guest has. wolfi-baselayout is there for `lib` and `lib64`, which libc.so's linker script needs in the sysroot; its `bin` and
 # `sbin` links are omitted, since the pack's own `bin` holds the scripts. The eight upper-case headers of the kernel's netfilter that

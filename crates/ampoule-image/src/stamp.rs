@@ -1,4 +1,4 @@
-//! The stamp of a checked image (ADR 0015): what an image folder looked like when its digest was last
+//! The stamp of a checked image (ADR 0012): what an image folder looked like when its digest was last
 //! computed, so the next check reads metadata only while nothing has changed.
 
 use std::fs;
@@ -62,7 +62,7 @@ pub fn fingerprint(root: &Path) -> io::Result<String> {
             format!("{} is not a folder", root.display()),
         ));
     }
-    // The tree is read by one thread per processor (ADR 0030): a pack of tens of thousands of files
+    // The tree is read by one thread per processor (ADR 0027): a pack of tens of thousands of files
     // is checked on every run that mounts it.
     let found: std::sync::Mutex<Vec<(Vec<u8>, fs::Metadata)>> =
         std::sync::Mutex::new(vec![(Vec::new(), meta)]);

@@ -1,4 +1,4 @@
-//! The disk image adapter of ampoule (ADR 0043): [`ErofsWriter`] implements the [`DiskWriter`] port
+//! The disk image adapter of ampoule (ADR 0037): [`ErofsWriter`] implements the [`DiskWriter`] port
 //! with the library of `rust-fs-erofs`, which writes an uncompressed erofs image.
 //!
 //! The walk over the folder is this crate's own: it keeps files, folders and symlinks with their
@@ -10,7 +10,7 @@
 //!
 //! The library brings about twenty crates, among them decompressors that an uncompressed writer does
 //! not use and its features cannot switch off; they are in this crate and in nothing that does not
-//! write an image (ADR 0043).
+//! write an image (ADR 0037).
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]

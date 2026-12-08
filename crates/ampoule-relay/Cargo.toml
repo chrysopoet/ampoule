@@ -17,7 +17,7 @@ time = "0.3"
 
 [features]
 # Lets tests reach a stand-in server on this machine, through `RelayEgress::with_local_resolver`, which
-# does not check the address (ADR 0035). The product never enables it.
+# does not check the address (ADR 0031). The product never enables it.
 test-stand-ins = []
 
 [dev-dependencies]

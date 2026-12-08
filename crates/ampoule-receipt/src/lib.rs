@@ -1,4 +1,4 @@
-//! The receipt of a run in the VM sandbox (ADR 0008, ADR 0019, ADR 0051): its JSON form, its
+//! The receipt of a run in the VM sandbox (ADR 0006, ADR 0016, ADR 0044): its JSON form, its
 //! canonical bytes, and its signature with Ed25519 and ML-DSA-65 together. Any product renders, signs
 //! and verifies a receipt the same way through it.
 
@@ -22,7 +22,7 @@ use serde_json::{json, Value as Json};
 /// The line the signed bytes start with, which names the version of their form.
 pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-15\n";
 
-/// The algorithm a signature names: Ed25519 and ML-DSA-65 together (ADR 0051).
+/// The algorithm a signature names: Ed25519 and ML-DSA-65 together (ADR 0044).
 pub const ALGORITHM: &str = "ed25519+ml-dsa-65";
 
 /// The length of an Ed25519 public key, in bytes.
@@ -94,7 +94,7 @@ pub fn paths(list: &[PathBuf]) -> Json {
 }
 
 /// A list of changes as JSON: each `{"path", "kind"}`, the kind `file`, `symlink` or `directory`
-/// (ADR 0052).
+/// (ADR 0045).
 pub fn changes(list: &[Change]) -> Json {
     list.iter()
         .map(|change| {
@@ -133,7 +133,7 @@ pub fn exit_json(exit: &GuestExit) -> Json {
     }
 }
 
-/// One grant as JSON (ADR 0044): how it reached the guest, and for a disk the digest of its image
+/// One grant as JSON (ADR 0038): how it reached the guest, and for a disk the digest of its image
 /// and the entries the image left out. A share has no image, so it has neither key: a receipt holds
 /// no null.
 fn grant_json(grant: &GrantRecord) -> Json {

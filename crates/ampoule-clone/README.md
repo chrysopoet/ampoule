@@ -1,6 +1,6 @@
 # ampoule-clone
 
-The workspace adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on this machine ([ADR 0005](../../docs/adr/0005-the-command-sandbox.md)). It depends on `ampoule-sandbox` and must not depend on any other adapter. It holds no rule: what changed and whether it may be applied are decided by the core.
+The workspace adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on this machine ([ADR 0003](../../docs/adr/0003-the-command-sandbox.md)). It depends on `ampoule-sandbox` and must not depend on any other adapter. It holds no rule: what changed and whether it may be applied are decided by the core.
 
 ## Interface
 
@@ -19,7 +19,7 @@ workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to disc
 
 ## Kept copies
 
-`DiskCloner::with_kept(dir)` keeps a workspace into `dir` on `keep`; `DiskKept::new(dir)` is the store ([ADR 0053](../../docs/adr/0053-a-kept-copy-applied-and-reverted-many-times.md)). Each kept copy is a folder `<id>/`:
+`DiskCloner::with_kept(dir)` keeps a workspace into `dir` on `keep`; `DiskKept::new(dir)` is the store ([ADR 0046](../../docs/adr/0046-a-kept-copy-applied-and-reverted-many-times.md)). Each kept copy is a folder `<id>/`:
 
 | Entry | What it is |
 |---|---|
@@ -29,7 +29,7 @@ workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to disc
 | `session` | Locked by the sandbox session that runs on the copy: its lease, with the process id and the time |
 | `applying.json` | The journal of an apply under way: written after every file is staged beside its place, removed once the state is written. The next operation that finds it runs the commit again, which skips what was done |
 
-A revert and a refresh write into the copy in place, keeping a file's inode, because a guest that holds the copy open through virtio-fs sees a file replaced by a rename as missing for some seconds ([ADR 0057](../../docs/adr/0057-the-guest-forgets-its-cache-after-a-host-change.md)).
+A revert writes into the copy in place, keeping a file's inode, because a guest that holds the copy open through virtio-fs sees a file replaced by a rename as missing for some seconds.
 
 ## How it copies
 
@@ -44,9 +44,9 @@ A revert and a refresh write into the copy in place, keeping a file's inode, bec
 - **Change time:** on Unix the file's change time. **On Windows the modification time,** which a program can put back, so a change that restores it is missed there. Windows is built and linted, not run.
 - **A coarse clock:** after each snapshot the adapter waits until a change would get a later time, so a change made at once is found on any file system.
 - **Apply** writes those of the changes it is given that are changes of the copy, each beside its place and renamed in, so a path is never half written.
-- **Ignore files** (ADR 0025): read from the copy right after it is made, which is the project as it was: `.git/info/exclude`, then every `.gitignore` in path order, each with its folder. The core decides with them.
+- **Ignore files** (ADR 0022): read from the copy right after it is made, which is the project as it was: `.git/info/exclude`, then every `.gitignore` in path order, each with its folder. The core decides with them.
 - **`unsafe`** is only in `src/sys.rs` (`clonefile` and `FICLONE`), with a comment on each block.
 
 ## Speed
 
-A snapshot is read by one thread per processor, sixteen at most, sharing a queue of folders, with [`ampoule-walk`](../ampoule-walk/README.md) ([ADR 0016](../../docs/adr/0016-a-workspace-read-by-several-threads.md)). `examples/workspace.rs` measures one workspace's phases (the copy, the changes, the removal) and prints them as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES`.
+A snapshot is read by one thread per processor, sixteen at most, sharing a queue of folders, with [`ampoule-walk`](../ampoule-walk/README.md) ([ADR 0013](../../docs/adr/0013-a-workspace-read-by-several-threads.md)). `examples/workspace.rs` measures one workspace's phases (the copy, the changes, the removal) and prints them as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES`.
