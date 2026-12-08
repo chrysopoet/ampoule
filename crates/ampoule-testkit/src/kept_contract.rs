@@ -31,8 +31,8 @@ macro_rules! kept_contract {
             $crate::kept_contract!(@cases
                 a_kept_copy_outlives_its_value_and_is_applied_later
                 a_second_session_on_a_kept_copy_is_refused_until_the_first_ends
-                a_kept_copy_held_by_a_session_is_not_discarded
-                a_revert_is_refused_while_a_session_holds_the_copy
+                a_kept_copy_held_by_a_session_is_not_deleted
+                a_discard_is_refused_while_a_session_holds_the_copy
                 an_unknown_id_is_refused
             );
         }
@@ -133,25 +133,25 @@ pub fn a_second_session_on_a_kept_copy_is_refused_until_the_first_ends(subject: 
     assert!(scratch.kept.open_for_session(&id).is_ok());
 }
 
-/// A kept copy that a session holds is not discarded; once free it is, and is gone from the list.
-pub fn a_kept_copy_held_by_a_session_is_not_discarded(subject: &dyn Subject) {
+/// A kept copy that a session holds is not deleted; once free it is, and is gone from the list.
+pub fn a_kept_copy_held_by_a_session_is_not_deleted(subject: &dyn Subject) {
     let scratch = scratch(subject);
     let id = keep(&scratch);
     let session = scratch.kept.open_for_session(&id).unwrap();
     assert_eq!(
-        scratch.kept.discard(&id).map_err(|e| e.code()).err(),
+        scratch.kept.delete(&id).map_err(|e| e.code()).err(),
         Some(ErrorCode::KeptCopyBusy)
     );
     drop(session);
-    scratch.kept.discard(&id).unwrap();
+    scratch.kept.delete(&id).unwrap();
     assert!(scratch.kept.list().unwrap().is_empty());
     assert_eq!(read(&scratch.source, "README.md").as_deref(), Some("hello"));
 }
 
-/// While a sandbox session holds the copy, a revert is refused with `kept_copy_busy` from the
+/// While a sandbox session holds the copy, a discard is refused with `kept_copy_busy` from the
 /// session's own handle and from a handle opened alone; listing and applying are not refused
-/// (ADR 0055). Once the session ends, the revert is made.
-pub fn a_revert_is_refused_while_a_session_holds_the_copy(subject: &dyn Subject) {
+/// (ADR 0055). Once the session ends, the discard is made.
+pub fn a_discard_is_refused_while_a_session_holds_the_copy(subject: &dyn Subject) {
     let scratch = scratch(subject);
     let id = keep(&scratch);
     let mut session = scratch.kept.open_for_session(&id).unwrap();
@@ -163,7 +163,7 @@ pub fn a_revert_is_refused_while_a_session_holds_the_copy(subject: &dyn Subject)
     assert_eq!(
         busy(
             alone
-                .revert(&pending.changeset, Conflicts::Take)
+                .discard(&pending.changeset, Conflicts::Take)
                 .map(|_| ())
         ),
         Some(ErrorCode::KeptCopyBusy)
@@ -171,7 +171,7 @@ pub fn a_revert_is_refused_while_a_session_holds_the_copy(subject: &dyn Subject)
     assert_eq!(
         busy(
             session
-                .revert(&pending.changeset, Conflicts::Take)
+                .discard(&pending.changeset, Conflicts::Take)
                 .map(|_| ())
         ),
         Some(ErrorCode::KeptCopyBusy)
@@ -187,7 +187,7 @@ pub fn a_revert_is_refused_while_a_session_holds_the_copy(subject: &dyn Subject)
         added: vec![Change::file("drop.txt")],
         ..Changeset::default()
     };
-    alone.revert(&drop_only, Conflicts::Take).unwrap();
+    alone.discard(&drop_only, Conflicts::Take).unwrap();
     assert_eq!(read(alone.root(), "drop.txt"), None);
     assert_eq!(read(alone.root(), "keep.txt").as_deref(), Some("agent"));
 }
@@ -203,5 +203,5 @@ pub fn an_unknown_id_is_refused(subject: &dyn Subject) {
         code(scratch.kept.open_for_session(&id).map(|_| ())),
         unknown
     );
-    assert_eq!(code(scratch.kept.discard(&id)), unknown);
+    assert_eq!(code(scratch.kept.delete(&id)), unknown);
 }

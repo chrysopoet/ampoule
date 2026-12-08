@@ -1399,12 +1399,12 @@ mod vm {
         );
     }
 
-    /// Ctrl-C during a sandbox session stops its command, discards its copy, applies nothing and
+    /// Ctrl-C during a sandbox session stops its command, deletes its copy, applies nothing and
     /// exits 130 (ADR 0021).
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
-    fn ctrl_c_during_a_sandbox_session_discards_it_and_exits_130() {
+    fn ctrl_c_during_a_sandbox_session_deletes_it_and_exits_130() {
         use std::io::{BufRead, BufReader, Write};
         let real = real();
         let mut child = Command::new(env!("CARGO_BIN_EXE_ampoule"))
@@ -1636,7 +1636,7 @@ mod receipt {
             "ports": [],
             "commands": [{"argv": ["true"], "exit": {"code": 0}}],
             "applied": [],
-            "reverted": [],
+            "discarded": [],
             "sockets": [],
         });
         serde_json::json!({
@@ -1728,7 +1728,7 @@ mod receipt {
 }
 
 /// `ampoule kept` (ADR 0046): a kept copy made through the library in a scratch home, then listed,
-/// shown, applied in part, reverted and discarded through the command, each answer checked
+/// shown, applied in part, discarded and deleted through the command, each answer checked
 /// against its schema, and each refusal by its code and exit.
 #[cfg(unix)]
 mod kept_commands {
@@ -1886,7 +1886,7 @@ mod kept_commands {
     }
 
     #[test]
-    fn a_kept_copy_is_listed_shown_applied_in_part_reverted_and_discarded() {
+    fn a_kept_copy_is_listed_shown_applied_in_part_discarded_and_deleted() {
         let home = home();
         assert_matches(
             "kept_list",
@@ -1915,22 +1915,19 @@ mod kept_commands {
             "before"
         );
 
-        let all_without_yes = kept_in(&home, &["--json", "kept", "revert", &id]);
+        let all_without_yes = kept_in(&home, &["--json", "kept", "discard", &id]);
         assert_eq!(json_error(&all_without_yes, 2), "usage");
-        let reverted = json_of(&kept_in(
-            &home,
-            &["--json", "kept", "revert", &id, "notes.txt"],
-        ));
-        assert_matches("kept_revert", &reverted);
-        assert_eq!(reverted["reverted"]["changed"][0]["path"], "notes.txt");
-
-        let unasked = kept_in(&home, &["--json", "kept", "discard", &id]);
-        assert_eq!(json_error(&unasked, 2), "usage");
         let discarded = json_of(&kept_in(
             &home,
-            &["--json", "kept", "discard", &id, "--yes"],
+            &["--json", "kept", "discard", &id, "notes.txt"],
         ));
         assert_matches("kept_discard", &discarded);
+        assert_eq!(discarded["discarded"]["changed"][0]["path"], "notes.txt");
+
+        let unasked = kept_in(&home, &["--json", "kept", "delete", &id]);
+        assert_eq!(json_error(&unasked, 2), "usage");
+        let deleted = json_of(&kept_in(&home, &["--json", "kept", "delete", &id, "--yes"]));
+        assert_matches("kept_delete", &deleted);
         assert_eq!(
             json_of(&kept_in(&home, &["--json", "kept", "list"]))["kept"],
             serde_json::json!([])

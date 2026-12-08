@@ -1,5 +1,5 @@
 //! A conflict (a path both the copy and the caller's folder changed) is never decided by a bulk
-//! revert, and a named revert takes the caller's version (ADR 0054).
+//! discard, and a named discard takes the caller's version (ADR 0054).
 
 use std::fs;
 use std::path::Path;
@@ -14,7 +14,7 @@ fn write(root: &Path, path: &str, text: &str) {
 }
 
 #[test]
-fn a_bulk_revert_skips_a_conflict_and_a_named_revert_takes_the_callers_version() {
+fn a_bulk_discard_skips_a_conflict_and_a_named_discard_takes_the_callers_version() {
     let temp = tempfile::tempdir().unwrap();
     let source = temp.path().join("project");
     write(&source, "README.md", "base\n");
@@ -30,7 +30,7 @@ fn a_bulk_revert_skips_a_conflict_and_a_named_revert_takes_the_callers_version()
     write(&source, "README.md", "user\n");
 
     let every = workspace.list().unwrap().changeset;
-    let bulk = workspace.revert(&every, Conflicts::Skip).unwrap();
+    let bulk = workspace.discard(&every, Conflicts::Skip).unwrap();
     assert_eq!(
         bulk.skipped,
         [std::path::PathBuf::from("README.md")],
@@ -49,7 +49,7 @@ fn a_bulk_revert_skips_a_conflict_and_a_named_revert_takes_the_callers_version()
         changed: vec![Change::file("README.md")],
         ..Changeset::default()
     };
-    let taken = workspace.revert(&named, Conflicts::Take).unwrap();
+    let taken = workspace.discard(&named, Conflicts::Take).unwrap();
     assert!(taken.skipped.is_empty());
     assert_eq!(
         fs::read_to_string(root.join("README.md")).unwrap(),

@@ -413,16 +413,36 @@
       ],
       "type": "object"
     },
-    "kept_discard": {
+    "kept_delete": {
       "additionalProperties": false,
       "properties": {
-        "discarded": {
+        "deleted": {
           "pattern": "^[0-9a-f]{32}$",
           "type": "string"
         }
       },
       "required": [
-        "discarded"
+        "deleted"
+      ],
+      "type": "object"
+    },
+    "kept_discard": {
+      "additionalProperties": false,
+      "properties": {
+        "discarded": {
+          "$ref": "#/$defs/changeset"
+        },
+        "skipped": {
+          "description": "The conflicts left, in path order: changed on both sides, and not named. The command exits 2 when there is one (ADR 0054).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "discarded",
+        "skipped"
       ],
       "type": "object"
     },
@@ -501,26 +521,6 @@
           "type": "object"
         }
       ]
-    },
-    "kept_revert": {
-      "additionalProperties": false,
-      "properties": {
-        "reverted": {
-          "$ref": "#/$defs/changeset"
-        },
-        "skipped": {
-          "description": "The conflicts left, in path order: changed on both sides, and not named. The command exits 2 when there is one (ADR 0054).",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "reverted",
-        "skipped"
-      ],
-      "type": "object"
     },
     "kept_show": {
       "additionalProperties": false,
@@ -931,6 +931,13 @@
             "decisions": {
               "type": "array"
             },
+            "discarded": {
+              "description": "The paths discarded in the copy during the session, in order (ADR 0046).",
+              "items": {
+                "$ref": "#/$defs/change"
+              },
+              "type": "array"
+            },
             "grants": {
               "description": "The folders the guest had, the workspace first. A read-only grant of many small files is a disk, an image written when the run started; the others are shares (ADR 0038).",
               "items": {
@@ -1025,13 +1032,6 @@
                 "maximum": 65535,
                 "minimum": 1,
                 "type": "integer"
-              },
-              "type": "array"
-            },
-            "reverted": {
-              "description": "The paths reverted in the copy during the session, in order (ADR 0046).",
-              "items": {
-                "$ref": "#/$defs/change"
               },
               "type": "array"
             },
@@ -1294,7 +1294,7 @@
               "const": "finished"
             },
             "kept": {
-              "description": "The id of the kept copy, with --keep or --kept (ADR 0046); null when the copy was discarded.",
+              "description": "The id of the kept copy, with --keep or --kept (ADR 0046); null when the copy was deleted.",
               "pattern": "^[0-9a-f]{32}$",
               "type": [
                 "string",
@@ -1351,6 +1351,13 @@
                   "type": "array"
                 },
                 "decisions": {
+                  "type": "array"
+                },
+                "discarded": {
+                  "description": "The paths discarded in the copy during the session, in order (ADR 0046).",
+                  "items": {
+                    "$ref": "#/$defs/change"
+                  },
                   "type": "array"
                 },
                 "grants": {
@@ -1447,13 +1454,6 @@
                     "maximum": 65535,
                     "minimum": 1,
                     "type": "integer"
-                  },
-                  "type": "array"
-                },
-                "reverted": {
-                  "description": "The paths reverted in the copy during the session, in order (ADR 0046).",
-                  "items": {
-                    "$ref": "#/$defs/change"
                   },
                   "type": "array"
                 },

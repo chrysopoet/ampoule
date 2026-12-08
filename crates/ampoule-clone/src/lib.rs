@@ -1,6 +1,6 @@
 //! The workspace adapter of ampoule: a [`Cloner`] that copies a folder on this machine, cloning
 //! (copy-on-write) where the file system can and copying where it cannot, a [`Workspace`] that reads
-//! what changed from the files' change times and applies and reverts it (ADR 0003, ADR 0046,
+//! what changed from the files' change times and applies and discards it (ADR 0003, ADR 0046,
 //! ADR 0055), and [`DiskKept`], the store of kept copies. It holds no rule of its own:
 //! what changed and whether it may be applied are decided by `ampoule-sandbox`.
 
@@ -20,8 +20,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use ampoule_sandbox::{
-    Applied, Change, Changeset, Cloner, Conflicts, Entry, Error, IgnoreFile, KeptCopies, KeptId,
-    KeptInfo, Kind, Pending, Refusal, Reverted, Snapshot, Workspace,
+    Applied, Change, Changeset, Cloner, Conflicts, Discarded, Entry, Error, IgnoreFile, KeptCopies,
+    KeptId, KeptInfo, Kind, Pending, Refusal, Snapshot, Workspace,
 };
 use state::{Journal, State, LOCK, ROOT, SESSION};
 use tempfile::TempDir;
@@ -466,7 +466,7 @@ impl Workspace for DiskWorkspace {
         })
     }
 
-    fn revert(&mut self, changes: &Changeset, conflicts: Conflicts) -> Result<Reverted, Error> {
+    fn discard(&mut self, changes: &Changeset, conflicts: Conflicts) -> Result<Discarded, Error> {
         // The copy is written, so no session may open on it while this runs (ADR 0055).
         let _lease = self.lease()?;
         self.with_state(|state, root, _| {
@@ -490,8 +490,8 @@ impl Workspace for DiskWorkspace {
                     .partition(|path| !on_source.contains(path.as_path())),
             };
             take_from_source(state, root, &taken)?;
-            Ok(Reverted {
-                reverted: only_paths(&copy_changes, &taken),
+            Ok(Discarded {
+                discarded: only_paths(&copy_changes, &taken),
                 skipped,
             })
         })
@@ -558,7 +558,7 @@ impl Workspace for DiskWorkspace {
         Ok(id)
     }
 
-    fn discard(self: Box<Self>) -> Result<(), Error> {
+    fn delete(self: Box<Self>) -> Result<(), Error> {
         match self.place {
             Place::Temp { dir: Some(dir), .. } => dir.close().map_err(Error::WorkspaceFailed),
             Place::Temp { dir: None, .. } | Place::Kept { .. } => Ok(()),
@@ -666,7 +666,7 @@ impl KeptCopies for DiskKept {
         Ok(Box::new(self.workspace(id, Some(lease))?))
     }
 
-    fn discard(&self, id: &KeptId) -> Result<(), Error> {
+    fn delete(&self, id: &KeptId) -> Result<(), Error> {
         let dir = self.dir(id)?;
         let busy = || Error::KeptCopyBusy { id: id.to_string() };
         let _lock = lock(&dir).map_err(Error::WorkspaceFailed)?;
@@ -675,7 +675,7 @@ impl KeptCopies for DiskKept {
         };
         drop(lease);
         // The folder goes first under another name, so a reader never finds half a copy.
-        let gone = self.base.join(format!(".discarding-{id}"));
+        let gone = self.base.join(format!(".deleting-{id}"));
         fs::rename(&dir, &gone).map_err(Error::WorkspaceFailed)?;
         fs::remove_dir_all(&gone).map_err(Error::WorkspaceFailed)
     }

@@ -155,7 +155,7 @@ pub enum Error {
         /// The first such path.
         path: PathBuf,
     },
-    /// The machine failed while a workspace was read, applied or discarded. A failed apply may have
+    /// The machine failed while a workspace was read, applied or deleted. A failed apply may have
     /// written part of the changes.
     WorkspaceFailed(io::Error),
     /// The policy, or the world made from it, is not valid. Nothing was started.
@@ -218,7 +218,7 @@ pub enum Error {
         path: PathBuf,
     },
     /// A kept copy is in use: a sandbox session runs on it, so it cannot be opened for a second
-    /// session, discarded, or reverted while the session runs (ADR 0046, ADR 0055).
+    /// session, deleted, or discarded while the session runs (ADR 0046, ADR 0055).
     KeptCopyBusy {
         /// The kept copy's id.
         id: String,

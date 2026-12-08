@@ -13,7 +13,7 @@ use ampoule_sandbox::Cloner;
 let mut workspace = DiskCloner::new("/data/copies").clone_workspace("/work/project".as_ref())?;
 // a command runs with workspace.root() as its folder ...
 let changes = workspace.changes()?;
-workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to discard
+workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to delete
 # Ok::<(), ampoule_sandbox::Error>(())
 ```
 
@@ -29,7 +29,7 @@ workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to disc
 | `session` | Locked by the sandbox session that runs on the copy: its lease, with the process id and the time |
 | `applying.json` | The journal of an apply under way: written after every file is staged beside its place, removed once the state is written. The next operation that finds it runs the commit again, which skips what was done |
 
-A revert writes into the copy in place, keeping a file's inode, because a guest that holds the copy open through virtio-fs sees a file replaced by a rename as missing for some seconds.
+A discard writes into the copy in place, keeping a file's inode, because a guest that holds the copy open through virtio-fs sees a file replaced by a rename as missing for some seconds.
 
 ## How it copies
 

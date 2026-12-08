@@ -236,7 +236,7 @@ pub fn events_schema(run_document: Json) -> Json {
         .expect("required fields")
         .push(json!("kept"));
     finished["properties"]["kept"] = json!({"type": ["string", "null"], "pattern": "^[0-9a-f]{32}$",
-        "description": "The id of the kept copy, with --keep or --kept (ADR 0046); null when the copy was discarded."});
+        "description": "The id of the kept copy, with --keep or --kept (ADR 0046); null when the copy was deleted."});
     finished["description"] = json!("The end of input: the changes of every command, the signed receipt (which `receipt verify` reads), and whether the changes were applied.");
     json!({
         "description": "One line of `vm session`'s standard output: one JSON object, one event.",

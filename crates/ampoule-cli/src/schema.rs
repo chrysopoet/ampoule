@@ -166,7 +166,7 @@ fn vm_run_output() -> Json {
                 }}},
                 "policy": {"enum": ["file", "standard_input", "workspace", "default", null], "description": "Where the policy was read from (ADR 0048): a file given with --policy, standard input, the workspace's policy, or the default."},
                 "applied": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order (ADR 0046)."},
-                "reverted": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths reverted in the copy during the session, in order (ADR 0046)."}
+                "discarded": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths discarded in the copy during the session, in order (ADR 0046)."}
             }},
             "signature": {"type": "object", "required": ["algorithm", "public_key", "value"], "additionalProperties": false,
                 "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 0016, ADR 0044); `receipt verify` checks it, and both parts must verify.",
@@ -272,10 +272,10 @@ fn kept_schemas() -> Vec<(&'static str, Json)> {
             }}),
         ),
         (
-            "kept_revert",
-            json!({"type": "object", "required": ["reverted", "skipped"], "additionalProperties": false,
+            "kept_discard",
+            json!({"type": "object", "required": ["discarded", "skipped"], "additionalProperties": false,
             "properties": {
-                "reverted": changeset,
+                "discarded": changeset,
                 "skipped": {"type": "array", "items": {"type": "string"}, "description": "The conflicts left, in path order: changed on both sides, and not named. The command exits 2 when there is one (ADR 0054)."}
             }}),
         ),
@@ -297,9 +297,9 @@ fn kept_schemas() -> Vec<(&'static str, Json)> {
             }}),
         ),
         (
-            "kept_discard",
-            json!({"type": "object", "required": ["discarded"], "additionalProperties": false,
-            "properties": {"discarded": {"type": "string", "pattern": "^[0-9a-f]{32}$"}}}),
+            "kept_delete",
+            json!({"type": "object", "required": ["deleted"], "additionalProperties": false,
+            "properties": {"deleted": {"type": "string", "pattern": "^[0-9a-f]{32}$"}}}),
         ),
     ]
 }

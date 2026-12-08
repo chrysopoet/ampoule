@@ -6,10 +6,10 @@ The `ampoule` command. It parses arguments, calls the ampoule libraries, with [`
 
 | Command | Does |
 |---|---|
-| `ampoule vm run --workspace DIR [--init] [--policy FILE] [--timeout D] [--apply] [--json] -- PROGRAM [ARGS...]` | The VM sandbox: runs a command in a Linux microVM over a copy of the project in `DIR`, with only what the TOML policy grants. The copy is discarded unless `--apply`. No GPU. Unix only. See [ADR 0007](../../docs/adr/0007-the-sandbox-command.md) and [ADR 0018](../../docs/adr/0018-the-vm-and-the-native-sandbox.md) |
+| `ampoule vm run --workspace DIR [--init] [--policy FILE] [--timeout D] [--apply] [--json] -- PROGRAM [ARGS...]` | The VM sandbox: runs a command in a Linux microVM over a copy of the project in `DIR`, with only what the TOML policy grants. The copy is deleted unless `--apply`. No GPU. Unix only. See [ADR 0007](../../docs/adr/0007-the-sandbox-command.md) and [ADR 0018](../../docs/adr/0018-the-vm-and-the-native-sandbox.md) |
 | `ampoule vm shell --workspace DIR [--policy FILE] [--init] [--apply] [-- PROGRAM [ARGS...]]` | A program (`sh` by default) on a terminal in the VM sandbox, with this terminal attached: keys and window sizes go to the guest. Needs a terminal; refuses with `usage` otherwise, naming `vm session`. The changes and receipt as for `vm run`. See [ADR 0029](../../docs/adr/0029-a-terminal-in-the-guest.md) |
 | `ampoule vm session --workspace DIR [--policy FILE] [--init] [--apply] [--keep] [--kept ID]` | A sandbox session: many commands, one per line of standard input as JSON, in one VM sandbox over one copy of the project; one JSON event per line on standard output. `--keep` keeps the copy, `--kept` opens on a kept copy, as it was left (ADR 0055). See [ADR 0021](../../docs/adr/0021-the-sandbox-session.md), [ADR 0046](../../docs/adr/0046-a-kept-copy-applied-and-reverted-many-times.md) and below |
-| `ampoule kept list\|show ID\|apply ID [PATH...] [--yes]\|revert ID [PATH...] [--yes]\|discard ID [--yes]` | Kept copies ([ADR 0046](../../docs/adr/0046-a-kept-copy-applied-and-reverted-many-times.md)): list them, show one's changes, apply or revert them in part or whole (whole after a confirmation or `--yes`), discard one (after its id is typed, or `--yes`). Unix only |
+| `ampoule kept list\|show ID\|apply ID [PATH...] [--yes]\|discard ID [PATH...] [--yes]\|delete ID [--yes]` | Kept copies ([ADR 0046](../../docs/adr/0046-a-kept-copy-applied-and-reverted-many-times.md)): list them, show one's changes, apply or discard them in part or whole (whole after a confirmation or `--yes`), delete one (after its id is typed, or `--yes`). Unix only |
 | `ampoule native run --folder DIR [--file NAME=PATH]... [--read-only DIR]... [--listen] [--socket NAME] [--gpu] [--json] -- PROGRAM [ARGS...]` | The native sandbox: runs a program (a path inside `DIR`) under the system's own sandbox (the App Sandbox on macOS, Landlock on Linux) until it exits or Ctrl-C, and reports how it ended, its peak memory, its standard error's tail and its GPU and socket grants. `{files}` in an argument is the folder of the `--file` files, `{socket}` the path it binds its socket at. macOS and Linux. See [ADR 0014](../../docs/adr/0014-the-engine-sandbox-on-macos.md), [ADR 0015](../../docs/adr/0015-the-engine-sandbox-on-linux.md) and [ADR 0018](../../docs/adr/0018-the-vm-and-the-native-sandbox.md) |
 | `ampoule receipt verify [--file FILE] [--json]` | Checks the signature of a run's receipt, from the document `vm run --json` printed or the `finished` event of `vm session`. A receipt that does not verify exits 3. See [ADR 0016](../../docs/adr/0016-signed-receipts.md) |
 | `ampoule policy init [--workspace DIR] [--init]`, `ampoule policy path [--workspace DIR]` | The workspace's policy ([ADR 0048](../../docs/adr/0048-a-policy-for-each-workspace.md)): `init` writes the default with a comment on each field, and the project's toolchains found from its marker files, locked beside it ([ADR 0051](../../docs/adr/0051-a-workspace-policy-from-the-projects-toolchains.md)), refused when one is there (`policy_exists`); `path` says where it is and whether it is there. The VM sandbox's commands read it when no `--policy` is given (`vm run` reads standard input first when it is not a terminal) |
@@ -32,7 +32,7 @@ The `ampoule` command. It parses arguments, calls the ampoule libraries, with [`
 | The review | The changes the project's ignore files cover are left out, and not applied, unless the policy's `review` names them; the report and the receipt's `ignored` count them ([ADR 0022](../../docs/adr/0022-ignored-paths-out-of-the-review.md)) |
 | Output | Without `--json`: the command's output on standard output and standard error as it comes, then a report on standard error. With `--json`: one document, `outcome`, `changeset`, `receipt`, `applied`, `usage` |
 | The world's memory | `usage` in the JSON document and in `vm session`'s `finished` event, and the world's peak memory in the report: the figures of the process that holds the VM, with the names `native run` uses. Not in the receipt ([ADR 0035](../../docs/adr/0035-a-vm-run-reports-its-worlds-memory.md)) |
-| Interrupted (Ctrl-C) | The copy is discarded, and the command exits 130 with an `interrupted` error |
+| Interrupted (Ctrl-C) | The copy is deleted, and the command exits 130 with an `interrupted` error |
 
 ## `vm session`
 
@@ -43,8 +43,8 @@ The `ampoule` command. It parses arguments, calls the ampoule libraries, with [`
 | Input | One command per line, as JSON: `argv`, and optional `dir`, `env`, `timeout_ms` (`vm_session_command` under `input` in `ampoule schema`). Blank lines are skipped |
 | Output | One JSON object per line, always (`vm_session_event`): `output` as a command writes (its number, its stream, the text), `exited` when it ends, `refused` for a line that is not a command (nothing ran; the session goes on), and at the end of input `finished`: the changeset, the signed receipt of every command, and whether it was applied |
 | A command's time limit | Stops it in the guest; the session goes on |
-| A failure | Ends the session, discards the copy, and is the command's error, as for `vm run` |
-| Interrupted (Ctrl-C) | The running command is stopped, the copy discarded, and the command exits 130 |
+| A failure | Ends the session, deletes the copy, and is the command's error, as for `vm run` |
+| Interrupted (Ctrl-C) | The running command is stopped, the copy deleted, and the command exits 130 |
 
 ## `native run`
 

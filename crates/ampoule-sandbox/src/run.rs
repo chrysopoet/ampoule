@@ -1,6 +1,6 @@
 //! Running commands in a sandbox (ADR 0003, ADR 0006, ADR 0009, ADR 0021): clone the workspace and
 //! the image, check the image, relay, boot, check; then run commands in a sandbox session, one after
-//! another; then stop, record. Every failure after the clone discards the copies and closes the
+//! another; then stop, record. Every failure after the clone deletes the copies and closes the
 //! relay.
 
 use std::path::PathBuf;
@@ -133,7 +133,7 @@ fn check_sockets(request: &Request) -> Result<(), Error> {
 }
 
 /// What a run, or a sandbox session, produced. The workspace holds the commands' changes until it
-/// is applied or discarded; dropping the run discards them, unless the copy was kept (ADR 0046).
+/// is applied or deleted; dropping the run deletes them, unless the copy was kept (ADR 0046).
 pub struct Run {
     /// The record of the run. Its changeset is what is reviewed.
     pub receipt: Receipt,
@@ -156,14 +156,14 @@ impl Run {
     }
 
     /// Keeps the copy on disk under an id, so a later sandbox session opens on it and its changes
-    /// can be applied or reverted by another process (ADR 0046).
+    /// can be applied or discarded by another process (ADR 0046).
     pub fn keep(&self) -> Result<crate::KeptId, Error> {
         self.workspace.keep()
     }
 }
 
 /// A sandbox session (ADR 0021): one guest over one copy, that runs commands one after another until
-/// it is finished. Each command sees what the ones before it wrote. Dropping it discards it: the
+/// it is finished. Each command sees what the ones before it wrote. Dropping it deletes it: the
 /// guest is stopped, the relay closed, and both copies removed.
 pub struct Session {
     open: Option<Open>,
@@ -193,7 +193,7 @@ struct Closed {
 
 impl Open {
     /// Stops the guest, closes the relay and removes the image's clone. Returns what is left, or
-    /// the first error, with the workspace discarded.
+    /// the first error, with the workspace deleted.
     fn close(self) -> Result<Closed, Error> {
         let Open {
             guest,
@@ -211,7 +211,7 @@ impl Open {
         }
         let decisions = relay.close();
         // What a command wrote outside its grants goes with the image's clone, whatever happened.
-        let removed = image.discard();
+        let removed = image.delete();
         match (stopped, decisions, removed) {
             (Ok(usage), Ok(decisions), Ok(())) => {
                 // The guest is stopped, so the copy is no longer written by it (ADR 0055).
@@ -223,7 +223,7 @@ impl Open {
                 })
             }
             (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => {
-                let _ = workspace.discard();
+                let _ = workspace.delete();
                 Err(error)
             }
         }
@@ -231,9 +231,9 @@ impl Open {
 
     /// Ends everything and removes both copies. Errors are dropped: this is the path of a failure
     /// that is already being reported, or of a sandbox session nobody finished.
-    fn discard(self) {
+    fn delete(self) {
         if let Ok(Closed { workspace, .. }) = self.close() {
-            let _ = workspace.discard();
+            let _ = workspace.delete();
         }
     }
 }
@@ -249,13 +249,13 @@ impl Session {
     /// Runs `command` in the guest, over the copy the commands before it wrote to, and returns how it
     /// ended. A command starts in `/work` unless it names another folder. Its exit, its time limit
     /// and its interruption are outcomes, and the sandbox session goes on. An error ends the sandbox
-    /// session: both copies are discarded, and every later call fails with [`Error::GuestLost`].
+    /// session: both copies are deleted, and every later call fails with [`Error::GuestLost`].
     pub fn exec(&mut self, command: GuestCommand) -> Result<GuestOutcome, Error> {
         let command = self.prepare(command, true);
         self.record(command, |guest, command| guest.exec(command))
     }
 
-    /// A handle to the session's copy, to list, apply and revert from any thread while a command
+    /// A handle to the session's copy, to list, apply and discard from any thread while a command
     /// runs (ADR 0046).
     pub fn changes(&self) -> Result<Changes, Error> {
         self.open
@@ -332,7 +332,7 @@ impl Session {
             }
             Err(error) => {
                 if let Some(open) = self.open.take() {
-                    open.discard();
+                    open.delete();
                 }
                 Err(error)
             }
@@ -348,7 +348,7 @@ impl Session {
     }
 
     /// Ends the sandbox session: stops the guest, closes the relay, removes the image's clone, and
-    /// returns one receipt for every command and the workspace to apply or discard.
+    /// returns one receipt for every command and the workspace to apply or delete.
     pub fn finish(mut self) -> Result<Run, Error> {
         let open = self.open.take().ok_or_else(ended)?;
         let Closed {
@@ -362,7 +362,7 @@ impl Session {
         let (changes, ignore_files) = match listed {
             Ok(listed) => listed,
             Err(error) => {
-                let _ = workspace.discard();
+                let _ = workspace.delete();
                 return Err(error);
             }
         };
@@ -382,7 +382,7 @@ impl Session {
         receipt.ignored = crate::IgnoredCount::of(&ignored);
         let log = workspace.log();
         receipt.applied = log.applied;
-        receipt.reverted = log.reverted;
+        receipt.discarded = log.discarded;
         receipt.ports = request.ports.clone();
         receipt.sockets = request.sockets.clone();
         receipt.toolchains = request
@@ -408,7 +408,7 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         if let Some(open) = self.open.take() {
-            open.discard();
+            open.delete();
         }
     }
 }
@@ -521,7 +521,7 @@ impl<'a> Sandbox<'a> {
                 other => other,
             })?;
         if let Err(error) = self.check_image(request) {
-            let _ = image.discard();
+            let _ = image.delete();
             return Err(error);
         }
         Ok(image)
@@ -593,15 +593,15 @@ impl<'a> Sandbox<'a> {
         let image = match self.clone_image(&request) {
             Ok(image) => image,
             Err(error) => {
-                let _ = workspace.discard();
+                let _ = workspace.delete();
                 return Err(error);
             }
         };
         let relay = match self.egress.open(&request.rules) {
             Ok(relay) => relay,
             Err(error) => {
-                let _ = image.discard();
-                let _ = workspace.discard();
+                let _ = image.delete();
+                let _ = workspace.delete();
                 return Err(error);
             }
         };
@@ -624,8 +624,8 @@ impl<'a> Sandbox<'a> {
                         link.close();
                     }
                     let _ = relay.close();
-                    let _ = image.discard();
-                    let _ = workspace.discard();
+                    let _ = image.delete();
+                    let _ = workspace.delete();
                     return Err(error);
                 }
             }
@@ -697,8 +697,8 @@ impl<'a> Sandbox<'a> {
                     link.close();
                 }
                 let _ = relay.close();
-                let _ = image.discard();
-                let _ = workspace.discard();
+                let _ = image.delete();
+                let _ = workspace.delete();
                 Err(error)
             }
         }

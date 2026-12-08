@@ -124,8 +124,8 @@ pub struct Receipt {
     pub policy: Option<String>,
     /// The paths applied to the caller's folder during the session, in order (ADR 0046).
     pub applied: Vec<crate::Change>,
-    /// The paths reverted in the copy during the session, in order (ADR 0046).
-    pub reverted: Vec<crate::Change>,
+    /// The paths discarded in the copy during the session, in order (ADR 0046).
+    pub discarded: Vec<crate::Change>,
 }
 
 impl Receipt {
@@ -162,7 +162,7 @@ impl Receipt {
             sockets: vec![],
             policy: None,
             applied: vec![],
-            reverted: vec![],
+            discarded: vec![],
         }
     }
 }
