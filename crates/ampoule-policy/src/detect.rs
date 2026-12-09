@@ -1,8 +1,9 @@
-//! The toolchains a project uses, read from its marker files (ADR 0051): `Cargo.toml` or
-//! `rust-toolchain.toml` for `rust`, `package.json` for `node`, `go.mod` for `go`. The version is the
-//! project's own pin when the catalog has it, else the catalog's newest for the architecture. A
+//! The toolchains a project uses (ADR 0051), as potion reads them from the project's own files
+//! (ADR 0074): `rust`, `node` and `go`, each with the file that showed it and its pin. The version
+//! is the project's pin when the catalog has it, else the catalog's newest for the architecture. A
 //! Rust project also brings `gcc`, the linker Rust calls as `cc` on Linux (ADR 0052).
 
+#[cfg(test)]
 use std::fs;
 use std::path::Path;
 
@@ -28,49 +29,31 @@ impl Detected {
     }
 }
 
-/// A tool, the marker files that show it in their order, and how its pin is read.
-type Marker = (
-    &'static str,
-    &'static [&'static str],
-    fn(&Path) -> Option<String>,
-);
-
 /// The toolchains the project at `folder` uses, for which `catalog` has a pack on `arch`, in the
-/// order rust, node, go. A tool the catalog has no pack of is left out.
+/// order rust, node, go. A tool the catalog has no pack of is left out. A pin potion could not read
+/// (a broken or unreadable file) counts as no pin.
 pub fn detect(folder: &Path, catalog: &Catalog, arch: &str) -> Vec<Detected> {
-    let markers: [Marker; 3] = [
-        (
-            "rust",
-            &["rust-toolchain.toml", "rust-toolchain", "Cargo.toml"],
-            rust_pin,
-        ),
-        ("node", &["package.json"], node_pin),
-        ("go", &["go.mod"], go_pin),
-    ];
     let mut found = Vec::new();
-    for (tool, files, pin_of) in markers {
-        let Some(file) = files.iter().find(|f| folder.join(f).is_file()) else {
+    for need in potion::needs(&potion_fs::Folder::new(folder)) {
+        let tool = need.kind.name();
+        let Some(newest) = newest_of(catalog, tool, arch) else {
             continue;
         };
-        let versions: Vec<&str> = catalog
-            .packs()
-            .iter()
-            .filter(|p| p.tool == tool && p.arch == arch)
-            .map(|p| p.version.as_str())
-            .collect();
-        let Some(newest) = versions.iter().copied().max_by(|a, b| compare(a, b)) else {
-            continue;
+        let has = |version: &str| {
+            catalog
+                .packs()
+                .iter()
+                .any(|p| p.tool == tool && p.arch == arch && p.version == version)
         };
-        let pin = pin_of(folder);
-        let (version, pin_not_in_catalog) = match pin {
-            Some(pin) if versions.contains(&pin.as_str()) => (pin, None),
-            Some(pin) => (newest.to_string(), Some(pin)),
+        let (version, pin_not_in_catalog) = match need.pin.exact() {
+            Some(pin) if has(pin) => (pin.to_string(), None),
+            Some(pin) => (newest.to_string(), Some(pin.to_string())),
             None => (newest.to_string(), None),
         };
         found.push(Detected {
             tool: tool.to_string(),
             version,
-            file: file.to_string(),
+            file: need.file.clone(),
             pin_not_in_catalog,
         });
         if tool == "rust" {
@@ -78,7 +61,7 @@ pub fn detect(folder: &Path, catalog: &Catalog, arch: &str) -> Vec<Detected> {
                 found.push(Detected {
                     tool: LINKER.to_string(),
                     version: linker.to_string(),
-                    file: file.to_string(),
+                    file: need.file,
                     pin_not_in_catalog: None,
                 });
             }
@@ -104,51 +87,6 @@ fn newest_of<'a>(catalog: &'a Catalog, tool: &str, arch: &str) -> Option<&'a str
 fn compare(a: &str, b: &str) -> std::cmp::Ordering {
     let parts = |v: &str| -> Vec<u64> { v.split('.').map(|p| p.parse().unwrap_or(0)).collect() };
     parts(a).cmp(&parts(b))
-}
-
-/// An exact version, `X.Y.Z`, without a leading `v` or `=`; anything else (a range, `stable`) is no pin.
-fn exact(text: &str) -> Option<String> {
-    let v = text.trim().trim_start_matches(['v', '=']);
-    let parts: Vec<&str> = v.split('.').collect();
-    (parts.len() == 3
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
-    .then(|| v.to_string())
-}
-
-/// `channel` of `rust-toolchain.toml`, or the line of the older `rust-toolchain` file.
-fn rust_pin(folder: &Path) -> Option<String> {
-    if let Ok(text) = fs::read_to_string(folder.join("rust-toolchain.toml")) {
-        let value: toml::Value = toml::from_str(&text).ok()?;
-        return exact(value.get("toolchain")?.get("channel")?.as_str()?);
-    }
-    exact(
-        fs::read_to_string(folder.join("rust-toolchain"))
-            .ok()?
-            .lines()
-            .next()?,
-    )
-}
-
-/// `engines.node` of `package.json`, when it names one version.
-fn node_pin(folder: &Path) -> Option<String> {
-    let text = fs::read_to_string(folder.join("package.json")).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    exact(value.get("engines")?.get("node")?.as_str()?)
-}
-
-/// The `toolchain goX.Y.Z` line of `go.mod`, else its `go X.Y.Z` line.
-fn go_pin(folder: &Path) -> Option<String> {
-    let text = fs::read_to_string(folder.join("go.mod")).ok()?;
-    let line = |key: &str| {
-        text.lines()
-            .map(str::trim)
-            .find_map(|l| l.strip_prefix(key).map(str::trim).map(str::to_string))
-    };
-    line("toolchain go")
-        .and_then(|v| exact(&v))
-        .or_else(|| line("go ").and_then(|v| exact(&v)))
 }
 
 #[cfg(test)]

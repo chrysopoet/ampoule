@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-toolchain = { path = "../ampoule-toolchain" }
+potion = { path = "../../../../potion/src/crates/potion" }
+potion-fs = { path = "../../../../potion/src/crates/potion-fs" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
