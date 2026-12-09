@@ -16,7 +16,7 @@ It needs Docker and the network, and prints the path of the folder. Beside the f
 
 ## What is pinned
 
-Everything is in [`lock`](lock): the builder, resolver (Wolfi) and Rust container digests, every package file by URL and SHA-256, the epoch, and the digest of the finished image for each architecture. Wolfi signs its index, not each package, so the lock is the trust: each file came through apk's check against the signed index when it was pinned, and the build checks it against its pinned digest before apk installs it, offline, into an empty tree. A line of a kind the script does not know is refused, and so is any input that does not match. The finished image's digest is checked against the lock; a difference stops the build and names both. Updating a pin is one change to `lock`.
+Everything is in [`lock`](lock): the builder, resolver (Wolfi) and Rust container digests, every package file by URL and SHA-256, the epoch, and the digest of the finished image for each architecture. Wolfi signs its index, not each package, so the lock is the trust: each file came through apk's check against the signed index when it was pinned, and the build checks it against its pinned digest before apk installs it, offline, into an empty tree. A line of a kind the script does not know is refused, and so is any input that does not match. The finished image's digest is checked against the lock; a difference stops the build and names both. Updating a pin is one change to `lock`: ampoule compiles it in, and a policy that names no image runs the one it pins, so a rebuilt image needs no other edit ([ADR 0069](../docs/adr/0069-a-policy-without-a-digest-runs-the-builds-image.md)).
 
 | Architecture | Pinned |
 |---|---|

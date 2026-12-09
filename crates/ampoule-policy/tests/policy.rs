@@ -83,7 +83,7 @@ fn a_key_that_is_not_in_the_schema_is_refused() {
 
 #[test]
 fn a_required_key_that_is_missing_is_refused() {
-    for missing in ["image_digest", "memory_mib", "cpus"] {
+    for missing in ["memory_mib", "cpus"] {
         let text: String = full()
             .lines()
             .filter(|line| !line.starts_with(missing))
@@ -236,7 +236,7 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
     assert_eq!(schema["additionalProperties"], serde_json::json!(false));
     assert_eq!(
         schema["required"],
-        serde_json::json!(["image_digest", "memory_mib", "cpus"])
+        serde_json::json!(["memory_mib", "cpus"])
     );
 }
 
@@ -251,7 +251,14 @@ fn the_default_policy_is_the_locks_base_image_and_nothing_else() {
         .and_then(|line| line.split_whitespace().last())
         .unwrap();
     let file = ampoule_policy::default_file("aarch64", 16).unwrap();
-    assert_eq!(file.image_digest, pinned);
+    assert_eq!(
+        file.image_digest, None,
+        "the default follows the build (ADR 0069)"
+    );
+    assert_eq!(
+        ampoule_policy::resolve_image_digest(None, "aarch64").unwrap(),
+        pinned
+    );
     assert_eq!(file.cpus, 8);
     assert!(file.grants.is_empty() && file.hosts.is_empty() && file.secrets.is_empty());
     assert_eq!(ampoule_policy::default_file("aarch64", 1).unwrap().cpus, 1);
@@ -499,6 +506,84 @@ fn the_default_text_reads_as_the_default_policy() {
         ampoule_policy::default_file("aarch64", 8).unwrap()
     );
     assert!(text.contains("# [[sockets]]"));
+}
+
+/// A policy without `image_digest` runs the base image this build pins (ADR 0069), and one that
+/// names a digest runs that one.
+#[test]
+fn a_policy_without_a_digest_runs_the_image_this_build_pins() {
+    let text: String = full()
+        .lines()
+        .filter(|line| !line.starts_with("image_digest"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let file = parse(&text).unwrap();
+    assert_eq!(file.image_digest, None);
+    let policy = Policy::from_file(file, &context(Path::new("/home/u"), &value));
+    match ampoule_policy::base_image_digest(std::env::consts::ARCH) {
+        Some(pinned) => assert_eq!(policy.unwrap().image_digest, pinned),
+        None => assert_eq!(policy.unwrap_err().code(), ErrorCode::SandboxUnsupported),
+    }
+    assert_eq!(policy_digest(&full()), DIGEST);
+}
+
+fn policy_digest(text: &str) -> String {
+    policy(text, &value).unwrap().image_digest
+}
+
+/// An architecture whose lock pins no image refuses a policy that names none, and runs one that
+/// names its own (ADR 0069).
+#[test]
+fn an_architecture_with_no_pinned_image_needs_a_digest_in_the_policy() {
+    let error = ampoule_policy::resolve_image_digest(None, "riscv64").unwrap_err();
+    assert_eq!(error.code(), ErrorCode::SandboxUnsupported);
+    assert_eq!(
+        ampoule_policy::resolve_image_digest(Some(DIGEST.into()), "riscv64").unwrap(),
+        DIGEST
+    );
+}
+
+/// The text `policy init` writes names no image, so a saved policy follows a rebuilt image
+/// (ADR 0069); the digest this build pins is shown in a comment.
+#[test]
+fn the_written_policy_names_no_image_and_shows_the_builds_in_a_comment() {
+    let text = ampoule_policy::default_text("aarch64", 4).unwrap();
+    let pinned = ampoule_policy::base_image_digest("aarch64").unwrap();
+    assert!(
+        !text.lines().any(|line| line.starts_with("image_digest")),
+        "{text}"
+    );
+    assert!(text
+        .lines()
+        .any(|line| line.starts_with("# image_digest") && line.contains(&pinned)));
+}
+
+/// The base image's digest is written in one place in this repository, `image/lock`, so a rebuilt
+/// image needs no other edit (ADR 0069). ADRs record history and may name old and current digests.
+#[test]
+fn the_base_digest_is_written_only_in_the_lock() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let pinned = ampoule_policy::base_image_digest("aarch64").unwrap();
+    let mut found = vec![];
+    let mut folders = vec![root.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                let skipped =
+                    ["target", ".git"].contains(&name.as_str()) || path == root.join("docs/adr");
+                if !skipped {
+                    folders.push(path);
+                }
+            } else if let Ok(text) = std::fs::read_to_string(&path) {
+                if text.contains(&pinned) && path != root.join("image/lock") {
+                    found.push(path);
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "the base digest is written in {found:?}");
 }
 
 /// The text with detected packs reads back with exactly those packs, and with none it is the

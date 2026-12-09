@@ -162,7 +162,7 @@ impl Vm {
         }
         if !image.is_dir() {
             return Err(SandboxError::SandboxUnavailable {
-                missing: format!("the guest image {}", image.display()),
+                missing: missing_image(&image, &policy.image_digest),
                 source: io::Error::from(io::ErrorKind::NotFound),
             }
             .into());
@@ -357,6 +357,18 @@ fn ensure_packs(
 /// it (ADR 0028): its archive from the lock's URL, checked against the lock's SHA-256, unpacked,
 /// and its tree checked against its digest, through the same mechanism as a toolchain pack. Another
 /// image is not fetched: the caller then finds it missing.
+/// What is missing when the machine has no image `digest` at `image`: said with the image this
+/// build pins when the policy names another, which no first use fetches (ADR 0069).
+fn missing_image(image: &Path, digest: &str) -> String {
+    match ampoule_policy::base_image_digest(std::env::consts::ARCH) {
+        Some(pinned) if pinned != digest => format!(
+            "the guest image {}, which the policy names; this build pins {pinned}",
+            image.display()
+        ),
+        _ => format!("the guest image {}", image.display()),
+    }
+}
+
 fn fetch_image(image: &Path, digest: &str, progress: &dyn Fn(Event<'_>)) -> Result<(), VmError> {
     let Some(asset) = ampoule_policy::base_image_asset(std::env::consts::ARCH) else {
         return Ok(());
