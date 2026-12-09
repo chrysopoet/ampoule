@@ -13,6 +13,7 @@ ampoule-data = { path = "../ampoule-data" }
 ampoule-receipt = { path = "../ampoule-receipt" }
 ampoule-secrets = { path = "../ampoule-secrets" }
 ampoule-toolchain = { path = "../ampoule-toolchain" }
+ampoule-channel = { path = "../ampoule-channel" }
 serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

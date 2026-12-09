@@ -24,6 +24,9 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-walk" => &[],
         "ampoule-wire" => &[],
         "ampoule-agent" => &["ampoule-wire"],
+        // ADR 0068: the typed channel frames as the wire does, and knows nothing else, so a program
+        // in a guest links it alone.
+        "ampoule-channel" => &["ampoule-wire"],
         "ampoule-krun" => &["sequester", "ampoule-sandbox", "ampoule-wire"],
         "ampoule-relay" => &["ampoule-sandbox"],
         // ADR 0009: the image's digest, the adapter of the core's `Images` port.
@@ -64,6 +67,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-image",
             "ampoule-download",
             "ampoule-erofs",
+            "ampoule-channel",
         ],
         "ampoule-cli" => &[
             "sequester",
@@ -126,7 +130,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 22, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 23, "every crate in crates/ must have a rule");
 }
 
 /// Whether a source file uses `unsafe` code, as a block, a function or an implementation.
