@@ -19,6 +19,7 @@ ampoule-data = { path = "../ampoule-data" }
 ampoule-appsandbox = { path = "../ampoule-appsandbox" }
 ampoule-landlock = { path = "../ampoule-landlock" }
 ampoule-receipt = { path = "../ampoule-receipt" }
+ampoule-secrets = { path = "../ampoule-secrets" }
 ampoule-toolchain = { path = "../ampoule-toolchain" }
 clap.workspace = true
 ctrlc = { version = "3", features = ["termination"] }
@@ -36,6 +37,7 @@ rustix = { version = "1", features = ["termios", "std"] }
 # A test makes a kept copy the way a sandbox session leaves one (ADR 0046).
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-receipt = { path = "../ampoule-receipt" }
+ampoule-testkit = { path = "../ampoule-testkit" }
 ampoule-toolchain = { path = "../ampoule-toolchain" }
 jsonschema = "0.64"
 tempfile = "3"

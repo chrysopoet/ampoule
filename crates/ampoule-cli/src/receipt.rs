@@ -1,4 +1,4 @@
-//! `ampoule receipt verify` and `ampoule receipt key` (ADR 0016). The rules are the receipt crate's;
+//! `ampoule receipt verify` and `ampoule receipt key` (ADR 0016), the key in the secret store (ADR 0066). The rules are the receipt crate's;
 //! this module reads the document and prints.
 
 use std::fs;
@@ -9,13 +9,6 @@ use serde_json::{json, Value as Json};
 
 use crate::error::CliError;
 use crate::output::Answer;
-
-fn key() -> Result<ampoule_receipt::ReceiptKey, CliError> {
-    let locations = ampoule_data::Locations::here()?;
-    Ok(ampoule_receipt::ReceiptKey::load_or_create(
-        &locations.receipt_key_file(),
-    )?)
-}
 
 /// Verifies the run's document in `file`, or on standard input.
 pub fn verify(file: Option<PathBuf>) -> Result<Answer, CliError> {
@@ -39,13 +32,23 @@ pub fn verify(file: Option<PathBuf>) -> Result<Answer, CliError> {
     let document: Json = serde_json::from_str(&text)
         .map_err(|error| ampoule_receipt::Error::Malformed(format!("it is not JSON ({error})")))?;
     let verified = ampoule_receipt::verify(&document)?;
-    let mine = key()?.public_key() == verified.public_key;
+    // Whether it is this user's key needs the key, which is read and never made here. A system with
+    // no secret store has no key to compare: `null`.
+    let mine = match ampoule_vm::Secrets::here()?.find_receipt_key() {
+        Ok(key) => Some(key.is_some_and(|key| key.public_key() == verified.public_key)),
+        Err(ampoule_vm::VmError::Secrets(ampoule_secrets::SecretError::Unsupported { .. })) => None,
+        Err(error) => return Err(error.into()),
+    };
     Ok(Answer {
         exit: 0,
         text: format!(
             "valid: signed by {}{}\n",
             verified.public_key,
-            if mine { " (this user's key)" } else { "" }
+            match mine {
+                Some(true) => " (this user's key)",
+                Some(false) => "",
+                None => " (no secret store on this system to compare with this user's key)",
+            }
         ),
         report: None,
         json: json!({
@@ -58,7 +61,7 @@ pub fn verify(file: Option<PathBuf>) -> Result<Answer, CliError> {
 
 /// This user's public key, made if there is none yet.
 pub fn show_key() -> Result<Answer, CliError> {
-    let public_key = key()?.public_key();
+    let public_key = ampoule_vm::Secrets::here()?.receipt_key()?.public_key();
     Ok(Answer {
         exit: 0,
         text: format!("{public_key}\n"),

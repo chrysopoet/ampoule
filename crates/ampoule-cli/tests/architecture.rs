@@ -15,6 +15,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "sequester",
             "sequester-testkit",
             "ampoule-sandbox",
+            "ampoule-secrets",
             "ampoule-toolchain",
         ],
         // ADR 0003: the core of the sandbox knows no adapter, and an adapter knows only the core.
@@ -32,7 +33,10 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         // ADR 0015: the native sandbox on Linux, the same shape as on macOS.
         "ampoule-landlock" => &["sequester", "ampoule-sandbox"],
         // ADR 0016: the receipt's form and signature, a library over the core.
-        "ampoule-receipt" => &["sequester", "ampoule-sandbox"],
+        "ampoule-receipt" => &["sequester", "ampoule-sandbox", "ampoule-secrets"],
+        // ADR 0066: the secret store's port knows nothing; each system's store is an adapter of it.
+        "ampoule-secrets" => &[],
+        "ampoule-keychain" => &["ampoule-secrets"],
         // A stand-in for a product that depends on ampoule: its tests do the using.
         "ampoule-consumer" => &[],
         // ADR 0007: the command composes the adapters and the libraries; it holds no rule of its own.
@@ -49,6 +53,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-policy",
             "ampoule-data",
             "ampoule-receipt",
+            "ampoule-secrets",
+            "ampoule-keychain",
             "ampoule-toolchain",
             "sequester-process",
             "ampoule-agent",
@@ -69,6 +75,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-appsandbox",
             "ampoule-landlock",
             "ampoule-receipt",
+            "ampoule-secrets",
             "ampoule-toolchain",
             "ampoule-download",
         ],
@@ -119,7 +126,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 20, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 22, "every crate in crates/ must have a rule");
 }
 
 /// Whether a source file uses `unsafe` code, as a block, a function or an implementation.
@@ -148,7 +155,8 @@ fn only_the_platform_adapters_have_unsafe_code() {
             let text = fs::read_to_string(&path).unwrap_or_default();
             if !matches!(
                 name.as_str(),
-                "ampoule-clone" | "ampoule-agent" | "ampoule-krun"
+                // ADR 0066: the Keychain adapter reads the user's record to find the login keychain.
+                "ampoule-clone" | "ampoule-agent" | "ampoule-krun" | "ampoule-keychain"
             ) {
                 assert!(!uses_unsafe(&text), "{} has unsafe code", path.display());
             }

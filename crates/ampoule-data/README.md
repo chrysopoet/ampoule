@@ -12,7 +12,8 @@ Where ampoule keeps its files ([ADR 0007](../../docs/adr/0007-the-sandbox-comman
 | Hold the workspace while a run works | `Locations::hold(&workspace)`: `rename` and `delete` are refused while the hold lives |
 | Where are the disk images of a run's read-only grants? | `disks_dir(&workspace)`: `~/.chrysopoet/workspaces/<name>/ampoule/disks/`, made for its owner only when first asked for ([ADR 0038](../../docs/adr/0038-read-only-grants-as-disks.md)) |
 | Where are a run's copies? | `copies_dir(&workspace)`: `~/.chrysopoet/workspaces/<name>/ampoule/copies/`, made when first asked for |
-| Where is a secret's value? | `read_secret(&workspace, name)`: the file `…/ampoule/secrets/<NAME>`, without its trailing newline. `None` when there is no file. A file that others can read is refused |
+| Under which account is a secret kept in the secret store? | `secret_account(&workspace, name)`: `<id>/secret/<NAME>`, the id that of ampoule's folder of the workspace, in its file `store-id` ([ADR 0066](../../docs/adr/0066-secrets-and-the-receipt-key-in-the-keychain.md)). The id moves with the folder, so a renamed workspace keeps its secrets, and a new one of an old name has none of the old one's |
+| Under which account is the receipt key kept? | `receipt_key_account()`: `<id>/receipt-key`, the id that of ampoule's own folder, `~/.chrysopoet/ampoule/store-id`. Not per project |
 | Where is the guest image? | `image_dir(digest)`: `~/.chrysopoet/ampoule/images/<digest>/rootfs`. Not per project, so no workspace is named |
 | Where is the runner? | `runner_beside(exe)`: `ampoule-krun-runner` beside the `ampoule` binary, never on the `PATH` |
 
@@ -24,8 +25,10 @@ Kept copies of the VM sandbox are in `<home>/.chrysopoet/ampoule/kept` (`kept_di
 
 ## Errors
 
-`DataError` says what happened: no workspace for a directory, no home directory, a workroom refusal, a secret that cannot be read or is readable by others, a bad digest, or another file-system error. The command maps each to its code.
+`DataError` says what happened: no workspace for a directory, no home directory, a workroom refusal, a `store-id` file ampoule did not write, a bad digest, or another file-system error. The command maps each to its code.
+
+An id is 128 bits from the system's random source, written beside its place and linked in, so processes that make it at once agree on one. It is a name, not a secret.
 
 ## Tests
 
-`tests/locations.rs` runs on a home directory of the test's own, with real workroom folders: a directory with no workspace is refused and none is created; a first use makes workroom's proposal once, or what the user answered, and never the home directory; a hold keeps the workspace from `delete`; a secret is read without its newline; a readable-by-others secret is refused; the image is outside the workspaces.
+`tests/locations.rs` runs on a home directory of the test's own, with real workroom folders: a directory with no workspace is refused and none is created; a first use makes workroom's proposal once, or what the user answered, and never the home directory; a hold keeps the workspace from `delete`; a secret's account is stable, kept across a rename and not given to a new workspace of the old name; the receipt key's account is the user's, apart from every workspace's and every other home's; an id ampoule did not write is refused; threads that make the id at once agree on one; the image is outside the workspaces.

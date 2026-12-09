@@ -19,7 +19,7 @@ use ampoule_toolchain::{Pack, PackCheck};
 use sequester_process::System;
 use serde_json::Value as Json;
 
-use crate::VmError;
+use crate::{Secrets, VmError};
 
 /// A step of [`Vm::prepare`] that takes time, for a caller to show: each is one line of progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,10 +30,10 @@ pub enum Event<'a> {
     Pack(&'a str),
 }
 
-/// The VM sandbox on this machine: where ampoule keeps its data, the runner that boots a guest,
-/// and the flag that interrupts a command.
+/// The VM sandbox on this machine: where ampoule keeps its data and its secrets, the runner that
+/// boots a guest, and the flag that interrupts a command.
 pub struct Vm {
-    locations: Locations,
+    secrets: Secrets,
     runner: PathBuf,
     interrupted: Arc<AtomicBool>,
 }
@@ -56,27 +56,23 @@ pub struct VmSession {
 }
 
 impl Vm {
-    /// The VM sandbox with these locations and this runner. `interrupted` is the flag that stops a
-    /// command, as Ctrl-C sets it.
-    pub fn new(
-        locations: Locations,
-        runner: impl Into<PathBuf>,
-        interrupted: Arc<AtomicBool>,
-    ) -> Vm {
+    /// The VM sandbox with these locations and secret store, and this runner. `interrupted` is the
+    /// flag that stops a command, as Ctrl-C sets it.
+    pub fn new(secrets: Secrets, runner: impl Into<PathBuf>, interrupted: Arc<AtomicBool>) -> Vm {
         Vm {
-            locations,
+            secrets,
             runner: runner.into(),
             interrupted,
         }
     }
 
-    /// The VM sandbox as the command finds it: this user's locations, and the runner beside the
-    /// running program.
+    /// The VM sandbox as the command finds it: this user's locations, this system's secret store,
+    /// and the runner beside the running program.
     pub fn here(interrupted: Arc<AtomicBool>) -> Result<Vm, VmError> {
-        let locations = Locations::here()?;
+        let secrets = Secrets::here()?;
         let exe = std::env::current_exe().map_err(ampoule_data::DataError::Io)?;
         Ok(Vm::new(
-            locations,
+            secrets,
             ampoule_data::runner_beside(&exe),
             interrupted,
         ))
@@ -84,20 +80,25 @@ impl Vm {
 
     /// Where ampoule keeps its data.
     pub fn locations(&self) -> &Locations {
-        &self.locations
+        self.secrets.locations()
+    }
+
+    /// The workspaces' secrets and the receipt key (ADR 0066).
+    pub fn secrets(&self) -> &Secrets {
+        &self.secrets
     }
 
     /// The store of kept copies (ADR 0046).
     pub fn kept(&self) -> LayerKept {
-        LayerKept::new(self.locations.kept_dir())
+        LayerKept::new(self.locations().kept_dir())
     }
 
     /// The policy file of the workspace of `dir`, when `dir` is in a workspace (ADR 0048), for
     /// [`Source::find`]. Nothing is made.
     pub fn workspace_policy(&self, dir: &Path) -> Option<PathBuf> {
         let source = std::fs::canonicalize(dir).ok()?;
-        let workspace = self.locations.workspace_of(&source).ok()?;
-        self.locations.policy_file(&workspace).ok()
+        let workspace = self.locations().workspace_of(&source).ok()?;
+        self.locations().policy_file(&workspace).ok()
     }
 
     /// The catalog's packs for the policy's `toolchains`, with the lock beside a policy that is a
@@ -134,20 +135,28 @@ impl Vm {
     ) -> Result<Prepared, VmError> {
         let packs = self.packs(&file, source)?;
         let project = std::fs::canonicalize(dir).map_err(ampoule_data::DataError::Io)?;
-        let workspace = self.locations.workspace_of(&project)?;
+        let workspace = self.locations().workspace_of(&project)?;
+        // A store that refuses is reported as itself, not as a policy that is not valid.
+        let refused = std::cell::RefCell::new(None);
         let secret = |name: &str| {
-            self.locations
-                .read_secret(&workspace, name)
-                .map_err(|error| error.to_string())
+            self.secrets.read(&workspace, name).map_err(|error| {
+                let text = error.to_string();
+                refused.borrow_mut().get_or_insert(error);
+                text
+            })
         };
         let policy = Policy::from_file(
             file,
             &Context {
-                home: self.locations.home(),
+                home: self.locations().home(),
                 secret: &secret,
             },
-        )?;
-        let image = self.locations.image_dir(&policy.image_digest)?;
+        );
+        let policy = match (policy, refused.into_inner()) {
+            (Err(_), Some(error)) => return Err(error),
+            (policy, _) => policy?,
+        };
+        let image = self.locations().image_dir(&policy.image_digest)?;
         if !image.is_dir() {
             fetch_image(&image, &policy.image_digest, progress)?;
         }
@@ -166,9 +175,9 @@ impl Vm {
             .into());
         }
         // The key is read, or made, now, so a key that cannot be used costs no run.
-        ampoule_receipt::ReceiptKey::load_or_create(&self.locations.receipt_key_file())?;
+        self.secrets.receipt_key()?;
         let (toolchains, check) =
-            ensure_packs(&self.locations, &packs, progress, self.interrupted.clone())?;
+            ensure_packs(self.locations(), &packs, progress, self.interrupted.clone())?;
         Ok(Prepared {
             request: Request {
                 source: project,
@@ -208,11 +217,12 @@ impl Vm {
             check,
             source,
         } = prepared;
-        let hold = self.locations.hold(&workspace)?;
+        let locations = self.locations();
+        let hold = locations.hold(&workspace)?;
         // The project is not copied: the guest reads it through a layer (ADR 0056). Only the guest's
         // image, which is small, is cloned for each run.
-        let copies = self.locations.copies_dir(&workspace)?;
-        let cloner = LayerCloner::new(&copies).with_kept(self.locations.kept_dir());
+        let copies = locations.copies_dir(&workspace)?;
+        let cloner = LayerCloner::new(&copies).with_kept(locations.kept_dir());
         let image_cloner = DiskCloner::new(&copies);
         let store = self.kept();
         let folder = std::env::temp_dir();
@@ -234,7 +244,7 @@ impl Vm {
         )
         .with_image_cloner(&image_cloner)
         .with_interrupt(self.interrupted.clone())
-        .with_disks(&writer, self.locations.disks_dir(&workspace)?);
+        .with_disks(&writer, locations.disks_dir(&workspace)?);
         let session = match kept {
             None => sandbox.open(request)?,
             Some(id) => sandbox.open_kept(&store, id, request)?,
@@ -248,10 +258,10 @@ impl Vm {
         })
     }
 
-    /// The signature of a receipt in its JSON form, with this user's key (ADR 0016).
+    /// The signature of a receipt in its JSON form, with this user's key (ADR 0016), read from the
+    /// secret store once.
     pub fn sign(&self, receipt: &Json) -> Result<Json, VmError> {
-        let key = ampoule_receipt::ReceiptKey::load_or_create(&self.locations.receipt_key_file())?;
-        Ok(key.sign(receipt)?)
+        Ok(self.secrets.receipt_key()?.sign(receipt)?)
     }
 }
 

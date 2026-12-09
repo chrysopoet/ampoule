@@ -711,7 +711,7 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
 }
 
 /// The project folder `dir`, or the current folder, made absolute.
-fn project_dir(dir: Option<PathBuf>) -> Result<PathBuf, CliError> {
+pub(crate) fn project_dir(dir: Option<PathBuf>) -> Result<PathBuf, CliError> {
     let dir = match dir {
         Some(dir) => dir,
         None => std::env::current_dir()

@@ -1,10 +1,7 @@
-//! The user's receipt key (ADR 0016, ADR 0044): an Ed25519 key and an ML-DSA-65 key, kept as their
-//! two seeds in a file readable by its owner only, made the first time it is needed.
+//! The user's receipt key (ADR 0016, ADR 0044, ADR 0066): an Ed25519 key and an ML-DSA-65 key,
+//! kept as their two seeds in the secret store, made the first time it is needed.
 
-use std::fs;
-use std::io;
-use std::path::Path;
-
+use ampoule_secrets::SecretStore;
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair, PqdsaKeyPair, ML_DSA_65_SIGNING};
 use serde_json::{json, Value as Json};
 
@@ -27,47 +24,43 @@ impl std::fmt::Debug for ReceiptKey {
 }
 
 impl ReceiptKey {
-    /// The key in the file `path`, made, with mode 0600 in a folder of mode 0700, when there is
-    /// none. A file or folder that others can read is refused.
-    pub fn load_or_create(path: &Path) -> Result<ReceiptKey, Error> {
-        let folder = path
-            .parent()
-            .ok_or_else(|| Error::Key(io::Error::other("the key has no folder")))?;
-        fs::create_dir_all(folder).map_err(Error::Key)?;
-        private_folder(folder)?;
-        match fs::read_to_string(path) {
-            Ok(text) => {
-                private_file(path)?;
-                let seeds = unhex(text.trim())
-                    .ok_or_else(|| Error::Key(io::Error::other("the key file is not hex")))?;
-                if seeds.len() == SEED {
-                    return Err(Error::Key(io::Error::other(
-                        "the key file holds an Ed25519 key only, the form before ML-DSA-65 \
-                         signatures; a key is now two seeds of 32 bytes",
-                    )));
-                }
-                let seeds: [u8; 2 * SEED] = seeds.try_into().map_err(|_| {
-                    Error::Key(io::Error::other("the key file is not 64 bytes of hex"))
-                })?;
-                ReceiptKey::from_seeds(&seeds)
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let mut seeds = [0u8; 2 * SEED];
-                aws_lc_rs::rand::fill(&mut seeds).map_err(|_| {
-                    Error::Key(io::Error::other("the system's random source failed"))
-                })?;
-                let key = ReceiptKey::from_seeds(&seeds)?;
-                write_private(path, &hex(&seeds))?;
-                Ok(key)
-            }
-            Err(error) => Err(Error::Key(error)),
+    /// The key kept in `store` under `account`, made from the system's random source and added
+    /// when there is none. When another process adds one meanwhile, that one is used, so every
+    /// process signs with the key that is kept.
+    pub fn load_or_create(store: &dyn SecretStore, account: &str) -> Result<ReceiptKey, Error> {
+        if let Some(key) = ReceiptKey::load(store, account)? {
+            return Ok(key);
         }
+        let mut seeds = [0u8; 2 * SEED];
+        aws_lc_rs::rand::fill(&mut seeds)
+            .map_err(|_| Error::Key("the system's random source failed".to_string()))?;
+        let key = ReceiptKey::from_seeds(&seeds)?;
+        if store.add(account, hex(&seeds).as_bytes())? {
+            return Ok(key);
+        }
+        ReceiptKey::load(store, account)?
+            .ok_or_else(|| Error::Key("the key was removed while it was made".to_string()))
+    }
+
+    /// The key kept in `store` under `account`, or `None` when there is none. Nothing is made.
+    pub fn load(store: &dyn SecretStore, account: &str) -> Result<Option<ReceiptKey>, Error> {
+        let Some(value) = store.read(account)? else {
+            return Ok(None);
+        };
+        let seeds = std::str::from_utf8(&value)
+            .ok()
+            .and_then(|text| unhex(text.trim()))
+            .ok_or_else(|| Error::Key("the kept key is not hex".to_string()))?;
+        let seeds: [u8; 2 * SEED] = seeds
+            .try_into()
+            .map_err(|_| Error::Key("the kept key is not 64 bytes of hex".to_string()))?;
+        ReceiptKey::from_seeds(&seeds).map(Some)
     }
 
     /// The key made from its two seeds: Ed25519's, then ML-DSA-65's.
     fn from_seeds(seeds: &[u8; 2 * SEED]) -> Result<ReceiptKey, Error> {
         let (ed25519, ml_dsa) = seeds.split_at(SEED);
-        let rejected = |what: &str| Error::Key(io::Error::other(format!("{what} seed is refused")));
+        let rejected = |what: &str| Error::Key(format!("{what} seed is refused"));
         Ok(ReceiptKey {
             ed25519: Ed25519KeyPair::from_seed_unchecked(ed25519)
                 .map_err(|_| rejected("the Ed25519"))?,
@@ -92,7 +85,7 @@ impl ReceiptKey {
         let written = self
             .ml_dsa
             .sign(&bytes, &mut ml_dsa)
-            .map_err(|_| Error::Key(io::Error::other("the ML-DSA-65 key could not sign")))?;
+            .map_err(|_| Error::Key("the ML-DSA-65 key could not sign".to_string()))?;
         value.extend_from_slice(&ml_dsa[..written]);
         Ok(json!({
             "algorithm": ALGORITHM,
@@ -100,64 +93,4 @@ impl ReceiptKey {
             "value": hex(&value),
         }))
     }
-}
-
-#[cfg(unix)]
-fn write_private(path: &Path, text: &str) -> Result<(), Error> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-        .map_err(Error::Key)?;
-    file.write_all(text.as_bytes()).map_err(Error::Key)
-}
-
-#[cfg(not(unix))]
-fn write_private(path: &Path, text: &str) -> Result<(), Error> {
-    fs::write(path, text).map_err(Error::Key)
-}
-
-#[cfg(unix)]
-fn mode_is_private(path: &Path, wanted: u32) -> Result<(), Error> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = fs::metadata(path).map_err(Error::Key)?.permissions().mode() & 0o777;
-    if mode & 0o077 != 0 {
-        return Err(Error::Key(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!(
-                "{} is readable by others (mode {mode:o}, wanted {wanted:o})",
-                path.display()
-            ),
-        )));
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn private_file(path: &Path) -> Result<(), Error> {
-    mode_is_private(path, 0o600)
-}
-
-#[cfg(unix)]
-fn private_folder(path: &Path) -> Result<(), Error> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = fs::metadata(path).map_err(Error::Key)?.permissions().mode() & 0o777;
-    if mode & 0o077 != 0 {
-        // A folder this call made has the umask's mode: make it private, once.
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(Error::Key)?;
-    }
-    mode_is_private(path, 0o700)
-}
-
-#[cfg(not(unix))]
-fn private_file(_path: &Path) -> Result<(), Error> {
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn private_folder(_path: &Path) -> Result<(), Error> {
-    Ok(())
 }

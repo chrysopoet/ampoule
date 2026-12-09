@@ -109,35 +109,120 @@ fn a_hold_keeps_the_workspace_from_being_deleted() {
     rooms.delete("anvil").unwrap();
 }
 
+fn rooms(home: &Home) -> workroom::Workroom<workroom_fs::FsRegistry, workroom_fs::FsDirectories> {
+    workroom::Workroom::new(
+        workroom_fs::FsRegistry::for_home(&home.home),
+        workroom_fs::FsDirectories,
+        home.home.clone(),
+    )
+}
+
+/// The id at the start of an account, before its first `/`.
+fn id_of(account: &str) -> &str {
+    account.split('/').next().unwrap()
+}
+
 #[test]
-fn a_secret_is_read_from_its_file_without_its_trailing_newline() {
+fn a_secrets_account_is_stable_and_names_the_secret() {
     let home = home();
     let workspace = create_workspace(&home, &home.project);
     let locations = locations(&home);
-    assert_eq!(locations.read_secret(&workspace, "TOKEN").unwrap(), None);
-    let path = locations.secret_file(&workspace, "TOKEN").unwrap();
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, "value\n").unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let account = locations.secret_account(&workspace, "TOKEN").unwrap();
+    assert!(account.ends_with("/secret/TOKEN"), "{account}");
+    assert_eq!(id_of(&account).len(), 32);
     assert_eq!(
-        locations.read_secret(&workspace, "TOKEN").unwrap(),
-        Some(b"value".to_vec())
+        locations.secret_account(&workspace, "TOKEN").unwrap(),
+        account
+    );
+    assert_ne!(
+        locations.secret_account(&workspace, "OTHER").unwrap(),
+        account
     );
 }
 
 #[test]
-fn a_secret_that_others_can_read_is_refused() {
+fn a_renamed_workspace_keeps_its_secrets_and_a_new_one_of_the_old_name_has_none() {
     let home = home();
     let workspace = create_workspace(&home, &home.project);
     let locations = locations(&home);
-    let path = locations.secret_file(&workspace, "TOKEN").unwrap();
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, "value").unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(matches!(
-        locations.read_secret(&workspace, "TOKEN"),
-        Err(DataError::SecretNotPrivate { .. })
-    ));
+    let before = locations.secret_account(&workspace, "TOKEN").unwrap();
+    rooms(&home).rename("anvil", "forge").unwrap();
+    let renamed = locations.workspace_of(&home.project).unwrap();
+    assert_eq!(renamed.name.as_str(), "forge");
+    assert_eq!(locations.secret_account(&renamed, "TOKEN").unwrap(), before);
+
+    let other = home.home.join("other");
+    fs::create_dir_all(other.join(".git")).unwrap();
+    rooms(&home).create("anvil", &other, false).unwrap();
+    let reused = locations.workspace_of(&other).unwrap();
+    assert_eq!(reused.name.as_str(), "anvil");
+    assert_ne!(
+        id_of(&locations.secret_account(&reused, "TOKEN").unwrap()),
+        id_of(&before)
+    );
+}
+
+#[test]
+fn the_receipt_keys_account_is_the_users_not_a_workspaces() {
+    let home = home();
+    let workspace = create_workspace(&home, &home.project);
+    let locations = locations(&home);
+    let account = locations.receipt_key_account().unwrap();
+    assert!(account.ends_with("/receipt-key"), "{account}");
+    assert_eq!(locations.receipt_key_account().unwrap(), account);
+    assert_ne!(
+        id_of(&locations.secret_account(&workspace, "TOKEN").unwrap()),
+        id_of(&account)
+    );
+    // Another home has another id, so its items are never this home's.
+    let elsewhere = self::home();
+    assert_ne!(
+        Locations::at(elsewhere.home.clone(), elsewhere.home.clone())
+            .receipt_key_account()
+            .unwrap(),
+        account
+    );
+    let folder = home.home.join(".chrysopoet/ampoule");
+    assert_eq!(
+        fs::metadata(&folder).unwrap().permissions().mode() & 0o077,
+        0
+    );
+}
+
+#[test]
+fn an_id_ampoule_did_not_write_is_refused() {
+    let home = home();
+    let locations = locations(&home);
+    let file = home.home.join(".chrysopoet/ampoule/store-id");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "../other\n").unwrap();
+    match locations.receipt_key_account() {
+        Err(error @ DataError::BadStoreId(_)) => assert_eq!(error.code(), "data"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn processes_that_make_the_id_at_once_agree_on_one() {
+    let home = home();
+    let homes: Vec<PathBuf> = (0..8).map(|_| home.home.clone()).collect();
+    let accounts: Vec<String> = homes
+        .into_iter()
+        .map(|dir| {
+            std::thread::spawn(move || {
+                Locations::at(dir.clone(), dir)
+                    .receipt_key_account()
+                    .unwrap()
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|handle| handle.join().unwrap())
+        .collect();
+    assert!(
+        accounts.windows(2).all(|pair| pair[0] == pair[1]),
+        "{accounts:?}"
+    );
 }
 
 #[test]

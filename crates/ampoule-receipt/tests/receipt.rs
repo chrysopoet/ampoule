@@ -2,6 +2,9 @@
 
 use std::path::PathBuf;
 
+use ampoule_secrets::{SecretError, SecretStore, UnsupportedStore};
+use ampoule_testkit::FakeSecretStore;
+
 use ampoule_receipt::{
     receipt_json, signed_bytes, verify, ReceiptKey, ALGORITHM, PUBLIC_KEY_BYTES, SIGNATURE_BYTES,
 };
@@ -93,10 +96,13 @@ fn signed(key: &ReceiptKey) -> Json {
     json!({"receipt": receipt, "signature": key.sign(&receipt).unwrap()})
 }
 
-fn new_key() -> (tempfile::TempDir, ReceiptKey) {
-    let dir = tempfile::tempdir().unwrap();
-    let key = ReceiptKey::load_or_create(&dir.path().join("keys/receipt.key")).unwrap();
-    (dir, key)
+/// The account the tests keep the key under.
+const ACCOUNT: &str = "0123456789abcdef0123456789abcdef/receipt-key";
+
+fn new_key() -> (FakeSecretStore, ReceiptKey) {
+    let store = FakeSecretStore::default();
+    let key = ReceiptKey::load_or_create(&store, ACCOUNT).unwrap();
+    (store, key)
 }
 
 #[test]
@@ -117,14 +123,14 @@ fn the_signed_bytes_of_a_receipt_are_pinned() {
 
 #[test]
 fn a_signed_receipt_verifies_with_the_key_that_signed_it() {
-    let (_dir, key) = new_key();
+    let (_store, key) = new_key();
     let verified = verify(&signed(&key)).unwrap();
     assert_eq!(verified.public_key, key.public_key());
 }
 
 #[test]
 fn a_changed_receipt_or_signature_does_not_verify() {
-    let (_dir, key) = new_key();
+    let (_store, key) = new_key();
     let mut changed = signed(&key);
     changed["receipt"]["decisions"][0]["allowed"] = json!(false);
     assert_eq!(verify(&changed).unwrap_err().code(), "receipt_invalid");
@@ -135,7 +141,7 @@ fn a_changed_receipt_or_signature_does_not_verify() {
     forged["signature"]["value"] = json!(format!("{flipped}{}", &value[1..]));
     assert_eq!(verify(&forged).unwrap_err().code(), "receipt_invalid");
 
-    let (_other_dir, other) = new_key();
+    let (_other_store, other) = new_key();
     let mut swapped = signed(&key);
     swapped["signature"]["public_key"] = json!(other.public_key());
     assert_eq!(verify(&swapped).unwrap_err().code(), "receipt_invalid");
@@ -154,7 +160,7 @@ fn a_changed_receipt_or_signature_does_not_verify() {
 
 #[test]
 fn a_signature_is_ed25519_and_ml_dsa_65_together_with_exact_lengths() {
-    let (_dir, key) = new_key();
+    let (_store, key) = new_key();
     let signature = &signed(&key)["signature"];
     assert_eq!(signature["algorithm"], "ed25519+ml-dsa-65");
     assert_eq!(ALGORITHM, "ed25519+ml-dsa-65");
@@ -173,8 +179,8 @@ fn a_signature_is_ed25519_and_ml_dsa_65_together_with_exact_lengths() {
 
 #[test]
 fn both_parts_must_verify_so_one_changed_or_stripped_does_not() {
-    let (_dir, key) = new_key();
-    let (_other_dir, other) = new_key();
+    let (_store, key) = new_key();
+    let (_other_store, other) = new_key();
     let document = signed(&key);
     let value = document["signature"]["value"].as_str().unwrap().to_string();
     let public = document["signature"]["public_key"]
@@ -235,43 +241,29 @@ fn the_ed25519_part_of_the_key_is_the_seeds_key() {
     // RFC 8032, section 7.1, test 1: the seed and its public key.
     let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
     let public = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("keys/receipt.key");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    write_owner_only(&path, &format!("{seed}{}", "07".repeat(32)));
-    let key = ReceiptKey::load_or_create(&path).unwrap();
+    let store = FakeSecretStore::default();
+    store
+        .write(ACCOUNT, format!("{seed}{}", "07".repeat(32)).as_bytes())
+        .unwrap();
+    let key = ReceiptKey::load_or_create(&store, ACCOUNT).unwrap();
     assert!(key.public_key().starts_with(public));
     // The same seeds make the same key, so the ML-DSA-65 part is made from its seed too.
-    let again = ReceiptKey::load_or_create(&path).unwrap();
+    let again = ReceiptKey::load(&store, ACCOUNT).unwrap().unwrap();
     assert_eq!(key.public_key(), again.public_key());
     assert!(verify(&signed(&key)).is_ok());
 }
 
 #[test]
-fn a_key_file_of_the_ed25519_only_form_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("keys/receipt.key");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    write_owner_only(&path, &"ab".repeat(32));
-    let error = ReceiptKey::load_or_create(&path).unwrap_err();
+fn a_kept_key_of_the_ed25519_only_form_is_refused_and_kept() {
+    let store = FakeSecretStore::default();
+    store.write(ACCOUNT, "ab".repeat(32).as_bytes()).unwrap();
+    let error = ReceiptKey::load_or_create(&store, ACCOUNT).unwrap_err();
     assert_eq!(error.code(), "receipt_key");
-    // The file is kept: a key is never replaced behind its owner's back.
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "ab".repeat(32));
-}
-
-/// Writes a key file as the crate keeps one: readable by its owner only, in a private folder.
-fn write_owner_only(path: &std::path::Path, text: &str) {
-    std::fs::write(path, text).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
-        std::fs::set_permissions(
-            path.parent().unwrap(),
-            std::fs::Permissions::from_mode(0o700),
-        )
-        .unwrap();
-    }
+    // The value is kept: a key is never replaced behind its owner's back.
+    assert_eq!(
+        store.read(ACCOUNT).unwrap(),
+        Some("ab".repeat(32).into_bytes())
+    );
 }
 
 #[test]
@@ -289,32 +281,64 @@ fn a_document_that_is_not_a_runs_is_malformed() {
 }
 
 #[test]
-fn the_key_is_made_once_private_and_reused() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("keys/receipt.key");
-    let first = ReceiptKey::load_or_create(&path).unwrap();
-    let again = ReceiptKey::load_or_create(&path).unwrap();
+fn the_key_is_made_once_kept_and_reused() {
+    let store = FakeSecretStore::default();
+    assert!(ReceiptKey::load(&store, ACCOUNT).unwrap().is_none());
+    let first = ReceiptKey::load_or_create(&store, ACCOUNT).unwrap();
+    let again = ReceiptKey::load_or_create(&store, ACCOUNT).unwrap();
     assert_eq!(first.public_key(), again.public_key());
-    assert!(!format!("{first:?}").contains(&std::fs::read_to_string(&path).unwrap()));
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&path), 0o600);
-        assert_eq!(mode(path.parent().unwrap()), 0o700);
+    assert_eq!(store.accounts(), vec![ACCOUNT.to_string()]);
+    let kept = String::from_utf8(store.read(ACCOUNT).unwrap().unwrap()).unwrap();
+    assert_eq!(kept.len(), 128, "two seeds of 32 bytes, in hex");
+    assert!(!format!("{first:?}").contains(&kept));
+}
+
+/// A store in which another process adds its key between this one's read and its add.
+struct Racing {
+    inner: FakeSecretStore,
+    other: String,
+}
+
+impl SecretStore for Racing {
+    fn read(&self, account: &str) -> Result<Option<Vec<u8>>, SecretError> {
+        self.inner.read(account)
+    }
+    fn add(&self, account: &str, value: &[u8]) -> Result<bool, SecretError> {
+        self.inner.add(account, self.other.as_bytes())?;
+        self.inner.add(account, value)
+    }
+    fn write(&self, account: &str, value: &[u8]) -> Result<bool, SecretError> {
+        self.inner.write(account, value)
+    }
+    fn delete(&self, account: &str) -> Result<bool, SecretError> {
+        self.inner.delete(account)
     }
 }
 
-#[cfg(unix)]
 #[test]
-fn a_key_file_others_can_read_is_refused() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("keys/receipt.key");
-    ReceiptKey::load_or_create(&path).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+fn a_key_another_process_added_meanwhile_is_the_one_used() {
+    let other = FakeSecretStore::default();
+    let theirs = ReceiptKey::load_or_create(&other, ACCOUNT).unwrap();
+    let racing = Racing {
+        inner: FakeSecretStore::default(),
+        other: String::from_utf8(other.read(ACCOUNT).unwrap().unwrap()).unwrap(),
+    };
+    let mine = ReceiptKey::load_or_create(&racing, ACCOUNT).unwrap();
+    assert_eq!(mine.public_key(), theirs.public_key());
+}
+
+#[test]
+fn a_store_that_refuses_or_is_not_there_says_so_with_its_code() {
     assert_eq!(
-        ReceiptKey::load_or_create(&path).unwrap_err().code(),
-        "receipt_key"
+        ReceiptKey::load_or_create(&FakeSecretStore::refusing(), ACCOUNT)
+            .unwrap_err()
+            .code(),
+        "secret_store_failed"
+    );
+    assert_eq!(
+        ReceiptKey::load_or_create(&UnsupportedStore, ACCOUNT)
+            .unwrap_err()
+            .code(),
+        "secret_store_unsupported"
     );
 }

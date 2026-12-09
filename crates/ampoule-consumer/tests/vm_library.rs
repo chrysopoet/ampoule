@@ -77,7 +77,13 @@ fn a_product_runs_a_sandbox_session_through_the_library_alone() {
         .success());
     let locations = ampoule_data::Locations::at(home.clone(), home.clone());
     locations.locate_or_create_workspace(&project).unwrap();
-    let vm = ampoule_vm::Vm::new(locations, signed_runner(scratch.path()), Arc::default());
+    // The product composes the secret store: here the fake one, so the test leaves nothing in the
+    // user's Keychain (ADR 0066).
+    let secrets = ampoule_vm::Secrets::new(
+        locations,
+        Arc::new(ampoule_testkit::FakeSecretStore::default()),
+    );
+    let vm = ampoule_vm::Vm::new(secrets, signed_runner(scratch.path()), Arc::default());
 
     let file = PolicyFile {
         image_digest: digest,

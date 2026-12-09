@@ -53,6 +53,27 @@ fn assert_matches(output_name: &str, value: &Json) {
 }
 
 /// The JSON error on standard error, checked against its schema, and its code.
+/// Removes the receipt key a command run with `home` kept in the Keychain (ADR 0066), with
+/// `security`, which removes an item another program made without asking, and is given the item's
+/// names only, never its value.
+#[cfg(target_os = "macos")]
+fn forget_receipt_key(home: &Path) {
+    let account = ampoule_data::Locations::at(home.to_path_buf(), home.to_path_buf())
+        .receipt_key_account()
+        .unwrap();
+    let _ = Command::new("security")
+        .args([
+            "delete-generic-password",
+            "-s",
+            ampoule_secrets::SERVICE,
+            "-a",
+        ])
+        .arg(&account)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
 fn json_error(output: &Output, exit: i32) -> String {
     assert_eq!(output.status.code(), Some(exit), "{}", stderr(output));
     assert!(
@@ -256,10 +277,11 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
     // Seven of the command's own, then the sandbox's (ADR 0009 adds `image_mismatch`, ADR 0038 the
     // two of a grant's image, ADR 0040 `socket_path_too_long`, ADR 0046 `change_moved`, `kept_copy_busy`
     // and `kept_copy_unknown`, ADR 0054 the patch's and the branch's four, ADR 0057 `runner_refused`
-    // and `runner_mismatch`), the locations' three (ADR 0007), the receipt's three (ADR 0016) and the
-    // toolchains' eight (ADR 0027, ADR 0036, ADR 0056 `toolchain_interrupted`); and `policy_exists`
-    // (ADR 0048). The sandbox's `interrupted` (ADR 0056) is the command's, listed once.
-    assert_eq!(codes, 44);
+    // and `runner_mismatch`), the locations' two (ADR 0007, ADR 0066), the receipt's three (ADR 0016),
+    // the secret store's two (ADR 0066) and the toolchains' eight (ADR 0027, ADR 0036, ADR 0056
+    // `toolchain_interrupted`); and `policy_exists` (ADR 0048). The sandbox's `interrupted` (ADR 0056)
+    // is the command's, listed once.
+    assert_eq!(codes, 45);
 }
 
 /// `ampoule vm run` (ADR 0007, ADR 0018). The refusals need no machine; the real run is opt-in below.
@@ -591,6 +613,13 @@ mod vm {
                 .success()
         });
         assert!(signed, "the runner must be built: cargo build --workspace");
+        // The runner loads ampoule's own libkrun from the home's data folder (ADR 0056): the one
+        // `libkrun/build` made for this user, linked into the test's home.
+        let built = std::env::home_dir()
+            .unwrap()
+            .join(".chrysopoet/ampoule/libkrun");
+        assert!(built.is_dir(), "build libkrun first: libkrun/build");
+        std::os::unix::fs::symlink(&built, home.join(".chrysopoet/ampoule/libkrun")).unwrap();
         let policy = home.join("policy.toml");
         fs::write(
             &policy,
@@ -603,6 +632,15 @@ mod vm {
             home,
             project,
             policy,
+        }
+    }
+
+    /// A run signs its receipt with a key the command keeps in the Keychain for this home: removed
+    /// when the test ends, so no test leaves an item behind (ADR 0066).
+    #[cfg(target_os = "macos")]
+    impl Drop for Real {
+        fn drop(&mut self) {
+            crate::forget_receipt_key(&self.home);
         }
     }
 
@@ -1596,7 +1634,9 @@ mod native {
     }
 }
 
-/// `ampoule receipt` (ADR 0016): a receipt signed with the user's key verifies; a changed one exits 3.
+/// `ampoule receipt` (ADR 0016): a signed receipt verifies; a changed one exits 3. The key is in the
+/// secret store (ADR 0066): the tests that need the Keychain are in the 1-hour group, and the
+/// others never reach a store.
 mod receipt {
     use super::*;
 
@@ -1622,12 +1662,11 @@ mod receipt {
         child.wait_with_output().unwrap()
     }
 
-    /// A run's document signed with the key in `home`, as `vm run --json` would print it.
-    fn signed_document(home: &Path) -> Json {
-        let key = ampoule_receipt::ReceiptKey::load_or_create(
-            &home.join(".chrysopoet/ampoule/keys/receipt.key"),
-        )
-        .unwrap();
+    /// A run's document signed with a key of the test's own, in a fake store, as `vm run --json`
+    /// would print it.
+    fn signed_document() -> Json {
+        let store = ampoule_testkit::FakeSecretStore::default();
+        let key = ampoule_receipt::ReceiptKey::load_or_create(&store, "test/receipt-key").unwrap();
         let receipt = serde_json::json!({
             "image_digest": "a".repeat(64), "grants": [], "hosts": [], "bindings": [], "decisions": [],
             "changeset": {"added": [], "changed": [], "deleted": []},
@@ -1656,48 +1695,26 @@ mod receipt {
         })
     }
 
-    /// The finished event of a sandbox session is in its schema, and verifies (ADR 0021).
-    #[test]
-    fn a_sandbox_sessions_finished_event_verifies() {
-        let home = tempfile::tempdir().unwrap();
-        let mut finished = signed_document(home.path());
+    /// The finished event of a sandbox session, as its schema describes it (ADR 0021).
+    fn finished_event() -> Json {
+        let mut finished = signed_document();
         finished.as_object_mut().unwrap().remove("outcome");
         finished["event"] = serde_json::json!("finished");
         finished["kept"] = serde_json::Value::Null;
-        assert_matches("vm_session_event", &finished);
-        let output = with_home(
-            home.path(),
-            &["--json", "receipt", "verify"],
-            Some(&finished.to_string()),
-        );
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        finished
     }
 
     #[test]
-    fn the_key_is_shown_and_matches_its_schema() {
-        let home = tempfile::tempdir().unwrap();
-        let output = with_home(home.path(), &["--json", "receipt", "key"], None);
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
-        assert_matches("receipt_key", &value);
+    fn a_signed_document_and_a_finished_event_are_in_their_schemas() {
+        assert_matches("vm_run", &signed_document());
+        assert_matches("vm_session_event", &finished_event());
     }
 
+    /// A document that does not verify is refused before any key is read, so no store is reached.
     #[test]
-    fn a_signed_document_verifies_and_a_changed_one_exits_3() {
+    fn a_changed_document_exits_3_and_one_that_is_not_json_exits_2() {
         let home = tempfile::tempdir().unwrap();
-        let document = signed_document(home.path());
-        assert_matches("vm_run", &document);
-        let output = with_home(
-            home.path(),
-            &["--json", "receipt", "verify"],
-            Some(&document.to_string()),
-        );
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
-        assert_matches("receipt_verify", &value);
-        assert_eq!(value["this_users_key"], true);
-
-        let mut changed = document.clone();
+        let mut changed = signed_document();
         changed["receipt"]["commands"][0]["exit"] = serde_json::json!({"code": 1});
         let file = home.path().join("run.json");
         fs::write(&file, changed.to_string()).unwrap();
@@ -1725,6 +1742,212 @@ mod receipt {
         assert_eq!(output.status.code(), Some(2));
         let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
         assert_eq!(error["error"]["code"], "receipt_malformed");
+    }
+
+    /// A system with no secret store says so with its code, and still verifies a receipt: whether
+    /// its key is this user's is unknown, `null`.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn with_no_secret_store_the_key_is_refused_and_a_receipt_still_verifies() {
+        let home = tempfile::tempdir().unwrap();
+        let output = with_home(home.path(), &["--json", "receipt", "key"], None);
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
+        assert_matches("error", &error);
+        assert_eq!(error["error"]["code"], "secret_store_unsupported");
+
+        let output = with_home(
+            home.path(),
+            &["--json", "receipt", "verify"],
+            Some(&finished_event().to_string()),
+        );
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+        assert_matches("receipt_verify", &value);
+        assert_eq!(value["this_users_key"], Json::Null);
+    }
+
+    /// The key is made once in the Keychain, shown, kept, and compared with a signer's.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "uses the user's Keychain"]
+    fn the_key_is_kept_in_the_keychain_and_a_receipt_verifies() {
+        let home = tempfile::tempdir().unwrap();
+        struct Forget<'a>(&'a Path);
+        impl Drop for Forget<'_> {
+            fn drop(&mut self) {
+                crate::forget_receipt_key(self.0);
+            }
+        }
+        let _forget = Forget(home.path());
+        let output = with_home(home.path(), &["--json", "receipt", "key"], None);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+        assert_matches("receipt_key", &value);
+        let again = with_home(home.path(), &["--json", "receipt", "key"], None);
+        let again: Json = serde_json::from_slice(&again.stdout).unwrap();
+        assert_eq!(again["public_key"], value["public_key"]);
+        // Nothing of the key is in the home: it is in the Keychain.
+        let folder = home.path().join(".chrysopoet/ampoule");
+        let names: Vec<String> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["store-id".to_string()]);
+
+        for document in [signed_document(), finished_event()] {
+            let output = with_home(
+                home.path(),
+                &["--json", "receipt", "verify"],
+                Some(&document.to_string()),
+            );
+            assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+            let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+            assert_matches("receipt_verify", &value);
+            assert_eq!(value["this_users_key"], false, "signed by the test's key");
+        }
+    }
+}
+
+/// `ampoule secret` (ADR 0066): a workspace's secrets in the system's secret store. What is refused
+/// before a store is reached runs everywhere; the Keychain itself is in the 1-hour group.
+#[cfg(unix)]
+mod secret {
+    use super::*;
+
+    /// A home with a project that is the workspace `anvil`.
+    fn workspace() -> (tempfile::TempDir, std::path::PathBuf) {
+        let scratch = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(scratch.path()).unwrap();
+        let project = home.join("project");
+        fs::create_dir_all(project.join(".git")).unwrap();
+        workroom::Workroom::new(
+            workroom_fs::FsRegistry::for_home(&home),
+            workroom_fs::FsDirectories,
+            home.clone(),
+        )
+        .create("anvil", &project, false)
+        .unwrap();
+        (scratch, project)
+    }
+
+    /// The command, with the home of `project`'s workspace, and `input` on standard input.
+    fn run(project: &Path, args: &[&str], input: &str, terminal: bool) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ampoule"));
+        command
+            .args(args)
+            .arg("--workspace")
+            .arg(project)
+            .env("HOME", project.parent().unwrap())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if terminal {
+            command.env("AMPOULE_ASSUME_TERMINAL", "1");
+        } else {
+            command.env_remove("AMPOULE_ASSUME_TERMINAL");
+        }
+        let mut child = command.spawn().unwrap();
+        {
+            use std::io::Write;
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(input.as_bytes())
+                .unwrap();
+        }
+        child.wait_with_output().unwrap()
+    }
+
+    #[test]
+    fn a_delete_with_no_terminal_needs_yes_and_reaches_no_store() {
+        let (_scratch, project) = workspace();
+        let output = run(
+            &project,
+            &["--json", "secret", "delete", "TOKEN"],
+            "",
+            false,
+        );
+        assert_eq!(json_error(&output, 2), "usage");
+        assert!(stderr(&output).contains("--yes"), "{}", stderr(&output));
+    }
+
+    #[test]
+    fn a_folder_with_no_workspace_is_refused() {
+        let scratch = tempfile::tempdir().unwrap();
+        let project = fs::canonicalize(scratch.path()).unwrap().join("project");
+        fs::create_dir_all(&project).unwrap();
+        let output = run(
+            &project,
+            &["--json", "secret", "set", "TOKEN"],
+            "v\n",
+            false,
+        );
+        assert_eq!(json_error(&output, 2), "no_workspace");
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn with_no_secret_store_a_secret_is_refused_with_its_code() {
+        let (_scratch, project) = workspace();
+        let output = run(
+            &project,
+            &["--json", "secret", "set", "TOKEN"],
+            "v\n",
+            false,
+        );
+        assert_eq!(json_error(&output, 2), "secret_store_unsupported");
+    }
+
+    /// A secret is kept, replaced and removed in the Keychain; a delete that is not confirmed
+    /// removes nothing. The command removes what it kept, so nothing is left behind.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "uses the user's Keychain"]
+    fn a_secret_is_kept_replaced_and_deleted_in_the_keychain() {
+        let (_scratch, project) = workspace();
+        let set = |input: &str| {
+            let output = run(
+                &project,
+                &["--json", "secret", "set", "TOKEN"],
+                input,
+                false,
+            );
+            assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+            let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+            assert_matches("secret_set", &value);
+            assert!(
+                !stdout(&output).contains("first"),
+                "the value is never printed"
+            );
+            value
+        };
+        assert_eq!(set("first\n")["replaced"], false);
+        let replaced = set("second\n");
+        assert_eq!(replaced["replaced"], true);
+        assert_eq!(replaced["workspace"], "anvil");
+
+        let refused = run(&project, &["secret", "delete", "TOKEN"], "WRONG\n", true);
+        assert_eq!(refused.status.code(), Some(2), "{}", stderr(&refused));
+        let confirmed = run(
+            &project,
+            &["--json", "secret", "delete", "TOKEN"],
+            "TOKEN\n",
+            true,
+        );
+        assert_eq!(confirmed.status.code(), Some(0), "{}", stderr(&confirmed));
+        let value: Json = serde_json::from_slice(&confirmed.stdout).unwrap();
+        assert_matches("secret_delete", &value);
+        assert_eq!(value["deleted"], true, "the refused delete removed nothing");
+        let again = run(
+            &project,
+            &["--json", "secret", "delete", "TOKEN", "--yes"],
+            "",
+            false,
+        );
+        let value: Json = serde_json::from_slice(&again.stdout).unwrap();
+        assert_eq!(value["deleted"], false);
     }
 }
 

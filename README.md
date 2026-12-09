@@ -28,7 +28,9 @@ ampoule vm run --workspace . -- sh -c 'echo hello; echo note > note.txt'   # in 
 | [`ampoule-krun`](crates/ampoule-krun/README.md) | The adapter that boots a libkrun microVM and drives its agent |
 | [`ampoule-relay`](crates/ampoule-relay/README.md) | The relay: carries a guest's HTTP requests to the hosts its rules allow, and refuses the others |
 | [`ampoule-policy`](crates/ampoule-policy/README.md) | The sandbox policy file, in TOML: read, checked, and described by its schema |
-| [`ampoule-data`](crates/ampoule-data/README.md) | Where ampoule keeps its files: a project's copies and secrets, and the guest image |
+| [`ampoule-data`](crates/ampoule-data/README.md) | Where ampoule keeps its files: a project's copies, the guest image, and the accounts of its secrets in the secret store |
+| [`ampoule-secrets`](crates/ampoule-secrets/README.md) | The secret store's port: where the values of secrets and the receipt key are kept |
+| [`ampoule-keychain`](crates/ampoule-keychain/README.md) | The secret store's adapter for the macOS Keychain |
 | [`ampoule-appsandbox`](crates/ampoule-appsandbox/README.md) | The native sandbox on macOS: a pool of App Sandbox helpers that ampoule makes, signs and reuses |
 | [`ampoule-landlock`](crates/ampoule-landlock/README.md) | The native sandbox on Linux: Landlock and seccomp, in a helper that becomes the program |
 | [`ampoule-toolchain`](crates/ampoule-toolchain/README.md) | Toolchain packs: the catalog, a checked download, safe unpacking, and the store of packs, each a read-only disk image that a guest mounts |
