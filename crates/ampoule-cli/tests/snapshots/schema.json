@@ -665,13 +665,132 @@
     },
     "policy_init": {
       "additionalProperties": false,
-      "description": "The workspace's policy file, written (ADR 0048), and the project's toolchains it names, locked beside it (ADR 0051).",
+      "description": "The workspace's policy file, written (ADR 0048), the project's toolchains it names, locked beside it (ADR 0051), and the hosts and secrets it proposes, written commented out so none is allowed until the user removes its # (ADR 0067).",
       "properties": {
         "exists": {
           "type": "boolean"
         },
+        "git_remote": {
+          "additionalProperties": false,
+          "description": "The project's git remote (origin, else the first), with no user name or password; null without one.",
+          "properties": {
+            "host": {
+              "description": "The host proposed; null for a local remote, a host name ampoule refuses, or a port the relay does not carry.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "https_url": {
+              "description": "The URL to use in the guest for an ssh or git remote, which the relay does not carry.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "The remote's name, when it is letters, digits and -._.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "port_not_carried": {
+              "description": "An https port other than 443, or http other than 80, which the relay does not carry.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "transport": {
+              "enum": [
+                "https",
+                "http",
+                "ssh",
+                "git",
+                "local"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "transport",
+            "host",
+            "https_url",
+            "port_not_carried"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "hosts": {
+          "description": "The hosts proposed, each once, written commented out in `hosts`: not allowed.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "file": {
+                "description": "The marker file that showed the toolchain; null for the git remote.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "host": {
+                "type": "string"
+              },
+              "reason": {
+                "description": "A detected toolchain's registry, or the project's git remote.",
+                "enum": [
+                  "registry",
+                  "git_remote"
+                ]
+              },
+              "tool": {
+                "description": "The toolchain whose registry it is; null for the git remote.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "host",
+              "reason",
+              "tool",
+              "file"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "path": {
           "type": "string"
+        },
+        "secrets": {
+          "description": "The secrets proposed, written commented out: a git token bound to the git host. No value is read or written.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "hosts": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "hosts"
+            ],
+            "type": "object"
+          },
+          "type": "array"
         },
         "toolchains": {
           "items": {
@@ -706,7 +825,10 @@
       "required": [
         "path",
         "exists",
-        "toolchains"
+        "toolchains",
+        "hosts",
+        "secrets",
+        "git_remote"
       ],
       "type": "object"
     },

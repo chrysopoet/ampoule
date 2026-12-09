@@ -2285,6 +2285,56 @@ mod workspace_policy {
         }
     }
 
+    /// The registry hosts and the remote's host are proposed and printed, with the HTTPS form of an
+    /// SSH remote and a git token, and none is allowed in the file (ADR 0067). A password in the
+    /// remote is never printed.
+    #[test]
+    fn policy_init_proposes_hosts_without_allowing_them() {
+        let place = place();
+        fs::write(place.project.join("Cargo.toml"), "[package]\n").unwrap();
+        fs::create_dir(place.project.join(".git")).unwrap();
+        fs::write(
+            place.project.join(".git/config"),
+            "[remote \"origin\"]\n\turl = ssh://me:hunter2@github.com/o/r.git\n",
+        )
+        .unwrap();
+        let project = place.project.to_str().unwrap();
+        let made = run(
+            &place,
+            &["--json", "policy", "init", "--workspace", project, "--init"],
+            false,
+        );
+        assert!(made.status.success(), "{}", stderr(&made));
+        assert!(!stderr(&made).contains("hunter2") && !stderr(&made).contains("me:"));
+        assert!(!String::from_utf8_lossy(&made.stdout).contains("hunter2"));
+        assert!(
+            stderr(&made).contains("proposed host index.crates.io"),
+            "{}",
+            stderr(&made)
+        );
+        let made: Json = serde_json::from_slice(&made.stdout).unwrap();
+        assert_matches("policy_init", &made);
+        let hosts: Vec<&str> = made["hosts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["host"].as_str().unwrap())
+            .collect();
+        assert_eq!(hosts, ["index.crates.io", "static.crates.io", "github.com"]);
+        assert_eq!(made["hosts"][0]["reason"], "registry");
+        assert_eq!(made["hosts"][2]["reason"], "git_remote");
+        assert_eq!(made["secrets"][0]["name"], "GIT_TOKEN");
+        assert_eq!(made["git_remote"]["transport"], "ssh");
+        assert_eq!(
+            made["git_remote"]["https_url"],
+            "https://github.com/o/r.git"
+        );
+        let text = fs::read_to_string(made["path"].as_str().unwrap()).unwrap();
+        assert!(!text.contains("hunter2"));
+        let policy = ampoule_policy::parse(&text).unwrap();
+        assert!(policy.hosts.is_empty() && policy.secrets.is_empty());
+    }
+
     #[test]
     fn a_vm_command_with_no_policy_reads_the_workspaces() {
         let place = place();

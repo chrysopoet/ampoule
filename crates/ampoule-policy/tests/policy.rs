@@ -519,12 +519,149 @@ fn the_text_with_detected_toolchains_reads_back_with_them() {
             pin_not_in_catalog: Some("1.99.0".into()),
         },
     ];
-    let text = ampoule_policy::text_with_toolchains("aarch64", 4, &detected).unwrap();
+    let proposal = ampoule_policy::Proposal {
+        toolchains: detected.to_vec(),
+        ..Default::default()
+    };
+    let text = ampoule_policy::proposed_text("aarch64", 4, &proposal).unwrap();
     assert!(text.contains("from go.mod, which pins 1.99.0"), "{text}");
     let file = ampoule_policy::parse(&text).unwrap();
     assert_eq!(file.toolchains, ["rust@1.100.1", "go@1.27.4"]);
     assert_eq!(
-        ampoule_policy::text_with_toolchains("aarch64", 4, &[]).unwrap(),
+        ampoule_policy::proposed_text("aarch64", 4, &ampoule_policy::Proposal::default()).unwrap(),
+        ampoule_policy::default_text("aarch64", 4).unwrap()
+    );
+}
+
+/// A catalog with a pack of each detected tool, so the proposal does not depend on the build's.
+fn test_catalog() -> ampoule_toolchain::Catalog {
+    let zero = "0".repeat(64);
+    let mut text = String::new();
+    for (tool, version, n) in [
+        ("rust", "1.100.1", '1'),
+        ("node", "26.14.0", '2'),
+        ("go", "1.27.4", '3'),
+        ("gcc", "16.2.0", '4'),
+    ] {
+        text.push_str(&format!(
+            "part {tool} {version} aarch64 top https://example.org/{tool}.tar.gz {zero}\ntree {tool} {version} aarch64 {}\n",
+            n.to_string().repeat(64)
+        ));
+    }
+    ampoule_toolchain::Catalog::parse(&text).unwrap()
+}
+
+/// The text with the first commented `hosts` line, and every proposed `[[secrets]]` block,
+/// uncommented: what the user gets by removing their `#`.
+fn uncommented(text: &str) -> String {
+    let mut out = String::new();
+    let mut hosts_done = false;
+    let mut secret_lines = 0;
+    for line in text.lines() {
+        let line = if !hosts_done && line.starts_with("# hosts = [") {
+            hosts_done = true;
+            &line[2..]
+        } else if line.starts_with("# [[secrets]]            # proposed") {
+            secret_lines = 2;
+            &line[2..]
+        } else if secret_lines > 0 {
+            secret_lines -= 1;
+            &line[2..]
+        } else {
+            line
+        };
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+/// ADR 0067: the registry hosts of each detected toolchain and the remote's host are proposed on one
+/// commented line, with a git token bound to the remote's host; the file as written allows nothing.
+#[test]
+fn the_proposed_hosts_are_written_out_but_not_allowed() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("Cargo.toml", "[package]\n"),
+        ("package.json", "{}"),
+        ("go.mod", "module x\n"),
+    ] {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::write(
+        dir.path().join(".git/config"),
+        "[remote \"origin\"]\n\turl = git@github.com:o/r.git\n",
+    )
+    .unwrap();
+    let proposal = ampoule_policy::propose(dir.path(), &test_catalog(), "aarch64");
+    let hosts: Vec<&str> = proposal.hosts.iter().map(|h| h.host.as_str()).collect();
+    assert_eq!(
+        hosts,
+        [
+            "index.crates.io",
+            "static.crates.io",
+            "registry.npmjs.org",
+            "proxy.golang.org",
+            "sum.golang.org",
+            "github.com"
+        ]
+    );
+    let remote = proposal.git_remote.as_ref().unwrap();
+    assert_eq!(
+        remote.https_url.as_deref(),
+        Some("https://github.com/o/r.git")
+    );
+    assert_eq!(proposal.secrets[0].name, ampoule_policy::GIT_TOKEN);
+
+    let text = ampoule_policy::proposed_text("aarch64", 4, &proposal).unwrap();
+    assert!(
+        text.contains("in the guest use https://github.com/o/r.git"),
+        "{text}"
+    );
+    let written = ampoule_policy::parse(&text).unwrap();
+    assert!(
+        written.hosts.is_empty() && written.secrets.is_empty(),
+        "{text}"
+    );
+    assert_eq!(written.toolchains.len(), 4);
+
+    let allowed = ampoule_policy::parse(&uncommented(&text)).unwrap();
+    assert_eq!(allowed.hosts, hosts);
+    assert_eq!(allowed.secrets.len(), 1, "{}", uncommented(&text));
+    assert_eq!(allowed.secrets[0].name, "GIT_TOKEN");
+    assert_eq!(allowed.secrets[0].hosts, ["github.com"]);
+    let home = dir.path();
+    let secret = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(Some(b"value".to_vec())) };
+    let context = ampoule_policy::Context {
+        home,
+        secret: &secret,
+    };
+    assert!(ampoule_policy::Policy::from_file(allowed, &context).is_ok());
+}
+
+/// A remote on a port the relay does not carry proposes no host and says why; a project with no
+/// remote and no toolchain gets the default text.
+#[test]
+fn a_remote_on_another_port_is_named_and_not_proposed() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::write(
+        dir.path().join(".git/config"),
+        "[remote \"origin\"]\n\turl = https://git.example.org:8443/r\n",
+    )
+    .unwrap();
+    let proposal = ampoule_policy::propose(dir.path(), &test_catalog(), "aarch64");
+    assert!(proposal.hosts.is_empty() && proposal.secrets.is_empty());
+    let text = ampoule_policy::proposed_text("aarch64", 4, &proposal).unwrap();
+    assert!(
+        text.contains("on port 8443, which the relay does not carry"),
+        "{text}"
+    );
+    let empty = tempfile::tempdir().unwrap();
+    let proposal = ampoule_policy::propose(empty.path(), &test_catalog(), "aarch64");
+    assert_eq!(
+        ampoule_policy::proposed_text("aarch64", 4, &proposal).unwrap(),
         ampoule_policy::default_text("aarch64", 4).unwrap()
     );
 }

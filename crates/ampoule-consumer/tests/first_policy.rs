@@ -1,5 +1,6 @@
-//! Another product offers its user a workspace's first policy (ADR 0051), with ampoule's library
-//! alone: what it would name, then the file written and locked, and never written twice.
+//! Another product offers its user a workspace's first policy (ADR 0051, ADR 0067), with ampoule's
+//! library alone: what it would name and the hosts it would propose, then the file written and
+//! locked, with no host allowed, and never written twice.
 
 use std::fs;
 
@@ -16,18 +17,24 @@ fn a_first_policy_is_proposed_written_with_its_lock_and_never_replaced() {
         .iter()
         .any(|p| p.tool == "go" && p.arch == std::env::consts::ARCH);
     assert_eq!(
-        proposed.iter().any(|d| d.tool == "go"),
+        proposed.toolchains.iter().any(|d| d.tool == "go"),
         has_go,
         "{proposed:?}"
     );
 
     let path = dir.path().join("ampoule").join("policy.toml");
+    let hosts: Vec<&str> = proposed.hosts.iter().map(|h| h.host.as_str()).collect();
+    if has_go {
+        assert_eq!(hosts, ["proxy.golang.org", "sum.golang.org"]);
+    }
+
     let written = ampoule_vm::init_policy(&path, &project).unwrap();
     assert_eq!(written, proposed);
     let policy = ampoule_policy::parse(&fs::read_to_string(&path).unwrap()).unwrap();
-    let named: Vec<String> = written.iter().map(|d| d.reference()).collect();
+    let named: Vec<String> = written.toolchains.iter().map(|d| d.reference()).collect();
     assert_eq!(policy.toolchains, named);
-    if !written.is_empty() {
+    assert!(policy.hosts.is_empty(), "proposed, never allowed");
+    if !written.toolchains.is_empty() {
         assert!(ampoule_toolchain::lock_path(&path).is_file());
     }
 

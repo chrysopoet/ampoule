@@ -12,7 +12,9 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-pub use ampoule_policy::Detected;
+pub use ampoule_policy::{
+    Detected, GitRemote, HostReason, Proposal, ProposedHost, ProposedSecret, Transport,
+};
 
 #[cfg(unix)]
 mod compose;
@@ -104,31 +106,33 @@ impl From<ampoule_secrets::SecretError> for VmError {
     }
 }
 
-/// The packs a first policy of the project at `project` would name (ADR 0051): its toolchains, from
-/// its marker files, that this build's catalog has for this machine's architecture.
-pub fn propose_policy(project: &Path) -> Result<Vec<Detected>, VmError> {
+/// What a first policy of the project at `project` would hold (ADR 0051, ADR 0067): its toolchains,
+/// from its marker files, that this build's catalog has for this machine's architecture, and the
+/// registry and git hosts and the git token it would propose, not allowed.
+pub fn propose_policy(project: &Path) -> Result<Proposal, VmError> {
     let catalog = ampoule_toolchain::Catalog::builtin()?;
-    Ok(ampoule_policy::detect(
+    Ok(ampoule_policy::propose(
         project,
         &catalog,
         std::env::consts::ARCH,
     ))
 }
 
-/// Writes the first policy of the project at `project` at `path` (ADR 0048, ADR 0051): the default
-/// policy with the packs [`propose_policy`] finds, locked beside it from the catalog, without the
-/// network. Refused with [`VmError::PolicyExists`] when a file is at `path`; an existing file is
-/// never changed. Returns the packs it named.
-pub fn init_policy(path: &Path, project: &Path) -> Result<Vec<Detected>, VmError> {
+/// Writes the first policy of the project at `project` at `path` (ADR 0048, ADR 0051, ADR 0067):
+/// the default policy with what [`propose_policy`] finds, the packs locked beside it from the
+/// catalog, without the network, and the hosts and the git token written commented out. Refused
+/// with [`VmError::PolicyExists`] when a file is at `path`; an existing file is never changed.
+/// Returns what it proposed.
+pub fn init_policy(path: &Path, project: &Path) -> Result<Proposal, VmError> {
     let data = |error: std::io::Error| VmError::Data(ampoule_data::DataError::Io(error));
     if path.exists() {
         return Err(VmError::PolicyExists(path.to_path_buf()));
     }
     let catalog = ampoule_toolchain::Catalog::builtin()?;
     let arch = std::env::consts::ARCH;
-    let detected = ampoule_policy::detect(project, &catalog, arch);
+    let proposal = ampoule_policy::propose(project, &catalog, arch);
     let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let text = ampoule_policy::text_with_toolchains(arch, processors, &detected)?;
+    let text = ampoule_policy::proposed_text(arch, processors, &proposal)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(data)?;
     }
@@ -146,12 +150,12 @@ pub fn init_policy(path: &Path, project: &Path) -> Result<Vec<Detected>, VmError
         Err(error) => return Err(data(error)),
     }
     let lock = ampoule_toolchain::lock_path(path);
-    for d in &detected {
+    for d in &proposal.toolchains {
         let reference = ampoule_toolchain::ToolchainRef {
             tool: d.tool.clone(),
             version: d.version.clone(),
         };
         ampoule_toolchain::add_to_lock(&lock, catalog.find(&reference, arch)?)?;
     }
-    Ok(detected)
+    Ok(proposal)
 }
