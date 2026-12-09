@@ -1,0 +1,250 @@
+diff --git a/src/vmm/src/lib.rs b/src/vmm/src/lib.rs
+index c73b9e2..dbe3ed6 100644
+--- a/src/vmm/src/lib.rs
++++ b/src/vmm/src/lib.rs
+@@ -413,6 +413,19 @@ impl Vmm {
+         self.vm.remove_mapping(reply_sender, guest_addr, len);
+     }
+ 
++    /// Drops the VMM's own mappings of guest RAM, so that macOS no longer charges the pages the
++    /// guest and a device both touched twice, see [`vstate::drop_host_mappings`]. Only for RAM in
++    /// blocks (the replace mode of free page reporting); runs on the worker thread, which also
++    /// replaces blocks, so the two never overlap.
++    #[cfg(target_os = "macos")]
++    pub fn drop_host_mappings(&self) {
++        if !self.ram_in_blocks {
++            return;
++        }
++        let info = &self.arch_memory_info;
++        vstate::drop_host_mappings(&self.guest_memory, info.ram_start_addr..info.ram_last_addr);
++    }
++
+     #[cfg(target_os = "macos")]
+     pub fn reclaim_memory(&mut self, reply_sender: Sender<bool>, guest_addr: u64, len: u64) {
+         let info = &self.arch_memory_info;
+diff --git a/src/vmm/src/macos/vstate.rs b/src/vmm/src/macos/vstate.rs
+index f32080b..3637b4a 100644
+--- a/src/vmm/src/macos/vstate.rs
++++ b/src/vmm/src/macos/vstate.rs
+@@ -151,6 +151,107 @@ pub fn map_guest_ram_in_blocks(guest_mem: &GuestMemoryMmap, ram: Range<u64>) ->
+     Ok(())
+ }
+ 
++unsafe extern "C" {
++    // In libSystem; the libc crate doesn't declare the one and deprecates the other.
++    fn mach_task_self() -> libc::mach_port_t;
++    fn mach_vm_remap(
++        target_task: libc::mach_port_t,
++        target_address: *mut u64,
++        size: u64,
++        mask: u64,
++        flags: libc::c_int,
++        src_task: libc::mach_port_t,
++        src_address: u64,
++        copy: libc::boolean_t,
++        cur_protection: *mut libc::vm_prot_t,
++        max_protection: *mut libc::vm_prot_t,
++        inheritance: libc::vm_inherit_t,
++    ) -> libc::kern_return_t;
++}
++
++const VM_FLAGS_FIXED: libc::c_int = 0x0000;
++const VM_FLAGS_OVERWRITE: libc::c_int = 0x4000;
++const VM_INHERIT_NONE: libc::vm_inherit_t = 2;
++
++/// Maps the host range of `len` bytes at `host_addr` onto itself, sharing the same memory. The
++/// pages and their contents stay as they are, as does the hypervisor's mapping of them, but the
++/// VMM's own page table entries for the range are dropped; the next access of the VMM maps the
++/// same pages again.
++///
++/// # Safety
++///
++/// The range must be mapped, read-write, and hold nothing but guest memory.
++unsafe fn remap_onto_itself(host_addr: *mut u8, len: u64) -> io::Result<()> {
++    let mut addr = host_addr as u64;
++    let (mut cur, mut max) = (0, 0);
++    // SAFETY: the range is mapped, as the caller vouches; the remap shares its memory (copy is
++    // false) and replaces the range with it in one step, under the lock of the task's map.
++    let ret = unsafe {
++        mach_vm_remap(
++            mach_task_self(),
++            &mut addr,
++            len,
++            0,
++            VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
++            mach_task_self(),
++            host_addr as u64,
++            0,
++            &mut cur,
++            &mut max,
++            VM_INHERIT_NONE,
++        )
++    };
++    if ret != libc::KERN_SUCCESS {
++        return Err(io::Error::other(format!("mach_vm_remap: {ret}")));
++    }
++    let read_write = libc::VM_PROT_READ | libc::VM_PROT_WRITE;
++    if addr != host_addr as u64 || cur & read_write != read_write {
++        return Err(io::Error::other(format!(
++            "mach_vm_remap moved the range or took its access: addr={addr:x}, cur={cur}"
++        )));
++    }
++    Ok(())
++}
++
++/// Drops the VMM's own page table entries for the guest RAM in `ram`, one block of
++/// `RECLAIM_BLOCK_SIZE` at a time, without changing what the guest or the VMM read there.
++///
++/// macOS charges a page of guest memory to the process once for the guest's mapping and once
++/// more for the VMM's, when the guest touched it first and the VMM, a device, touched it after:
++/// a buffer a virtio-fs write was taken from, or one a read filled again. The page is in memory
++/// once, but `phys_footprint`, the figure macOS shows and limits, counts it twice for as long as
++/// both entries exist. Dropping the VMM's entries ends the second charge, and the VMM's next
++/// access to the page maps it again.
++///
++/// Call it only where nothing replaces blocks at the same time (see [`Vm::reclaim_memory`]): a
++/// remap that raced a replacement could map the old block back. Returns the number of blocks it
++/// could not remap; they stay mapped as before.
++pub fn drop_host_mappings(guest_mem: &GuestMemoryMmap, ram: Range<u64>) -> usize {
++    let mut failed = 0;
++    for region in guest_mem.iter() {
++        let start = region.start_addr().raw_value().max(ram.start);
++        let end = (region.start_addr().raw_value() + region.len()).min(ram.end);
++        let mut addr = start;
++        while addr < end {
++            let block_end = (addr + 1).next_multiple_of(RECLAIM_BLOCK_SIZE).min(end);
++            let Ok(host_addr) = guest_mem.get_host_address(GuestAddress(addr)) else {
++                failed += 1;
++                addr = block_end;
++                continue;
++            };
++            // SAFETY: the block is within one region of guest RAM.
++            if let Err(e) = unsafe { remap_onto_itself(host_addr, block_end - addr) } {
++                if failed == 0 {
++                    warn!("Cannot drop the VMM's mappings of guest RAM at {addr:x}: {e}");
++                }
++                failed += 1;
++            }
++            addr = block_end;
++        }
++    }
++    failed
++}
++
+ /// A wrapper around creating and using a VM.
+ pub struct Vm {
+     hvf_vm: HvfVm,
+@@ -1011,6 +1112,63 @@ mod tests {
+             .unwrap();
+     }
+ 
++    /// What macOS charges this process for its memory, in bytes.
++    fn phys_footprint() -> u64 {
++        let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
++        // SAFETY: the pointer is to a local of the flavor's type.
++        let ret = unsafe {
++            libc::proc_pid_rusage(
++                std::process::id() as i32,
++                libc::RUSAGE_INFO_V4,
++                (&mut info as *mut libc::rusage_info_v4).cast(),
++            )
++        };
++        assert_eq!(ret, 0, "proc_pid_rusage");
++        info.ri_phys_footprint
++    }
++
++    #[test]
++    fn test_drop_host_mappings_keeps_the_pages_and_ends_their_charge() {
++        let mut vm = test_vm();
++        // Larger than what any other test touches, so that their pages can't hide the change.
++        let len = 64 * MIB;
++        let (gm, ram) = ram_memory(DRAM_MEM_START_EFI + (3 << 30), len);
++        map_guest_ram_in_blocks(&gm, ram.clone()).unwrap();
++        vm.memory_init(&gm).unwrap();
++        touch(&gm, ram.clone(), 7);
++        let pages = (RECLAIM_BLOCK_SIZE / page_size()) as u32;
++        let objects: Vec<_> = ram
++            .clone()
++            .step_by(RECLAIM_BLOCK_SIZE as usize)
++            .map(|block| vm_map::entry(host_addr(&gm, block)).object_id)
++            .collect();
++        let charged = phys_footprint();
++
++        assert_eq!(drop_host_mappings(&gm, ram.clone()), 0);
++
++        // The VMM touched these pages and the guest didn't, so they were charged once, for the
++        // VMM's entries, and dropping those ends the charge.
++        let dropped = charged.saturating_sub(phys_footprint());
++        assert!(dropped >= len * 3 / 4, "dropped {} MiB", dropped / MIB);
++        for (block, object) in ram
++            .clone()
++            .step_by(RECLAIM_BLOCK_SIZE as usize)
++            .zip(objects)
++        {
++            let entry = vm_map::entry(host_addr(&gm, block));
++            assert_eq!(entry.start, host_addr(&gm, block), "block {block:#x}");
++            assert_eq!(entry.size, RECLAIM_BLOCK_SIZE, "block {block:#x}");
++            // Every page is still in the same object.
++            assert_eq!(entry.object_id, object, "block {block:#x}");
++            assert_eq!(entry.object_resident, pages, "block {block:#x}");
++        }
++        assert!(reads(&gm, ram.clone(), 7));
++        // The guest's mapping is still there, so unmapping it works.
++        vm.hvf_vm
++            .unmap_memory(ram.start, ram.end - ram.start)
++            .unwrap();
++    }
++
+     #[test]
+     fn test_reclaim_memory_refuses_what_is_not_whole_blocks() {
+         let mut vm = test_vm();
+diff --git a/src/vmm/src/worker.rs b/src/vmm/src/worker.rs
+index b7ae911..71b95fa 100644
+--- a/src/vmm/src/worker.rs
++++ b/src/vmm/src/worker.rs
+@@ -19,6 +19,11 @@ use vm_memory::{
+     guest_memory::GuestMemory, Address, GuestAddress, GuestMemoryRegion, MemoryRegionAddress,
+ };
+ 
++/// How often the worker drops the VMM's own mappings of guest RAM, between its messages,
++/// see `Vmm::drop_host_mappings()`.
++#[cfg(target_os = "macos")]
++const DROP_HOST_MAPPINGS_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
++
+ pub fn start_worker_thread(
+     vmm: Arc<Mutex<super::Vmm>>,
+     receiver: Receiver<WorkerMessage>,
+@@ -28,11 +33,31 @@ pub fn start_worker_thread(
+         .name("vmm worker".into())
+         .spawn(move || {
+             // This ends once every sender is gone, as no message can arrive anymore.
+-            for message in receiver {
++            #[cfg(target_os = "macos")]
++            let mut next_drop = std::time::Instant::now() + DROP_HOST_MAPPINGS_EVERY;
++            loop {
++                #[cfg(target_os = "macos")]
++                let message = match receiver.recv_deadline(next_drop) {
++                    Ok(message) => Some(message),
++                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => None,
++                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
++                };
++                #[cfg(not(target_os = "macos"))]
++                let Ok(message) = receiver.recv().map(Some) else {
++                    break;
++                };
+                 let Some(vmm) = vmm.upgrade() else {
+                     break;
+                 };
+-                vmm.lock().unwrap().match_worker_message(message);
++                let mut vmm = vmm.lock().unwrap();
++                if let Some(message) = message {
++                    vmm.match_worker_message(message);
++                }
++                #[cfg(target_os = "macos")]
++                if std::time::Instant::now() >= next_drop {
++                    vmm.drop_host_mappings();
++                    next_drop = std::time::Instant::now() + DROP_HOST_MAPPINGS_EVERY;
++                }
+             }
+         })?;
+     Ok(())

@@ -9,7 +9,7 @@ use std::path::Path;
 /// The build of libkrun macOS loads: upstream with ampoule's patch, built by `libkrun/build` into
 /// `~/.chrysopoet/ampoule/libkrun/<BUILD>/libkrun.dylib` (ADR 0056). It is the `build` line of
 /// `libkrun/lock`, which a test keeps equal.
-pub const PINNED_BUILD: &str = "1.19.8-ampoule.7";
+pub const PINNED_BUILD: &str = "1.19.8-ampoule.8";
 
 /// Where libkrun is looked for on Linux, in order, when `AMPOULE_LIBKRUN` does not name it. A bare
 /// name goes through the system's own search.
