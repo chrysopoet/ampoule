@@ -16,6 +16,7 @@ mod check;
 #[cfg(unix)]
 pub mod forward;
 pub mod init;
+pub mod memory;
 #[cfg(unix)]
 mod run;
 #[cfg(unix)]

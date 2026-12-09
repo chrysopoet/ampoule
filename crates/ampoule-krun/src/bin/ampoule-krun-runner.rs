@@ -46,6 +46,10 @@ fn main() {
         "set_vm_config",
         krun.set_vm_config(ctx, args.cpus, args.memory_mib),
     );
+    // On Linux the guest's freed memory goes back to the host already; on macOS only in replace
+    // mode (ADR 0070).
+    #[cfg(target_os = "macos")]
+    check("return_free_memory", krun.return_free_memory(ctx));
     check("set_root", krun.set_root(ctx, &args.image));
     for share in &args.shares {
         check(

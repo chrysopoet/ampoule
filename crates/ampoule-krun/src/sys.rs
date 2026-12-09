@@ -43,7 +43,14 @@ pub struct Krun {
     set_exec:
         unsafe extern "C" fn(u32, *const c_char, *const *const c_char, *const *const c_char) -> i32,
     start_enter: unsafe extern "C" fn(u32) -> i32,
+    #[cfg(target_os = "macos")]
+    set_balloon_free_page_reporting_mode: unsafe extern "C" fn(u32, u32) -> i32,
 }
+
+/// libkrun's `KRUN_FREE_PAGE_REPORTING_MODE_REPLACE`: the pages the guest reports free are replaced
+/// with fresh memory, so macOS takes them back.
+#[cfg(target_os = "macos")]
+const FREE_PAGE_REPORTING_MODE_REPLACE: u32 = 1;
 
 /// Loads a symbol as the function type `T`.
 ///
@@ -115,6 +122,11 @@ impl Krun {
                 add_vsock_port2: symbol(handle, "krun_add_vsock_port2")?,
                 set_exec: symbol(handle, "krun_set_exec")?,
                 start_enter: symbol(handle, "krun_start_enter")?,
+                #[cfg(target_os = "macos")]
+                set_balloon_free_page_reporting_mode: symbol(
+                    handle,
+                    "krun_set_balloon_free_page_reporting_mode",
+                )?,
             })
         }
     }
@@ -135,6 +147,18 @@ impl Krun {
     pub fn set_vm_config(&self, ctx: u32, cpus: u8, memory_mib: u32) -> i32 {
         // SAFETY: takes integers.
         unsafe { (self.set_vm_config)(ctx, cpus, memory_mib) }
+    }
+
+    /// Gives the memory the guest frees back to macOS (ADR 0070). The guest reports its free pages
+    /// through the balloon device; by default libkrun `madvise`s them, which on macOS releases
+    /// nothing the guest has written to, so a world would hold the most it ever touched until it
+    /// ends. In replace mode libkrun swaps those pages for fresh ones, which macOS takes back.
+    #[cfg(target_os = "macos")]
+    pub fn return_free_memory(&self, ctx: u32) -> i32 {
+        // SAFETY: takes integers.
+        unsafe {
+            (self.set_balloon_free_page_reporting_mode)(ctx, FREE_PAGE_REPORTING_MODE_REPLACE)
+        }
     }
 
     /// Makes `path` the root of the guest, shared over virtio-fs.
