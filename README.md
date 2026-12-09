@@ -27,7 +27,7 @@ ampoule vm run --workspace . -- sh -c 'echo hello; echo note > note.txt'   # in 
 | [`image`](image/README.md) | The guest image: a pinned, reproducible build of the root folder a sandbox boots |
 | [`ampoule-image`](crates/ampoule-image/README.md) | The digest of an image folder, which a run checks before and after it clones the image, with a stamp so an unchanged image is not hashed again |
 | [`ampoule-krun`](crates/ampoule-krun/README.md) | The adapter that boots a libkrun microVM and drives its agent |
-| [`ampoule-relay`](crates/ampoule-relay/README.md) | The relay: carries a guest's HTTP requests to the hosts its rules allow, and refuses the others |
+| [`ampoule-relay`](crates/ampoule-relay/README.md) | The `Egress` adapter: a guest's network through [spile](https://github.com/chrysopoet/spile)'s relay, and the links to the host's ports and sockets |
 | [`ampoule-policy`](crates/ampoule-policy/README.md) | The sandbox policy file, in TOML: read, checked, and described by its schema |
 | [`ampoule-data`](crates/ampoule-data/README.md) | Where ampoule keeps its files: a project's copies, the guest image, and the accounts of its secrets in the secret store |
 | [`ampoule-secrets`](crates/ampoule-secrets/README.md) | The secret store's port: where the values of secrets and the receipt key are kept |

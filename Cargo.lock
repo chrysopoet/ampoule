@@ -263,12 +263,8 @@ dependencies = [
  "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-testkit",
- "rcgen",
- "rustls",
- "rustls-pki-types",
+ "spile-relay",
  "tempfile",
- "time",
- "webpki-roots",
 ]
 
 [[package]]
@@ -277,6 +273,7 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "sequester",
+ "spile",
  "tempfile",
 ]
 
@@ -2284,6 +2281,23 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "spile"
+version = "0.1.0"
+
+[[package]]
+name = "spile-relay"
+version = "0.1.0"
+dependencies = [
+ "rcgen",
+ "rustls",
+ "rustls-pki-types",
+ "spile",
+ "tempfile",
+ "time",
+ "webpki-roots",
 ]
 
 [[package]]

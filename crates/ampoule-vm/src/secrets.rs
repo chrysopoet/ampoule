@@ -56,14 +56,14 @@ impl Secrets {
     /// had. Returns whether one was replaced. The name is checked by the sandbox's rule (letters,
     /// digits and `_`) and the value must not be empty, so a value kept here is one a policy can use.
     pub fn write(&self, project: &Path, name: &str, value: &[u8]) -> Result<bool, VmError> {
-        ampoule_sandbox::Secret::new(name, value.to_vec())?;
+        ampoule_sandbox::Secret::new(name, value.to_vec()).map_err(ampoule_sandbox::Error::from)?;
         let account = self.account(project, name)?;
         Ok(self.store.write(&account, value)?)
     }
 
     /// Removes the secret `name` of the workspace of `project`. Returns whether it had a value.
     pub fn delete(&self, project: &Path, name: &str) -> Result<bool, VmError> {
-        ampoule_sandbox::Secret::new(name, b"-".to_vec())?;
+        ampoule_sandbox::Secret::new(name, b"-".to_vec()).map_err(ampoule_sandbox::Error::from)?;
         let account = self.account(project, name)?;
         Ok(self.store.delete(&account)?)
     }

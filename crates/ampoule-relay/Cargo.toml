@@ -1,6 +1,6 @@
 [package]
 name = "ampoule-relay"
-description = "The relay of ampoule's sandbox: carries a guest's HTTP and HTTPS requests to the hosts its rules allow, and refuses the others."
+description = "The relay of ampoule's sandbox: the Egress port over spile's relay, and the links to the host's loopback ports and sockets."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,22 +8,17 @@ publish.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 ampoule-sandbox = { path = "../ampoule-sandbox" }
+# The relay itself (ADR 0073).
+spile-relay = { path = "../../../../spile/src/crates/spile-relay" }
 tempfile = "3"
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-rustls-pki-types = "1"
-rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
-webpki-roots = "1"
-time = "0.3"
 
 [features]
 # Lets tests reach a stand-in server on this machine, through `RelayEgress::with_local_resolver`, which
 # does not check the address (ADR 0031). The product never enables it.
-test-stand-ins = []
+test-stand-ins = ["spile-relay/test-stand-ins"]
 
 [dev-dependencies]
 # This crate's own tests use the feature above.
 ampoule-relay = { path = ".", features = ["test-stand-ins"] }
 ampoule-testkit = { path = "../ampoule-testkit" }
 tempfile = "3"
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
