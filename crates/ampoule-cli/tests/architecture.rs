@@ -6,9 +6,10 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
-/// The ampoule and sequester crates each crate may depend on in its normal `[dependencies]`
-/// section. sequester is the supervisor, another product (ADR 0053): its core is a port every
-/// crate may use, and its process adapter is taken only where programs are started for real.
+/// The ampoule, sequester and touchmark crates each crate may depend on in its normal
+/// `[dependencies]` section. sequester is the supervisor, another product (ADR 0053): its core is a
+/// port every crate may use, and its process adapter is taken only where programs are started for
+/// real. touchmark signs records, another product (ADR 0072): only the receipt takes it.
 fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
         "ampoule-testkit" => &[
@@ -35,8 +36,14 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-appsandbox" => &["sequester", "ampoule-sandbox"],
         // ADR 0015: the native sandbox on Linux, the same shape as on macOS.
         "ampoule-landlock" => &["sequester", "ampoule-sandbox"],
-        // ADR 0016: the receipt's form and signature, a library over the core.
-        "ampoule-receipt" => &["sequester", "ampoule-sandbox", "ampoule-secrets"],
+        // ADR 0016: the receipt's form, a library over the core; ADR 0072: signed through touchmark.
+        "ampoule-receipt" => &[
+            "sequester",
+            "ampoule-sandbox",
+            "ampoule-secrets",
+            "touchmark",
+            "touchmark-aws-lc",
+        ],
         // ADR 0066: the secret store's port knows nothing; each system's store is an adapter of it.
         "ampoule-secrets" => &[],
         "ampoule-keychain" => &["ampoule-secrets"],
@@ -87,7 +94,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
     }
 }
 
-/// The ampoule and sequester crates named in a manifest's normal dependencies (not
+/// The ampoule, sequester and touchmark crates named in a manifest's normal dependencies (not
 /// dev-dependencies).
 fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
@@ -102,7 +109,10 @@ fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
         }
         if in_normal {
             let name = line.split(['=', '.', ' ']).next().unwrap_or("").trim();
-            if name.starts_with("ampoule") || name.starts_with("sequester") {
+            if name.starts_with("ampoule")
+                || name.starts_with("sequester")
+                || name.starts_with("touchmark")
+            {
                 found.insert(name.to_string());
             }
         }
