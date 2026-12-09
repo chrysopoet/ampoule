@@ -13,6 +13,8 @@ fn main() {
         &std::env::var("AMPOULE_DISKS").unwrap_or_default(),
         &std::env::var("AMPOULE_OVERLAY").unwrap_or_default(),
     );
+    // The guest gives back what its file cache holds (ADR 0070).
+    thread::spawn(ampoule_agent::memory::watch);
     let listener = match ampoule_agent::sys::listen_vsock(ampoule_wire::PORT) {
         Ok(listener) => listener,
         Err(error) => {

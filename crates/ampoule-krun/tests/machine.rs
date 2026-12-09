@@ -388,6 +388,98 @@ fn a_stopped_guest_reports_the_memory_its_world_held() {
     assert_eq!(usage.peak_footprint.is_some(), cfg!(target_os = "macos"));
 }
 
+/// The memory macOS charges the process `pid`, in bytes.
+fn phys_footprint(pid: i32) -> u64 {
+    // SAFETY: `info` is a `rusage_info_v4`, the struct the flavour `RUSAGE_INFO_V4` fills.
+    let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+    let result = unsafe {
+        libc::proc_pid_rusage(
+            pid,
+            libc::RUSAGE_INFO_V4,
+            &mut info as *mut _ as *mut libc::rusage_info_t,
+        )
+    };
+    assert_eq!(result, 0, "the footprint of {pid} cannot be read");
+    info.ri_phys_footprint
+}
+
+/// Waits up to 30 s for the footprint of `pid` to fall to `limit` bytes, and returns the last
+/// reading.
+fn footprint_falls_to(pid: i32, limit: u64) -> u64 {
+    let started = std::time::Instant::now();
+    loop {
+        let now = phys_footprint(pid);
+        if now <= limit || started.elapsed() > std::time::Duration::from_secs(30) {
+            return now;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_world_gives_back_the_memory_its_guest_freed_and_its_file_cache() {
+    // A runner of its own, so its process is found by its path while other tests run (ADR 0070).
+    let copy = scratch().join("ampoule-krun-runner-memory");
+    std::fs::copy(runner(), &copy).unwrap();
+    let machine = KrunMachine::new(Box::<System>::default(), &copy);
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("big"), vec![7u8; 384 << 20]).unwrap();
+    let mut world = Real.world(vec![Grant {
+        host: folder.path().to_path_buf(),
+        guest: "/share".into(),
+        access: Access::ReadOnly,
+    }]);
+    world.memory_mib = 1024;
+    let (mut guest, _) =
+        ampoule_sandbox::boot_checked(&machine, &world, &Real.expected_build()).unwrap();
+    let found = Command::new("pgrep")
+        .args(["-f", &format!("^{} ", copy.display())])
+        .output()
+        .unwrap();
+    let pid: i32 = String::from_utf8(found.stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .expect("one runner");
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    let idle = phys_footprint(pid);
+    let near_idle = idle + (96 << 20);
+
+    // A program touches 512 MiB and ends: libkrun's replace mode gives the freed pages back.
+    let filled = guest
+        .exec(&command(&[
+            "dd",
+            "if=/dev/zero",
+            "of=/dev/null",
+            "bs=512M",
+            "count=1",
+        ]))
+        .unwrap();
+    assert_eq!(filled.exit, GuestExit::Code(0));
+    assert!(
+        phys_footprint(pid) > idle + (400 << 20),
+        "the guest touched 512 MiB"
+    );
+    let after = footprint_falls_to(pid, near_idle);
+    assert!(
+        after <= near_idle,
+        "freed memory stays held: idle {idle}, now {after}"
+    );
+
+    // A file read through a share fills the guest's cache: the agent drops it.
+    let read = guest
+        .exec(&command(&["sh", "-c", "cat /share/big > /dev/null"]))
+        .unwrap();
+    assert_eq!(read.exit, GuestExit::Code(0));
+    let after = footprint_falls_to(pid, near_idle);
+    assert!(
+        after <= near_idle,
+        "the file cache stays held: idle {idle}, now {after}"
+    );
+    guest.stop().unwrap();
+}
+
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_guest_killed_under_a_command_is_lost() {
