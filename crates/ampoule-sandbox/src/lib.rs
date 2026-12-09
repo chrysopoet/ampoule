@@ -7,7 +7,7 @@
 //! writes to. The machine: a [`Machine`] boots a [`Guest`] in a [`World`], and [`boot_checked`] lets
 //! no command run in a guest that failed a start check. The image: [`Images`] reads the digest of the
 //! folder a guest boots, and a run boots only the image its request names. The crate depends on
-//! nothing, and knows no system.
+//! the cores of sequester and spile only, and knows no system.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
@@ -28,8 +28,8 @@ pub use changeset::{Change, Changeset, Entry, Kind, Snapshot, Stamp};
 pub use disk::{DiskImage, DiskWriter, FolderStats, DISK_MAX_AVERAGE_FILE_BYTES, DISK_MIN_FILES};
 pub use egress::{
     egress_failed, is_public, placeholder_for, Decision, Egress, EgressRules, Host, HostRule,
-    HostSocket, PortLink, Relay, Secret, SecretBinding, Tunnel, DEFAULT_PROXY_PORT, PLAIN_PORT,
-    TUNNEL_PORT,
+    HostSocket, PortLink, Relay, Secret, SecretBinding, Tunnel, DEFAULT_PROXY_PORT,
+    PLACEHOLDER_PREFIX, PLAIN_PORT, TUNNEL_PORT,
 };
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
 pub use guest::{

@@ -9,7 +9,9 @@ use std::path::PathBuf;
 /// The ampoule, sequester and touchmark crates each crate may depend on in its normal
 /// `[dependencies]` section. sequester is the supervisor, another product (ADR 0053): its core is a
 /// port every crate may use, and its process adapter is taken only where programs are started for
-/// real. touchmark signs records, another product (ADR 0072): only the receipt takes it.
+/// real. touchmark signs records, another product (ADR 0072): only the receipt takes it. spile holds
+/// the network rules and the relay, another product (ADR 0073): its core is a port every crate may use,
+/// as sequester's is, and its relay is taken only by `ampoule-relay`.
 fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
         "ampoule-testkit" => &[
@@ -20,7 +22,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-toolchain",
         ],
         // ADR 0003: the core of the sandbox knows no adapter, and an adapter knows only the core.
-        "ampoule-sandbox" => &["sequester"],
+        "ampoule-sandbox" => &["sequester", "spile"],
         "ampoule-clone" => &["ampoule-sandbox", "ampoule-walk"],
         "ampoule-walk" => &[],
         "ampoule-wire" => &[],
@@ -29,7 +31,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         // in a guest links it alone.
         "ampoule-channel" => &["ampoule-wire"],
         "ampoule-krun" => &["sequester", "ampoule-sandbox", "ampoule-wire"],
-        "ampoule-relay" => &["ampoule-sandbox"],
+        // ADR 0073: the adapter of the core's `Egress` port, over spile's relay.
+        "ampoule-relay" => &["ampoule-sandbox", "spile-relay"],
         // ADR 0009: the image's digest, the adapter of the core's `Images` port.
         "ampoule-image" => &["ampoule-sandbox", "ampoule-walk"],
         // ADR 0014: the native sandbox on macOS starts every process through the supervisor's port.
@@ -94,7 +97,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
     }
 }
 
-/// The ampoule, sequester and touchmark crates named in a manifest's normal dependencies (not
+/// The ampoule, sequester, touchmark and spile crates named in a manifest's normal dependencies (not
 /// dev-dependencies).
 fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
@@ -112,6 +115,7 @@ fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
             if name.starts_with("ampoule")
                 || name.starts_with("sequester")
                 || name.starts_with("touchmark")
+                || name.starts_with("spile")
             {
                 found.insert(name.to_string());
             }
