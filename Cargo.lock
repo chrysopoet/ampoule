@@ -67,6 +67,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ampoule-channel"
+version = "0.1.0"
+dependencies = [
+ "ampoule-wire",
+ "proptest",
+ "tempfile",
+]
+
+[[package]]
 name = "ampoule-cli"
 version = "0.1.0"
 dependencies = [
@@ -307,6 +316,7 @@ name = "ampoule-vm"
 version = "0.1.0"
 dependencies = [
  "ampoule-agent",
+ "ampoule-channel",
  "ampoule-clone",
  "ampoule-data",
  "ampoule-download",

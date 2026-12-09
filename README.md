@@ -22,6 +22,7 @@ ampoule vm run --workspace . -- sh -c 'echo hello; echo note > note.txt'   # in 
 | [`ampoule-sandbox`](crates/ampoule-sandbox/README.md) | The core of the sandbox: workspace ports, the rules that find what a run changed, the errors |
 | [`ampoule-clone`](crates/ampoule-clone/README.md) | The adapter that gives a folder as a layer, or copies it, and reads what changed |
 | [`ampoule-wire`](crates/ampoule-wire/README.md) | The messages between the host and the agent in a guest, and their encoding |
+| [`ampoule-channel`](crates/ampoule-channel/README.md) | A typed channel between a program on the host and one in a guest, over a granted host socket |
 | [`ampoule-agent`](crates/ampoule-agent/README.md) | The first process of a guest: runs the commands the host sends and returns their output |
 | [`image`](image/README.md) | The guest image: a pinned, reproducible build of the root folder a sandbox boots |
 | [`ampoule-image`](crates/ampoule-image/README.md) | The digest of an image folder, which a run checks before and after it clones the image, with a stamp so an unchanged image is not hashed again |

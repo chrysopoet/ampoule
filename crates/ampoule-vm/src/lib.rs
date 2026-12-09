@@ -16,6 +16,10 @@ pub use ampoule_policy::{
     Detected, GitRemote, HostReason, Proposal, ProposedHost, ProposedSecret, Transport,
 };
 
+/// The typed channel between a program on the host and a program in a guest (ADR 0068), over a
+/// host socket the session grants: [`Prepared::add_channel`] grants a listener's socket.
+pub use ampoule_channel as channel;
+
 #[cfg(unix)]
 mod compose;
 mod secrets;

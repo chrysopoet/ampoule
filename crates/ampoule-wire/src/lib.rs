@@ -13,7 +13,8 @@ mod codec;
 mod message;
 
 pub use codec::{
-    read_request, read_response, write_request, write_response, WireError, MAX_FRAME, MAX_ITEMS,
+    read_frame, read_request, read_response, write_frame, write_request, write_response, WireError,
+    MAX_FRAME, MAX_ITEMS,
 };
 /// The vsock port the agent listens on, in the guest. The host connects to it.
 pub const PORT: u32 = 5000;

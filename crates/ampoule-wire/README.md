@@ -17,7 +17,7 @@ A `Run` is a program and its arguments, started with no shell, with an optional 
 
 ## Encoding
 
-A frame is a length (4 bytes, big-endian, at most `MAX_FRAME`, 1 MiB) and that many bytes. A payload is a tag byte and its fields: numbers big-endian, a byte string as its length and bytes, a list as its count (at most `MAX_ITEMS`, 4096) and items, a flag as 0 or 1. Every function reads from an `io::Read` and writes to an `io::Write`: `read_request`, `write_request`, `read_response`, `write_response`.
+A frame is a length (4 bytes, big-endian, at most `MAX_FRAME`, 1 MiB) and that many bytes. A payload is a tag byte and its fields: numbers big-endian, a byte string as its length and bytes, a list as its count (at most `MAX_ITEMS`, 4096) and items, a flag as 0 or 1. Every function reads from an `io::Read` and writes to an `io::Write`: `read_request`, `write_request`, `read_response`, `write_response`. `read_frame(from, limit)` and `write_frame(to, payload, limit)` are the frame alone, with a limit of the caller's; [`ampoule-channel`](../ampoule-channel/README.md) frames its messages with them ([ADR 0068](../../docs/adr/0068-a-typed-channel-over-a-host-socket.md)). A frame is written in one write.
 
 ## What the decoders refuse
 

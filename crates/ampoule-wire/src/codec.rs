@@ -17,7 +17,7 @@ pub const MAX_ITEMS: usize = 4096;
 pub enum WireError {
     /// The connection failed, or ended in the middle of a frame.
     Io(io::Error),
-    /// A frame, or a message to send, is longer than [`MAX_FRAME`].
+    /// A frame, or a message to send, is longer than its limit: [`MAX_FRAME`] for the agent's messages.
     TooLarge {
         /// Its length in bytes.
         length: usize,
@@ -57,8 +57,10 @@ impl std::error::Error for WireError {
 
 // ---- frames
 
-/// Reads one frame's payload, or `None` when the connection ended cleanly before a new frame.
-fn read_frame(from: &mut impl Read) -> Result<Option<Vec<u8>>, WireError> {
+/// Reads one frame's payload, or `None` when the connection ended cleanly before a new frame. A
+/// frame longer than `limit` is refused before anything is allocated for it. Another protocol that
+/// frames its messages the same way, such as `ampoule-channel`, reads its frames with this.
+pub fn read_frame(from: &mut impl Read, limit: usize) -> Result<Option<Vec<u8>>, WireError> {
     let mut length = [0u8; 4];
     let mut got = 0;
     while got < length.len() {
@@ -71,7 +73,7 @@ fn read_frame(from: &mut impl Read) -> Result<Option<Vec<u8>>, WireError> {
         }
     }
     let length = u32::from_be_bytes(length) as usize;
-    if length > MAX_FRAME {
+    if length > limit {
         return Err(WireError::TooLarge { length });
     }
     let mut payload = vec![0u8; length];
@@ -79,8 +81,11 @@ fn read_frame(from: &mut impl Read) -> Result<Option<Vec<u8>>, WireError> {
     Ok(Some(payload))
 }
 
-fn write_frame(to: &mut impl Write, payload: &[u8]) -> Result<(), WireError> {
-    if payload.len() > MAX_FRAME {
+/// Writes `payload` as one frame, its length and its bytes in one write, so a connection sends the
+/// frame whole, not a length that waits for its bytes. A payload longer than `limit`, or than a
+/// length's 4 bytes can say, is refused.
+pub fn write_frame(to: &mut impl Write, payload: &[u8], limit: usize) -> Result<(), WireError> {
+    if payload.len() > limit || u32::try_from(payload.len()).is_err() {
         return Err(WireError::TooLarge {
             length: payload.len(),
         });
@@ -117,7 +122,7 @@ pub fn write_request(to: &mut impl Write, request: &Request) -> Result<(), WireE
             out.extend_from_slice(&cols.to_be_bytes());
         }
     }
-    write_frame(to, &out)
+    write_frame(to, &out, MAX_FRAME)
 }
 
 fn put_run(out: &mut Vec<u8>, run: &RunRequest) {
@@ -144,7 +149,7 @@ fn read_run(r: &mut Reader<'_>) -> Result<RunRequest, WireError> {
 
 /// Reads one request, or `None` when the connection ended cleanly before one.
 pub fn read_request(from: &mut impl Read) -> Result<Option<Request>, WireError> {
-    let Some(payload) = read_frame(from)? else {
+    let Some(payload) = read_frame(from, MAX_FRAME)? else {
         return Ok(None);
     };
     let mut r = Reader(&payload);
@@ -214,12 +219,12 @@ pub fn write_response(to: &mut impl Write, response: &Response) -> Result<(), Wi
             });
         }
     }
-    write_frame(to, &out)
+    write_frame(to, &out, MAX_FRAME)
 }
 
 /// Reads one response, or `None` when the connection ended cleanly before one.
 pub fn read_response(from: &mut impl Read) -> Result<Option<Response>, WireError> {
-    let Some(payload) = read_frame(from)? else {
+    let Some(payload) = read_frame(from, MAX_FRAME)? else {
         return Ok(None);
     };
     let mut r = Reader(&payload);

@@ -288,6 +288,16 @@ impl Prepared {
     pub fn add_socket(&mut self, socket: HostSocket) {
         self.request.sockets.push(socket);
     }
+
+    /// Grants the socket of a channel's `listener` at the guest's port `port` (ADR 0068): a
+    /// program in the guest reaches it with `Channel::connect(("127.0.0.1", port))`. The same
+    /// grant as [`Prepared::add_socket`], checked by the same rules when the session opens.
+    pub fn add_channel(&mut self, listener: &ampoule_channel::Listener, port: u16) {
+        self.add_socket(HostSocket {
+            path: listener.path().to_path_buf(),
+            port,
+        });
+    }
 }
 
 impl VmSession {
