@@ -11,7 +11,12 @@
 #![warn(missing_docs)]
 
 mod detect;
+mod propose;
 pub use detect::{detect, Detected};
+pub use propose::{
+    git_remote, propose, remote_of_config, GitRemote, HostReason, Proposal, ProposedHost,
+    ProposedSecret, Transport, GIT_TOKEN,
+};
 use std::path::{Path, PathBuf};
 
 use ampoule_sandbox::GUEST_PATH_PATTERN as GUEST_PATH;
@@ -394,16 +399,14 @@ impl Source {
 /// other field written out as a comment that says what it does. [`parse`] reads it as
 /// [`default_file`].
 pub fn default_text(arch: &str, processors: usize) -> Result<String, Error> {
-    text_with_toolchains(arch, processors, &[])
+    proposed_text(arch, processors, &Proposal::default())
 }
 
-/// The default policy's text, as [`default_text`], with `toolchains` naming the `detected` packs,
-/// each with a comment on the file that showed it (ADR 0051). With none, it is [`default_text`].
-pub fn text_with_toolchains(
-    arch: &str,
-    processors: usize,
-    detected: &[Detected],
-) -> Result<String, Error> {
+/// The default policy's text, as [`default_text`], with what `proposal` holds: `toolchains` naming
+/// its packs, each with a comment on the file that showed it (ADR 0051), and its hosts and secrets
+/// written commented out, each with what showed it, so the user allows them by removing a `#`
+/// (ADR 0067). An empty proposal gives [`default_text`].
+pub fn proposed_text(arch: &str, processors: usize, proposal: &Proposal) -> Result<String, Error> {
     let file = default_file(arch, processors)?;
     Ok(format!(
         r#"# The policy of this workspace's runs in ampoule's VM sandbox (ADR 0048). Every field is
@@ -413,8 +416,7 @@ image_digest = "{digest}"   # the base image this build pins
 memory_mib = {memory}            # the guest's memory
 cpus = {cpus}                     # the guest's processors
 
-# hosts = ["crates.io", "*.github.com"]   # the hosts the relay allows; none by default
-{toolchains}# ports = ["127.0.0.1:5432"]              # host loopback ports the guest reaches at its own 127.0.0.1
+{hosts}{toolchains}# ports = ["127.0.0.1:5432"]              # host loopback ports the guest reaches at its own 127.0.0.1
 # review = ["dist/"]                      # reviewed and applied even though .gitignore covers it
 # proxy_port = 3128                       # the guest's proxy port, 27631 when absent
 
@@ -423,10 +425,7 @@ cpus = {cpus}                     # the guest's processors
 # guest = "/vendor"
 # access = "ro"          # or "rw"
 
-# [[secrets]]
-# name = "TOKEN"         # its value is in the system's keychain: ampoule secret set TOKEN
-# hosts = ["crates.io"]
-
+{secrets}
 # [[sockets]]
 # path = "~/.local/run/db.sock"   # a host Unix socket
 # port = 7000                     # reached in the guest at 127.0.0.1:7000
@@ -434,8 +433,82 @@ cpus = {cpus}                     # the guest's processors
         digest = file.image_digest,
         memory = file.memory_mib,
         cpus = file.cpus,
-        toolchains = toolchains_lines(detected),
+        hosts = hosts_lines(proposal),
+        toolchains = toolchains_lines(&proposal.toolchains),
+        secrets = secrets_lines(&proposal.secrets),
     ))
+}
+
+/// The `hosts` line of a policy's text: an example when nothing is proposed, else every proposed
+/// host on one commented line, after a comment naming what showed each (ADR 0067). Every host has
+/// passed the core's rule and the remote's URL the safe set, so no line here ends early.
+fn hosts_lines(proposal: &Proposal) -> String {
+    let remote = proposal.git_remote.as_ref();
+    let mut text = String::new();
+    if let Some(port) = remote.and_then(|r| r.port_not_carried) {
+        text.push_str(&format!(
+            "# The project's git remote is on port {port}, which the relay does not carry (ADR 0008).\n"
+        ));
+    }
+    if proposal.hosts.is_empty() {
+        text.push_str("# hosts = [\"crates.io\", \"*.github.com\"]   # the hosts the relay allows; none by default\n");
+        return text;
+    }
+    text.push_str("# Hosts proposed from the project (ADR 0067), not allowed until you remove the # of `hosts`:\n");
+    let width = proposal
+        .hosts
+        .iter()
+        .map(|h| h.host.as_str().len())
+        .max()
+        .unwrap_or(0);
+    for h in &proposal.hosts {
+        text.push_str(&format!(
+            "#   {:width$}   {}\n",
+            h.host.as_str(),
+            h.note(remote)
+        ));
+    }
+    if let Some(r) = remote.filter(|r| matches!(r.transport, Transport::Ssh | Transport::Git)) {
+        match &r.https_url {
+            Some(url) => text.push_str(&format!(
+                "#   The remote is reached over {}, which the relay does not carry; in the guest use {url}\n",
+                r.transport.name()
+            )),
+            None => text.push_str(&format!(
+                "#   The remote is reached over {}, which the relay does not carry; in the guest use its https:// URL\n",
+                r.transport.name()
+            )),
+        }
+    }
+    let list: Vec<String> = proposal
+        .hosts
+        .iter()
+        .map(|h| format!("\"{}\"", h.host.as_str()))
+        .collect();
+    text.push_str(&format!("# hosts = [{}]\n", list.join(", ")));
+    text
+}
+
+/// The `[[secrets]]` lines of a policy's text: an example when nothing is proposed, else each
+/// proposed secret as a commented block (ADR 0067). Its value is never here.
+fn secrets_lines(secrets: &[ProposedSecret]) -> String {
+    if secrets.is_empty() {
+        return "# [[secrets]]\n# name = \"TOKEN\"         # its value is in the system's keychain: ampoule secret set TOKEN\n# hosts = [\"crates.io\"]\n".to_string();
+    }
+    let mut text = String::new();
+    for s in secrets {
+        let hosts: Vec<String> = s
+            .hosts
+            .iter()
+            .map(|h| format!("\"{}\"", h.as_str()))
+            .collect();
+        text.push_str(&format!(
+            "# [[secrets]]            # proposed: a token for the git host; its value: ampoule secret set {name}\n# name = \"{name}\"\n# hosts = [{hosts}]   # each must be allowed in `hosts` too\n",
+            name = s.name,
+            hosts = hosts.join(", ")
+        ));
+    }
+    text
 }
 
 /// The `toolchains` lines of a policy's text: commented out with an example when nothing was

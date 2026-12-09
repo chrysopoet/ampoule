@@ -100,8 +100,35 @@ pub fn document() -> Json {
         "description": "The workspace's policy file (ADR 0048) and whether it is there.",
         "properties": {"path": {"type": "string"}, "exists": {"type": "boolean"}}});
     let mut init = path.clone();
-    init["required"] = json!(["path", "exists", "toolchains"]);
-    init["description"] = json!("The workspace's policy file, written (ADR 0048), and the project's toolchains it names, locked beside it (ADR 0051).");
+    init["required"] = json!([
+        "path",
+        "exists",
+        "toolchains",
+        "hosts",
+        "secrets",
+        "git_remote"
+    ]);
+    init["description"] = json!("The workspace's policy file, written (ADR 0048), the project's toolchains it names, locked beside it (ADR 0051), and the hosts and secrets it proposes, written commented out so none is allowed until the user removes its # (ADR 0067).");
+    init["properties"]["hosts"] = json!({"type": "array", "description": "The hosts proposed, each once, written commented out in `hosts`: not allowed.", "items": {
+    "type": "object", "required": ["host", "reason", "tool", "file"], "additionalProperties": false,
+    "properties": {
+        "host": {"type": "string"},
+        "reason": {"enum": ["registry", "git_remote"], "description": "A detected toolchain's registry, or the project's git remote."},
+        "tool": {"type": ["string", "null"], "description": "The toolchain whose registry it is; null for the git remote."},
+        "file": {"type": ["string", "null"], "description": "The marker file that showed the toolchain; null for the git remote."}
+    }}});
+    init["properties"]["secrets"] = json!({"type": "array", "description": "The secrets proposed, written commented out: a git token bound to the git host. No value is read or written.", "items": {
+    "type": "object", "required": ["name", "hosts"], "additionalProperties": false,
+    "properties": {"name": {"type": "string"}, "hosts": {"type": "array", "items": {"type": "string"}}}}});
+    init["properties"]["git_remote"] = json!({"type": ["object", "null"], "description": "The project's git remote (origin, else the first), with no user name or password; null without one.",
+    "required": ["name", "transport", "host", "https_url", "port_not_carried"], "additionalProperties": false,
+    "properties": {
+        "name": {"type": ["string", "null"], "description": "The remote's name, when it is letters, digits and -._."},
+        "transport": {"enum": ["https", "http", "ssh", "git", "local"]},
+        "host": {"type": ["string", "null"], "description": "The host proposed; null for a local remote, a host name ampoule refuses, or a port the relay does not carry."},
+        "https_url": {"type": ["string", "null"], "description": "The URL to use in the guest for an ssh or git remote, which the relay does not carry."},
+        "port_not_carried": {"type": ["integer", "null"], "minimum": 1, "maximum": 65535, "description": "An https port other than 443, or http other than 80, which the relay does not carry."}
+    }});
     init["properties"]["toolchains"] = json!({"type": "array", "items": {
     "type": "object", "required": ["toolchain", "file", "pin_not_in_catalog"], "additionalProperties": false,
     "properties": {

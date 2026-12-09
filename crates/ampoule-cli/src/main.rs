@@ -181,7 +181,9 @@ enum KeptCommand {
 enum PolicyCommand {
     /// Write the default policy as the workspace's policy, with a comment on each field, for you to
     /// edit. The project's toolchains, found from Cargo.toml, rust-toolchain.toml, package.json and
-    /// go.mod, are named and locked. Refused when the workspace has one (policy_exists). On a
+    /// go.mod, are named and locked. Their registry hosts, the git remote's host and a GIT_TOKEN
+    /// bound to it are proposed, commented out: none is allowed until you remove its #. Refused
+    /// when the workspace has one (policy_exists). On a
     /// terminal, a folder with no workspace is asked about; with no terminal, --init makes it.
     Init {
         /// The project folder. Without it, the current folder.
