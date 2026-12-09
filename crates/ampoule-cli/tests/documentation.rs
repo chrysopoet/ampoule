@@ -121,6 +121,14 @@ fn the_golden_path_of_the_main_readme_runs() {
             assert!(cloned.success());
         }
     }
+    // The runner loads ampoule's own libkrun from the home's data folder (ADR 0056): the one
+    // `libkrun/build` made for this user, linked into the test's home.
+    let built = std::env::home_dir()
+        .unwrap()
+        .join(".chrysopoet/ampoule/libkrun");
+    assert!(built.is_dir(), "build libkrun first: libkrun/build");
+    fs::create_dir_all(home.join(".chrysopoet/ampoule")).unwrap();
+    std::os::unix::fs::symlink(&built, home.join(".chrysopoet/ampoule/libkrun")).unwrap();
     let path = format!(
         "{}:{}",
         binary.parent().unwrap().display(),

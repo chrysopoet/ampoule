@@ -367,6 +367,12 @@ proptest! {
 
     #[test]
     fn the_schema_accepts_exactly_the_files_the_product_accepts(document in document()) {
+        // Without `image_digest` a file runs the image this build pins for the machine (ADR 0069),
+        // which the schema cannot see: on an architecture with none, such a file is refused.
+        prop_assume!(
+            document.get("image_digest").is_some()
+                || ampoule_policy::base_image_digest(std::env::consts::ARCH).is_some()
+        );
         let place = place();
         let document = with_folder(&document, &place.absolute);
         let text = toml_text(&document);

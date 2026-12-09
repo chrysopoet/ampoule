@@ -51,11 +51,13 @@ fn read_policy(path: &Path) -> Result<String, CliError> {
 /// The default policy (ADR 0023), said on standard error so the user knows what the run was given.
 fn default_policy() -> Result<PolicyFile, CliError> {
     let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let file = ampoule_policy::default_file(std::env::consts::ARCH, processors)?;
+    let arch = std::env::consts::ARCH;
+    let file = ampoule_policy::default_file(arch, processors)?;
+    let digest = ampoule_policy::resolve_image_digest(None, arch)?;
     let _ = writeln!(
         io::stderr(),
         "ampoule: no policy given: the default, the workspace alone with no host, on the base image {}",
-        &file.image_digest[..12]
+        &digest[..12]
     );
     Ok(file)
 }

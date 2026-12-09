@@ -198,7 +198,7 @@
           "type": "array"
         },
         "image_digest": {
-          "description": "The digest of the guest image, as its build states it.",
+          "description": "The digest of the guest image, as its build states it. Absent: the base image this build of ampoule pins for the machine's architecture, which follows ampoule when it is rebuilt (ADR 0069); an architecture with none is refused with sandbox_unsupported.",
           "pattern": "^[0-9a-f]{64}$",
           "type": "string"
         },
@@ -297,7 +297,6 @@
         }
       },
       "required": [
-        "image_digest",
         "memory_mib",
         "cpus"
       ],

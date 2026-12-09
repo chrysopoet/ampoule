@@ -2232,7 +2232,11 @@ mod workspace_policy {
         assert_matches("policy_init", &made);
         let path = std::path::PathBuf::from(made["path"].as_str().unwrap());
         assert!(path.starts_with(&place.home) && path.ends_with("ampoule/policy.toml"));
-        assert!(ampoule_policy::parse(&fs::read_to_string(&path).unwrap()).is_ok());
+        let written = ampoule_policy::parse(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            written.image_digest, None,
+            "a saved policy follows the build's image (ADR 0069)"
+        );
         let again = run(&place, &["--json", "policy", "init"], false);
         assert_eq!(json_error(&again, 2), "policy_exists");
         let found = run(&place, &["--json", "policy", "path"], false);

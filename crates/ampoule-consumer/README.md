@@ -10,5 +10,6 @@ A stand-in for a product that starts programs. It has no code: its tests are the
 4. Run a real sandbox session through `ampoule-vm` alone: prepare, open, run, finish, apply, sign (`tests/vm_library.rs`, ignored by default, ADR 0049).
 5. Talk to its own program in a real guest over a typed channel: a listener granted with `add_channel`, the channel's guest example, messages whole and in order, and two in a row not held back by Nagle's algorithm (`tests/vm_library.rs`, ignored by default, ADR 0068).
 6. Keep a workspace's secret and the receipt key through `ampoule-vm`'s `Secrets`, with the secret store the product composes: the secret reaches the policy's rules, and a receipt signed with the kept key verifies (`tests/secrets.rs`, ADR 0066).
+7. Name no image: the product's own policy text and the first policy ampoule writes leave `image_digest` out, and the checked policy carries the digest this build pins (`tests/image.rs`, ADR 0069).
 
 It is also the shortest example of how a product uses ampoule: read `tests/consumer.rs`.

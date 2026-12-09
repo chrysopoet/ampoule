@@ -32,8 +32,10 @@ use serde::Deserialize;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyFile {
-    /// The digest of the guest image, 64 lowercase hex digits.
-    pub image_digest: String,
+    /// The digest of the guest image, 64 lowercase hex digits. `None` is the `base` image this
+    /// build's lock pins (ADR 0069), resolved by [`resolve_image_digest`].
+    #[serde(default)]
+    pub image_digest: Option<String>,
     /// The guest's memory, in MiB.
     pub memory_mib: u32,
     /// The guest's processors.
@@ -117,7 +119,7 @@ pub fn parse(text: &str) -> Result<PolicyFile, Error> {
 /// A policy that the sandbox's rules accept: what a run is given.
 #[derive(Debug)]
 pub struct Policy {
-    /// The digest of the image.
+    /// The digest of the image: the one the file names, else the one this build pins (ADR 0069).
     pub image_digest: String,
     /// The guest's memory, in MiB.
     pub memory_mib: u32,
@@ -159,6 +161,7 @@ impl Policy {
     /// has no value.
     pub fn from_file(file: PolicyFile, context: &Context<'_>) -> Result<Policy, Error> {
         let invalid = |problem| Err(Error::PolicyInvalid(problem));
+        let image_digest = resolve_image_digest(file.image_digest, std::env::consts::ARCH)?;
         if file.memory_mib == 0 {
             return invalid(PolicyProblem::NoMemory);
         }
@@ -259,7 +262,7 @@ impl Policy {
             proxy_port,
             toolchains,
             review: file.review,
-            image_digest: file.image_digest,
+            image_digest,
             memory_mib: file.memory_mib,
             cpus: file.cpus,
             grants,
@@ -304,6 +307,18 @@ pub fn base_image_digest(arch: &str) -> Option<String> {
             _ => None,
         }
     })
+}
+
+/// The digest of the image a policy runs (ADR 0069): the one it names in `pinned`, else the `base`
+/// image this build's lock pins for `arch`. With neither, `sandbox_unsupported`: the build has no
+/// image for this architecture.
+pub fn resolve_image_digest(pinned: Option<String>, arch: &str) -> Result<String, Error> {
+    match pinned {
+        Some(digest) => Ok(digest),
+        None => base_image_digest(arch).ok_or(Error::SandboxUnsupported {
+            reason: "no base image is pinned for this architecture, so a policy must name one",
+        }),
+    }
 }
 
 /// The archive of a base image that this build's lock pins (ADR 0028): what a run fetches when the
@@ -412,7 +427,7 @@ pub fn proposed_text(arch: &str, processors: usize, proposal: &Proposal) -> Resu
         r#"# The policy of this workspace's runs in ampoule's VM sandbox (ADR 0048). Every field is
 # described by `ampoule schema`, under input.
 
-image_digest = "{digest}"   # the base image this build pins
+# image_digest = "{digest}"   # absent: the base image this build pins, which is this one now
 memory_mib = {memory}            # the guest's memory
 cpus = {cpus}                     # the guest's processors
 
@@ -430,7 +445,7 @@ cpus = {cpus}                     # the guest's processors
 # path = "~/.local/run/db.sock"   # a host Unix socket
 # port = 7000                     # reached in the guest at 127.0.0.1:7000
 "#,
-        digest = file.image_digest,
+        digest = resolve_image_digest(file.image_digest, arch)?,
         memory = file.memory_mib,
         cpus = file.cpus,
         hosts = hosts_lines(proposal),
@@ -532,15 +547,18 @@ fn toolchains_lines(detected: &[Detected]) -> String {
     text
 }
 
-/// The default policy (ADR 0023): the workspace alone, no host, no secret, the `base` image this
-/// build pins for `arch`, [`DEFAULT_MEMORY_MIB`] of memory, and half of `processors`, at least 1
-/// and at most 8. An architecture with no pinned base image has no default: `sandbox_unsupported`.
+/// The default policy (ADR 0023): the workspace alone, no host, no secret, no `image_digest`, so
+/// the `base` image this build pins for `arch` (ADR 0069), [`DEFAULT_MEMORY_MIB`] of memory, and
+/// half of `processors`, at least 1 and at most 8. An architecture with no pinned base image has no
+/// default: `sandbox_unsupported`.
 pub fn default_file(arch: &str, processors: usize) -> Result<PolicyFile, Error> {
-    let image_digest = base_image_digest(arch).ok_or(Error::SandboxUnsupported {
-        reason: "no base image is pinned for this architecture, so there is no default policy",
-    })?;
+    if base_image_digest(arch).is_none() {
+        return Err(Error::SandboxUnsupported {
+            reason: "no base image is pinned for this architecture, so there is no default policy",
+        });
+    }
     Ok(PolicyFile {
-        image_digest,
+        image_digest: None,
         memory_mib: DEFAULT_MEMORY_MIB,
         cpus: (processors / 2).clamp(1, 8) as u8,
         grants: vec![],
@@ -589,7 +607,7 @@ pub fn schema() -> serde_json::Value {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ampoule sandbox policy (TOML)",
         "type": "object",
-        "required": ["image_digest", "memory_mib", "cpus"],
+        "required": ["memory_mib", "cpus"],
         "additionalProperties": false,
         "if": {"not": {"required": ["proxy_port"]}},
         "then": {"properties": {"ports": {"not": {"contains": {"const": default_proxy}}}}},
@@ -597,7 +615,7 @@ pub fn schema() -> serde_json::Value {
             "image_digest": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{64}$",
-                "description": "The digest of the guest image, as its build states it."
+                "description": "The digest of the guest image, as its build states it. Absent: the base image this build of ampoule pins for the machine's architecture, which follows ampoule when it is rebuilt (ADR 0069); an architecture with none is refused with sandbox_unsupported."
             },
             "memory_mib": {"type": "integer", "minimum": 1, "maximum": 4_294_967_295u64, "description": "The guest's memory, in MiB."},
             "cpus": {"type": "integer", "minimum": 1, "maximum": 255, "description": "The guest's processors."},

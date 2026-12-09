@@ -1,8 +1,9 @@
 //! A product runs ampoule's VM sandbox through `ampoule-vm` alone (ADR 0049), never through the
 //! command: prepare, open, run a command, finish, apply, and sign the receipt. It needs a real
-//! machine, so it is ignored by default:
+//! machine, so it is ignored by default. Its policies name no image, so they run the one this build
+//! pins (ADR 0069), cloned from the user's home, where `image/build` and a first use keep it:
 //!
-//! AMPOULE_TEST_IMAGE=~/.chrysopoet/ampoule/images/<digest>/rootfs cargo test -p ampoule-consumer --test vm_library -- --ignored
+//! cargo test -p ampoule-consumer --test vm_library -- --ignored
 
 #![cfg(target_os = "macos")]
 
@@ -44,24 +45,25 @@ fn signed_runner(dir: &Path) -> PathBuf {
 
 /// A VM sandbox composed in `scratch` as a product composes it: a home of its own with the image
 /// cloned into it, the fake secret store, and a signed runner. Gives the sandbox, the project
-/// folder, a folder of tools, and the image's digest.
-fn composed(scratch: &Path) -> (ampoule_vm::Vm, PathBuf, PathBuf, String) {
+/// folder and a folder of tools. The image is the one this build pins, which the product never
+/// names (ADR 0069).
+fn composed(scratch: &Path) -> (ampoule_vm::Vm, PathBuf, PathBuf) {
     let home = scratch.join("home");
     let project = scratch.join("project");
     let tools = scratch.join("tools");
     for dir in [&home, &project, &tools] {
         fs::create_dir_all(dir).unwrap();
     }
-    // The image, cloned where this home keeps images.
-    let image_source =
-        PathBuf::from(std::env::var("AMPOULE_TEST_IMAGE").expect("AMPOULE_TEST_IMAGE"));
-    let digest = image_source
-        .parent()
-        .unwrap()
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
+    // The image this build pins, cloned from the user's home to where this home keeps images.
+    let digest = ampoule_policy::base_image_digest(std::env::consts::ARCH).unwrap();
+    let image_source = PathBuf::from(std::env::var_os("HOME").unwrap())
+        .join(".chrysopoet/ampoule/images")
+        .join(&digest)
+        .join("rootfs");
+    assert!(
+        image_source.is_dir(),
+        "the image this build pins must be built: image/build"
+    );
     let image = home
         .join(".chrysopoet/ampoule/images")
         .join(&digest)
@@ -84,17 +86,16 @@ fn composed(scratch: &Path) -> (ampoule_vm::Vm, PathBuf, PathBuf, String) {
     );
     let vm = ampoule_vm::Vm::new(secrets, signed_runner(scratch), Arc::default());
 
-    (vm, project, tools, digest)
+    (vm, project, tools)
 }
 
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_product_runs_a_sandbox_session_through_the_library_alone() {
     let scratch = tempfile::tempdir().unwrap();
-    let (vm, project, tools, digest) = composed(scratch.path());
+    let (vm, project, tools) = composed(scratch.path());
     fs::write(tools.join("hello.txt"), "from the product").unwrap();
     let file = PolicyFile {
-        image_digest: digest,
         memory_mib: 512,
         cpus: 2,
         ..ampoule_policy::default_file(std::env::consts::ARCH, 2).unwrap()
@@ -141,7 +142,7 @@ fn a_product_talks_to_its_guest_program_over_a_typed_channel() {
     use std::time::{Duration, Instant};
 
     let scratch = tempfile::tempdir().unwrap();
-    let (vm, project, tools, digest) = composed(scratch.path());
+    let (vm, project, tools) = composed(scratch.path());
     let guest = PathBuf::from(
         std::env::var("AMPOULE_TEST_CHANNEL_GUEST").expect("AMPOULE_TEST_CHANNEL_GUEST"),
     );
@@ -153,7 +154,6 @@ fn a_product_talks_to_its_guest_program_over_a_typed_channel() {
         .unwrap();
     let listener = Listener::bind(sockets.path().join("channel.sock")).unwrap();
     let file = PolicyFile {
-        image_digest: digest,
         memory_mib: 512,
         cpus: 2,
         ..ampoule_policy::default_file(std::env::consts::ARCH, 2).unwrap()
