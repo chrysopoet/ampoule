@@ -36,6 +36,16 @@ mkdir -p "$work/lib"
 ln -s "$clang_dir/libclang.dylib" "$work/lib/libclang.dylib"
 (cd "$work/libkrun" && PATH="$lld:$PATH" LIBCLANG_PATH="$clang_dir" \
     RUSTFLAGS="-C link-arg=-Wl,-rpath,$work/lib" make BLK=1 >&2)
+# The tests of the VMM's macOS memory code, the patches' among them (ADR 0071), before the library
+# is installed. They need the hypervisor, so the test program is signed as the runner is.
+tests=$(cd "$work/libkrun" && PATH="$lld:$PATH" LIBCLANG_PATH="$clang_dir" \
+    RUSTFLAGS="-C link-arg=-Wl,-rpath,$work/lib" \
+    cargo test -p krun-vmm --lib --no-run --message-format=short 2>&1 >/dev/null |
+    sed -n 's/.*Executable unittests src\/lib.rs (\(.*\))$/\1/p')
+[ -n "$tests" ] || die "the tests of libkrun's VMM did not build" 1
+codesign -s - -f --entitlements "$here/../crates/ampoule-krun/hypervisor.entitlements" \
+    "$work/libkrun/$tests" 2>/dev/null
+"$work/libkrun/$tests" macos::vstate >&2 || die "the tests of libkrun's VMM failed" 1
 mkdir -p "$out"
 cp "$work/libkrun/target/release/libkrun.dylib" "$out/libkrun.dylib.tmp"
 mv "$out/libkrun.dylib.tmp" "$out/libkrun.dylib"

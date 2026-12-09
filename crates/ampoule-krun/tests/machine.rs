@@ -482,6 +482,59 @@ fn a_world_gives_back_the_memory_its_guest_freed_and_its_file_cache() {
 
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+fn a_page_the_guest_wrote_through_a_share_is_charged_once() {
+    // A runner of its own, so its process is found by its path while other tests run (ADR 0071).
+    let copy = scratch().join("ampoule-krun-runner-charge");
+    std::fs::copy(runner(), &copy).unwrap();
+    let machine = KrunMachine::new(Box::<System>::default(), &copy);
+    let folder = tempfile::tempdir().unwrap();
+    let mut world = Real.world(vec![Grant {
+        host: folder.path().to_path_buf(),
+        guest: "/share".into(),
+        access: Access::ReadWrite,
+    }]);
+    world.memory_mib = 1024;
+    let (mut guest, _) =
+        ampoule_sandbox::boot_checked(&machine, &world, &Real.expected_build()).unwrap();
+    let found = Command::new("pgrep")
+        .args(["-f", &format!("^{} ", copy.display())])
+        .output()
+        .unwrap();
+    let pid: i32 = String::from_utf8(found.stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .expect("one runner");
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    let idle = phys_footprint(pid);
+
+    // The guest writes 64 MiB through the share and keeps the pages in its file cache, below what
+    // the agent drops (ADR 0070). The VMM read them to write the file, so before ADR 0071 macOS
+    // charged them twice for as long as the guest kept them.
+    let wrote = guest
+        .exec(&command(&[
+            "sh",
+            "-c",
+            "echo 1 > /proc/sys/vm/drop_caches && dd if=/dev/zero of=/share/out bs=1M count=64 && sync",
+        ]))
+        .unwrap();
+    assert_eq!(wrote.exit, GuestExit::Code(0));
+    // Two sweeps of the VMM's mappings.
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    let now = phys_footprint(pid);
+    assert_eq!(
+        std::fs::metadata(folder.path().join("out")).unwrap().len(),
+        64 << 20
+    );
+    assert!(
+        now <= idle + (96 << 20),
+        "64 MiB written is charged twice: idle {idle}, now {now}"
+    );
+    guest.stop().unwrap();
+}
+
+#[test]
+#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_guest_killed_under_a_command_is_lost() {
     let machine = Real.machine();
     let world = Real.world(vec![]);
