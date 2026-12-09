@@ -1,43 +1,24 @@
 //! The receipt of a run in the VM sandbox (ADR 0006, ADR 0016, ADR 0044): its JSON form, its
-//! canonical bytes, and its signature with Ed25519 and ML-DSA-65 together. Any product renders, signs
-//! and verifies a receipt the same way through it.
+//! canonical bytes, and its signature with Ed25519 and ML-DSA-65 together, made and checked through
+//! touchmark (ADR 0072). Any product renders, signs and verifies a receipt the same way through it.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
 
-mod canonical;
 mod key;
 
-pub use canonical::canonical;
 pub use key::ReceiptKey;
+pub use touchmark::{canonical, ALGORITHM, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 
 use std::fmt;
 use std::path::PathBuf;
 
 use ampoule_sandbox::{Access, Change, GrantRecord, GrantTransport, GuestExit, Receipt};
-use aws_lc_rs::signature::{UnparsedPublicKey, ED25519, ML_DSA_65};
 use serde_json::{json, Value as Json};
+use touchmark::Invalid;
 
 /// The line the signed bytes start with, which names the version of their form.
 pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-16\n";
-
-/// The algorithm a signature names: Ed25519 and ML-DSA-65 together (ADR 0044).
-pub const ALGORITHM: &str = "ed25519+ml-dsa-65";
-
-/// The length of an Ed25519 public key, in bytes.
-const ED25519_PUBLIC_KEY: usize = 32;
-/// The length of an ML-DSA-65 public key, in bytes (FIPS 204).
-const ML_DSA_65_PUBLIC_KEY: usize = 1952;
-/// The length of an Ed25519 signature, in bytes.
-const ED25519_SIGNATURE: usize = 64;
-/// The length of an ML-DSA-65 signature, in bytes (FIPS 204).
-const ML_DSA_65_SIGNATURE: usize = 3309;
-
-/// The length of a public key, in bytes: the Ed25519 key, then the ML-DSA-65 key.
-pub const PUBLIC_KEY_BYTES: usize = ED25519_PUBLIC_KEY + ML_DSA_65_PUBLIC_KEY;
-
-/// The length of a signature's value, in bytes: the Ed25519 signature, then the ML-DSA-65 one.
-pub const SIGNATURE_BYTES: usize = ED25519_SIGNATURE + ML_DSA_65_SIGNATURE;
 
 /// What went wrong with a receipt or its key. Each case has its own code.
 #[derive(Debug)]
@@ -73,6 +54,38 @@ impl Error {
 impl From<ampoule_secrets::SecretError> for Error {
     fn from(error: ampoule_secrets::SecretError) -> Error {
         Error::Store(error)
+    }
+}
+
+/// touchmark's errors, decided on by their identity, in this crate's codes and words.
+impl From<touchmark::Error> for Error {
+    fn from(error: touchmark::Error) -> Error {
+        match error {
+            touchmark::Error::NotCanonical { .. } => Error::Malformed(error.to_string()),
+            touchmark::Error::Malformed { field } => {
+                Error::Malformed(format!("its signature has no {field}"))
+            }
+            touchmark::Error::Invalid(invalid) => Error::Invalid(match invalid {
+                Invalid::Algorithm => format!("the algorithm is not {ALGORITHM}"),
+                Invalid::PublicKeyLength => {
+                    format!("the public key is not {PUBLIC_KEY_BYTES} bytes of hex")
+                }
+                Invalid::SignatureLength => {
+                    format!("the signature is not {SIGNATURE_BYTES} bytes of hex")
+                }
+                Invalid::Ed25519 => "the Ed25519 signature does not match the receipt".to_string(),
+                Invalid::MlDsa65 => {
+                    "the ML-DSA-65 signature does not match the receipt".to_string()
+                }
+            }),
+            touchmark::Error::Signing(part) => Error::Key(format!("the {part} key could not sign")),
+        }
+    }
+}
+
+impl From<touchmark_aws_lc::KeyError> for Error {
+    fn from(error: touchmark_aws_lc::KeyError) -> Error {
+        Error::Key(error.to_string())
     }
 }
 
@@ -224,9 +237,7 @@ pub fn receipt_json(receipt: &Receipt) -> Json {
 
 /// The bytes a receipt's signature is over: [`SIGNED_HEADER`], then the receipt's canonical form.
 pub fn signed_bytes(receipt: &Json) -> Result<Vec<u8>, Error> {
-    let mut bytes = SIGNED_HEADER.to_vec();
-    bytes.extend(canonical(receipt).map_err(Error::Malformed)?);
-    Ok(bytes)
+    Ok(touchmark::signed_bytes(SIGNED_HEADER, receipt)?)
 }
 
 /// A receipt that verified: the key that signed it.
@@ -245,59 +256,7 @@ pub fn verify(document: &Json) -> Result<Verified, Error> {
     let signature = document
         .get("signature")
         .ok_or_else(|| Error::Invalid("it has no signature".to_string()))?;
-    let field = |name: &str| {
-        signature
-            .get(name)
-            .and_then(Json::as_str)
-            .ok_or_else(|| Error::Malformed(format!("its signature has no {name}")))
-    };
-    if field("algorithm")? != ALGORITHM {
-        return Err(Error::Invalid(format!("the algorithm is not {ALGORITHM}")));
-    }
-    let public_key = field("public_key")?;
-    let key = unhex(public_key)
-        .filter(|bytes| bytes.len() == PUBLIC_KEY_BYTES)
-        .ok_or_else(|| {
-            Error::Invalid(format!(
-                "the public key is not {PUBLIC_KEY_BYTES} bytes of hex"
-            ))
-        })?;
-    let value = unhex(field("value")?)
-        .filter(|bytes| bytes.len() == SIGNATURE_BYTES)
-        .ok_or_else(|| {
-            Error::Invalid(format!(
-                "the signature is not {SIGNATURE_BYTES} bytes of hex"
-            ))
-        })?;
-    let (ed25519_key, ml_dsa_key) = key.split_at(ED25519_PUBLIC_KEY);
-    let (ed25519_value, ml_dsa_value) = value.split_at(ED25519_SIGNATURE);
-    let bytes = signed_bytes(receipt)?;
-    // Both parts must verify, so a signature with one part stripped or changed does not.
-    UnparsedPublicKey::new(&ED25519, ed25519_key)
-        .verify(&bytes, ed25519_value)
-        .map_err(|_| {
-            Error::Invalid("the Ed25519 signature does not match the receipt".to_string())
-        })?;
-    UnparsedPublicKey::new(&ML_DSA_65, ml_dsa_key)
-        .verify(&bytes, ml_dsa_value)
-        .map_err(|_| {
-            Error::Invalid("the ML-DSA-65 signature does not match the receipt".to_string())
-        })?;
-    Ok(Verified {
-        public_key: public_key.to_string(),
-    })
-}
-
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok())
-        .collect()
+    let public_key =
+        touchmark::verify(&touchmark_aws_lc::AwsLc, SIGNED_HEADER, receipt, signature)?;
+    Ok(Verified { public_key })
 }
