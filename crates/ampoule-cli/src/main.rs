@@ -9,6 +9,8 @@ mod native;
 mod output;
 mod receipt;
 mod schema;
+#[cfg(unix)]
+mod secret;
 mod session;
 #[cfg(unix)]
 mod toolchain;
@@ -95,6 +97,13 @@ enum Command {
     Policy {
         #[command(subcommand)]
         command: PolicyCommand,
+    },
+    /// A workspace's secrets (ADR 0066): the values a policy's [[secrets]] name, kept in the
+    /// system's keychain (the macOS Keychain; other systems have none yet), never in a file. A run
+    /// gives each only to the hosts its policy binds it to.
+    Secret {
+        #[command(subcommand)]
+        command: SecretCommand,
     },
     /// Toolchain packs: pin, on this machine, the versions a policy names.
     Toolchain {
@@ -187,6 +196,33 @@ enum PolicyCommand {
         /// The project folder. Without it, the current folder.
         #[arg(long, value_name = "DIR")]
         workspace: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum SecretCommand {
+    /// Keep a value as the secret NAME of the workspace, in place of the value it had. The value is
+    /// read from standard input, never from an argument: on a terminal, one line typed without
+    /// echo; otherwise all of standard input. Newlines at its end are not part of it. The answer's
+    /// schema is `secret_set` in `ampoule schema`.
+    Set {
+        /// The secret's name, as the policy's [[secrets]] names it: letters, digits and `_`.
+        name: String,
+        /// The project folder. Without it, the current folder.
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+    },
+    /// Remove the secret NAME of the workspace, after you type its name (or --yes). The answer's
+    /// schema is `secret_delete` in `ampoule schema`.
+    Delete {
+        /// The secret's name.
+        name: String,
+        /// The project folder. Without it, the current folder.
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+        /// Delete without asking.
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -651,6 +687,28 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 match command {
                     PolicyCommand::Init { workspace, init } => vm::policy_init(workspace, init),
                     PolicyCommand::Path { workspace } => vm::policy_path(workspace),
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = command;
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR 0003)",
+                    },
+                ))
+            }
+        }
+        Command::Secret { command } => {
+            #[cfg(unix)]
+            {
+                match command {
+                    SecretCommand::Set { name, workspace } => secret::set(name, workspace),
+                    SecretCommand::Delete {
+                        name,
+                        workspace,
+                        yes,
+                    } => secret::delete(name, workspace, yes),
                 }
             }
             #[cfg(not(unix))]

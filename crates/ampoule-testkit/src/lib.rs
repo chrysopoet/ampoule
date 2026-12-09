@@ -12,11 +12,13 @@ pub mod egress_contract;
 pub mod kept_contract;
 pub mod machine_contract;
 pub mod native;
+pub mod secret_store_contract;
 pub mod workspace_contract;
 
 mod disk;
 mod images;
 mod machine;
+mod secrets;
 
 pub use disk::FakeDiskWriter;
 pub use download::{FakeDownload, ServedFiles};
@@ -24,6 +26,7 @@ pub use egress::FakeEgress;
 pub use images::FakeImages;
 pub use machine::{FakeMachine, FAKE_BUILD};
 pub use native::FakeConfiner;
+pub use secrets::FakeSecretStore;
 
 use std::io;
 
@@ -94,4 +97,37 @@ mod fake_download_contract {
     }
 
     crate::download_contract!(Fake);
+}
+
+#[cfg(test)]
+mod fake_secret_store_contract {
+    use std::sync::Arc;
+
+    use ampoule_secrets::SecretStore;
+
+    use crate::secret_store_contract::Subject;
+    use crate::FakeSecretStore;
+
+    /// The fake, described for the contract.
+    struct Fake;
+
+    impl Subject for Fake {
+        fn store(&self) -> Arc<dyn SecretStore> {
+            Arc::new(FakeSecretStore::default())
+        }
+    }
+
+    crate::secret_store_contract!(Fake);
+
+    #[test]
+    fn a_refusing_store_fails_every_call_with_the_failed_code() {
+        let store = FakeSecretStore::refusing();
+        let codes = [
+            store.read("a").unwrap_err().code(),
+            store.add("a", b"v").unwrap_err().code(),
+            store.write("a", b"v").unwrap_err().code(),
+            store.delete("a").unwrap_err().code(),
+        ];
+        assert!(codes.iter().all(|code| *code == "secret_store_failed"));
+    }
 }

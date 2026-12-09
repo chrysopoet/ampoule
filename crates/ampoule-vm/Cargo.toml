@@ -11,8 +11,12 @@ ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-policy = { path = "../ampoule-policy" }
 ampoule-data = { path = "../ampoule-data" }
 ampoule-receipt = { path = "../ampoule-receipt" }
+ampoule-secrets = { path = "../ampoule-secrets" }
 ampoule-toolchain = { path = "../ampoule-toolchain" }
 serde_json.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ampoule-keychain = { path = "../ampoule-keychain" }
 
 # The VM sandbox's platform adapters (Unix, ADR 0003).
 [target.'cfg(unix)'.dependencies]
@@ -26,4 +30,6 @@ ampoule-download = { path = "../ampoule-download" }
 ampoule-erofs = { path = "../ampoule-erofs" }
 
 [dev-dependencies]
+ampoule-policy = { path = "../ampoule-policy" }
+ampoule-testkit = { path = "../ampoule-testkit" }
 tempfile = "3"

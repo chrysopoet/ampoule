@@ -21,6 +21,8 @@ members = [
     "crates/ampoule-download",
     "crates/ampoule-walk",
     "crates/ampoule-erofs",
+    "crates/ampoule-secrets",
+    "crates/ampoule-keychain",
 ]
 
 [workspace.package]

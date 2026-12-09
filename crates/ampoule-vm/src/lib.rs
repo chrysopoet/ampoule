@@ -16,6 +16,9 @@ pub use ampoule_policy::Detected;
 
 #[cfg(unix)]
 mod compose;
+mod secrets;
+
+pub use secrets::{system_store, Secrets};
 
 #[cfg(unix)]
 pub use compose::{Event, Prepared, Vm, VmSession};
@@ -32,6 +35,8 @@ pub enum VmError {
     Toolchain(ampoule_toolchain::ToolchainError),
     /// The receipt key could not be used. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
+    /// The secret store refused, or this system has none yet (ADR 0066). Its code is the store's.
+    Secrets(ampoule_secrets::SecretError),
     /// A policy is already at this path, so it is not written (ADR 0048): `policy_exists`.
     PolicyExists(PathBuf),
 }
@@ -44,6 +49,7 @@ impl VmError {
             VmError::Data(error) => error.code(),
             VmError::Toolchain(error) => error.code(),
             VmError::Receipt(error) => error.code(),
+            VmError::Secrets(error) => error.code(),
             VmError::PolicyExists(_) => "policy_exists",
         }
     }
@@ -56,6 +62,7 @@ impl fmt::Display for VmError {
             VmError::Data(error) => write!(f, "{error}"),
             VmError::Toolchain(error) => write!(f, "{error}"),
             VmError::Receipt(error) => write!(f, "{error}"),
+            VmError::Secrets(error) => write!(f, "{error}"),
             VmError::PolicyExists(path) => write!(f, "a policy is already at {}", path.display()),
         }
     }
@@ -83,7 +90,17 @@ impl From<ampoule_toolchain::ToolchainError> for VmError {
 
 impl From<ampoule_receipt::Error> for VmError {
     fn from(error: ampoule_receipt::Error) -> VmError {
-        VmError::Receipt(error)
+        match error {
+            // A store's refusal keeps its own identity, whoever asked the store.
+            ampoule_receipt::Error::Store(error) => VmError::Secrets(error),
+            other => VmError::Receipt(other),
+        }
+    }
+}
+
+impl From<ampoule_secrets::SecretError> for VmError {
+    fn from(error: ampoule_secrets::SecretError) -> VmError {
+        VmError::Secrets(error)
     }
 }
 

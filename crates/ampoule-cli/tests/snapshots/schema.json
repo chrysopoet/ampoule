@@ -90,11 +90,12 @@
                 "branch_exists",
                 "branch_invalid",
                 "no_workspace",
-                "secret_unreadable",
                 "data",
                 "receipt_invalid",
                 "receipt_malformed",
                 "receipt_key",
+                "secret_store_unsupported",
+                "secret_store_failed",
                 "toolchain_unknown",
                 "toolchain_fetch_failed",
                 "toolchain_mismatch",
@@ -750,8 +751,11 @@
           "type": "string"
         },
         "this_users_key": {
-          "description": "Whether that key is this user's. Whether to trust another key is the verifier's to decide.",
-          "type": "boolean"
+          "description": "Whether that key is this user's, read from the secret store and never made by `receipt verify` (ADR 0066); null on a system with no secret store yet. Whether to trust another key is the verifier's to decide.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "valid": {
           "const": true
@@ -761,6 +765,54 @@
         "valid",
         "public_key",
         "this_users_key"
+      ],
+      "type": "object"
+    },
+    "secret_delete": {
+      "additionalProperties": false,
+      "description": "A secret of a workspace removed from the system's secret store (ADR 0066).",
+      "properties": {
+        "deleted": {
+          "description": "Whether the secret had a value, now removed; false when it had none.",
+          "type": "boolean"
+        },
+        "name": {
+          "pattern": "^[A-Za-z0-9_]+$",
+          "type": "string"
+        },
+        "workspace": {
+          "description": "The workspace's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "workspace",
+        "deleted"
+      ],
+      "type": "object"
+    },
+    "secret_set": {
+      "additionalProperties": false,
+      "description": "A secret kept in the system's secret store for a workspace (ADR 0066). Its value is never printed.",
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z0-9_]+$",
+          "type": "string"
+        },
+        "replaced": {
+          "description": "Whether the secret had a value, now replaced.",
+          "type": "boolean"
+        },
+        "workspace": {
+          "description": "The workspace's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "workspace",
+        "replaced"
       ],
       "type": "object"
     },

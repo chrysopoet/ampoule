@@ -1,6 +1,6 @@
 # ampoule-testkit
 
-Test support for the sandbox of ampoule: fakes of its ports that fail on demand, and the contract each adapter passes. It depends on `ampoule-sandbox` and `ampoule-toolchain`, and on [`sequester`](https://github.com/chrysopoet/sequester)'s core and testkit: the fake program and the `Program` contract are sequester's, and `FakeConfiner` runs sequester's fake program.
+Test support for the sandbox of ampoule: fakes of its ports that fail on demand, and the contract each adapter passes. It depends on `ampoule-sandbox`, `ampoule-secrets` and `ampoule-toolchain`, and on [`sequester`](https://github.com/chrysopoet/sequester)'s core and testkit: the fake program and the `Program` contract are sequester's, and `FakeConfiner` runs sequester's fake program.
 
 ## The workspace contract
 
@@ -17,6 +17,10 @@ The egress contract also has a case for `open_port`: bytes written to a link rea
 ## The download contract
 
 `download_contract::Subject` gives a `Download` for one adapter, and `download_contract!(subject)` writes one test for each case: a file arrives byte for byte, a file of twelve megabytes arrives whole, and a missing file is an error. The files are served on the loopback by `download::serve_files`. `FakeDownload` passes it: it serves files from memory, fails on demand (`unreachable`) and counts its fetches.
+
+## The secret store contract
+
+`secret_store_contract::Subject` gives a `SecretStore` for one adapter, and `secret_store_contract!(subject)` writes one test for each case ([ADR 0066](../../docs/adr/0066-secrets-and-the-receipt-key-in-the-keychain.md)); attributes after the subject and a `;`, such as `#[ignore = "..."]`, go on every test: nothing is kept for a new account; any bytes are read back as written; a write replaces and says so; an add never replaces; of two adds at once exactly one wins; a delete removes and says whether there was a value; accounts are apart. Each case uses accounts of its own and removes them. `FakeSecretStore` passes it: in memory, shared by its clones, it refuses every call on demand (`refusing`) with `secret_store_failed`, and lists its `accounts`.
 
 ## The machine contract
 

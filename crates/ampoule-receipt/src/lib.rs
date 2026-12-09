@@ -12,7 +12,6 @@ pub use canonical::canonical;
 pub use key::ReceiptKey;
 
 use std::fmt;
-use std::io;
 use std::path::PathBuf;
 
 use ampoule_sandbox::{Access, Change, GrantRecord, GrantTransport, GuestExit, Receipt};
@@ -47,8 +46,11 @@ pub enum Error {
     Invalid(String),
     /// The document is not a run's: it has no receipt, or no signature of the expected shape.
     Malformed(String),
-    /// The key could not be read, made or kept private.
-    Key(io::Error),
+    /// The kept key is not one this crate made, or could not be made or used: the reason says why.
+    Key(String),
+    /// The secret store that keeps the key refused or is not there (ADR 0066). Its code is the
+    /// store's.
+    Store(ampoule_secrets::SecretError),
 }
 
 impl Error {
@@ -58,12 +60,20 @@ impl Error {
             Error::Invalid(_) => "receipt_invalid",
             Error::Malformed(_) => "receipt_malformed",
             Error::Key(_) => "receipt_key",
+            Error::Store(error) => error.code(),
         }
     }
 
-    /// Every code an error of this crate can carry.
+    /// Every code of this crate's own; an [`Error::Store`] carries one of
+    /// [`ampoule_secrets::SecretError::CODES`].
     pub const CODES: &'static [&'static str] =
         &["receipt_invalid", "receipt_malformed", "receipt_key"];
+}
+
+impl From<ampoule_secrets::SecretError> for Error {
+    fn from(error: ampoule_secrets::SecretError) -> Error {
+        Error::Store(error)
+    }
 }
 
 impl fmt::Display for Error {
@@ -71,7 +81,8 @@ impl fmt::Display for Error {
         match self {
             Error::Invalid(reason) => write!(f, "the receipt does not verify: {reason}"),
             Error::Malformed(reason) => write!(f, "the document is not a run's: {reason}"),
-            Error::Key(source) => write!(f, "the receipt key cannot be used ({source})"),
+            Error::Key(reason) => write!(f, "the receipt key cannot be used ({reason})"),
+            Error::Store(error) => write!(f, "the receipt key cannot be read or kept: {error}"),
         }
     }
 }
@@ -79,7 +90,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Error::Key(source) => Some(source),
+            Error::Store(error) => Some(error),
             _ => None,
         }
     }

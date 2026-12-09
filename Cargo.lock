@@ -78,6 +78,8 @@ dependencies = [
  "ampoule-policy",
  "ampoule-receipt",
  "ampoule-sandbox",
+ "ampoule-secrets",
+ "ampoule-testkit",
  "ampoule-toolchain",
  "ampoule-vm",
  "clap",
@@ -173,6 +175,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ampoule-keychain"
+version = "0.1.0"
+dependencies = [
+ "ampoule-secrets",
+ "ampoule-testkit",
+ "libc",
+ "security-framework",
+ "security-framework-sys",
+]
+
+[[package]]
 name = "ampoule-krun"
 version = "0.1.0"
 dependencies = [
@@ -226,10 +239,11 @@ name = "ampoule-receipt"
 version = "0.1.0"
 dependencies = [
  "ampoule-sandbox",
+ "ampoule-secrets",
+ "ampoule-testkit",
  "aws-lc-rs",
  "sequester",
  "serde_json",
- "tempfile",
 ]
 
 [[package]]
@@ -257,10 +271,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ampoule-secrets"
+version = "0.1.0"
+
+[[package]]
 name = "ampoule-testkit"
 version = "0.1.0"
 dependencies = [
  "ampoule-sandbox",
+ "ampoule-secrets",
  "ampoule-toolchain",
  "sequester",
  "sequester-testkit",
@@ -293,11 +312,14 @@ dependencies = [
  "ampoule-download",
  "ampoule-erofs",
  "ampoule-image",
+ "ampoule-keychain",
  "ampoule-krun",
  "ampoule-policy",
  "ampoule-receipt",
  "ampoule-relay",
  "ampoule-sandbox",
+ "ampoule-secrets",
+ "ampoule-testkit",
  "ampoule-toolchain",
  "sequester-process",
  "serde_json",

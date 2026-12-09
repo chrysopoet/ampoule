@@ -424,7 +424,7 @@ cpus = {cpus}                     # the guest's processors
 # access = "ro"          # or "rw"
 
 # [[secrets]]
-# name = "TOKEN"         # its value is a file named TOKEN in the workspace's secrets folder
+# name = "TOKEN"         # its value is in the system's keychain: ampoule secret set TOKEN
 # hosts = ["crates.io"]
 
 # [[sockets]]

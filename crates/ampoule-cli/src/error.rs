@@ -23,6 +23,7 @@ macro_rules! error_codes {
             ampoule_vm::VmError::Data(error) => CliError::Data(error),
             ampoule_vm::VmError::Toolchain(error) => CliError::Toolchain(error),
             ampoule_vm::VmError::Receipt(error) => CliError::Receipt(error),
+            ampoule_vm::VmError::Secrets(error) => CliError::Secrets(error),
             ampoule_vm::VmError::PolicyExists(path) => CliError::PolicyExists(path),
         }
     }
@@ -33,7 +34,7 @@ impl CliError {
             fn row_code(&self) -> Option<&'static str> {
                 match self {
                     $( $($pat)|+ => Some($code), )*
-                    CliError::Sandbox(_) | CliError::Data(_) | CliError::Receipt(_) | CliError::Toolchain(_) => None,
+                    CliError::Sandbox(_) | CliError::Data(_) | CliError::Receipt(_) | CliError::Toolchain(_) | CliError::Secrets(_) => None,
                 }
             }
         }
@@ -61,6 +62,8 @@ pub enum CliError {
     Receipt(ampoule_receipt::Error),
     /// A toolchain pack (ADR 0027). Its code is the toolchain crate's.
     Toolchain(ampoule_toolchain::ToolchainError),
+    /// The secret store (ADR 0066). Its code is the store's.
+    Secrets(ampoule_secrets::SecretError),
     /// `policy init` found the workspace's policy there already (ADR 0048). `policy init` is Unix
     /// only, as the VM sandbox is, but its code is in the schema on every system.
     #[cfg_attr(not(unix), allow(dead_code))]
@@ -86,8 +89,9 @@ error_codes! {
 pub fn all_codes() -> Vec<&'static str> {
     let mut codes: Vec<&'static str> = CODES.to_vec();
     codes.extend(ErrorCode::ALL.iter().map(|code| code.as_str()));
-    codes.extend(["no_workspace", "secret_unreadable", "data"]);
+    codes.extend(["no_workspace", "data"]);
     codes.extend(ampoule_receipt::Error::CODES);
+    codes.extend(ampoule_secrets::SecretError::CODES);
     codes.extend(ampoule_toolchain::ToolchainError::CODES);
     // The sandbox's `interrupted` is the same outcome as the command's, so it is listed once.
     let mut unique: Vec<&'static str> = Vec::with_capacity(codes.len());
@@ -107,6 +111,7 @@ impl CliError {
             CliError::Data(error) => error.code(),
             CliError::Receipt(error) => error.code(),
             CliError::Toolchain(error) => error.code(),
+            CliError::Secrets(error) => error.code(),
             _ => self.row_code().expect("every table variant has a row"),
         }
     }
@@ -135,17 +140,19 @@ impl CliError {
                 | SandboxError::BranchInvalid { .. } => 2,
                 _ => 1,
             },
-            Self::Data(
-                DataError::NoWorkspace { .. }
-                | DataError::Secret { .. }
-                | DataError::SecretNotPrivate { .. }
-                | DataError::BadDigest(_),
-            ) => 2,
+            Self::Data(DataError::NoWorkspace { .. } | DataError::BadDigest(_)) => 2,
             Self::Data(_) => 1,
             // ADR 0016: a receipt that does not verify is exit 3, ampoule's own code.
             Self::Receipt(ampoule_receipt::Error::Invalid(_)) => 3,
             Self::Receipt(ampoule_receipt::Error::Malformed(_)) => 2,
             Self::Receipt(ampoule_receipt::Error::Key(_)) => 1,
+            // ADR 0066: a system with no store cannot do what was asked; a store that refused failed.
+            Self::Receipt(ampoule_receipt::Error::Store(error)) | Self::Secrets(error) => {
+                match error {
+                    ampoule_secrets::SecretError::Unsupported { .. } => 2,
+                    ampoule_secrets::SecretError::Failed { .. } => 1,
+                }
+            }
             // A pack the catalog does not have is a request that cannot be met; the others are
             // failures of the network, the disk or a download.
             Self::Toolchain(
@@ -159,7 +166,10 @@ impl CliError {
 
 impl From<ampoule_receipt::Error> for CliError {
     fn from(error: ampoule_receipt::Error) -> CliError {
-        CliError::Receipt(error)
+        match error {
+            ampoule_receipt::Error::Store(error) => CliError::Secrets(error),
+            other => CliError::Receipt(other),
+        }
     }
 }
 
@@ -188,6 +198,11 @@ impl fmt::Display for CliError {
             ),
             Self::Data(error) => write!(f, "{error}"),
             Self::Receipt(error) => write!(f, "{error}"),
+            Self::Secrets(error @ ampoule_secrets::SecretError::Failed { .. }) => write!(
+                f,
+                "{error}; unlock the keychain, or allow ampoule's access when the system asks"
+            ),
+            Self::Secrets(error) => write!(f, "{error}"),
             Self::PolicyExists(path) => write!(
                 f,
                 "the workspace has a policy already, {}; edit it, or remove it first",
