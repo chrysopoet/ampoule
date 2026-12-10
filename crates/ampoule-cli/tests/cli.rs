@@ -1865,12 +1865,13 @@ mod secret {
         let mut child = command.spawn().unwrap();
         {
             use std::io::Write;
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(input.as_bytes())
-                .unwrap();
+            // A program that refuses before it reads its input closes the pipe first: the broken
+            // pipe is not a failure here, since the test checks the program's output and status.
+            match child.stdin.take().unwrap().write_all(input.as_bytes()) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
+                Err(error) => panic!("writing the input: {error}"),
+            }
         }
         child.wait_with_output().unwrap()
     }

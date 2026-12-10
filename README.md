@@ -39,6 +39,7 @@ ampoule vm run --workspace . -- sh -c 'echo hello; echo note > note.txt'   # in 
 | [`ampoule-erofs`](crates/ampoule-erofs/README.md) | The disk image adapter: writes a folder as a read-only erofs image, the same bytes for the same folder |
 | [`ampoule-walk`](crates/ampoule-walk/README.md) | Walks a folder tree with one thread per processor |
 | [`ampoule-vm`](crates/ampoule-vm/README.md) | The VM sandbox composed for a caller: the policy found, the image and the packs fetched, the adapters put together |
+| [`ampoule-install`](crates/ampoule-install/README.md) | potion's install world on the VM sandbox: a pack's installer runs in a VM that reaches only its hosts (ADR 0075) |
 | [`ampoule-receipt`](crates/ampoule-receipt/README.md) | A run's receipt as JSON, its canonical bytes, and its signature with Ed25519 and ML-DSA-65 together |
 | [`ampoule-cli`](crates/ampoule-cli/README.md) | The `ampoule` command |
 | [`ampoule-testkit`](crates/ampoule-testkit/README.md) | Fakes of the sandbox's ports that fail on demand, and the contracts every adapter passes |

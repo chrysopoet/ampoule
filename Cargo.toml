@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/ampoule-testkit",
+    "crates/ampoule-install",
     "crates/ampoule-consumer",
     "crates/ampoule-vm",
     "crates/ampoule-cli",
