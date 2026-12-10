@@ -196,7 +196,11 @@ pub fn a_socket_path_is_given_only_for_a_socket(subject: &dyn Subject) {
     request.socket = Some("contract.sock".into());
     let serving = confiner.start(&request).expect("it starts");
     let path = serving.socket.clone().expect("a socket path");
-    assert!(path.is_absolute(), "{}", path.display());
+    assert!(
+        ampoule_sandbox::is_absolute_text(&path.to_string_lossy()),
+        "{}",
+        path.display()
+    );
     assert!(path.as_os_str().len() <= ampoule_sandbox::MAX_SOCKET_PATH_BYTES);
 }
 

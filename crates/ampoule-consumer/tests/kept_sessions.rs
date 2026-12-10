@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! A product's agent loop over a kept copy (ADR 0046, ADR 0055), through ampoule's libraries alone:
 //! changes applied from another thread while a command runs, a discard refused while the session
 //! holds the copy, and a copy kept and a later session on it. The copy is the real adapter; the

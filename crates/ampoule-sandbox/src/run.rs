@@ -133,7 +133,7 @@ fn check_sockets(request: &Request) -> Result<(), Error> {
             )));
         }
         seen.push(port);
-        if !socket.path.is_absolute() {
+        if !crate::is_absolute_text(&socket.path.to_string_lossy()) {
             return Err(Error::PolicyInvalid(crate::PolicyProblem::BadSocketPath(
                 socket.path.display().to_string(),
             )));

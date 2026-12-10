@@ -42,5 +42,5 @@ pub(crate) fn copy_entry(from: &Path, to: &Path, native: bool) -> io::Result<()>
     if native && sys::clone_file(from, to).is_ok() {
         return fs::set_permissions(to, fs::metadata(from)?.permissions());
     }
-    fs::copy(from, to).map(|_| ())
+    sys::copy_shared(from, to).map(|_| ())
 }

@@ -1,8 +1,43 @@
 //! The calls into the system. The only `unsafe` of this crate is here, and each block says why it is
 //! sound.
 
+use std::fs::File;
 use std::io;
 use std::path::Path;
+
+/// Opens a file for reading, so that another process may replace it while it is open (ADR 0082).
+/// On Windows a file opened without `FILE_SHARE_DELETE` cannot be renamed over: a save by the
+/// user's editor, or a command in the copy, would be refused while apply reads it. Elsewhere a
+/// rename over an open file already succeeds.
+#[cfg(windows)]
+pub(crate) fn open_shared(path: &Path) -> io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    /// `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`.
+    const SHARE_ALL: u32 = 0x7;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(SHARE_ALL)
+        .open(path)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn open_shared(path: &Path) -> io::Result<File> {
+    File::open(path)
+}
+
+/// Copies the content and permissions of the file `from` into the new file `to`, reading `from`
+/// with `open_shared` (ADR 0082). `std::fs::copy` opens its source without delete sharing, so on
+/// Windows it would refuse a replace of `from` while it copies.
+pub(crate) fn copy_shared(from: &Path, to: &Path) -> io::Result<u64> {
+    let mut source = open_shared(from)?;
+    let mut target = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(to)?;
+    let copied = io::copy(&mut source, &mut target)?;
+    target.set_permissions(source.metadata()?.permissions())?;
+    Ok(copied)
+}
 
 /// Clones the whole folder `from` to `to` in one call, which must not exist. Only macOS (APFS) can;
 /// elsewhere it fails and the caller copies.
@@ -55,16 +90,10 @@ pub(crate) fn clone_file(_from: &Path, _to: &Path) -> io::Result<()> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 
-/// Makes a symbolic link at `link` that points to `target`.
-#[cfg(unix)]
+/// Makes a symbolic link at `link` that points to `target`, by the sandbox crate's one function on
+/// every system (ADR 0080). A system that refuses it returns its error; nothing is skipped.
 pub(crate) fn symlink(target: &Path, link: &Path) -> io::Result<()> {
-    std::os::unix::fs::symlink(target, link)
-}
-
-/// Windows needs administrator rights or developer mode for a link, so a link is not copied there.
-#[cfg(not(unix))]
-pub(crate) fn symlink(_target: &Path, _link: &Path) -> io::Result<()> {
-    Ok(())
+    ampoule_sandbox::make_symlink(target, link)
 }
 
 /// The value of the extended attribute `name` of `path`, not following a link; `None` when it has

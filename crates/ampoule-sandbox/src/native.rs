@@ -220,7 +220,7 @@ impl NativeRequest {
             }
         }
         for folder in &self.read_only {
-            if !folder.is_absolute() {
+            if !crate::is_absolute_text(&folder.to_string_lossy()) {
                 return invalid(PolicyProblem::BadGrantPath(folder.display().to_string()));
             }
             if !folder.is_dir() {
@@ -228,7 +228,7 @@ impl NativeRequest {
             }
         }
         if let Some(file) = &self.stderr {
-            if !file.is_absolute() {
+            if !crate::is_absolute_text(&file.to_string_lossy()) {
                 return invalid(PolicyProblem::BadGrantPath(file.display().to_string()));
             }
             match file.parent() {

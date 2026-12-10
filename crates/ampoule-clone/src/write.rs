@@ -188,7 +188,7 @@ pub(crate) fn mirror(paths: &[PathBuf], from: &Path, to: &Path) -> io::Result<()
 /// Writes the content and permissions of the file `from` into `to`: into the same file when it is
 /// there, so it keeps its inode, or a new one.
 fn write_in_place(from: &Path, to: &Path) -> io::Result<()> {
-    let mut source = fs::File::open(from)?;
+    let mut source = crate::sys::open_shared(from)?;
     let mut target = fs::File::options()
         .write(true)
         .create(true)

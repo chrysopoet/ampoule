@@ -242,6 +242,7 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
 
 /// The default policy (ADR 0023): the lock's base image, the workspace alone, and sizes from the
 /// machine.
+#[cfg(unix)]
 #[test]
 fn the_default_policy_is_the_locks_base_image_and_nothing_else() {
     let lock = include_str!("../../../image/lock");
@@ -638,6 +639,7 @@ fn test_catalog() -> ampoule_toolchain::Catalog {
 
 /// The text with the first commented `hosts` line, and every proposed `[[secrets]]` block,
 /// uncommented: what the user gets by removing their `#`.
+#[cfg(unix)]
 fn uncommented(text: &str) -> String {
     let mut out = String::new();
     let mut hosts_done = false;
@@ -663,6 +665,7 @@ fn uncommented(text: &str) -> String {
 
 /// ADR 0067: the registry hosts of each detected toolchain and the remote's host are proposed on one
 /// commented line, with a git token bound to the remote's host; the file as written allows nothing.
+#[cfg(unix)]
 #[test]
 fn the_proposed_hosts_are_written_out_but_not_allowed() {
     let dir = tempfile::tempdir().unwrap();
@@ -749,4 +752,32 @@ fn a_remote_on_another_port_is_named_and_not_proposed() {
         ampoule_policy::proposed_text("aarch64", 4, &proposal).unwrap(),
         ampoule_policy::default_text("aarch64", 4).unwrap()
     );
+}
+
+/// ADR 0077: a policy path is absolute by the policy's own rule, so each of these is accepted on
+/// every system, Windows included.
+#[test]
+fn an_absolute_policy_path_is_accepted_on_every_system() {
+    for path in ["/data/cache", r"C:\data\cache", "C:/data/cache", "~/vendor"] {
+        let text = full().replace(
+            "host = \"~/vendor\"",
+            &format!("host = \"{}\"", path.replace('\\', "\\\\")),
+        );
+        assert!(policy(&text, &value).is_ok(), "{path} should be accepted");
+    }
+}
+
+/// ADR 0077: a relative path is refused on every system, a drive name without its separator too.
+#[test]
+fn a_relative_policy_path_is_refused_on_every_system() {
+    for path in ["data/cache", "./data", r"C:data", "C"] {
+        let text = full().replace("host = \"~/vendor\"", &format!("host = \"{path}\""));
+        assert!(
+            matches!(
+                policy(&text, &value),
+                Err(Error::PolicyInvalid(PolicyProblem::BadGrantPath(_)))
+            ),
+            "{path} should be refused"
+        );
+    }
 }

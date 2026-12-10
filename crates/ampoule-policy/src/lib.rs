@@ -578,8 +578,8 @@ fn expand(text: &str, home: &Path) -> Option<PathBuf> {
     if let Some(rest) = text.strip_prefix("~/") {
         return Some(home.join(rest));
     }
-    let path = PathBuf::from(text);
-    path.is_absolute().then_some(path)
+    // ADR 0077: the product's own rule, the same on every system (ampoule-sandbox).
+    ampoule_sandbox::is_absolute_text(text).then(|| PathBuf::from(text))
 }
 
 /// The JSON Schema of the policy file, as `ampoule schema` prints it. Its properties are the keys

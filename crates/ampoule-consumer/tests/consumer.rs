@@ -101,6 +101,7 @@ fn a_product_opens_a_relay_and_a_request_to_an_unlisted_host_is_refused() {
 /// What a product does to run a command in a sandbox: one call, or a sandbox session of several
 /// commands, then read the receipt, then apply or delete. The copy and the relay are the real adapters; the machine is the fake, which runs a few
 /// made-up programs and writes into the granted folders.
+#[cfg(unix)]
 mod vm_run {
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -1046,6 +1047,7 @@ mod native {
 /// What a product gets when it asks for a read-only grant of a folder (ADR 0038): a folder of many
 /// small files reaches the guest as a disk, written when the run starts and removed when it ends, and
 /// any other grant stays a share. The writer is the fake; the real one is `ampoule-erofs`.
+#[cfg(unix)]
 mod grant_disks {
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -1389,6 +1391,7 @@ mod grant_disks {
 /// What a product does to give a guest a toolchain (ADR 0027): find the pack in a catalog, have the
 /// store fetch it through a download, and mount it. The download is the fake, serving an archive
 /// built here; the real one is `ampoule-download`.
+#[cfg(unix)]
 mod toolchains {
     use std::fs;
     use std::path::Path;

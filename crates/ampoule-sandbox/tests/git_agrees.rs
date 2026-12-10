@@ -1,6 +1,9 @@
 //! The core's ignore rules give git's answers (ADR 0022). Each case is a project of ignore files and
 //! files; git lists the files it ignores, with the user's own configuration left out, and the core
-//! must find the same. It needs `git` on the machine.
+//! must find the same. It needs `git` on the machine. Unix only: the Wine test image's `git` is the
+//! Linux program, which Wine cannot run (ADR 0081, decision 2).
+
+#![cfg(unix)]
 
 use std::collections::BTreeSet;
 use std::fs;

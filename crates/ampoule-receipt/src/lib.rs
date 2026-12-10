@@ -112,7 +112,7 @@ impl std::error::Error for Error {
 /// A list of paths as JSON strings.
 pub fn paths(list: &[PathBuf]) -> Json {
     list.iter()
-        .map(|path| Json::String(path.to_string_lossy().into_owned()))
+        .map(|path| Json::String(ampoule_sandbox::relative_text(path)))
         .collect::<Vec<_>>()
         .into()
 }
@@ -123,7 +123,7 @@ pub fn changes(list: &[Change]) -> Json {
     list.iter()
         .map(|change| {
             json!({
-                "path": change.path.to_string_lossy(),
+                "path": ampoule_sandbox::relative_text(&change.path),
                 "kind": change.kind.as_str(),
             })
         })
