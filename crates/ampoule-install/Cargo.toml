@@ -1,0 +1,19 @@
+[package]
+name = "ampoule-install"
+description = "potion's install world on ampoule's VM sandbox: runs a pack's installer in a VM that reaches only the installer's hosts, and gives back what it wrote."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The VM sandbox is Unix only (ADR 0075), so the adapter that uses it is too.
+[target.'cfg(unix)'.dependencies]
+potion = { path = "../../../../potion/src/crates/potion" }
+ampoule-policy = { path = "../ampoule-policy" }
+ampoule-sandbox = { path = "../ampoule-sandbox" }
+ampoule-vm = { path = "../ampoule-vm" }
+
+[dev-dependencies]
+potion-rust = { path = "../../../../potion/src/crates/potion-rust" }
+potion-store = { path = "../../../../potion/src/crates/potion-store" }
+tempfile = "3"

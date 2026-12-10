@@ -79,6 +79,9 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-erofs",
             "ampoule-channel",
         ],
+        // ADR 0075: potion's install world on the VM sandbox; an adapter of the composition, and no
+        // command.
+        "ampoule-install" => &["ampoule-sandbox", "ampoule-policy", "ampoule-vm"],
         "ampoule-cli" => &[
             "sequester",
             "sequester-process",
@@ -144,7 +147,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 23, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 24, "every crate in crates/ must have a rule");
 }
 
 /// Whether a source file uses `unsafe` code, as a block, a function or an implementation.
