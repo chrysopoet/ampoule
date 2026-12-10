@@ -1,60 +1,65 @@
 # ampoule
 
-Sandbox. A sealed vessel: what runs inside stays inside, in one of two sandboxes. The VM sandbox, `ampoule vm run`, runs a command in a Linux microVM over a project's folder, with its writes kept in a layer apart, reaching only the folders and hosts its policy grants, and returns what the command changed and a signed receipt of what it was allowed and did. The native sandbox, `ampoule native run`, runs the machine's own program under the system's own sandbox (the App Sandbox on macOS, Landlock on Linux), reading only its own files, with the GPU when it is granted. Both start, watch and stop their programs through [sequester](https://github.com/chrysopoet/sequester), the supervisor, another product.
+ampoule runs a command in a sandbox, so it reaches only the files, hosts and secrets its caller grants: in a Linux microVM over a copy of a project, or under the system's own sandbox. A VM run returns the command's writes as changes to review, with a signed receipt of what the run was allowed to reach and did.
 
-Part of the [chrysopoet](https://github.com/chrysopoet) family. Stage: incubating ([ADR 0001](docs/adr/0001-ampoule-product.md)).
+Part of the [chrysopoet](https://github.com/chrysopoet) family. Stage: incubating (the interface may still change).
 
-## Golden path
+## Why ampoule
 
-From a project's folder, on a Mac with libkrun:
+- **Writes wait for review.** A VM run's writes are a change set, and nothing reaches the project until it is applied.
+- **Build output stays out of the review.** Files that the project's git ignore rules cover are left out unless the policy names them.
+- **Each VM run is signed.** Its receipt records what the run was allowed to reach and did, signed with Ed25519 and ML-DSA-65 together.
+- **Secrets stay in the Keychain.** On macOS a secret is kept in the Keychain, never in a file, and a run gives it only to the hosts its policy binds it to.
+- **Each VM run reports its memory.** The `--json` output of a run gives the peak memory its world held.
 
-```sh
-ampoule policy init --workspace . --init                                   # the project's policy: its folder alone, no host
-ampoule vm run --workspace . -- sh -c 'echo hello; echo note > note.txt'   # in a microVM over the folder: "changes: 1 added", not applied
-```
+### How it works
 
-`ampoule schema` prints the shape of every `--json` output and every error code. Another product uses the libraries, not the command: see [`ampoule-consumer`](crates/ampoule-consumer/README.md).
+A VM run starts a Linux microVM from a pinned guest image. The command sees the project through a copy, so its writes stay apart from the folder, and it reaches only the folders, hosts and secrets its [policy file](crates/ampoule-policy/README.md) grants. Network traffic goes through a host-side relay that allows the policy's hosts and no others. The [VM sandbox](crates/ampoule-vm/README.md) puts the parts together.
 
-## Parts
+The native sandbox runs one program under the system's own sandbox. Both sandboxes start, watch and stop their programs through [sequester](https://github.com/chrysopoet/sequester), the supervisor, another product. Another product uses ampoule's libraries rather than its command, as its [consumer tests](crates/ampoule-consumer/README.md) show.
 
-| Component | Is |
-|---|---|
-| [`ampoule-sandbox`](crates/ampoule-sandbox/README.md) | The core of the sandbox: workspace ports, the rules that find what a run changed, the errors |
-| [`ampoule-clone`](crates/ampoule-clone/README.md) | The adapter that gives a folder as a layer, or copies it, and reads what changed |
-| [`ampoule-wire`](crates/ampoule-wire/README.md) | The messages between the host and the agent in a guest, and their encoding |
-| [`ampoule-channel`](crates/ampoule-channel/README.md) | A typed channel between a program on the host and one in a guest, over a granted host socket |
-| [`ampoule-agent`](crates/ampoule-agent/README.md) | The first process of a guest: runs the commands the host sends and returns their output |
-| [`image`](image/README.md) | The guest image: a pinned, reproducible build of the root folder a sandbox boots |
-| [`ampoule-image`](crates/ampoule-image/README.md) | The digest of an image folder, which a run checks before and after it clones the image, with a stamp so an unchanged image is not hashed again |
-| [`ampoule-krun`](crates/ampoule-krun/README.md) | The adapter that boots a libkrun microVM and drives its agent |
-| [`ampoule-relay`](crates/ampoule-relay/README.md) | The `Egress` adapter: a guest's network through [spile](https://github.com/chrysopoet/spile)'s relay, and the links to the host's ports and sockets |
-| [`ampoule-policy`](crates/ampoule-policy/README.md) | The sandbox policy file, in TOML: read, checked, and described by its schema |
-| [`ampoule-data`](crates/ampoule-data/README.md) | Where ampoule keeps its files: a project's copies, the guest image, and the accounts of its secrets in the secret store |
-| [`ampoule-secrets`](crates/ampoule-secrets/README.md) | The secret store's port: where the values of secrets and the receipt key are kept |
-| [`ampoule-keychain`](crates/ampoule-keychain/README.md) | The secret store's adapter for the macOS Keychain |
-| [`ampoule-appsandbox`](crates/ampoule-appsandbox/README.md) | The native sandbox on macOS: a pool of App Sandbox helpers that ampoule makes, signs and reuses |
-| [`ampoule-landlock`](crates/ampoule-landlock/README.md) | The native sandbox on Linux: Landlock and seccomp, in a helper that becomes the program |
-| [`ampoule-toolchain`](crates/ampoule-toolchain/README.md) | Toolchain packs: the catalog, a checked download, safe unpacking, and the store of packs, each a read-only disk image that a guest mounts |
-| [`ampoule-download`](crates/ampoule-download/README.md) | The download adapter: fetches a file over HTTPS |
-| [`ampoule-erofs`](crates/ampoule-erofs/README.md) | The disk image adapter: writes a folder as a read-only erofs image, the same bytes for the same folder |
-| [`ampoule-walk`](crates/ampoule-walk/README.md) | Walks a folder tree with one thread per processor |
-| [`ampoule-vm`](crates/ampoule-vm/README.md) | The VM sandbox composed for a caller: the policy found, the image and the packs fetched, the adapters put together |
-| [`ampoule-install`](crates/ampoule-install/README.md) | potion's install world on the VM sandbox: a pack's installer runs in a VM that reaches only its hosts (ADR 0075) |
-| [`ampoule-receipt`](crates/ampoule-receipt/README.md) | A run's receipt as JSON, its canonical bytes, and its signature with Ed25519 and ML-DSA-65 together |
-| [`ampoule-cli`](crates/ampoule-cli/README.md) | The `ampoule` command |
-| [`ampoule-testkit`](crates/ampoule-testkit/README.md) | Fakes of the sandbox's ports that fail on demand, and the contracts every adapter passes |
-| [`ampoule-consumer`](crates/ampoule-consumer/README.md) | A test of using ampoule as another product would |
+## Quick start
 
-## Decisions
+### Install
 
-The design is recorded in [`docs/adr/`](docs/adr/). Start with [ADR 0001](docs/adr/0001-ampoule-product.md).
-
-## Build and test
+You need the Rust toolchain (1.89 or later). The VM sandbox is verified in behaviour on macOS on Apple silicon. Linux is built and checked, and its native sandbox needs Linux 6.12 or later. On macOS the VM sandbox also needs Xcode's command line tools and Homebrew, for libkrun.
 
 ```sh
-libkrun/build                              # on macOS: ampoule's pinned libkrun, into ~/.chrysopoet/ampoule/libkrun
-cargo install --path crates/ampoule-cli    # puts `ampoule` on your PATH
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+mkdir chrysopoet && cd chrysopoet
+for p in ampoule workroom sequester spile touchmark potion; do git clone https://github.com/chrysopoet/$p $p/src; done
+cd ampoule/src
+
+brew install lld dtc                     # macOS: libkrun's build tools
+libkrun/build                            # macOS: ampoule's pinned libkrun, into ~/.chrysopoet/ampoule/libkrun
+cargo build --release -p ampoule-cli -p ampoule-krun -p ampoule-appsandbox -p ampoule-landlock
+codesign -s - -f --entitlements crates/ampoule-krun/hypervisor.entitlements target/release/ampoule-krun-runner   # macOS only
+export PATH="$PWD/target/release:$PATH"  # ampoule and its helpers, side by side
 ```
 
-Every test needs only the machine, and none needs a model or the internet.
+The helpers must stay beside `ampoule`: a run looks for them in the same folder, so a plain `cargo install` of the command is not enough. The guest image is fetched on the first VM run; nothing to build.
+
+### Use
+
+Run a program over a file the sandbox is granted. The program is named without `./`, and it reads only what the command grants.
+
+```sh
+mkdir tools && cd tools
+printf 'hello, sandbox\n' > data.txt
+printf '#!/bin/sh\necho "read $(wc -c < "$1") bytes" >&2\n' > read.sh && chmod +x read.sh
+ampoule native run --folder . --file data.txt=./data.txt -- read.sh '{files}/data.txt'
+```
+
+```text
+read       15 bytes
+ampoule: the program ended: exit code 0, peak memory 1.4 MiB
+ampoule: the program could use the GPU without --gpu: this system's sandbox cannot withhold it
+ampoule: the program could make a socket in its own folder without --socket: this system's sandbox cannot withhold it
+```
+
+## Explore further
+
+- **Commands and formats:** `ampoule --help` lists the commands, and `ampoule schema` prints every `--json` output, each input and every error code.
+- **Decisions:** the design is in [`docs/adr/`](docs/adr/), starting with [ADR 0001](docs/adr/0001-ampoule-product.md).
+- **Crates:** each crate in [`crates/`](crates/) has its own README.
+
+## License
