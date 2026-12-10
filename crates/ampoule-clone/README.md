@@ -57,7 +57,8 @@ A discard writes into the copy in place, keeping a file's inode, because a guest
 | Windows | copies; block cloning is not used yet | |
 
 - **Put `base` on the folder's file system,** or every file is copied.
-- **Links** are copied as links on Unix, and not copied on Windows.
+- **Links** are copied as links on every system; on Windows a link needs the privilege to make one, and a refusal is reported, not skipped ([ADR 0080](../../docs/adr/0080-symbolic-links-are-made-the-same-way-on-every-system.md)).
+- **Replace while applying:** a file of the copy is read with delete sharing on Windows, so a save of it is not refused during an apply; this is not shown on Wine, which refuses any replace of an open file ([ADR 0082](../../docs/adr/0082-reads-do-not-block-a-replace-on-windows.md)).
 - **Change time:** on Unix the file's change time. **On Windows the modification time,** which a program can put back, so a change that restores it is missed there. Windows is built and linted, not run.
 - **A coarse clock:** after each snapshot the adapter waits until a change would get a later time, so a change made at once is found on any file system.
 - **Apply** writes those of the changes it is given that are changes of the copy, each beside its place and renamed in, so a path is never half written.

@@ -164,7 +164,7 @@ impl State {
     fn save(&self, home: &Path) -> io::Result<()> {
         let mut first_seen = Map::new();
         for (path, stamp) in &self.first_seen {
-            first_seen.insert(path.to_string_lossy().into_owned(), stamp_json(*stamp));
+            first_seen.insert(ampoule_sandbox::relative_text(path), stamp_json(*stamp));
         }
         let value = json!({
             "source": self.source.to_string_lossy(),
@@ -456,7 +456,7 @@ fn below(root: &Path, dir: &Path) -> io::Result<Vec<(PathBuf, Kind)>> {
 
 /// Whether two regular files hold the same bytes.
 fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
-    let (mut a, mut b) = (File::open(a)?, File::open(b)?);
+    let (mut a, mut b) = (crate::sys::open_shared(a)?, crate::sys::open_shared(b)?);
     let (mut x, mut y) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
     loop {
         let n = read_full(&mut a, &mut x)?;
@@ -625,7 +625,7 @@ fn write_one(upper: &Path, source: &Path, change: &Change, deleted: bool) -> io:
         Kind::File => {
             let staged = write::beside(source, &change.path);
             let _ = fs::remove_file(&staged);
-            fs::copy(&ours, &staged)?;
+            sys::copy_shared(&ours, &staged)?;
             let meta = fs::symlink_metadata(&ours)?;
             set_permissions(&staged, guest_permissions(&ours, &meta))?;
             replace(&staged, &target)
@@ -676,7 +676,7 @@ fn copy_into_upper(upper: &Path, source: &Path, path: &Path) -> io::Result<()> {
         }
         Ok(())
     } else {
-        fs::copy(&from, &to).map(|_| ())
+        sys::copy_shared(&from, &to).map(|_| ())
     }
 }
 
@@ -1186,7 +1186,7 @@ mod tests {
 
     fn names(list: &[Change]) -> Vec<String> {
         list.iter()
-            .map(|change| change.path.to_string_lossy().into_owned())
+            .map(|change| ampoule_sandbox::relative_text(&change.path))
             .collect()
     }
 

@@ -197,7 +197,7 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
                 .iter()
                 .map(|refusal| {
                     json!({
-                        "path": refusal.path.display().to_string(),
+                        "path": ampoule_sandbox::relative_text(&refusal.path),
                         "code": refusal.error.code().as_str(),
                         "message": refusal.error.to_string(),
                     })

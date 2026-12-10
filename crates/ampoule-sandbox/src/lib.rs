@@ -19,12 +19,13 @@ mod error;
 mod guest;
 mod ignore;
 mod image;
+mod links;
 mod native;
 mod receipt;
 mod run;
 mod workspace;
 
-pub use changeset::{Change, Changeset, Entry, Kind, Snapshot, Stamp};
+pub use changeset::{relative_text, Change, Changeset, Entry, Kind, Snapshot, Stamp};
 pub use disk::{DiskImage, DiskWriter, FolderStats, DISK_MAX_AVERAGE_FILE_BYTES, DISK_MIN_FILES};
 pub use egress::{
     egress_failed, is_public, placeholder_for, Decision, Egress, EgressRules, Host, HostRule,
@@ -39,6 +40,7 @@ pub use guest::{
 };
 pub use ignore::{IgnoreFile, IgnoreRules};
 pub use image::Images;
+pub use links::{is_absolute_text, make_symlink};
 pub use native::{
     check_in_place, check_socket_path, in_place_problem, private_dir, Confiner, GpuGrant,
     NativeFile, NativeRequest, NativeRun, SocketGrant, SocketLink, FILES_PLACEHOLDER,

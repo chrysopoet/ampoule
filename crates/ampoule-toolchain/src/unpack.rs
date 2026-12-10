@@ -35,7 +35,7 @@ fn plain(path: &Path) -> Option<Vec<String>> {
 /// Whether the link at `at` (names from the pack's root) with target `target` stays inside the
 /// pack, read as written.
 fn link_stays_inside(at: &[String], target: &Path) -> bool {
-    if target.is_absolute() {
+    if ampoule_sandbox::is_absolute_text(&target.to_string_lossy()) {
         return false;
     }
     let mut depth = at.len().saturating_sub(1) as isize;
@@ -85,14 +85,9 @@ fn set_mode(_path: &Path, _mode: u32) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
+/// The link, made by the sandbox crate's one function on every system (ADR 0080).
 fn symlink(target: &Path, link: &Path) -> io::Result<()> {
-    std::os::unix::fs::symlink(target, link)
-}
-
-#[cfg(not(unix))]
-fn symlink(_target: &Path, _link: &Path) -> io::Result<()> {
-    Err(io::Error::from(io::ErrorKind::Unsupported))
+    ampoule_sandbox::make_symlink(target, link)
 }
 
 /// The tar inside `archive`, gzip or xz by its first bytes. An xz archive is decoded to a file
@@ -194,7 +189,8 @@ fn write_entry<R: Read>(
             .map_err(|e| invalid(format!("a link cannot be read ({e})")))?
             .ok_or_else(|| invalid(format!("{} is a link to nothing", target.display())))?
             .into_owned();
-        if !(absolute_links && link.is_absolute()) && !link_stays_inside(names, &link) {
+        let absolute = ampoule_sandbox::is_absolute_text(&link.to_string_lossy());
+        if !(absolute_links && absolute) && !link_stays_inside(names, &link) {
             return Err(invalid(format!(
                 "{} links to {}, outside the pack",
                 target.display(),
@@ -452,6 +448,7 @@ mod tests {
         path
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_top_folder_goes_and_files_links_and_modes_stay() {
         let dir = tempfile::tempdir().unwrap();
@@ -485,6 +482,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_root_keeps_its_absolute_links_and_has_no_top_folder() {
         let dir = tempfile::tempdir().unwrap();
@@ -547,6 +545,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_entry_a_pack_may_not_have_is_refused() {
         type Entries<'a> = Vec<(&'a str, char, &'a str)>;
@@ -667,6 +666,7 @@ mod tests {
         path
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_apk_is_a_root_without_its_signature_its_info_and_its_scripts() {
         let dir = tempfile::tempdir().unwrap();

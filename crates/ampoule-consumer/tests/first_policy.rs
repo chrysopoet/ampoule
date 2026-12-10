@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! Another product offers its user a workspace's first policy (ADR 0051, ADR 0067), with ampoule's
 //! library alone: what it would name and the hosts it would propose, then the file written and
 //! locked, with no host allowed, and never written twice.

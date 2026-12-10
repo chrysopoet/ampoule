@@ -184,12 +184,14 @@ fn owner() -> u32 {
 
 impl Confiner for AppSandbox {
     fn start(&self, request: &NativeRequest) -> Result<NativeRun, Error> {
-        request.validate()?;
+        // The platform is answered first: a request that is wrong here is not the reason a run
+        // cannot happen, and a Windows user must learn that the sandbox is absent (ADR 0076).
         if !cfg!(target_os = "macos") {
             return Err(Error::SandboxUnsupported {
                 reason: "the App Sandbox native sandbox is macOS only",
             });
         }
+        request.validate()?;
         check_in_place(request, owner())?;
         let entitlements = entitlements(request);
         let (index, lock) = self.take_container()?;

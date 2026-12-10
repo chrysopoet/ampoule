@@ -177,12 +177,13 @@ fn owner() -> u32 {
 
 impl Confiner for Landlock {
     fn start(&self, request: &NativeRequest) -> Result<NativeRun, Error> {
-        request.validate()?;
+        // The platform is answered first (ADR 0076): see the App Sandbox's start.
         if !cfg!(target_os = "linux") {
             return Err(Error::SandboxUnsupported {
                 reason: "the Landlock native sandbox is Linux only",
             });
         }
+        request.validate()?;
         check_in_place(request, owner())?;
         let run = self.make_run(request).map_err(Error::WorkspaceFailed)?;
         let socket = match &request.socket {
@@ -293,8 +294,10 @@ impl Drop for Confined {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use ampoule_sandbox::NativeFile;
 
+    #[cfg(unix)]
     #[test]
     fn the_policy_grants_the_program_its_files_its_run_and_nothing_more() {
         let dir = tempfile::tempdir().unwrap();

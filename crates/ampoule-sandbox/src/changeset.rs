@@ -526,3 +526,34 @@ mod tests {
         assert_eq!(set.only(&wanted).added, paths(&["d/f"]));
     }
 }
+
+/// The text of a path relative to a folder, the same on every system: its parts joined by `/`, so a
+/// receipt, a list of changes and a refusal name a file the same way on macOS, Linux and Windows
+/// (ADR 0078). A part that is not a name (`.`, `..`, a root) is left out.
+pub fn relative_text(path: &std::path::Path) -> String {
+    let parts: Vec<String> = path
+        .components()
+        .filter_map(|part| match part {
+            std::path::Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    parts.join("/")
+}
+
+#[cfg(test)]
+mod relative_text_tests {
+    use super::relative_text;
+    use std::path::Path;
+
+    /// ADR 0078: the same file has the same name on every system, whatever its separators.
+    #[test]
+    fn a_relative_path_is_named_with_slashes_on_every_system() {
+        assert_eq!(relative_text(Path::new("src/main.rs")), "src/main.rs");
+        assert_eq!(
+            relative_text(&Path::new("src").join("main.rs")),
+            "src/main.rs"
+        );
+        assert_eq!(relative_text(Path::new("a")), "a");
+    }
+}

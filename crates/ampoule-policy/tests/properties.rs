@@ -10,7 +10,9 @@
 
 use std::path::{Path, PathBuf};
 
-use ampoule_policy::{parse, schema, Context, Policy};
+#[cfg(unix)]
+use ampoule_policy::schema;
+use ampoule_policy::{parse, Context, Policy};
 use ampoule_sandbox::{Access, Grant, World};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
@@ -362,6 +364,7 @@ fn product_accepts(text: &str, place: &Place) -> bool {
     .is_ok()
 }
 
+#[cfg(unix)]
 proptest! {
     #![proptest_config(config())]
 

@@ -706,7 +706,7 @@ impl KeptCopies for DiskKept {
     fn delete(&self, id: &KeptId) -> Result<(), Error> {
         let dir = self.dir(id)?;
         let busy = || Error::KeptCopyBusy { id: id.to_string() };
-        let _lock = lock(&dir).map_err(Error::WorkspaceFailed)?;
+        let lock = lock(&dir).map_err(Error::WorkspaceFailed)?;
         let Some(lease) = DiskKept::take_lease(&dir)? else {
             return Err(busy());
         };
@@ -714,6 +714,10 @@ impl KeptCopies for DiskKept {
         // The folder goes first under another name, so a reader never finds half a copy.
         let gone = self.base.join(format!(".deleting-{id}"));
         fs::rename(&dir, &gone).map_err(Error::WorkspaceFailed)?;
+        // The lock file is in the folder, and Windows does not remove a folder with an open file
+        // in it, so the lock is released before the folder is removed (ADR 0083). Nothing else can
+        // reach the copy by its id once it is renamed.
+        drop(lock);
         fs::remove_dir_all(&gone).map_err(Error::WorkspaceFailed)
     }
 }

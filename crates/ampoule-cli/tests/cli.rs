@@ -90,6 +90,7 @@ fn json_error(output: &Output, exit: i32) -> String {
 mod toolchain {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn a_pack_the_shipped_catalog_has_is_reviewed_and_nothing_is_locked() {
         let dir = tempfile::tempdir().unwrap();
@@ -126,6 +127,7 @@ mod toolchain {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pack_that_cannot_be_named_or_resolved_is_refused_before_anything_is_fetched() {
         let dir = tempfile::tempdir().unwrap();
@@ -178,6 +180,7 @@ mod toolchain {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_arguments_are_required() {
         // Without --policy, the workspace's policy (ADR 0048): a home with no workspace has none.
@@ -288,6 +291,7 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
 mod vm {
     use super::*;
 
+    #[cfg(unix)]
     /// A home of the test's own, with a repository `project` that has a `src` folder, and a policy
     /// whose image is not there, so a run stops after its workspace is found or made.
     struct FirstUse {
@@ -297,6 +301,7 @@ mod vm {
         policy: std::path::PathBuf,
     }
 
+    #[cfg(unix)]
     fn first_use() -> FirstUse {
         let scratch = tempfile::tempdir().unwrap();
         let home = fs::canonicalize(scratch.path()).unwrap();
@@ -322,6 +327,7 @@ mod vm {
 
     /// With no policy, `vm session`, and `vm run` on a terminal, take the default policy (ADR
     /// 0023): standard error says so, and the run looks for the base image this build pins.
+    #[cfg(unix)]
     #[test]
     fn with_no_policy_the_default_names_the_base_image() {
         let place = first_use();
@@ -384,6 +390,7 @@ mod vm {
     }
 
     /// `vm shell` needs a terminal; with none it refuses, and names `vm session` (ADR 0029).
+    #[cfg(unix)]
     #[test]
     fn a_shell_with_no_terminal_is_refused_and_names_vm_session() {
         let place = first_use();
@@ -403,6 +410,7 @@ mod vm {
             .contains("vm session"));
     }
 
+    #[cfg(unix)]
     impl FirstUse {
         /// `vm run` from `dir`, with the test's home; `answers` makes it a terminal fed by a pipe.
         fn run(&self, dir: &Path, extra: &[&str], answers: Option<&str>) -> Output {
@@ -451,6 +459,7 @@ mod vm {
         }
     }
 
+    #[cfg(unix)]
     /// The code of the JSON error on the last line of standard error, after any notice or question
     /// before it.
     fn last_error(output: &Output, exit: i32) -> String {
@@ -467,6 +476,7 @@ mod vm {
         value["error"]["code"].as_str().unwrap().to_string()
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_directory_outside_any_workspace_is_refused_as_no_workspace() {
         let first = first_use();
@@ -480,6 +490,7 @@ mod vm {
         assert!(first.workspaces().is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn init_makes_the_proposed_workspace_and_says_so() {
         let first = first_use();
@@ -503,6 +514,7 @@ mod vm {
         assert_eq!(first.workspaces().len(), 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn on_a_terminal_workrooms_questions_are_asked_and_the_answer_is_made() {
         let first = first_use();
@@ -518,6 +530,7 @@ mod vm {
         assert_eq!(made[0].name.as_str(), "mine");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_policy_that_is_not_valid_makes_no_workspace() {
         let first = first_use();
@@ -1518,12 +1531,12 @@ mod native {
             "#!/bin/sh\necho \"read: $(cat \"$1/model\")\" >&2\nexit 3\n",
         )
         .unwrap();
-        assert!(Command::new("chmod")
-            .arg("755")
-            .arg(folder.join("run"))
-            .status()
-            .unwrap()
-            .success());
+        // Executable on Unix, set in Rust (not with the `chmod` program, which Windows lacks).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(folder.join("run"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
         fs::write(dir.join("model"), "words").unwrap();
         (
             folder.display().to_string(),
@@ -1531,6 +1544,7 @@ mod native {
         )
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_that_is_not_name_equals_path_is_a_usage_error_in_json() {
         let dir = tempfile::tempdir().unwrap();
@@ -1544,6 +1558,7 @@ mod native {
         assert_eq!(error["error"]["code"], "usage");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_outside_its_folder_is_refused_as_an_invalid_policy() {
         let dir = tempfile::tempdir().unwrap();
@@ -2366,5 +2381,44 @@ mod workspace_policy {
         let place = place();
         let refused = run(&place, &["--json", "toolchain", "lock", "go@1.27.5"], false);
         assert_eq!(json_error(&refused, 2), "no_workspace");
+    }
+}
+
+/// Off Unix the VM sandbox and the native sandbox are not available yet (ADR 0003, ADR 0076): a
+/// command that needs one refuses with `sandbox_unsupported` and says so, before it reads any
+/// argument. These run on Windows, under Wine in the crosscheck.
+#[cfg(not(unix))]
+mod off_unix {
+    use super::*;
+
+    fn refused(args: &[&str]) -> Json {
+        let output = ampoule(args);
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
+        assert_matches("error", &error);
+        error
+    }
+
+    #[test]
+    fn a_vm_command_refuses_with_sandbox_unsupported_and_says_why() {
+        let error = refused(&["--json", "vm", "shell", "--workspace", "."]);
+        assert_eq!(error["error"]["code"], "sandbox_unsupported");
+        assert!(error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Unix only"));
+    }
+
+    #[test]
+    fn a_toolchain_command_refuses_with_sandbox_unsupported() {
+        let error = refused(&[
+            "--json",
+            "toolchain",
+            "lock",
+            "--policy",
+            "ampoule.toml",
+            "go",
+        ]);
+        assert_eq!(error["error"]["code"], "sandbox_unsupported");
     }
 }

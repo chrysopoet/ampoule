@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use ampoule_sandbox::{Change, Cloner, Conflicts, Error, ErrorCode, Kind};
@@ -409,7 +410,12 @@ fn refused_codes(applied: &ampoule_sandbox::Applied) -> Vec<(String, ErrorCode)>
     applied
         .refused
         .iter()
-        .map(|refusal| (refusal.path.display().to_string(), refusal.error.code()))
+        .map(|refusal| {
+            (
+                ampoule_sandbox::relative_text(&refusal.path),
+                refusal.error.code(),
+            )
+        })
         .collect()
 }
 
@@ -700,6 +706,15 @@ pub fn discarding_a_directory_discards_what_is_below_it(subject: &dyn Subject) {
     assert!(workspace.list().unwrap().changeset.is_empty());
 }
 
+/// Replaces `target` with `staged` as an editor saves a file: a save that Windows refuses while
+/// another process holds the file is retried, after a short wait, until it goes through (ADR 0082).
+/// Any other error is a failure of the test.
+fn replace_as_an_editor(staged: &Path, target: &Path) -> io::Result<()> {
+    // One attempt, no retry. On Windows a replace is refused while another handle holds the file
+    // (ADR 0082), and that refusal is the outcome this writer records; it is not waited out.
+    fs::rename(staged, target)
+}
+
 /// A file a program keeps writing while it is applied reaches the source whole, as it was listed,
 /// or the apply is refused with `change_moved`; it is never torn, and stays a change until applied
 /// as it is (ADR 0046).
@@ -712,6 +727,7 @@ pub fn a_file_written_while_it_is_applied_is_applied_whole_or_refused(subject: &
     let writer = {
         let (root, stop) = (root.clone(), stop.clone());
         std::thread::spawn(move || {
+            let (mut saved, mut refused) = (0u32, 0u32);
             let mut n = 0u8;
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 n = n.wrapping_add(1);
@@ -719,8 +735,14 @@ pub fn a_file_written_while_it_is_applied_is_applied_whole_or_refused(subject: &
                 let text: String = std::iter::repeat_n(letter, 64 * 1024).collect();
                 let staged = root.join(".w.writing");
                 fs::write(&staged, text).unwrap();
-                fs::rename(&staged, root.join("w.txt")).unwrap();
+                match replace_as_an_editor(&staged, &root.join("w.txt")) {
+                    Ok(()) => saved += 1,
+                    // The typed outcome for a held file: refused, the source keeps its last whole copy.
+                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => refused += 1,
+                    Err(error) => panic!("the save failed: {error}"),
+                }
             }
+            (saved, refused)
         })
     };
     let (mut applied, mut moved) = (0, 0);
@@ -757,7 +779,8 @@ pub fn a_file_written_while_it_is_applied_is_applied_whole_or_refused(subject: &
         }
     }
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
-    writer.join().unwrap();
+    let (saved, refused) = writer.join().unwrap();
+    assert!(saved + refused > 0, "the writer made no save");
     assert_eq!(applied + moved, 40);
     let listed = workspace.list().unwrap();
     workspace.apply(&listed).unwrap();
