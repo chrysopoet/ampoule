@@ -196,11 +196,16 @@ impl NativeRequest {
         if !self.folder.is_dir() {
             return invalid(PolicyProblem::FolderMissing(self.folder.clone()));
         }
-        let stays_inside = !self.program.as_os_str().is_empty()
+        // A leading `./` names the same folder entry, so it is accepted; `..`, a root or a prefix is not,
+        // and a path with no name in it (`./`) is not a program.
+        let stays_inside = self
+            .program
+            .components()
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
             && self
                 .program
                 .components()
-                .all(|part| matches!(part, Component::Normal(_)));
+                .any(|part| matches!(part, Component::Normal(_)));
         if !stays_inside {
             return invalid(PolicyProblem::NativeProgram(self.program.clone()));
         }
@@ -382,9 +387,17 @@ mod tests {
     }
 
     #[test]
+    fn a_program_named_with_a_leading_dot_slash_is_valid() {
+        let dir = tempfile_dir();
+        let mut dotted = request(dir.path());
+        dotted.program = PathBuf::from("./bin/serve");
+        assert!(dotted.validate().is_ok());
+    }
+
+    #[test]
     fn a_program_outside_the_folder_or_missing_is_refused() {
         let dir = tempfile_dir();
-        for program in ["", "/bin/sh", "../escape", "bin/../../x", "./bin/serve"] {
+        for program in ["", "/bin/sh", "../escape", "bin/../../x", "./../x", "./"] {
             let mut bad = request(dir.path());
             bad.program = PathBuf::from(program);
             assert_eq!(
