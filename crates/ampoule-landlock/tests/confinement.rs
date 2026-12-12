@@ -178,6 +178,20 @@ fn a_request_that_breaks_a_rule_is_refused() {
     }
 }
 
+#[test]
+fn a_program_named_with_a_leading_dot_slash_runs_confined() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut dotted = request(dir.path(), &["read:/etc/hostname".to_string()]);
+    dotted.program = PathBuf::from("./probe");
+    let mut service = landlock(&dir.path().join("runs"))
+        .start(&dotted)
+        .unwrap()
+        .service;
+    let report = report(&mut service);
+    assert!(report.contains("read:/etc/hostname: allowed"), "{report}");
+    service.stop().unwrap();
+}
+
 /// The probe's own test of a device, run here, unconfined.
 #[path = "../examples/probe.rs"]
 #[allow(dead_code)]
