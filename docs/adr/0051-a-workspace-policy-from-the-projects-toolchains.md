@@ -9,8 +9,6 @@ needs: [0019, 0036, 0048]
 ---
 # ADR 0051: A workspace's first policy names its toolchains
 
-Approved by the owner on 2026-12-07.
-
 ## Context
 
 A VM run reads the workspace's policy, or takes the default one: the base image, with no toolchain pack and no host ([ADR 0048](0048-a-policy-for-each-workspace.md), [ADR 0023](0023-the-default-policy.md)). A pack is added by the person, who edits `toolchains` and locks it. So a Rust project's first run has no `cargo`, a Node project's has no `node`, and nothing says which pack would give it. Another product that runs an agent in ampoule's VM found this at once: its agent fixed a Rust bug, then could not run the tests, because the guest had no `cargo`.

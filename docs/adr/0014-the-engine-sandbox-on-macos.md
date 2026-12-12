@@ -9,8 +9,6 @@ needs: [0001, 0002, 0003]
 ---
 # ADR 0014: The engine sandbox on macOS: App Sandbox helpers
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 [ADR 0002](0002-the-sandbox-mechanism.md) runs an engine on macOS under the App Sandbox, in a helper of ampoule's own, signed ad hoc with the entitlements the engine needs, from a pool of bundle identifiers whose containers are emptied and reused. The engine sandbox is its second piece. The spikes before that choice found:

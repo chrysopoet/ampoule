@@ -9,8 +9,6 @@ needs: [0004, 0007, 0009, 0023, 0028, 0048]
 ---
 # ADR 0069: Without a digest, the pinned image runs
 
-Approved by the owner's standing instruction of 2026-12-09 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 A policy names its guest image by digest, and `image_digest` is a required key ([ADR 0007](0007-the-sandbox-command.md)). The digest is the trust: a run clones the image and refuses it when its tree digest is not the one asked for ([ADR 0009](0009-the-image-of-a-run.md)). The build already knows the digest: `ampoule-policy` compiles in `image/lock`, whose `image-sha256` line names the `base` image of each architecture ([ADR 0004](0004-the-guest-image-is-reproducible.md)), and the default policy takes it from there ([ADR 0023](0023-the-default-policy.md)).

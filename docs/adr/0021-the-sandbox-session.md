@@ -9,8 +9,6 @@ needs: [0003, 0006, 0007, 0016]
 ---
 # ADR 0021: The sandbox session: many commands in one world
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 The sandbox session, as `ampoule vm session`, comes with live output (without a terminal) and ignored paths out of the review. Keeping ignored paths out changes what a changeset shows and applies, which is a decision of its own, so it gets the next ADR of its own; this ADR is the sandbox session and live output.

@@ -8,7 +8,6 @@ amends: []
 needs: [0003, 0076, 0078]
 ---
 # ADR 0081: Policy tests needing sandboxes are Unix only
-Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 ## Context
 

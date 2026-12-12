@@ -9,8 +9,6 @@ needs: [0003, 0007, 0016, 0021]
 ---
 # ADR 0022: Ignored paths and the review list
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 What the project's ignore rules cover (`target/`, `node_modules/`) stays in the copy for the sandbox session, but is not in the changeset shown or applied, unless the policy says so with `review = [paths]` (the owner's choice). Without it, one `cargo build` in a sandbox session puts its whole build output in the review.

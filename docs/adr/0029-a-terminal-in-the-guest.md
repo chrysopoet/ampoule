@@ -9,8 +9,6 @@ needs: [0003, 0021, 0024]
 ---
 # ADR 0029: A terminal in the guest: ampoule vm shell
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 The whole agent runs in the guest, with its harness no longer asking for approvals, a PTY, and the agent's runtime as a pack. A harness is an interactive program: it needs a terminal in the guest, which nothing gives today (a command has no terminal, [ADR 0024](0024-a-command-never-waits-for-input.md)). The terminal is the part that does not depend on which harness, so it is this ADR; the harness, its pack and its approvals are the next ADR, with the local model.

@@ -9,8 +9,6 @@ needs: [0004, 0009, 0019]
 ---
 # ADR 0026: The libc measured: glibc base image, agent first
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 The libc is measured before an image is published, with the owner's rule: if official Rust or Node builds fail on musl, the base moves to a glibc distribution, and this ADR says which (such as Debian slim or Wolfi). Toolchains are packs of official builds ([ADR 0019](0019-toolchain-packs.md)), so the base's libc decides which official builds can run.

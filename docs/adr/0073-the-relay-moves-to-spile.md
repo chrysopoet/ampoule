@@ -9,8 +9,6 @@ needs: [0003, 0008, 0017, 0025, 0030, 0031, 0032, 0047, 0053]
 ---
 # ADR 0073: The relay and network rules move to spile
 
-Approved by the owner on 2026-12-09.
-
 ## Context
 
 ampoule's network crossing has two parts:

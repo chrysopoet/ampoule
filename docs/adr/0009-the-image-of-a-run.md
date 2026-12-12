@@ -9,8 +9,6 @@ needs: [0002, 0003, 0004, 0006]
 ---
 # ADR 0009: The run image: cloned and digest-checked
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 [ADR 0002](0002-the-sandbox-mechanism.md) gives each guest a root disk that ampoule clones for each run, and [ADR 0003](0003-the-command-sandbox.md) says ampoule never writes to the image and refuses one whose digest is not the pinned one (`image_mismatch`). Neither holds in the code:

@@ -9,8 +9,6 @@ needs: [0004, 0009, 0026, 0027]
 ---
 # ADR 0028: The image fetched on first use
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 `vm run` fetches the image this build pins, on first use, so the golden path needs nothing but ampoule. The owner chose the place: this repository's release assets, trusted by the digest in `image/lock`; and one download-and-check mechanism for the image and the packs ([ADR 0027](0027-toolchain-packs-as-built.md)).

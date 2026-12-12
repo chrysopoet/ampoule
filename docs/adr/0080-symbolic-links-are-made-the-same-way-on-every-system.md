@@ -8,7 +8,6 @@ amends: []
 needs: [0005, 0079]
 ---
 # ADR 0080: A symbolic link is made by one function
-Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 ## Context
 

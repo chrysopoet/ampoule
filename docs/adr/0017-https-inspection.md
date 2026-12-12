@@ -9,8 +9,6 @@ needs: [0002, 0003, 0008, 0009]
 ---
 # ADR 0017: HTTPS inspection: a certificate authority per run
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 [ADR 0008](0008-https-through-the-relay.md) carries HTTPS as a tunnel the relay does not read, and refuses a tunnel to a host with a secret bound to it (`inspection_required`), because the relay cannot replace the placeholder inside TLS. A command that sends a token to an HTTPS host (a registry, an API) cannot run in the sandbox. ADR 0008 names inspection as the next piece, and [ADR 0002](0002-the-sandbox-mechanism.md) the checks it needs: the server name, the host's certificate, and the address the relay connects to.
