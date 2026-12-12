@@ -1,13 +1,13 @@
 ---
 number: 0054
-title: "A changeset applied per file, bulk operations that skip conflicts, and a changeset as a git patch or branch"
+title: "A changeset applied per file, with bulk operations"
 type: piece
 status: Approved
 date: 2026-12-08
 amends: [0007, 0046]
 needs: [0003, 0007, 0022, 0045, 0046]
 ---
-# ADR 0054: A changeset applied per file, bulk operations that skip conflicts, and a changeset as a git patch or branch
+# ADR 0054: A changeset applied per file, with bulk operations
 
 ## Context
 
@@ -142,11 +142,3 @@ Most of the time is the process and the listing, which ADR 0046 already has. The
 - **`git add -A` in the copy, then diff.** Rejected: git's ignore rules are not the ignore set of [ADR 0022](0022-ignored-paths-out-of-the-review.md), so the patch could differ from the changeset.
 - **One `hash-object` process per changed file.** Rejected by the measurement: about 31 ms each.
 - **A libgit2 binding instead of the `git` program.** Rejected for now: a new native dependency that builds on every system, for two commands. The `git` program is on the systems ampoule supports where git is used, and a missing one is a typed refusal.
-
-## Open questions
-
-- **Projects not in git.** Patch and branch output could come from the copy's starting state if it were kept. That costs the copy of every file (see the alternatives), and is not decided here.
-- **Directories in a patch.** An empty directory is not carried. Whether it should be is for the person who reviews one.
-- **The cost where the system cannot clone.** Measured only with APFS. On Linux or Windows without reflink, the copy's object store is copied on each call. How long that takes on a large project is not yet measured.
-- **`git_unavailable` is not covered by a test.** A test with `git` removed from the `PATH` would cover it.
-- **Exit 2 of `vm run --apply` with a refused path** was checked by hand on this Mac, with a user's edit made while the guest ran. It is not automated: it needs a VM and an image that the real-VM tests do not yet run here. The real-VM revert test of [ADR 0046](0046-a-kept-copy-applied-and-reverted-many-times.md) was not run for the same reason.

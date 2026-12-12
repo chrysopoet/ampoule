@@ -1,13 +1,13 @@
 ---
 number: 0059
-title: "A read-only share is read without open and release: the file server refuses `open`, and reads a file from its inode"
+title: "A read-only share read without open"
 type: decision
 status: Approved
 date: 2026-12-08
 amends: [0056]
 needs: [0056]
 ---
-# ADR 0059: A read-only share is read without open and release: the file server refuses `open`, and reads a file from its inode
+# ADR 0059: A read-only share read without open
 
 ## Context
 
@@ -47,6 +47,6 @@ libkrun 1.19.8 defines the FUSE "zero message open" feature but no file server i
 ## Alternatives considered
 
 - **Answer a lookup of a missing name with a cached miss** (entry with inode 0 and a 5 s timeout). Built and measured in the same run, alone and with this change: no difference in any figure (224 µs stays 224 µs, the listing stays 5.8 s). A cold pass asks each name once, so a cached miss cannot help it. Rejected by measurement, and not shipped.
-- **A read-only disk image of the workspace** ([ADR 0038](0038-read-only-grants-as-disks.md)). 100,000 small files read in 360 ms in the guest, but the image is a copy, written on every start, and cannot show a workspace that changes. It stays for grants that never change.
+- **A disk image of the workspace** ([ADR 0038](0038-read-only-grants-as-disks.md)). 100,000 small files read in 360 ms in the guest, but the image is a copy, written on every start, and cannot show a workspace that changes. It stays for grants that never change.
 - **A larger read-ahead in the guest.** 128 KB to 1 MB takes a 1 GiB read from 300 to 190 ms and nothing more, and it does not touch the per-file cost.
 - **A newer libkrun with the cache policy of its Rust builder.** The defaults already cache names and attributes for 5 s, so a policy changes nothing for a first read, and it means carrying the patches to a newer release.

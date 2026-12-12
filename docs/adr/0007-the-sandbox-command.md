@@ -1,13 +1,13 @@
 ---
 number: 0007
-title: "The sandbox command: ampoule sandbox run, its TOML policy, its workspace, its time limit, interruption and output"
+title: "The sandbox command: policy, workspace, time limit, output"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0003]
 needs: [0003, 0004, 0006]
 ---
-# ADR 0007: The sandbox command: ampoule sandbox run, its TOML policy, its workspace, its time limit, interruption and output
+# ADR 0007: The sandbox command: policy, workspace, time limit, output
 
 ## Context
 
@@ -22,7 +22,7 @@ Two of these were settled with the owner on review of the first draft:
 
 ### Command
 
-`ampoule sandbox run --workspace DIR [--policy FILE] [--timeout D] [--apply] [--json] -- PROGRAM [ARGS...]`
+`ampoule sandbox run`, with the usage given in [ADR 0003](0003-the-command-sandbox.md) and the policy file set out here.
 
 - **`--workspace DIR`** is the project folder. The run copies it, and never changes it unless `--apply` is given. `DIR` must be inside a workspace: workroom locates the workspace of `DIR`, and a directory with none is refused with `no_workspace`, naming `workroom init`. The command never creates a workspace.
 - **`--policy FILE`** is the policy, in TOML (below). Without it the policy is read from standard input. Input is never read from a terminal: with no `--policy` and standard input a terminal, the command stops with exit code 2 and names the flag.
@@ -152,11 +152,3 @@ The codes of [ADR 0003](0003-the-command-sandbox.md) and [ADR 0005](0005-the-com
 - **Apply by default.** Rejected: a run should not change the project unless asked.
 - **Enforce the limit by killing the runner from outside.** Rejected: the guest would end without the run's cleanup, and the receipt would be lost.
 - **Stream the command's output live.** Rejected for now: the port returns the outcome at the end. It can be added as a change to `Guest::exec`, with its own decision.
-
-## Open questions
-
-- **How secrets are stored in general: B, the system's keychain,** as the chrysopoet principles name for a secrets store. A is chosen for the sandbox's secrets; B would replace the lookup and amend this ADR. Not built; the owner decides when a second product needs secrets.
-- **Live output** of a long command, as above.
-- **The image check at run time**, as ADR 0004 leaves open.
-- **Distribution of the runner,** which must be signed (ADR 0002).
-- **Several folders in a workspace.** The copies folder assumes one workspace folder per project, as workroom has today.

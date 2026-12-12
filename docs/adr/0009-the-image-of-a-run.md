@@ -1,13 +1,13 @@
 ---
 number: 0009
-title: "The image of a run: cloned for each run, and checked against its digest before it boots"
+title: "The run image: cloned and digest-checked"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0004, 0006]
 needs: [0002, 0003, 0004, 0006]
 ---
-# ADR 0009: The image of a run: cloned for each run, and checked against its digest before it boots
+# ADR 0009: The run image: cloned and digest-checked
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -96,8 +96,3 @@ This amends ADR 0004: the identity of an image is no longer the SHA-256 of a GNU
 - **Compute the GNU tar digest in Rust.** It needs a copy of GNU tar's pax format, which a tar upgrade could break. Rejected.
 - **Check only after a build or when asked, with a stored result.** Cheaper for a large image, but a second place that says an image is good. Not built until measured costs need it.
 - **`sha2` 0.10 with its `asm` feature.** As fast, but it compiles C, which the Windows cross build would also need. Rejected for 0.11, which needs no C.
-
-## Open questions
-
-- **A digest of the policy** in the receipt, which would put a hash and a canonical form of the policy in the core.
-- **Images on a file system that ignores case,** such as APFS by default: a Linux tree with two names that differ only in case cannot be held there. The image today has none; a toolchain added to it is checked when it is added.

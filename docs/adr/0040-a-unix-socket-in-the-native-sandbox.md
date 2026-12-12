@@ -1,13 +1,13 @@
 ---
 number: 0040
-title: "A Unix socket in the native sandbox: a program serves on a socket and nothing else"
+title: "A Unix socket in the native sandbox"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0014, 0015, 0018]
 needs: [0014, 0015, 0018]
 ---
-# ADR 0040: A Unix socket in the native sandbox: a program serves on a socket and nothing else
+# ADR 0040: A Unix socket in the native sandbox
 
 ## Context
 
@@ -66,7 +66,7 @@ On Linux, read from the code: the run's folder is granted every file right, incl
 
 ### Enforced where the system can
 
-- **Linux withholds it.** Without `socket`, the run's folder loses the right to make a socket (`MakeSock`); with it, only the socket's folder has it. The refusal is tested with a probe, as the other denials are.
+- **Linux withholds it.** Without `socket`, the run's folder loses the right to make a socket (`MakeSock`); with it, only the socket's folder has it. The refusal is tested as in [ADR 0018](0018-the-vm-and-the-native-sandbox.md).
 - **macOS cannot withhold it.** The App Sandbox lets a program make a socket in its container whatever it is signed with. As for the GPU, this is documented, not hidden: the `native_run` output carries `"socket": {"granted": <bool>, "enforced": <bool>, "path": <host path or null>}`, and `enforced` is false on macOS.
 
 ### The command
@@ -105,8 +105,3 @@ On Linux, read from the code: the run's folder is granted every file right, incl
 - **The socket at a host path the caller chooses, granted as an exception.** The App Sandbox has no way to grant a socket outside the container short of a temporary exception, which widens the helper for every run of its profile. Rejected.
 - **An absolute path in the container.** No symbolic link, but 94 to 100 bytes on this Mac: a longer user name fails. Rejected.
 - **No change, since macOS already allows it.** Linux would refuse it once enforced, the caller would not learn the path, and the report would not say what the program could do. Rejected.
-
-## Open questions
-
-- Whether `socket` should allow more than one socket. No known need.
-- Windows: no native sandbox yet; AF_UNIX exists there, and the Windows ADR decides.

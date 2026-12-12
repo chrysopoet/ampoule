@@ -1,13 +1,13 @@
 ---
 number: 0068
-title: "A typed channel between the host and a guest's program, over a granted host socket"
+title: "A typed channel over a granted host socket"
 type: piece
 status: Approved
 date: 2026-12-09
 amends: []
 needs: [0003, 0010, 0047, 0049, 0050]
 ---
-# ADR 0068: A typed channel between the host and a guest's program, over a granted host socket
+# ADR 0068: A typed channel over a granted host socket
 
 Approved by the owner's standing instruction of 2026-12-09 to approve ampoule's ADRs with the recommended options.
 
@@ -70,7 +70,3 @@ ttrpc's and Firecracker's descriptions are from their documentation, not from us
 - **tokio-util's codec, or ttrpc.** An async runtime, or a protocol with requests and streams, for a channel that carries bytes. Rejected.
 - **JSON lines.** No limit before allocation without a reader of its own, and a message cannot hold a newline unescaped. Rejected.
 - **A cancel that always tells the peer,** by waiting for the frame to be written. A peer that does not read would make the cancel hang. Rejected: the peer sees a cut instead.
-
-## Open questions
-
-- Whether a product wants a channel the guest listens on and the host connects to, through a guest port shown on the host, which ampoule does not have yet. Not until a caller asks.

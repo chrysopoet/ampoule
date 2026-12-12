@@ -1,13 +1,13 @@
 ---
 number: 0028
-title: "The image fetched on first use, from a release asset, through the packs' mechanism"
+title: "The image fetched on first use"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0004, 0027]
 needs: [0004, 0009, 0026, 0027]
 ---
-# ADR 0028: The image fetched on first use, from a release asset, through the packs' mechanism
+# ADR 0028: The image fetched on first use
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -51,7 +51,3 @@ Facts (2026-12-05): the repository is private and has no release, so an asset ca
 - **A separate store for images, or a fetch step of its own.** Rejected by the owner (release assets, trusted by the digest).
 - **Fetching through the GitHub API with the user's token.** Rejected for now: a token for a private repository is a secret ampoule would need to hold, for a state that ends when the repository is public.
 - **Keeping only relative links in the image.** Rejected: busybox's applets are absolute links, and rewriting them would change the image's digest for no gain on the host, where links are never followed.
-
-## Open questions
-
-- None for this piece. The main README's golden path moves to the one line once the release exists ([ADR 0023](0023-the-default-policy.md)).

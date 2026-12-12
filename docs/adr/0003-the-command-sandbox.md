@@ -1,13 +1,13 @@
 ---
 number: 0003
-title: "The command sandbox: its interface, crates, command, errors, guest image and criteria"
+title: "The command sandbox: interface, crates and criteria"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0001]
 needs: [0001, 0002]
 ---
-# ADR 0003: The command sandbox: its interface, crates, command, errors, guest image and criteria
+# ADR 0003: The command sandbox: interface, crates and criteria
 
 ## Context
 
@@ -137,12 +137,3 @@ Set before the work, and measurable. The figures come from the spikes behind [AD
 - **A flag on `ampoule run` (`--sandbox`).** Fewer words, but it would make one command two shapes, one with a policy and a workspace. Rejected: `ampoule sandbox run` has its own input and output, and `run` stays the supervisor.
 - **The policy on the command line.** Rejected: it is structured, and a long command line is hard to review. The secret never goes there.
 - **The image built on first use.** Rejected: a start would need the network, and the image would not be pinned.
-
-## Open questions
-
-- **The image build script** is mechanical work. The principles say to ask before creating a tool, so the owner decides whether it is a tool in `tools/` or a script in this repository.
-- **Where libkrun and libkrunfw are found:** a Homebrew install, a copy beside the binary, or a setting `AMPOULE_LIBKRUN`. It is decided with `ampoule-krun`, with the distribution ADR.
-- **Which toolchains the image ships,** and how a caller brings its own.
-- **The memory and CPU of a guest,** and whether a policy sets them. The spikes used 512 MiB.
-- **Applying a changeset** that conflicts with a change made in the workspace while the run went on. The first version refuses, and the code for it is `workspace_changed`, to be added to the table when built.
-- **A measurement product as a user of the sandbox.** It runs commands under the supervisor only, and ampoule does not ask it to confine them: a confined run is not comparable with a host run (a different memory figure, the cost of a boot and of shared folders), the GPU does not reach the microVM, and the commands it runs are written by its user. An opt-in for commands that nobody reviewed, such as a specification an AI model wrote, is that product's decision and its own ADR. A result of a confined run would carry that as a condition, so it is never compared with a host run by accident. This waits for the sandbox of this ADR to exist.

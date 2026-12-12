@@ -1,13 +1,13 @@
 ---
 number: 0062
-title: "A read-only share reports a file's mode and owner as the host has them, and does not read the override attribute"
+title: "A read-only share reports the host's modes"
 type: decision
 status: Approved
 date: 2026-12-08
 amends: [0056]
 needs: [0056, 0060]
 ---
-# ADR 0062: A read-only share reports a file's mode and owner as the host has them, and does not read the override attribute
+# ADR 0062: A read-only share reports the host's modes
 
 ## Context
 

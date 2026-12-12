@@ -49,7 +49,3 @@ The field check (2026-12-05, from each project's documentation): Docker Sandboxe
 
 - **A terminal through `vm session`'s JSON lines.** Rejected for the user at a keyboard: raw keys and window sizes in JSON add nothing; a driver that needs a terminal can be given one by a later change.
 - **ssh into the guest.** Rejected: the guest has no network device ([ADR 0002](0002-the-sandbox-mechanism.md)), and a daemon in the guest is more to check.
-
-## Open questions
-
-- None for this piece.

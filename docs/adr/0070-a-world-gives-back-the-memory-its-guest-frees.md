@@ -1,13 +1,13 @@
 ---
 number: 0070
-title: "A world gives back the memory its guest frees, and its file cache"
+title: "A world gives back memory its guest frees"
 type: decision
 status: Approved
 date: 2026-12-09
 amends: [0002]
 needs: [0002, 0035, 0056]
 ---
-# ADR 0070: A world gives back the memory its guest frees, and its file cache
+# ADR 0070: A world gives back memory its guest frees
 
 Approved by the owner on 2026-12-09 ("fix vm extra ram. i approve any changes and measurements").
 
@@ -66,8 +66,3 @@ Measured on 2026-12-09 on an Apple M5 Pro, macOS 27.2, with the default policy (
 - **Limit the cache with a cgroup's `memory.high`.** It reclaims a program's own memory too, and slows it when it needs more.
 - **virtio-fs DAX, so the guest maps the host's cache and keeps no copy.** [ADR 0056](0056-a-world-without-a-copy.md) found DAX active and no faster; what it saves in memory, and what it costs a share that is written, were not measured. It stays open.
 - **A smaller default memory for the guest.** The size is a ceiling, not a reservation: a page the guest never touches costs the host nothing. With the memory given back, a smaller ceiling saves little and makes a large build fail.
-
-## Open questions
-
-- **The footprint above the guest's ceiling.** During a build the runner's `phys_footprint` peaks at about 3.35 GiB with this change, and 3.7 GiB without, against a guest ceiling of 2048 MiB. About 1.3 GiB of that is not the guest's own memory. It is not explained by this change, and it is not known whether it comes from the host's share, the runner, or libkrun's replace mode. It may change the design.
-- **Linux.** Whether a Linux host gives the memory back with the default mode is said by libkrun's documentation and was not measured.

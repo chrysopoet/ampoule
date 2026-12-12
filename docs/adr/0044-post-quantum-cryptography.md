@@ -1,13 +1,13 @@
 ---
 number: 0044
-title: "Post-quantum cryptography: the relay's TLS on aws-lc-rs, and receipts signed with Ed25519 and ML-DSA-65 together"
+title: "Post-quantum cryptography: TLS and receipts"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0016, 0017]
 needs: [0016, 0017, 0027]
 ---
-# ADR 0044: Post-quantum cryptography: the relay's TLS on aws-lc-rs, and receipts signed with Ed25519 and ML-DSA-65 together
+# ADR 0044: Post-quantum cryptography: TLS and receipts
 
 Approved by the owner's instruction of 2026-12-06 to implement post-quantum cryptography in every product, as the chrysopoet organisation's ADR 0002 decides.
 

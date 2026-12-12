@@ -1,13 +1,13 @@
 ---
 number: 0049
-title: "The VM sandbox is composed by a library, ampoule-vm, and the command calls it"
+title: "The VM sandbox is composed by ampoule-vm"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0003, 0007]
 needs: [0003, 0007, 0028, 0036, 0046, 0047, 0048]
 ---
-# ADR 0049: The VM sandbox is composed by a library, ampoule-vm, and the command calls it
+# ADR 0049: The VM sandbox is composed by ampoule-vm
 
 ## Context
 
@@ -60,7 +60,3 @@ Checked on 2026-12-07: the command's `vm run`, `vm session`, `vm shell` and `kep
 - **Leave the composition in the command, and document it** for others to copy. Two compositions that drift. Rejected.
 - **Put it in `ampoule-sandbox`.** The core would depend on every adapter, against the product's shape. Rejected.
 - **Another product calls the command.** A product is used through its libraries, never by running its command. Rejected.
-
-## Open questions
-
-- None for this piece.

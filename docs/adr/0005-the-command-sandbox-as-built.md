@@ -1,13 +1,13 @@
 ---
 number: 0005
-title: "The command sandbox as built: what changed from ADR 0003, and why"
+title: "The command sandbox as built"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0001, 0003]
 needs: [0003, 0004]
 ---
-# ADR 0005: The command sandbox as built: what changed from ADR 0003, and why
+# ADR 0005: The command sandbox as built
 
 ## Context
 
@@ -75,9 +75,3 @@ needs: [0003, 0004]
 - **Edit ADR 0003 in place.** Rejected: an approved ADR is not edited to change its decision.
 - **Keep `ampoule-krun` on `ampoule-process`.** Rejected: an adapter does not depend on another adapter.
 - **The relay socket given to the machine as an argument to `boot`.** Rejected: it is part of the world's network, and `boot_checked` should see it with the rest.
-
-## Open questions
-
-- **The image digest at run time:** when and how ampoule checks it, which ADR 0004 leaves open.
-- **HTTPS through the relay:** a command's HTTPS requests fail, since the relay carries plain HTTP only. ADR 0002 names the checks that decide it.
-- **The relay on Windows:** it needs a named pipe or a TCP port on loopback with a token, and is not decided.

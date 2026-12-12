@@ -1,13 +1,13 @@
 ---
 number: 0008
-title: "HTTPS through the relay: a tunnel for hosts without secrets, and no secret over a connection the relay cannot read"
+title: "HTTPS through the relay: tunnels without secrets"
 type: decision
 status: Approved
 date: 2026-12-05
 amends: [0002]
 needs: [0002, 0003, 0005]
 ---
-# ADR 0008: HTTPS through the relay: a tunnel for hosts without secrets, and no secret over a connection the relay cannot read
+# ADR 0008: HTTPS through the relay: tunnels without secrets
 
 ## Context
 
@@ -54,9 +54,3 @@ The first step is the tunnel. It gives the most useful work for the least risk, 
 - **Tunnel without the secret refusal.** The placeholder would go to the host unchanged, and the host would refuse the request with a message that does not name the cause. Rejected: failing loudly is the rule.
 - **Check the server name in the TLS hello.** The relay would read the first bytes of the tunnel to compare the server name with the host. Rejected for this step: the destination is already the host the policy named, so the check adds no safety, and it reads traffic the relay does not need to read.
 - **Allow every port of an allowed host.** Rejected: a port is a service, and the policy does not name services.
-
-## Open questions
-
-- **Inspection:** whether and how the relay terminates TLS for secret-bound hosts (its own ADR; ADR 0002 names the checks).
-- **Certificate authority:** where the image's trust store comes from, and how the guest trusts the run's authority, when inspection is decided.
-- **Client in the image:** which HTTPS client the image carries for the real-machine test. A client added to the image is pinned as ADR 0004 says.

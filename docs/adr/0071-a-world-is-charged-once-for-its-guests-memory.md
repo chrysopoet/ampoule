@@ -1,13 +1,13 @@
 ---
 number: 0071
-title: "A world is charged once for each page of its guest's memory"
+title: "A world is charged once per page"
 type: decision
 status: Approved
 date: 2026-12-09
 amends: []
 needs: [0035, 0056, 0070]
 ---
-# ADR 0071: A world is charged once for each page of its guest's memory
+# ADR 0071: A world is charged once per page
 
 Approved by the owner on 2026-12-09 ("fix About 1.3 GiB unexplained during a build … do whatever you can to fix it. i approve").
 
@@ -35,7 +35,7 @@ The charge belongs to the VMM's page table entries, not to the pages: replacing 
 
 ## Consequences
 
-Measured on 2026-12-09 on an Apple M5 Pro, macOS 27.2, with the default policy (2048 MiB), through ledgerbook (`vm-memory-charge-write`, 5 runs a cell, image `e781b385f299` whose agent keeps the file cache; `vm-memory-charge-build`, 3 runs a cell, image `cf51e94d86ba`, ADR 0070's build; runs interleaved, all passed). Medians, with the range where the spreads are close:
+Measured on the machine of [ADR 0070](0070-a-world-gives-back-the-memory-its-guest-frees.md).2, with the default policy (2048 MiB), through ledgerbook (`vm-memory-charge-write`, 5 runs a cell, image `e781b385f299` whose agent keeps the file cache; `vm-memory-charge-build`, 3 runs a cell, image `cf51e94d86ba`, ADR 0070's build; runs interleaved, all passed). Medians, with the range where the spreads are close:
 
 | Measure | Before (`1.19.8-ampoule.7`) | After (`1.19.8-ampoule.8`) |
 |---|---|---|
@@ -69,9 +69,3 @@ Every write run checked that nothing was lost: the written file's SHA-256 in the
 - **Take the VMM's access away and give it back (`mprotect`).** A device thread that touched guest memory in between would crash the VM; the remap replaces the range in one step, under the map's lock.
 - **Drop the guest's file cache more often.** It lowers the extra but does not end it (the pages a program keeps mapped stay), and every file read again comes from the host.
 - **Remap after each device request.** It would cost a Mach call per request; a sweep every 2 s costs the same whatever the load.
-
-## Open questions
-
-- **What the rest of the build's peak is,** and whether a shorter interval removes it at an acceptable cost; and which step of the write run is slower, and why.
-- **Upstream.** The patch would serve every user of libkrun's replace mode on macOS. Whether to offer it upstream is the owner's decision.
-- **Linux.** How a Linux host charges a world was not measured.

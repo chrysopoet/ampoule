@@ -1,13 +1,13 @@
 ---
 number: 0061
-title: "The file server keeps the last files it read open, so a read without a handle does not open the file each time"
+title: "The file server keeps the last files open"
 type: decision
 status: Approved
 date: 2026-12-08
 amends: [0059]
 needs: [0059]
 ---
-# ADR 0061: The file server keeps the last files it read open, so a read without a handle does not open the file each time
+# ADR 0061: The file server keeps the last files open
 
 ## Context
 

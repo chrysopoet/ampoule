@@ -1,13 +1,13 @@
 ---
 number: 0032
-title: "An any-host pattern, `*`, that a user may write in the policy"
+title: "An any-host pattern in the policy"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0031]
 needs: [0002, 0003, 0008, 0023, 0024, 0031]
 ---
-# ADR 0032: An any-host pattern, `*`, that a user may write in the policy
+# ADR 0032: An any-host pattern in the policy
 
 Approved by the owner on 2026-12-05: "it will be up to an user to take the risk if they want." This amends [ADR 0031](0031-host-patterns-through-the-relay.md), which removed `*` as an entry. Every other decision of 0031 stands.
 

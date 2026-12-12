@@ -1,13 +1,13 @@
 ---
 number: 0053
-title: "The supervisor moves to sequester, a product of its own; ampoule is the sandbox only"
+title: "The supervisor moves to sequester"
 type: decision
 status: Approved
 date: 2026-12-07
 amends: [0001, 0041]
 needs: [0001]
 ---
-# ADR 0053: The supervisor moves to sequester, a product of its own; ampoule is the sandbox only
+# ADR 0053: The supervisor moves to sequester
 
 ## Context
 

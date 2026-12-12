@@ -1,13 +1,13 @@
 ---
 number: 0069
-title: "A policy without an image digest runs the image this build pins"
+title: "Without a digest, the pinned image runs"
 type: decision
 status: Approved
 date: 2026-12-09
 amends: [0007, 0023]
 needs: [0004, 0007, 0009, 0023, 0028, 0048]
 ---
-# ADR 0069: A policy without an image digest runs the image this build pins
+# ADR 0069: Without a digest, the pinned image runs
 
 Approved by the owner's standing instruction of 2026-12-09 to approve ampoule's ADRs with the recommended options.
 
@@ -80,7 +80,3 @@ Not verified: how Firecracker-based products (such as Lima templates) update the
 - **A lock file beside each policy,** written and upgraded by a command, as dev containers do. It keeps a user's image fixed until they upgrade, but every project then edits a file per rebuild, which is the cost this step removes; a user who wants that writes `image_digest`. Rejected.
 - **Keep the key required, and have `policy init` write the build's digest** (today). Every rebuild breaks every saved policy. Rejected.
 - **Re-pin the digest in a saved policy when the image is rebuilt.** ampoule would rewrite a file the user owns, and a pinned digest would no longer mean pinned. Rejected.
-
-## Open questions
-
-- Whether the receipt says that the digest came from the build rather than from the policy. The receipt names the policy's source and the digest; nothing needs the difference yet.

@@ -1,13 +1,13 @@
 ---
 number: 0064
-title: "A read-only share refuses flush, so closing a file costs no request"
+title: "A read-only share refuses flush"
 type: decision
 status: Approved
 date: 2026-12-08
 amends: [0059]
 needs: [0059, 0063]
 ---
-# ADR 0064: A read-only share refuses flush, so closing a file costs no request
+# ADR 0064: A read-only share refuses flush
 
 ## Context
 

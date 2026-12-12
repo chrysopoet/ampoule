@@ -1,13 +1,13 @@
 ---
 number: 0082
-title: "A file the workspace reads while applying is opened so that a replace of it is not refused on Windows"
+title: "A file being applied is opened for replacement"
 type: decision
 status: Approved
 date: 2026-12-10
 amends: []
 needs: [0080]
 ---
-# ADR 0082: A file the workspace reads while applying is opened so that a replace of it is not refused on Windows
+# ADR 0082: A file being applied is opened for replacement
 Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 ## Context
@@ -53,7 +53,3 @@ The holders found under Wine (the probe is in the test history of this ADR's cha
 - **Retry the rename with a bounded wait.** Rejected: it hides a race behind a delay, and the retry count becomes a timing setting. A sharing mode states the intent.
 - **Copy the file to a temporary file before reading it.** Rejected: a second copy of every changed file, for a race that the sharing mode removes.
 - **Stop applying files that are open.** Rejected: the apply cannot know another process has a file open, and a user's editor should never be refused.
-
-## Open questions
-
-None.

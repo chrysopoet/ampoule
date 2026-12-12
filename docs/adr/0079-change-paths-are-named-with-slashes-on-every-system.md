@@ -1,13 +1,13 @@
 ---
 number: 0079
-title: "A changed path is named with slashes on every system, in the receipt, the lists and the refusals"
+title: "A changed path is named with slashes"
 type: decision
 status: Approved
 date: 2026-12-10
 amends: []
 needs: [0005, 0045]
 ---
-# ADR 0079: A changed path is named with slashes on every system, in the receipt, the lists and the refusals
+# ADR 0079: A changed path is named with slashes
 Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 ## Context
@@ -34,7 +34,3 @@ A workspace's changes are relative paths. They were printed with the host's sepa
 ## Alternatives considered
 
 - **Convert separators only in the tests.** Rejected: the receipt would still differ between systems.
-
-## Open questions
-
-None.

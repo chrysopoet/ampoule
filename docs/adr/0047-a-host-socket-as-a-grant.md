@@ -1,13 +1,13 @@
 ---
 number: 0047
-title: "A host Unix socket as a grant: the guest reaches it at a loopback port"
+title: "A host Unix socket as a grant"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0030]
 needs: [0030, 0033, 0040]
 ---
-# ADR 0047: A host Unix socket as a grant: the guest reaches it at a loopback port
+# ADR 0047: A host Unix socket as a grant
 
 ## Context
 
@@ -52,7 +52,3 @@ Checked on 2026-12-07: the egress contract's socket case passes against the rela
 - **A socket in the guest as well,** at a path the policy names. A program could use it as on the host, but the agent would need a second kind of listener and the start checks a second kind of mount. No program asks for it. Rejected for now.
 - **The service on a loopback port.** Every local user can reach it. Rejected.
 - **A `ports` entry with a path in place of `127.0.0.1:PORT`.** One field with two meanings. Rejected.
-
-## Open questions
-
-- None for this piece.

@@ -1,13 +1,13 @@
 ---
 number: 0001
-title: "ampoule: a sandbox, built on a process supervisor that other products use first"
+title: "ampoule: a sandbox built on a process supervisor"
 type: decision
 status: Approved
 date: 2026-12-04
 amends: []
 needs: []
 ---
-# ADR 0001: ampoule: a sandbox, built on a process supervisor that other products use first
+# ADR 0001: ampoule: a sandbox built on a process supervisor
 
 ## Context
 
@@ -113,10 +113,3 @@ Each product that uses ampoule depends on it through a path dependency while the
 - **No command until the sandbox exists.** A product works on its own, and the command gives the golden path and its smoke test from the start. Rejected.
 - **Readiness checked by ampoule over HTTP.** ampoule would carry an HTTP client that a command-only user never needs, and would know one way of being ready. Rejected: the probe is the caller's.
 - **Restart policies, hooks before a start and after an exit, dependency ordering between programs, resource quotas, and a hand-over to a replacement program.** They belong to a long-running supervisor daemon, which no product needs. A restart, if a product needs one, is that product's decision. Not adopted.
-
-## Open questions
-
-- **How the standard error tail is kept bounded** for a program that runs for hours. Decided with the piece.
-- **A graceful stop on Windows.** The job is ended at once.
-- **A process that leaves its group,** for example with `setsid`. Linux can follow it with a cgroup or a subreaper; macOS has no sure way. Decided when a product needs it, and documented as a platform difference until then.
-- **A parent that is killed outright** cannot stop its programs. Linux can ask for its children to be signalled when it dies; not used yet.

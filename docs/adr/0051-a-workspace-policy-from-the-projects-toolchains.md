@@ -1,13 +1,13 @@
 ---
 number: 0051
-title: "A workspace's first policy names the toolchains its project uses"
+title: "A workspace's first policy names its toolchains"
 type: piece
 status: Approved
 date: 2026-12-07
 amends: [0048]
 needs: [0019, 0036, 0048]
 ---
-# ADR 0051: A workspace's first policy names the toolchains its project uses
+# ADR 0051: A workspace's first policy names its toolchains
 
 Approved by the owner on 2026-12-07.
 

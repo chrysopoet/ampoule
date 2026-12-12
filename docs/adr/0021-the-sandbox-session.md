@@ -1,13 +1,13 @@
 ---
 number: 0021
-title: "The sandbox session: many commands in one world, with live output"
+title: "The sandbox session: many commands in one world"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0006, 0016]
 needs: [0003, 0006, 0007, 0016]
 ---
-# ADR 0021: The sandbox session: many commands in one world, with live output
+# ADR 0021: The sandbox session: many commands in one world
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -99,7 +99,3 @@ Ten commands cost one run and 0.7 ms for each further command, well inside the c
 - **Base64 for output in events.** Rejected: a driver reads text; the text is UTF-8 with invalid bytes replaced, as `vm run --json` does, and a character split between two pieces is held back until it is whole.
 - **A daemon that keeps sessions between invocations.** Rejected: the JSON-lines sandbox session needs none.
 - **The `exit` field kept beside `commands`.** Rejected: one way to read how a run ended.
-
-## Open questions
-
-- None for this piece. Whether a terminal (a PTY) is given to a command is decided with the agent in the guest.

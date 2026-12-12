@@ -1,13 +1,13 @@
 ---
 number: 0043
-title: "Containers come from a free list shared by every profile, so their number follows the peak of concurrent programs"
+title: "Containers from a free list shared by profiles"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0014, 0042]
 needs: [0014, 0042]
 ---
-# ADR 0043: Containers come from a free list shared by every profile, so their number follows the peak of concurrent programs
+# ADR 0043: Containers from a free list shared by profiles
 
 ## Context
 
@@ -68,9 +68,3 @@ ampoule stands out by keeping isolation for each running program while keeping t
 - **A single shared pool with a higher cap, such as sixteen.** Bounded, and only refused at the cap. Rejected as the design, because it still refuses a start, but kept as the fallback if the free list cannot be made to work.
 - **One container per run, deleted at the end.** The best isolation. Not possible: macOS does not remove a helper's container.
 - **Hard links of models into one fixed folder, granted once** (noted in ADR 0042). One profile for every model, and containers still need the free list. Not decided here.
-
-## Open questions
-
-- **When to remove a profile's helper.** Options: never, a fixed number of profiles kept, or those unused for a number of days. Not decided.
-- **The existing containers.** Their removal needs the owner to grant Full Disk Access or App Management to the terminal. Not decided here; ampoule cannot remove them.
-- **Concurrency tests.** Whether many helpers of many profiles can share one container, with runs starting and stopping together, is not measured. It needs a test before implementation.

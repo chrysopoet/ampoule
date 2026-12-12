@@ -1,13 +1,13 @@
 ---
 number: 0063
-title: "A read-only share lets the guest keep a folder's listing, so a folder listed again costs no request"
+title: "A read-only share lets the guest keep listings"
 type: decision
 status: Approved
 date: 2026-12-08
 amends: [0056]
 needs: [0056, 0062]
 ---
-# ADR 0063: A read-only share lets the guest keep a folder's listing, so a folder listed again costs no request
+# ADR 0063: A read-only share lets the guest keep listings
 
 ## Context
 

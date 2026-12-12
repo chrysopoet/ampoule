@@ -1,13 +1,13 @@
 ---
 number: 0017
-title: "HTTPS inspection: a certificate authority for each run, so a secret reaches an HTTPS host it is bound to"
+title: "HTTPS inspection: a certificate authority per run"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0008]
 needs: [0002, 0003, 0008, 0009]
 ---
-# ADR 0017: HTTPS inspection: a certificate authority for each run, so a secret reaches an HTTPS host it is bound to
+# ADR 0017: HTTPS inspection: a certificate authority per run
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -87,9 +87,3 @@ Against stand-ins on this machine, with a stand-in host whose certificate a test
 - **An authority kept across runs, on disk.** A key to protect, and one that outlives the run. Rejected.
 - **Give the guest the certificate through a grant.** The bundle has to hold it for clients to use it. Rejected: the image clone is the run's own.
 - **The system's roots for the host's certificate.** Platform code for each system. Rejected for now; `webpki-roots` is the same on every system.
-
-## Open questions
-
-- **Chunked request bodies** and several requests on one connection, if a client needs them.
-- **The system's roots,** for a user behind a proxy of their own.
-- **A guest test of the `CONNECT` inspection,** once an image has a client that uses it (curl, or cargo in the `rust` image against a stand-in registry).

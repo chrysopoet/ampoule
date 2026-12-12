@@ -1,13 +1,13 @@
 ---
 number: 0076
-title: "Tests of the VM and native sandboxes are Unix only; a sandbox's platform is answered before its request"
+title: "Tests of the sandboxes are Unix only"
 type: decision
 status: Approved
 date: 2026-12-10
 amends: []
 needs: [0003, 0014, 0015, 0029]
 ---
-# ADR 0076: Tests of the VM and native sandboxes are Unix only; a sandbox's platform is answered before its request
+# ADR 0076: Tests of the sandboxes are Unix only
 Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options.
@@ -38,7 +38,3 @@ Two causes:
 - **Run the Unix tests under Wine with a Windows shell program.** Rejected: that tests a different program and a different sandbox, and proves nothing about ampoule.
 - **Skip the failing tests with a runtime check.** Rejected: a skip that is not a `cfg` hides the decision and reads as a pass.
 - **Keep the request check first.** Rejected: it reports a program problem for a platform problem, which the principles forbid (a platform-specific path says so, as the compatibility principles of the project say).
-
-## Open questions
-
-None.

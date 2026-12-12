@@ -1,13 +1,13 @@
 ---
 number: 0041
-title: "Standard error to the caller's file: Stderr::Append and NativeRequest::stderr"
+title: "Standard error to the caller's file"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0001, 0014, 0015]
 needs: [0001, 0014, 0015, 0040]
 ---
-# ADR 0041: Standard error to the caller's file: Stderr::Append and NativeRequest::stderr
+# ADR 0041: Standard error to the caller's file
 
 Approved under the owner's instruction of 2026-12-06 to build the native sandbox's socket and the integration that uses it, with the AI's recommendations.
 

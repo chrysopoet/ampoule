@@ -1,13 +1,13 @@
 ---
 number: 0010
-title: "Property and fuzz tests of the parsers: proptest with a fixed seed, in the CI group"
+title: "Property and fuzz tests of the parsers"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: []
 needs: [0003, 0007]
 ---
-# ADR 0010: Property and fuzz tests of the parsers: proptest with a fixed seed, in the CI group
+# ADR 0010: Property and fuzz tests of the parsers
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -65,7 +65,3 @@ The schema accepted four kinds of file that the product refuses. Each is fixed i
 - **`cargo-fuzz`.** Coverage-guided, and better at finding deep bugs. Rejected for now: it needs a nightly toolchain, and it runs until stopped, so it fits no time-limited group without its own decision.
 - **A random seed for each run.** It explores more over time, but a test could fail on one run and pass on the next. Rejected: tests are deterministic.
 - **A small generator of our own.** No dependency, but it would not shrink a failing input, and it is code to keep. Rejected.
-
-## Open questions
-
-- **A coverage-guided fuzzer** in a local group, with a time limit of its own, when a stable toolchain can run one or the owner adds a nightly one.

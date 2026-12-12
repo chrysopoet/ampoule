@@ -1,13 +1,13 @@
 ---
 number: 0016
-title: "Signed receipts: an ed25519 key for each user, a canonical form of the receipt, and a command that verifies one"
+title: "Signed receipts: ed25519 keys and verification"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0006, 0007]
 needs: [0002, 0006, 0007]
 ---
-# ADR 0016: Signed receipts: an ed25519 key for each user, a canonical form of the receipt, and a command that verifies one
+# ADR 0016: Signed receipts: ed25519 keys and verification
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -64,8 +64,3 @@ A signature needs bytes that every signer and verifier compute the same way. The
 - **A digest of the receipt without a key.** Anyone could make a matching one for a changed receipt. Rejected.
 - **A key per project.** A user would have one key for each workspace to share. Rejected.
 - **A key in the keychain now.** It ties signing to macOS's keychain before secrets have decided how keychains are used. Rejected for now.
-
-## Open questions
-
-- **A key in the system's keychain,** decided with the secrets' store (ADR 0007's open question).
-- **Signing a receipt of an engine run.** An engine run has no receipt yet.

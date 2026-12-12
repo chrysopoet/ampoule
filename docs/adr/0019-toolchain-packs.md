@@ -1,13 +1,13 @@
 ---
 number: 0019
-title: "Toolchain packs: a general image, and language toolchains fetched on the host and mounted read-only"
+title: "Toolchain packs: general image, read-only mounts"
 type: decision
 status: Approved
 date: 2026-12-05
 amends: []
 needs: [0003, 0004, 0007, 0009, 0016]
 ---
-# ADR 0019: Toolchain packs: a general image, and language toolchains fetched on the host and mounted read-only
+# ADR 0019: Toolchain packs: general image, read-only mounts
 
 ## Context
 
@@ -79,11 +79,3 @@ Which tools and versions the first catalog holds, how the catalog is built, and 
 - **The toolchain installed on the host.** Rejected: a Mac's build cannot run in a Linux guest, its version is not pinned, and mounting it grants a folder the policy did not name.
 - **mise as the downloader.** Rejected by the owner: one more program for a user to install, and the catalog's checksums and tree digests are what the receipt names. Its files are read as a source of versions.
 - **A separate file for versions.** Rejected: the policy is the one place a run's inputs are written, and `mise.toml` is already the place many projects write versions.
-
-## Open questions
-
-- **The libc.** The base is Alpine (musl). Go's toolchain is mostly static, so it should run there. Official Rust and Node builds are, as far as I know, linked against glibc and may not run on musl. This is measured first, and decides whether the base changes or a compatibility layer is added.
-- **Field check.** Not done. The alternatives to read are mise, asdf and the dev container "features", for how they pin and fetch tools, and whether mise can fetch for another operating system. The formats of the files in the list above are from memory and are checked against real projects when the parsers are built.
-- **How far back the catalog goes.** The proposal is the last few minor versions of each tool, and more on request.
-- **A native dependency's compiler.** A small shared pack with a C compiler (`build-base`) is the proposal for cgo and crates with C code.
-- **The tools of the first catalog,** the owner's choice.

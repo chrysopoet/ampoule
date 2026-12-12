@@ -1,13 +1,13 @@
 ---
 number: 0075
-title: "The install world of potion: ampoule's VM sandbox runs a pack's installer, and an adapter gives it to potion"
+title: "The install world of potion"
 type: decision
 status: Approved
 date: 2026-12-10
 amends: []
 needs: [0048, 0049, 0074]
 ---
-# ADR 0075: The install world of potion: ampoule's VM sandbox runs a pack's installer, and an adapter gives it to potion
+# ADR 0075: The install world of potion
 
 Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
@@ -66,7 +66,3 @@ To be recorded with ledgerbook (measurement `potion-step-2-install`, spec in pot
 
 - **Put the adapter in ampoule-vm.** Simpler, but ampoule-vm would then depend on potion. Rejected: the adapter is one more consumer of the composition, as a separate crate.
 - **Make the command the install world.** potion would then run `ampoule vm run` and parse its text. Rejected: a library uses another library, not a command's output (general compatibility principle).
-
-## Open questions
-
-None.

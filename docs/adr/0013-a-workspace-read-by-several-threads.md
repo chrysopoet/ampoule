@@ -48,7 +48,3 @@ The removal is no quicker with several threads: on APFS, removing files from one
 
 - **Removing the copy from several threads.** Measured: no gain. Rejected.
 - **Skipping the copy's first snapshot,** by taking the time of the copy as every entry's change time. It would save one walk, but changes the rule of the changeset in the core, which compares change times for equality. Rejected for now.
-
-## Open questions
-
-- **The removal of a large copy:** moving it aside at once and removing it in the background, with what is left behind removed at the next run, would take the second off a run. It needs a process that outlives the command, or leaves the removal to the next run; decided when a caller needs it.
