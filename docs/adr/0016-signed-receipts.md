@@ -9,8 +9,6 @@ needs: [0002, 0006, 0007]
 ---
 # ADR 0016: Signed receipts: ed25519 keys and verification
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 [ADR 0002](0002-the-sandbox-mechanism.md) gives every run a receipt (what it was allowed, what it did on the network, what it changed, what the start checks found) and leaves open how a receipt is signed, with which key, and how it is verified. [ADR 0006](0006-the-sandbox-run-and-its-receipt.md) keeps the receipt without a serialised form in the core, and the command renders it as JSON ([ADR 0007](0007-the-sandbox-command.md)). A receipt that is passed on, to a reviewer or to another product, can be changed on the way, and nothing shows it.

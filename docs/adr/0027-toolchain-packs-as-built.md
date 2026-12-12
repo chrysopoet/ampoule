@@ -9,8 +9,6 @@ needs: [0009, 0012, 0016, 0019, 0026]
 ---
 # ADR 0027: Toolchain packs as built
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 This ADR builds [ADR 0019](0019-toolchain-packs.md), with the owner's first catalog: Rust, Node, Go, and a C compiler pack. [ADR 0026](0026-a-glibc-base-image.md) moved the base to glibc, where official Node, Rust (gnu) and Go builds start. ADR 0019 left to this ADR the catalog's form, how it is built, and the libc (now settled). The C compiler pack, which Rust and cgo need to link, is a change of its own, now [ADR 0039](0039-a-gcc-pack-in-place-of-zig.md).

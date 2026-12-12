@@ -9,8 +9,6 @@ needs: [0003, 0011]
 ---
 # ADR 0013: A workspace's snapshots are read by several threads
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 [ADR 0011](0011-the-command-sandbox-against-its-criteria.md) measured `ampoule sandbox run -- true` at 2.30 s with a workspace of 26,020 files (483 MB), against 258 ms with one file, and left open where the time goes. The workspace adapter takes three snapshots of the tree (the source and the copy when the copy is made, the copy again for the changes) and removes the copy at the end, each by one thread.

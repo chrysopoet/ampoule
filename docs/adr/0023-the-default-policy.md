@@ -9,8 +9,6 @@ needs: [0003, 0007, 0021]
 ---
 # ADR 0023: The default policy: base image, workspace, nothing else
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 With no `--policy` and standard input a terminal, `vm run` uses a default policy, so trying the sandbox needs no file. The owner chose its content: the `base` image and no toolchain; a toolchain comes only from a policy the user wrote. [ADR 0003](0003-the-command-sandbox.md) already says what a default grants: the workspace read-write, nothing else, no host.

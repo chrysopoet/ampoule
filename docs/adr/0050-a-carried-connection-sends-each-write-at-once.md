@@ -9,8 +9,6 @@ needs: [0003, 0030, 0047]
 ---
 # ADR 0050: A carried connection sends each write at once
 
-Approved by the owner on 2026-12-07.
-
 ## Context
 
 A command in the guest reaches the host's ports and sockets through two carriers. Both copy bytes as they come:

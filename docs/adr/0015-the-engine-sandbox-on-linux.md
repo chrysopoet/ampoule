@@ -9,8 +9,6 @@ needs: [0002, 0014]
 ---
 # ADR 0015: The engine sandbox on Linux: Landlock and seccomp
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 [ADR 0002](0002-the-sandbox-mechanism.md) runs an engine on Linux in that system's native sandbox, under the policy of macOS: its own files and the model read-only, a folder of its own to write, the GPU devices, serving on the loopback, and no network out. It leaves the mechanism to this ADR, and names Landlock with namespaces and seccomp. [ADR 0014](0014-the-engine-sandbox-on-macos.md) gives the interface: an `EngineRequest` and the `Confiner` port.

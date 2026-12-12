@@ -9,8 +9,6 @@ needs: [0009]
 ---
 # ADR 0012: The image check with a stamp
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 [ADR 0009](0009-the-image-of-a-run.md) checks the digest of the image's clone at every run, and says a stored result is considered when a measured image costs more than 100 ms to check. The `rust` image variant of the time (625 MB, 2,869 entries) costs 150 ms to hash.

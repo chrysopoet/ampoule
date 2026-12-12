@@ -9,8 +9,6 @@ needs: [0003, 0007]
 ---
 # ADR 0010: Property and fuzz tests of the parsers
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 [ADR 0003](0003-the-command-sandbox.md) requires fuzz tests of the two parsers that read untrusted input: the `ampoule-wire` decoder, which reads what a guest sends, and the policy parser, which [ADR 0007](0007-the-sandbox-command.md) made a TOML file read by `ampoule-policy`. The testing principles add property-based tests for parsers and validators, and require every test to be deterministic and in a group. Neither parser has such tests: the decoder has example tests, and the policy's agreement with its schema is checked on six samples by hand, not by a schema validator.

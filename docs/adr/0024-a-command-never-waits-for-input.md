@@ -9,8 +9,6 @@ needs: [0003, 0021]
 ---
 # ADR 0024: A command never waits for input
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 The guest sets non-interactive defaults (`CI=1`, `GIT_PAGER=cat`, `PAGER=cat`, `EDITOR=true`, `GIT_TERMINAL_PROMPT=0`) and closes standard input, so a command in a sandbox session never waits for input until its time limit.

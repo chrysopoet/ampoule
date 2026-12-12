@@ -8,7 +8,6 @@ amends: []
 needs: [0007, 0025]
 ---
 # ADR 0077: Policy paths are absolute on every system
-Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 ## Context
 

@@ -9,9 +9,6 @@ needs: [0048, 0049, 0074]
 ---
 # ADR 0075: The install world of potion
 
-Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
-
-
 ## Context
 
 potion builds packs from their installers (potion ADR 0003, in its repository). The installer runs in an install world: a confined world whose network reaches only the installer's hosts, and whose changes are given back to the caller. potion defines that as a port, `InstallWorld`, and depends on no sandbox. The first install world is this sandbox's VM sandbox, as the owner's phase instruction names it.

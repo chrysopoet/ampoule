@@ -9,8 +9,6 @@ needs: [0007, 0016, 0044, 0049]
 ---
 # ADR 0066: Secrets and the receipt key in the keychain
 
-Approved by the owner's standing instruction of 2026-12-09 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 A workspace's secret is a file, `~/.chrysopoet/workspaces/<name>/ampoule/secrets/<NAME>`, readable by its owner only ([ADR 0007](0007-the-sandbox-command.md), option A), and the user's receipt key is a file, `~/.chrysopoet/ampoule/keys/receipt.key` ([ADR 0016](0016-signed-receipts.md), [ADR 0044](0044-post-quantum-cryptography.md)). Both ADRs left the system's keychain open, to be decided together with how keychains are used. A file is as safe as the user's account: any program the user runs reads it, a backup copies it in the clear, and it is there while the screen is locked. The secrets are written by hand into the file; ampoule has no command for them.

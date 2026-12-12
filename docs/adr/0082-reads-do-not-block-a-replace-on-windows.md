@@ -8,7 +8,6 @@ amends: []
 needs: [0080]
 ---
 # ADR 0082: A file being applied is opened for replacement
-Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 ## Context
 

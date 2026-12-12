@@ -9,8 +9,6 @@ needs: [0003, 0005, 0009]
 ---
 # ADR 0011: The command sandbox against its criteria
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 [ADR 0003](0003-the-command-sandbox.md) sets the criteria of the command sandbox. Before this piece:

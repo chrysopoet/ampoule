@@ -9,8 +9,6 @@ needs: [0016, 0044, 0066]
 ---
 # ADR 0072: Receipts are signed through touchmark
 
-Approved by the owner on 2026-12-09.
-
 ## Context
 
 [ADR 0016](0016-signed-receipts.md) gave `ampoule-receipt` a canonical form of the receipt and a signature. [ADR 0044](0044-post-quantum-cryptography.md) made the signature Ed25519 and ML-DSA-65 together, on `aws-lc-rs`. Both live in `ampoule-receipt`, beside the receipt's shape and the key kept in the secret store ([ADR 0066](0066-secrets-and-the-receipt-key-in-the-keychain.md)).

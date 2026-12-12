@@ -9,8 +9,6 @@ needs: [0003, 0011, 0016, 0029]
 ---
 # ADR 0030: A host port as a grant
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 The first model of the agent in the guest, which the owner chose to be a local model, needs a port on the host: a policy may name a port on the host's loopback, such as a model server or a development database, which the guest reaches over its connection to the host. Nothing on the host's loopback is reachable without it.

@@ -9,8 +9,6 @@ needs: [0003, 0008, 0017, 0021]
 ---
 # ADR 0025: A denial names the policy line to add
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 One rule for a denied host or folder: the error carries the policy line to add (for a denied host with no terminal to ask, and for a denied folder).

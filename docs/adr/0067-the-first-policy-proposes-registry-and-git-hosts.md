@@ -9,8 +9,6 @@ needs: [0008, 0017, 0019, 0048, 0051, 0066]
 ---
 # ADR 0067: A first policy proposes registries and git hosts
 
-Approved by the owner's standing instruction of 2026-12-09 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 `ampoule policy init` writes a workspace's first policy with the toolchains its project uses ([ADR 0051](0051-a-workspace-policy-from-the-projects-toolchains.md), [ADR 0052](0052-rust-brings-its-linker.md)). It names no host, so the first `cargo build`, `npm install` or `go build` in the guest is refused by the relay, and the user must find and type the registry's host names, and the git host's, by hand. [ADR 0019](0019-toolchain-packs.md) named a second command for this, `policy suggest`; a second command would be a second way to start a policy.

@@ -9,7 +9,7 @@ needs: [0003, 0010, 0030]
 ---
 # ADR 0033: The guest's proxy port and its policy setting
 
-Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options. The owner asked on 2026-12-06 for the port to move off 8080 and to be easy to change.
+The owner asked on 2026-12-06 for the port to move off 8080 and to be easy to change.
 
 ## Context
 

@@ -8,7 +8,6 @@ amends: []
 needs: [0055, 0082]
 ---
 # ADR 0083: A kept copy releases its lock before removal
-Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 ## Context
 

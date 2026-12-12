@@ -8,7 +8,6 @@ amends: []
 needs: [0005, 0045]
 ---
 # ADR 0079: A changed path is named with slashes
-Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 ## Context
 

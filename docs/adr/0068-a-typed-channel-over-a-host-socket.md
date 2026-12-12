@@ -9,8 +9,6 @@ needs: [0003, 0010, 0047, 0049, 0050]
 ---
 # ADR 0068: A typed channel over a granted host socket
 
-Approved by the owner's standing instruction of 2026-12-09 to approve ampoule's ADRs with the recommended options.
-
 ## Context
 
 A product that runs its own program in a guest, such as an agent loop, talks to it over a host socket the session grants ([ADR 0047](0047-a-host-socket-as-a-grant.md)): the host listens on a Unix socket, and the guest's program connects at `127.0.0.1:PORT`. ampoule carries the bytes and nothing more, so each such product writes its own framing over them. One that did, in JSON lines, paid about 40 ms for each small message after the first, because the carriers' TCP sides had Nagle's algorithm on; [ADR 0050](0050-a-carried-connection-sends-each-write-at-once.md) turned it off in the carriers. The guest's program still opens its own TCP connection to the forwarder, and that one is the program's: a program that does not turn Nagle off has the same delay again, and no test of ampoule shows it.
