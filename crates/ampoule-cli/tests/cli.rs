@@ -1180,12 +1180,10 @@ mod vm {
         let program = real.home.join("program");
         fs::create_dir_all(&program).unwrap();
         let script = program.join("run.sh");
-        fs::write(
+        ampoule_testkit::write_executable(
             &script,
             "#!/bin/sh\necho hi > /work/out.txt\necho scratch > /tmp/scratch.txt\n",
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let policy = real.home.join("program.toml");
         let text = fs::read_to_string(&real.policy).unwrap();
         fs::write(

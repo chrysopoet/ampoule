@@ -12,6 +12,7 @@ pub mod egress_contract;
 pub mod kept_contract;
 pub mod machine_contract;
 pub mod native;
+pub mod scripts;
 pub mod secret_store_contract;
 pub mod workspace_contract;
 
@@ -26,6 +27,7 @@ pub use egress::FakeEgress;
 pub use images::FakeImages;
 pub use machine::{FakeMachine, FAKE_BUILD};
 pub use native::FakeConfiner;
+pub use scripts::write_executable;
 pub use secrets::FakeSecretStore;
 
 use std::io;

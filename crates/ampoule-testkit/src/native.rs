@@ -77,12 +77,7 @@ pub fn sleeping_program(dir: &Path) -> NativeRequest {
     let folder = dir.join("folder");
     std::fs::create_dir_all(&folder).expect("program folder");
     let program = folder.join("serve");
-    std::fs::write(&program, "#!/bin/sh\nexec sleep 30\n").expect("program");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("mode");
-    }
+    crate::write_executable(&program, "#!/bin/sh\nexec sleep 30\n");
     std::fs::write(dir.join("model"), "words").expect("file");
     NativeRequest {
         folder,
