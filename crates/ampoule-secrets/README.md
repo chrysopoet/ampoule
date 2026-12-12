@@ -1,6 +1,6 @@
 # ampoule-secrets
 
-The secret store's port ([ADR 0066](../../docs/adr/0066-secrets-and-the-receipt-key-in-the-keychain.md)): where ampoule keeps the values of a workspace's secrets and the user's receipt key. Each system's keychain is an adapter of it. It depends on nothing, and nothing of a store's technology crosses it.
+The secret store's port ([ADR 0001](../../docs/adr/0001-ampoule-product.md)): where ampoule keeps the values of a workspace's secrets and the user's receipt key. Each system's keychain is an adapter of it. It depends on nothing, and nothing of a store's technology crosses it.
 
 ## Interface
 

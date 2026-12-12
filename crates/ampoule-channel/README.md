@@ -1,6 +1,6 @@
 # ampoule-channel
 
-A typed channel between a program on the host and a program in a guest, over a host socket the session grants ([ADR 0068](../../docs/adr/0068-a-typed-channel-over-a-host-socket.md), [ADR 0047](../../docs/adr/0047-a-host-socket-as-a-grant.md)): framed, ordered and cancellable. It carries messages of bytes and holds no protocol above them. It depends only on [`ampoule-wire`](../ampoule-wire/README.md), whose frame it uses, so a program in a guest links it alone. [`ampoule-vm`](../ampoule-vm/README.md) re-exports it as `ampoule_vm::channel`.
+A typed channel between a program on the host and a program in a guest, over a host socket the session grants ([ADR 0007](../../docs/adr/0007-a-typed-channel-over-a-host-socket.md), [ADR 0001](../../docs/adr/0001-ampoule-product.md)): framed, ordered and cancellable. It carries messages of bytes and holds no protocol above them. It depends only on [`ampoule-wire`](../ampoule-wire/README.md), whose frame it uses, so a program in a guest links it alone. [`ampoule-vm`](../ampoule-vm/README.md) re-exports it as `ampoule_vm::channel`.
 
 ## Interface
 
@@ -44,5 +44,5 @@ channel.end()?;
 ## Tests
 
 - `tests/channel.rs`: order both ways, the end, limits on send and receive, malformed and cut frames, one write for each frame, a cancel of a waiting receive and of a send whose peer does not read, eight threads on one sender, the listener and its mode, and Nagle off over TCP.
-- `tests/properties.rs`: property and fuzz tests of the frame reader with a fixed seed ([ADR 0010](../../docs/adr/0010-property-and-fuzz-tests-of-the-parsers.md)).
+- `tests/properties.rs`: property and fuzz tests of the frame reader with a fixed seed ([ADR 0002](../../docs/adr/0002-property-and-fuzz-tests-of-the-parsers.md)).
 - The real-VM test is in [`ampoule-consumer`](../ampoule-consumer/README.md) (`tests/vm_library.rs`, ignored by default). It needs the guest's end built for Linux: `cargo build --release --example echo -p ampoule-channel --target aarch64-unknown-linux-musl`, named by `AMPOULE_TEST_CHANNEL_GUEST`.
