@@ -1,6 +1,6 @@
 # ampoule-landlock
 
-The native sandbox on Linux ([ADR 0015](../../docs/adr/0015-the-engine-sandbox-on-linux.md), [ADR 0018](../../docs/adr/0018-the-vm-and-the-native-sandbox.md)): `Landlock` implements the core's `Confiner` port with the helper `ampoule-confine`, which confines itself with Landlock and seccomp and then becomes the program. It withholds the GPU unless the request grants it, and a socket unless the request names one ([ADR 0040](../../docs/adr/0040-a-unix-socket-in-the-native-sandbox.md)). The program works in its run's folder, which is owner-only, as is the folder of runs. On other systems every start is `sandbox_unsupported`.
+The native sandbox on Linux ([ADR 0001](../../docs/adr/0001-ampoule-product.md)): `Landlock` implements the core's `Confiner` port with the helper `ampoule-confine`, which confines itself with Landlock and seccomp and then becomes the program. It withholds the GPU unless the request grants it, and a socket unless the request names one. The program works in its run's folder, which is owner-only, as is the folder of runs. On other systems every start is `sandbox_unsupported`.
 
 Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, the supervisor, another product (the helper starts through the `Program` port) and [`ampoule-sandbox`](../ampoule-sandbox/README.md); on Linux also on `landlock`, `seccompiler` and `libc`. It must not depend on another adapter.
 
@@ -16,7 +16,7 @@ Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, the su
 
 ## What a program may do
 
-Before a start, the program's folder is checked by the core's `check_in_place` for the user's id ([ADR 0042](../../docs/adr/0042-the-native-sandbox-runs-a-folder-in-place.md)).
+Before a start, the program's folder is checked by the core's `check_in_place` for the user's id.
 
 | Access | Allowed |
 |---|---|

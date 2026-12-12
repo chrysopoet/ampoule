@@ -1,6 +1,6 @@
 # ampoule-receipt
 
-The receipt of a run in the VM sandbox as JSON, its canonical bytes, and its signature with Ed25519 and ML-DSA-65 together ([ADR 0016](../../docs/adr/0016-signed-receipts.md), [ADR 0044](../../docs/adr/0044-post-quantum-cryptography.md)). The command and any product render, sign and verify a receipt the same way through it. The canonical form and the signature are [touchmark](https://github.com/chrysopoet/touchmark)'s; this crate gives them its domain line, keeps the key and maps the errors to its codes ([ADR 0072](../../docs/adr/0072-receipts-signed-through-touchmark.md)).
+The receipt of a run in the VM sandbox as JSON, its canonical bytes, and its signature with Ed25519 and ML-DSA-65 together ([ADR 0001](../../docs/adr/0001-ampoule-product.md)). The command and any product render, sign and verify a receipt the same way through it. The canonical form and the signature are [touchmark](https://github.com/chrysopoet/touchmark)'s; this crate gives them its domain line, keeps the key and maps the errors to its codes.
 
 Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, [`ampoule-sandbox`](../ampoule-sandbox/README.md), the secret store's port [`ampoule-secrets`](../ampoule-secrets/README.md), `serde_json`, and touchmark's `touchmark` and `touchmark-aws-lc` (Ed25519, ML-DSA-65 and the system's random source, on `aws-lc-rs`).
 
@@ -8,11 +8,11 @@ Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, [`ampo
 
 | Item | Is |
 |---|---|
-| `receipt_json(&Receipt)` | The receipt as JSON, in the shape `ampoule schema` describes under `vm_run`: with each command's `published` and `conflicts`, the session's `applied` and `discarded`, the `sockets` it could reach ([ADR 0047](../../docs/adr/0047-a-host-socket-as-a-grant.md)), and where its `policy` was read from ([ADR 0048](../../docs/adr/0048-a-policy-for-each-workspace.md)) ([ADR 0046](../../docs/adr/0046-a-kept-copy-applied-and-reverted-many-times.md)). No secret value |
+| `receipt_json(&Receipt)` | The receipt as JSON, in the shape `ampoule schema` describes under `vm_run`: with each command's `published` and `conflicts`, the session's `applied` and `discarded`, the `sockets` it could reach, and where its `policy` was read from. No secret value |
 | `changes`, `changeset_json` | A list of changes, and a changeset, as JSON: each change `{"path", "kind"}` |
 | `canonical(&Json)` | touchmark's canonical bytes: no spaces, every object's keys in byte order, strings escaped as JSON does, integers only |
 | `signed_bytes(&Json)` | `ampoule-receipt-16`, a newline, then the canonical bytes: what a signature is over |
-| `ReceiptKey::load_or_create(store, account)` | The user's key: an Ed25519 seed and an ML-DSA-65 seed, 64 bytes in hex, kept in the secret store under `account` ([ADR 0066](../../docs/adr/0066-secrets-and-the-receipt-key-in-the-keychain.md)), made from the system's random source and added the first time. When another process adds one meanwhile, that one is used. A kept key of the Ed25519-only form (32 bytes) is refused and left as it is |
+| `ReceiptKey::load_or_create(store, account)` | The user's key: an Ed25519 seed and an ML-DSA-65 seed, 64 bytes in hex, kept in the secret store under `account`, made from the system's random source and added the first time. When another process adds one meanwhile, that one is used. A kept key of the Ed25519-only form (32 bytes) is refused and left as it is |
 | `ReceiptKey::load(store, account)` | The kept key, or `None`; nothing is made |
 | `ReceiptKey::sign(&receipt)` | `{"algorithm": "ed25519+ml-dsa-65", "public_key": HEX, "value": HEX}`: the key and the value are the Ed25519 part, then the ML-DSA-65 part |
 | `verify(&document)` | Checks a document's `signature` over its `receipt` (a run's document, or a sandbox session's `finished` event); returns the signer's public key. Both parts must verify |

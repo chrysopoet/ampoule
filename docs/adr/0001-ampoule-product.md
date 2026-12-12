@@ -1,25 +1,17 @@
 ---
 number: 0001
-title: "ampoule: a sandbox built on a process supervisor"
+title: "ampoule: sandboxes for commands and engines"
 type: decision
-status: Approved
-date: 2026-12-04
+status: Proposed
+date: 2026-12-13
 amends: []
 needs: []
 ---
-# ADR 0001: ampoule: a sandbox built on a process supervisor
+# ADR 0001: ampoule: sandboxes for commands and engines
 
 ## Context
 
-ampoule runs a command so that it reaches only the files and the network its caller grants. Before a program can be confined, it has to be started, timed, watched and stopped, together with every process it starts. That part, the supervisor, is needed by more than the sandbox:
-
-- **A measurement product** starts commands with a time limit, and services that live for a few runs. It needs the exit, the time and the peak memory, and no process left behind. It has this code today, in its own process crate: process groups on Unix, job objects on Windows, peak memory, the macOS footprint, a stop that escalates from SIGTERM to SIGKILL, and interruption (about 1,300 lines with their tests). It is the only code there with `unsafe`.
-- **An inference driver** will start an engine that lives for many requests, read its memory while it runs, check that it is still alive, and read its last output when it dies.
-- **The sandbox** needs the same start, wait and stop, with a confinement added to the start.
-
-A copy in each product would write the platform code, the riskiest part, three times. Organisation ADR 0001 says that a crate two products would share becomes a product, or each keeps its own copy. The supervisor alone has little value for a user: a time limit and a peak memory figure are already given by `timeout` and `time`. The sandbox has value alone, and the supervisor is its base.
-
-The measurement product decided, in its own ADR, that process supervision lives in the core of ampoule and that it depends on that core and never on a sandbox.
+ampoule confines what a program may touch: its files, its network and its hardware. Two kinds of program need it. A command that an agent chose may be hostile, so it runs in a VM over a copy of the project. An inference engine parses model files and templates from outside and listens for requests, so it runs under the system's own sandbox. Starting and watching the processes is a separate need, met by sequester, which ampoule depends on and does not contain.
 
 ## Decision
 
@@ -27,89 +19,86 @@ The measurement product decided, in its own ADR, that process supervision lives 
 
 ### What it is
 
-- **ampoule runs a program under supervision, and, later, in a sandbox.** It starts a program, waits for it with a limit, watches it while it runs, and stops it and everything it started. A sandbox adds a confinement to that start ([ADR 0002](0002-the-sandbox-mechanism.md)).
-- **The supervisor is built first,** so another product can depend on it before the sandbox exists. The sandbox follows in its own pieces.
-- **The supervisor holds no sandbox.** A product that needs supervision only takes the core and the process adapter, and never a sandbox's dependencies.
-- **ampoule decides nothing about access.** What a program may touch is decided by the caller's access policy. ampoule enforces what it is given.
-- **Tier 0.** It depends on no other product, and every product may depend on it, so it is public before any product that uses it.
+- **ampoule runs a program in a sandbox that the policy describes.** Two sandboxes exist, and they share one policy file and one receipt:
+  - the **VM sandbox** (`ampoule vm`): a command runs in a libkrun microVM with no network device. Its workspace is a layer over the project, its writes come back as a changeset, its network reaches only the hosts the policy names, and its secrets are placeholders replaced on the way out;
+  - the **native sandbox** (`ampoule native`): a program runs under the system's own sandbox, with the App Sandbox on macOS and Landlock with seccomp on Linux. Its files are read in place, and it has no network out unless it listens.
+- **Both are needed.** Commands are the core risk of an agent, so they get a full VM. Engines are not in a VM, because the GPU exists only on the host; an engine's native parsers are confined instead.
+- **Default deny.** A policy names every folder, host, port, socket and secret a run may use. The default policy grants the workspace read-write and nothing else.
+- **ampoule decides nothing about access beyond the policy it is given.** The policy is a TOML file, read from the workspace's ampoule folder by default.
+- **Each sandbox writes a signed receipt.** It holds the policy as applied, every network decision, the changeset, and the start checks. It is signed with a per-user key through touchmark, and the key lives in the system's secret store.
+- **Tier 0.** Depends on sequester, spile, potion, workroom and touchmark by path. It is public after them.
 
-### The supervisor
+### Shared parts
 
-- **A start is a command line,** started directly with no shell, in its own process group (Unix) or job object (Windows), with empty standard input. The caller may set the working folder and change the environment. The environment is inherited unless the caller clears it.
-- **Output goes to a file, never to a pipe,** so a process that still holds it cannot hold the caller. The caller gets a command's standard output when it ends, and the last part of a program's standard error, bounded in size, at any time. How the bound is kept is decided with the piece.
-- **Two shapes of start:**
-  - `execute`: a command that runs to its end, with an optional time limit. It returns the exit code (none for a signal or the limit), the time, whether the limit was reached, the standard output, and the peak memory.
-  - `start`: a program that keeps running, such as a server. It returns a handle that reports whether the program still runs (`state`), its memory now (`memory`), and its last standard error (`tail`). `stop` stops it and returns the peak memory. Dropping the handle stops it too, so no path forgets to.
-- **Every process ends with its start.** When a command ends, what it left running is stopped. A time limit or a stop ends the whole group. On Unix a stop sends SIGTERM to the group and, when the first process has ended or a grace time has passed, SIGKILL to what remains. The caller may set the grace time. On Windows the job is ended.
-- **Readiness is waited for, but not tested, by ampoule.** `wait_ready` polls a probe that the caller gives, at a fixed interval, until the probe answers yes, the program exits, or a limit passes. ampoule has no HTTP client: a probe that asks a URL is the caller's.
-- **Memory** is the peak resident memory of the program's own process on every system, and, on macOS, also the peak physical footprint, which counts the GPU memory it held. A reading while it runs is resident memory now. A figure that a system cannot give is absent, never zero.
-- **Interruption.** The caller passes a flag that it sets on Ctrl-C. A wait ends, the group is stopped, and the call returns an interruption.
+- **One base image,** pinned in `image/lock` for each architecture, built reproducibly, and checked for its digest before any boot. Languages and tools come as **packs**: read-only disks or mounts from a catalog pinned by version and checksum.
+- **Workspaces** are found and created through workroom. A run holds its workspace while it runs.
+- **Network rules** are spile's: a host allow list, suffix patterns, tunnels for HTTPS, inspection of HTTPS only where a secret must reach the host, and refusal of private addresses.
+- **Secrets** are never in the policy or the receipt. A secret is a placeholder in the guest, substituted only in the `Authorization` header to the hosts it is bound to.
 
 ### Interface
 
-- **Core, `ampoule`:** the domain types (a start, an execution, a service's state, a memory reading), the `Program` port with `execute` and `start`, the `Service` handle, `wait_ready` and its `Probe` port, and the errors. It depends on nothing.
-- **Errors** are cases a caller can match: the program could not be started (not found, not allowed to run, or another reason, with the system's error as its source), interrupted, and a failure of the machine. A time limit or a non-zero exit is not an error: it is part of the execution. They say what happened and carry no flag or command.
-- **The command** is `ampoule run [--timeout D] [--json] -- PROGRAM [ARGS...]`. It runs the program under supervision and prints the exit, the time and the peak memory, and with `--json` the shape that `ampoule schema` prints. It follows the project's command-line rules. The sandbox adds flags to the same `run` later.
+- `ampoule policy init`, `ampoule toolchain lock`, `ampoule secret set|delete`, `ampoule receipt verify|key`.
+- `ampoule vm run`, `ampoule vm session`, `ampoule vm shell`: one command, a session of many commands in one VM, and an interactive shell.
+- `ampoule kept`: the copies kept on disk, their changes, a git patch or a branch from them.
+- `ampoule native run`: a program in the native sandbox.
+- Every command has `--json`, and `ampoule schema` prints the schema of every output and input. Exit codes and errors follow the project's command-line rules.
+
+The commands and their details are in the README of `ampoule-cli`.
 
 ### Crates
 
-Named under organisation ADR 0001.
+Each library crate is its own build unit, and its README says what it owns and what it depends on.
 
 | Crate | Is | Depends on |
 |---|---|---|
-| `ampoule` | The core: types, the `Program` and `Probe` ports, `wait_ready`, errors | nothing |
-| `ampoule-process` | The adapter of `Program` on the machine: process groups, job objects, memory, the footprint, output files. The only crate with `unsafe` | `ampoule` |
-| `ampoule-cli` | The `ampoule` command, an adapter that holds no logic another caller would need | `ampoule`, `ampoule-process` |
-| `ampoule-testkit` | A fake `Program` that can fail on demand (cannot start, crash, hang, refuse to stop), and the contract that every `Program` passes | `ampoule` |
-| `ampoule-consumer` | No code: tests that use only the library crates, as another product would | none (its tests use the library crates) |
+| `ampoule-sandbox` | The core: policy rules, grants, changeset rules, receipts, the ports `Workspace`, `Machine`, `Egress`, `Images`, `Confiner`, `Download` | `sequester`, `spile` |
+| `ampoule-policy` | The policy file: parsing, its schema, defaults, the workspace's policy source | `ampoule-sandbox`, `potion` |
+| `ampoule-vm` | The composition of the VM sandbox from the adapters | the adapters, `ampoule-data` |
+| `ampoule-data` | Where things are kept: copies, images, runner, workspace folders | `workroom`, `workroom-fs` |
+| `ampoule-cli` | The `ampoule` command, an adapter | the libraries |
+| `ampoule-krun`, `ampoule-clone`, `ampoule-relay`, `ampoule-image`, `ampoule-toolchain`, `ampoule-download`, `ampoule-receipt`, `ampoule-secrets`, `ampoule-keychain`, `ampoule-channel`, `ampoule-install`, `ampoule-appsandbox`, `ampoule-landlock`, `ampoule-agent`, `ampoule-wire` | Adapters and guest pieces, each named by its technology | the core and the ports |
+| `ampoule-testkit`, `ampoule-consumer` | Fakes and contracts; tests that use only the libraries | |
 
-- **The sandbox crates** are added with their pieces, each its own crate, so a user of the supervisor never builds one.
-- **Every library crate** has `#![warn(missing_docs)]`.
-- **A test of the dependencies** fails on one a crate must not have, as in the other products.
-- **The code starts from the measurement product's process crate,** which is moved here, not copied. That product switches to ampoule and deletes its own in the same change, so two implementations do not live on. What only it needs, such as reading a run from the output, stays with it.
+No crate other than the platform adapters holds `unsafe`. The platform adapters are `ampoule-clone`, `ampoule-krun`, `ampoule-appsandbox`, `ampoule-landlock` and `ampoule-agent`, and each keeps its `unsafe` in one module with a comment on every block.
 
 ### Criteria
 
-Set before the work, as organisation 0007-product-development.md requires.
+Set before the work. The figures that support them are in [the evidence](../evidence/0001-ampoule-product.md).
 
-- **Behaviour (supervisor):**
-  - The contract tests pass against the fake and against `ampoule-process`. They cover: a command's exit, time and output; a program that cannot start; a time limit that stops the whole group; a process left running by a command is stopped; a service's state, memory now, tail and peak at stop; the escalation from SIGTERM to SIGKILL; a dropped handle stops the service; `wait_ready` for a probe that answers, a program that exits first, and a limit; and interruption.
-  - Every test of processes that the measurement product has today passes against `ampoule-process`, and that product's process code is deleted.
-  - On macOS, a service that holds 100 MiB reports at least that footprint.
-- **Behaviour (sandbox):** set in the ADRs of its pieces ([ADR 0002](0002-the-sandbox-mechanism.md)).
-- **Publish:**
-  - It meets organisation 0006-compatibility.md.
-  - Its API has not changed while the chrysopoet products were its only users.
-  - The repository is checked for secrets and internal paths, and the name is checked again on crates.io, Homebrew and `chrysopoet/`.
-
-### How the repositories work together
-
-Each product that uses ampoule depends on it through a path dependency while they are developed side by side, and through a git tag once it is stable. It uses the core and the process adapter, and adds a sandbox adapter only if it confines what it starts.
+- **Behaviour:** every port has a contract that its fake and its adapter pass. Each start check, each refusal and each cleanup has a test.
+- **Speed, on the developer's Mac:** a VM boot to the agent's answer has a median below the 250 ms criterion, a relay request adds little to a process start, and a further command in a session costs little beside a new run. The figures are in the evidence.
+- **Security:** a secret's value is in no VM memory or disk in 100 runs, and a request to a host the policy does not allow never reaches it.
+- **Compatibility:** macOS is verified. Linux and Windows are built and linted, and their behaviour is not verified.
 
 ### Supported systems and tests
 
-- **macOS, Linux and Windows.** The supervisor works on all three. Windows is built and linted in a container, and its tests are not run, so Windows behaviour is not verified, as the project's compatibility principle states.
-- **It drives no inference engine,** so the runtimes do not apply. An inference driver starts its engines through ampoule, but ampoule knows nothing of them.
-- **Tests.** Every supervisor test needs only the machine, and none needs a model or the internet, so all of them are in CI and in the local 5-minute group. Tests of process groups, escalation and interruption run on Unix. Tests that read the footprint run on macOS only.
+- **macOS** is the verified system: the VM sandbox on libkrun and the native sandbox on the App Sandbox.
+- **Linux:** the native sandbox on Landlock is tested in the container of the cross-system check, and the VM sandbox needs KVM, which that container does not give, so it is built, not verified.
+- **Windows:** the VM sandbox is refused with `sandbox_unsupported` until libkrun releases its Windows backend. Commands are never run unconfined there.
+- **Architecture:** x86-64 has no pinned base image yet, so the default policy is refused there.
+- Tests that need the machine's hypervisor or the App Sandbox are opt-in, in the local 5-minute and 30-minute groups.
+
+### Pinned forks
+
+libkrun is pinned to a build with eight patches of ampoule's own, for read-only shares, memory charging and the Windows path. Each patch has its name in `libkrun/` and a reason in the crate README of `ampoule-krun`.
 
 ## Consequences
 
 **Positive**
-- The platform code that starts and stops processes is written once, for every product.
-- A product that needs only supervision takes it without a sandbox.
-- The sandbox is built on a supervisor that is already used and tested.
+- One policy, one receipt and one set of refusals for two kinds of sandbox.
+- A command that loses its way cannot reach the network or the host's files it was not given.
+- Supervision is one product, used by every product that starts programs.
 
 **Negative**
-- Until the sandbox exists, ampoule's value alone is small: `ampoule run` gives a time limit, a whole-tree stop and the peak memory, which `timeout` and `time` give in part.
-- Every product that starts processes depends on ampoule, and ampoule has to be public first.
-- The measurement product changes in the same change that moves its process code here.
+- It depends on a pinned fork of libkrun, which must be kept current with each libkrun release.
+- Verified on one system. Linux and Windows are not verified for behaviour, so a claim about them is not made.
+- Every product that uses ampoule depends on five products first, which must be public before it.
 
 ## Alternatives considered
 
-- **A process crate shared between products, with no product around it.** No repository or stage to keep, but organisation ADR 0001 gives no home for it, it has no owner, and it has no value alone. Rejected.
-- **A product of its own for the supervisor.** It would need value alone, and a supervisor that restarts, schedules and hot-swaps programs is a daemon none of the products needs. Rejected.
-- **Each product keeps its own copy.** The platform code, with its `unsafe`, would be written and tested three times, and would drift. Rejected.
-- **The supervisor stays in the measurement product, and others depend on it.** An inference driver would depend on a measurement product for starting its engine. Rejected.
-- **No command until the sandbox exists.** A product works on its own, and the command gives the golden path and its smoke test from the start. Rejected.
-- **Readiness checked by ampoule over HTTP.** ampoule would carry an HTTP client that a command-only user never needs, and would know one way of being ready. Rejected: the probe is the caller's.
-- **Restart policies, hooks before a start and after an exit, dependency ordering between programs, resource quotas, and a hand-over to a replacement program.** They belong to a long-running supervisor daemon, which no product needs. A restart, if a product needs one, is that product's decision. Not adopted.
+- **Engines in a microVM.** The GPU is not reachable from a guest on macOS, so every GPU path would still need a host process. Rejected: the engine's native piece is confined instead.
+- **One sandbox for both kinds.** A command needs a VM, and an engine needs the GPU and files in place. Rejected for the two forms above.
+- **Copies of the project per run.** Their cost grows with the workspace. Rejected for a layer over the workspace, whose start does not grow (the figures are in the evidence).
+- **Secrets as environment variables.** They appear in the process list and in shell history. Rejected for the store and placeholders.
+- **Debian as the base image.** Much larger than Wolfi's, and a second package installer. Rejected.
+- **Ollama as an engine.** Dropped on 2026-12-04, as the runtime list of the chrysopoet principles no longer names it.

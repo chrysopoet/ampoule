@@ -1,6 +1,6 @@
 # ampoule-clone
 
-The workspace adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on this machine ([ADR 0003](../../docs/adr/0003-the-command-sandbox.md)). It depends on `ampoule-sandbox` and must not depend on any other adapter. It holds no rule: what changed and whether it may be applied are decided by the core.
+The workspace adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on this machine ([ADR 0001](../../docs/adr/0001-ampoule-product.md)). It depends on `ampoule-sandbox` and must not depend on any other adapter. It holds no rule: what changed and whether it may be applied are decided by the core.
 
 ## Interface
 
@@ -19,7 +19,7 @@ workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to dele
 
 ## Layer
 
-`LayerCloner::new(base)` is the `Cloner` the VM sandbox uses ([ADR 0056](../../docs/adr/0056-a-world-without-a-copy.md)). It copies nothing: its `LayerWorkspace` gives the caller's folder, read-only, as the lower layer of an overlay the guest mounts (`Workspace::layer`), and a folder of its own for what the command writes. `with_kept(dir)` keeps it into `dir`, and `LayerKept::new(dir)` is that store. Each layer is a folder `<id>/`:
+`LayerCloner::new(base)` is the `Cloner` the VM sandbox uses. It copies nothing: its `LayerWorkspace` gives the caller's folder, read-only, as the lower layer of an overlay the guest mounts (`Workspace::layer`), and a folder of its own for what the command writes. `with_kept(dir)` keeps it into `dir`, and `LayerKept::new(dir)` is that store. Each layer is a folder `<id>/`:
 
 | Entry | What it is |
 |---|---|
@@ -36,7 +36,7 @@ workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to dele
 The kept copies of `DiskCloner`, which the VM sandbox no longer uses.
 
 
-`DiskCloner::with_kept(dir)` keeps a workspace into `dir` on `keep`; `DiskKept::new(dir)` is the store ([ADR 0046](../../docs/adr/0046-a-kept-copy-applied-and-reverted-many-times.md)). Each kept copy is a folder `<id>/`:
+`DiskCloner::with_kept(dir)` keeps a workspace into `dir` on `keep`; `DiskKept::new(dir)` is the store. Each kept copy is a folder `<id>/`:
 
 | Entry | What it is |
 |---|---|
@@ -57,14 +57,23 @@ A discard writes into the copy in place, keeping a file's inode, because a guest
 | Windows | copies; block cloning is not used yet | |
 
 - **Put `base` on the folder's file system,** or every file is copied.
-- **Links** are copied as links on every system; on Windows a link needs the privilege to make one, and a refusal is reported, not skipped ([ADR 0080](../../docs/adr/0080-symbolic-links-are-made-the-same-way-on-every-system.md)).
-- **Replace while applying:** a file of the copy is read with delete sharing on Windows, so a save of it is not refused during an apply; this is not shown on Wine, which refuses any replace of an open file ([ADR 0082](../../docs/adr/0082-reads-do-not-block-a-replace-on-windows.md)).
+- **Links** are copied as links on every system; on Windows a link needs the privilege to make one, and a refusal is reported, not skipped ([ADR 0014](../../docs/adr/0014-symbolic-links-are-made-the-same-way-on-every-system.md)).
+- **Replace while applying:** a file of the copy is read with delete sharing on Windows, so a save of it is not refused during an apply; this is not shown on Wine, which refuses any replace of an open file ([ADR 0016](../../docs/adr/0016-reads-do-not-block-a-replace-on-windows.md)).
 - **Change time:** on Unix the file's change time. **On Windows the modification time,** which a program can put back, so a change that restores it is missed there. Windows is built and linted, not run.
 - **A coarse clock:** after each snapshot the adapter waits until a change would get a later time, so a change made at once is found on any file system.
 - **Apply** writes those of the changes it is given that are changes of the copy, each beside its place and renamed in, so a path is never half written.
-- **Ignore files** (ADR 0022): read from the copy right after it is made, which is the project as it was: `.git/info/exclude`, then every `.gitignore` in path order, each with its folder. The core decides with them.
+- **Ignore files**: read from the copy right after it is made, which is the project as it was: `.git/info/exclude`, then every `.gitignore` in path order, each with its folder. The core decides with them.
 - **`unsafe`** is only in `src/sys.rs` (`clonefile` and `FICLONE`), with a comment on each block.
+
+## Git
+
+[`git.rs`](src/git.rs) is the only code in this crate that runs `git`. It serves `ampoule kept patch` and `ampoule kept branch`, which take a kept copy's changes against the commit the copy was made from. That commit is the project's `HEAD` at the copy's creation, kept in its state, so a later commit in the project does not move it.
+
+- **Patch.** Built in a scratch bare repository with a temporary index: the base commit's tree, then the changed paths read from the copy. It lists unapplied changes only, as `kept show` does. Ignored paths are left out, the copy's `.git` is excluded, and a conflicting path carries the copy's version. Applying it with `git apply` on a clean checkout of the base gives the copy's tree.
+- **Branch.** One commit on the base, with the message `Changes made in a sandbox copy` and the machine's git identity as author. The working tree, the index and the current branch are not touched. An existing branch name is `branch_exists`, and a name git does not allow is `branch_invalid`; both write nothing.
+- **Refusals.** A project with no commit is `not_a_repository`, and a `git` that is missing or fails is `git_unavailable`.
+- **Timings** of `kept show`, `kept patch` and `kept branch` are in [the evidence](../../docs/evidence/0001-ampoule-product.md).
 
 ## Speed
 
-A snapshot is read by one thread per processor, sixteen at most, sharing a queue of folders, with [`ampoule-walk`](../ampoule-walk/README.md) ([ADR 0013](../../docs/adr/0013-a-workspace-read-by-several-threads.md)). `examples/workspace.rs` measures one workspace's phases (the copy, the changes, the removal) and prints them as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES`.
+A snapshot is read by one thread per processor, sixteen at most, sharing a queue of folders, with [`ampoule-walk`](../ampoule-walk/README.md) ([ADR 0004](../../docs/adr/0004-a-workspace-read-by-several-threads.md)). `examples/workspace.rs` measures one workspace's phases (the copy, the changes, the removal) and prints them as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES`.
