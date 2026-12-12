@@ -1,13 +1,13 @@
 ---
 number: 0033
-title: "The guest's proxy port: 27631 by default, set by the policy's proxy_port, given to the guest at boot"
+title: "The guest's proxy port and its policy setting"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0003, 0005, 0030]
 needs: [0003, 0010, 0030]
 ---
-# ADR 0033: The guest's proxy port: 27631 by default, set by the policy's proxy_port, given to the guest at boot
+# ADR 0033: The guest's proxy port and its policy setting
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options. The owner asked on 2026-12-06 for the port to move off 8080 and to be easy to change.
 
@@ -54,7 +54,3 @@ Checked on 2026-12-06: the policy, property, World and runner tests pass; on a r
 - **A flag and `AMPOULE_PROXY_PORT` on the host's command.** Rejected: the clash belongs to a project (its granted ports, its development server), which the policy describes; a flag would be a second place the guest's world is written.
 - **A port chosen per run, away from every granted port.** Rejected: it cannot see a server the agent will start in the guest, and a port that moves between runs is harder to read in a log. The fixed default with an override is as simple and predictable.
 - **Recording the port in the receipt.** Not taken: it is an address inside the guest, not a grant; the receipt keeps the grants.
-
-## Open questions
-
-- None for this piece.

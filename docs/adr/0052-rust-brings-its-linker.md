@@ -1,13 +1,13 @@
 ---
 number: 0052
-title: "A detected Rust project brings gcc as its linker"
+title: "A detected Rust project brings gcc"
 type: piece
 status: Approved
 date: 2026-12-07
 amends: [0051]
 needs: [0019, 0051]
 ---
-# ADR 0052: A detected Rust project brings gcc as its linker
+# ADR 0052: A detected Rust project brings gcc
 
 Approved by the owner on 2026-12-07, who chose this option among the three below.
 

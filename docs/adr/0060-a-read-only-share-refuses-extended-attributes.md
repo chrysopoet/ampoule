@@ -1,13 +1,13 @@
 ---
 number: 0060
-title: "A read-only share refuses extended attributes, so an overlay over it stops asking for one per entry"
+title: "A read-only share refuses extended attributes"
 type: decision
 status: Approved
 date: 2026-12-08
 amends: [0056]
 needs: [0056, 0059]
 ---
-# ADR 0060: A read-only share refuses extended attributes, so an overlay over it stops asking for one per entry
+# ADR 0060: A read-only share refuses extended attributes
 
 ## Context
 

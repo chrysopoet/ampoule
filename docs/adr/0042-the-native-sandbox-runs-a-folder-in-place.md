@@ -1,13 +1,13 @@
 ---
 number: 0042
-title: "The native sandbox reads a program's folder and its files in place, not from a copy"
+title: "The native sandbox reads folders in place"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0014, 0015]
 needs: [0014, 0015, 0018, 0038]
 ---
-# ADR 0042: The native sandbox reads a program's folder and its files in place, not from a copy
+# ADR 0042: The native sandbox reads folders in place
 
 ## Context
 
@@ -74,7 +74,3 @@ A copy protects the program from a change to its folder or files by another proc
 - **Keep a copy between starts while the folder is unchanged.** Pays the cost once. Rejected: the kept copy is writable by the program during its run, so the program could change what it runs next time. A read-only kept copy adds machinery for no more protection than in place.
 - **A caller's SHA-256 of a file, checked at the start.** Narrows the window for the files a caller pins, never closes it, since a file can change after the check. Rejected because of the cost: a SHA-256 of the 2.5 GB model, read warm, takes 990 ms (987 to 991) with `openssl`, which uses the processor's SHA instructions, and 4.39 s with `shasum` (5 runs each). Checking it at every start would undo this decision.
 - **Grant a file's folder, not the file.** Fewer profiles when a caller changes models in one folder. Rejected: it lets the program read every other file in that folder.
-
-## Open questions
-
-- Whether a folder on a network or removable volume should be refused. Not decided; not measured.

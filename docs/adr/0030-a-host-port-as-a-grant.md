@@ -1,13 +1,13 @@
 ---
 number: 0030
-title: "A host port as a grant: a loopback port of the host, reached from the guest's own loopback"
+title: "A host port as a grant"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0003, 0016]
 needs: [0003, 0011, 0016, 0029]
 ---
-# ADR 0030: A host port as a grant: a loopback port of the host, reached from the guest's own loopback
+# ADR 0030: A host port as a grant
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -50,7 +50,3 @@ Checked on 2026-12-05: the contract case passes for the fake and the relay; on a
 
 - **Through the relay, as HTTP to `localhost`.** Rejected: only HTTP would pass, and a database is not HTTP; the relay refuses the host's loopback by design.
 - **A guest port number other than the host's.** Rejected: one address on both sides is what a program's configuration already says.
-
-## Open questions
-
-- None for this piece.

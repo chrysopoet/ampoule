@@ -1,13 +1,13 @@
 ---
 number: 0015
-title: "The engine sandbox on Linux: Landlock for files, TCP and scopes, and seccomp for the sockets Landlock does not cover"
+title: "The engine sandbox on Linux: Landlock and seccomp"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: []
 needs: [0002, 0014]
 ---
-# ADR 0015: The engine sandbox on Linux: Landlock for files, TCP and scopes, and seccomp for the sockets Landlock does not cover
+# ADR 0015: The engine sandbox on Linux: Landlock and seccomp
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -59,8 +59,3 @@ Tests that run on Linux, in the container of the cross-system check:
 - **bubblewrap or a container runtime as the helper.** A program the product would depend on at run time, and namespaces again. Rejected.
 - **Copying the engine and the files, as on macOS.** Nothing on Linux needs it. Rejected.
 - **seccomp for the whole policy.** It cannot tell one path from another. Rejected: Landlock does the files.
-
-## Open questions
-
-- **UDP and raw sockets in Landlock,** if a later ABI covers them, would replace the seccomp filter.
-- **A GPU host** to run the device grants on.

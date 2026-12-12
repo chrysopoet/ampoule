@@ -1,13 +1,13 @@
 ---
 number: 0048
-title: "A policy for each workspace: one file and its lock in ampoule's folder of the workspace, read by default"
+title: "A policy per workspace, in one file"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0023, 0036]
 needs: [0007, 0020, 0023, 0036]
 ---
-# ADR 0048: A policy for each workspace: one file and its lock in ampoule's folder of the workspace, read by default
+# ADR 0048: A policy per workspace, in one file
 
 ## Context
 
@@ -56,7 +56,3 @@ Checked on 2026-12-07: the policy tests (the source's order, its lock, its name;
 - **A file in the project,** such as `ampoule.toml` at its root. It could be committed and shared, but a project's file would grant hosts and secrets on every machine that clones it, chosen by whoever wrote it. Rejected: grants are the person's on their machine.
 - **Each product keeps its own list.** The same project would be granted differently by each product. Rejected.
 - **Only `--policy`, as now.** Rejected for the reasons above.
-
-## Open questions
-
-- None for this piece.

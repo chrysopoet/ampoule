@@ -1,13 +1,13 @@
 ---
 number: 0065
-title: "The agent gives each host folder it mounts a read-ahead of 1 MiB"
+title: "Each mounted host folder gets 1 MiB read-ahead"
 type: decision
 status: Approved
 date: 2026-12-08
 amends: [0056]
 needs: [0004, 0056]
 ---
-# ADR 0065: The agent gives each host folder it mounts a read-ahead of 1 MiB
+# ADR 0065: Each mounted host folder gets 1 MiB read-ahead
 
 ## Context
 

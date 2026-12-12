@@ -1,13 +1,13 @@
 ---
 number: 0077
-title: "Policy paths are absolute by the policy's own rule on every system, not by the host's"
+title: "Policy paths are absolute on every system"
 type: decision
 status: Approved
 date: 2026-12-10
 amends: []
 needs: [0007, 0025]
 ---
-# ADR 0077: Policy paths are absolute by the policy's own rule on every system, not by the host's
+# ADR 0077: Policy paths are absolute on every system
 Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 ## Context
@@ -34,11 +34,3 @@ A policy names folders, files and sockets by path. `expand` in `ampoule-policy` 
 
 - **Keep `is_absolute()` and skip the tests on Windows.** Rejected: it hides a real difference the principles forbid.
 - **Accept only `/`-rooted paths on every system.** Rejected: a Windows user could not name a drive folder, which the policy format is for.
-
-## Open questions
-
-None.
-
-### Amendment, 2026-12-10: one rule for every path the product reads as absolute
-
-The rule is one function, `ampoule_sandbox::is_absolute_text`, and every check that asks whether a path given by a caller or a policy is absolute uses it: the policy's folders and files, a socket's path, the sandbox's own grant checks, a pack's absolute links (ADR 0080), and the contract test that asks for a socket path. `Path::is_absolute` is not used for these, because it gives the host's answer, not the product's.

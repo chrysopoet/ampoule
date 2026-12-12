@@ -1,13 +1,13 @@
 ---
 number: 0056
-title: "A world without a copy: the workspace read-only, a writable layer over it, and the changeset read from the layer"
+title: "A world without a copy: a writable layer"
 type: piece
 status: Approved
 date: 2026-12-08
 amends: [0002, 0046, 0055]
 needs: [0002, 0013, 0022, 0038, 0045, 0046, 0054, 0055]
 ---
-# ADR 0056: A world without a copy: the workspace read-only, a writable layer over it, and the changeset read from the layer
+# ADR 0056: A world without a copy: a writable layer
 
 ## Context
 
@@ -173,15 +173,3 @@ Build: a generated crate with the 350 registry dependencies of ampoule's lock, `
 - **The layer on tmpfs in the guest.** Works, with `rm -r` correct (measured). Rejected: a layer lives in guest memory, so a build writing gigabytes cannot fit, and the changes are lost when the guest ends. The guest's memory limit was not measured.
 - **Keep the clone below a size and use the layer above it.** Rejected: two ways to do one job, and a threshold that is a setting no user should have to choose.
 - **Our own file-sharing server that does copy-on-write.** Not tried: libkrun's server is not ours, and writing one is a product of its own.
-
-## Open questions
-
-- **Deleting a folder over a share fails. Decided by the owner (2026-12-08): keep the patched libkrun** (see Answers to the open questions). The other ways seen, not taken:
-  - **Fix the server's directory listing** so that a whiteout is listed as a character device. It lives in libkrun, not in ampoule; a report or a patch upstream, and a pinned fix until then. Recommended to look at first, since it keeps the layer readable on the host.
-  - **A writable block device as the layer** (libkrun's `add_disk` without read-only, an ext4 image made on the host). It avoids the problem, but the host cannot read an ext4 image on macOS, so the changeset would be read through a guest, and a world would have to start to list or apply. The image has no loop support, which a block device does not need.
-  - **Accept the limit** and say so: `rm -r` of an existing folder fails. Rejected by the criteria above unless the owner decides otherwise.
-- **How a conflict is found without a start snapshot.** Open, by the owner's choice (2026-12-08): to be analysed in a separate ADR. ADR 0054 refuses a path the workspace changed since the copy was made. With no snapshot, the workspace's state at the guest's first write is not known. Options: record the workspace's stat of each path when it first appears in the layer (needs the guest's help), compare at list and at apply only (catches a change between those two), or rely on ADR 0055's scope of no edits during a session and say so. The owner decides.
-- **Is the read speed acceptable?** Decided by the owner (2026-12-08): keep the layer as it is, with no prefetch and no disk image of the workspace. Revisit if a read-heavy workload appears. Small-file reads through the share stay about 5.5 times slower than the host; the real-workspace build and the generated build (both under Measured after the build) show no slowdown against the clone. The options measured and not taken: parallel readers (about 2.2 times faster with four), an erofs image of the read-only lower (about 5.5 times faster end to end for 100,000 files, written on every start), and a libkrun patch (the profile caps its gain near the metadata share).
-- **A Linux host.** Decided by the owner (2026-12-08): deferred to the Linux steps of the plan, as chrysopoet/0006 requires. Until then it is not verified: whether the file-sharing server there writes the same attribute or a real character device, and whether it needs a privilege.
-- **A glossary term.** Decided by the owner (2026-12-08) with the approval of this ADR: the writable layer is added to the glossary, and *world* and *kept copy* no longer say "a clone of the workspace".
-- **Status.** Approved by the owner (2026-12-08).

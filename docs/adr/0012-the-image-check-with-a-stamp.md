@@ -1,13 +1,13 @@
 ---
 number: 0012
-title: "The image check with a stamp: the image is checked before and after its clone, and hashed again only when it changed"
+title: "The image check with a stamp"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0009]
 needs: [0009]
 ---
-# ADR 0012: The image check with a stamp: the image is checked before and after its clone, and hashed again only when it changed
+# ADR 0012: The image check with a stamp
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -53,7 +53,3 @@ ledgerbook, workspace `ampoule`, measurement `sandbox-image-check`, `ampoule san
 - **Check the clone, as before.** Exact, but it costs the whole hash at every run. Rejected for images past 100 ms.
 - **Check only after a build, or when asked.** Cheaper still, but a change to the image after the build would boot unseen. Rejected.
 - **A fingerprint without change times** (sizes and modification times only). A program can put a modification time back. Rejected.
-
-## Open questions
-
-- None.

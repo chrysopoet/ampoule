@@ -1,13 +1,13 @@
 ---
 number: 0031
-title: "Host patterns through the relay: a name or a suffix such as `*.github.com`, with private addresses refused"
+title: "Host patterns through the relay"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0002, 0003, 0008]
 needs: [0002, 0003, 0008, 0023]
 ---
-# ADR 0031: Host patterns through the relay: a name or a suffix such as `*.github.com`, with private addresses refused
+# ADR 0031: Host patterns through the relay
 
 Approved by the owner on 2026-12-05, with the any-host `*` removed: only names and suffix patterns remain. [ADR 0032](0032-any-host-pattern.md) amends it to allow `*`, which the user writes in the policy.
 

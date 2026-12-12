@@ -49,7 +49,3 @@ A denied folder is a read of a host folder the policy does not grant. In the gue
 - **Watching the guest's failed opens to find wanted host folders** (fanotify, a library preloaded into commands). Rejected: fanotify does not report a file that is not found, and a preloaded library misses static programs; both would still guess which path was a host's.
 - **Only the host name, without the line.** Rejected: the user then has to merge it into the policy's list by hand; the line is the merge.
 - **Allowing the host for the rest of the session.** Rejected here: that is the question of a denied host asked about once, as a JSON-lines event.
-
-## Open questions
-
-- None for this piece.

@@ -1,13 +1,13 @@
 ---
 number: 0004
-title: "The guest image is a folder built reproducibly by a script in this repository"
+title: "The guest image: a folder built reproducibly"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0003]
 needs: [0002, 0003]
 ---
-# ADR 0004: The guest image is a folder built reproducibly by a script in this repository
+# ADR 0004: The guest image: a folder built reproducibly
 
 ## Context
 
@@ -60,10 +60,3 @@ What was found:
 - **Nix or Bazel for the build.** They give reproducibility, and add a large tool to a repository that needs only a tar and a lock. Rejected for now.
 - **An OCI image pulled by digest.** It pins the layers, not the folder ampoule uses, and needs a registry at run time. Rejected.
 - **The script in the organisation's `tools/`.** Rejected: the repository goes public and must build alone.
-
-## Open questions
-
-- **When the digest is checked.** Hashing the folder on every start costs time that is not measured. The choices are every start, after a build or an install and when asked, or a stored result that is valid until a file's change time moves. Measured with ledgerbook with the first image, then decided.
-- **Which toolchains the image ships** and how a caller adds one (ADR 0003).
-- **Where the pinned package files are kept** if a mirror drops them: a copy in a release of this repository, or none until it happens.
-- **The x86-64 digest** needs a build on that architecture, or under emulation, to put in the lock.

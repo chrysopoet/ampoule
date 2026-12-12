@@ -1,13 +1,13 @@
 ---
 number: 0057
-title: "A runner that refuses its command line, or does not match its host, is named in its own error"
+title: "Runner refusals have their own error"
 type: decision
 status: Approved
 date: 2026-12-08
 amends: []
 needs: [0002, 0003]
 ---
-# ADR 0057: A runner that refuses its command line, or does not match its host, is named in its own error
+# ADR 0057: Runner refusals have their own error
 
 ## Context
 

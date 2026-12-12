@@ -1,13 +1,13 @@
 ---
 number: 0072
-title: "Receipts are signed through touchmark: canonical JSON and the hybrid signature leave ampoule-receipt"
+title: "Receipts are signed through touchmark"
 type: piece
 status: Approved
 date: 2026-12-09
 amends: [0016, 0044]
 needs: [0016, 0044, 0066]
 ---
-# ADR 0072: Receipts are signed through touchmark: canonical JSON and the hybrid signature leave ampoule-receipt
+# ADR 0072: Receipts are signed through touchmark
 
 Approved by the owner on 2026-12-09.
 
@@ -57,7 +57,3 @@ The criterion of that step is this repository's: the receipt tests pass unchange
 - **Keep the signature in ampoule, and let touchmark start without it.** Two hybrids would drift, and touchmark would have no first user. Rejected by organisation ADR 0003.
 - **Move `ReceiptKey` to touchmark too.** touchmark keeps nothing, so its caller keeps the seeds (touchmark ADR 0002). Rejected.
 - **Give new error codes from touchmark.** A breaking change to the command's output with no gain. Rejected.
-
-## Open questions
-
-None.

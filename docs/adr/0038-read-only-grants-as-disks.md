@@ -88,9 +88,3 @@ Measured (2026-12-06, this Mac, aarch64, recorded with ledgerbook):
 - **Tune virtio-fs** (a DAX window). Rejected by measurement: no change.
 - **A cache of the image from the first run.** Deferred, by the rule to measure before optimizing.
 - **Disk for read-write grants.** Impossible: the host must see what the guest wrote.
-
-## Open questions
-
-- **The thresholds,** until the third measurement.
-- **A folder that grows large** (a cache of models): the rule reads the folder at the start, and walks it. The cost of the walk for a very large folder is not measured.
-- **The native sandbox** ([ADR 0018](0018-the-vm-and-the-native-sandbox.md)) gives a grant as the folder itself, so a read-only grant there is live, and in the VM a snapshot. Whether that is a difference to document or to remove is for the owner.

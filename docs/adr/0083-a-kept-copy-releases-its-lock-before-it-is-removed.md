@@ -1,13 +1,13 @@
 ---
 number: 0083
-title: "A kept copy releases its lock before its folder is removed"
+title: "A kept copy releases its lock before removal"
 type: decision
 status: Approved
 date: 2026-12-10
 amends: []
 needs: [0055, 0082]
 ---
-# ADR 0083: A kept copy releases its lock before its folder is removed
+# ADR 0083: A kept copy releases its lock before removal
 Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 ## Context
@@ -35,7 +35,3 @@ Deleting a kept copy (`DiskKept::delete`) takes the copy's lock file in its fold
 
 - **Open the lock file with delete sharing.** Rejected: the lock would then not stop a rename of the folder by another process that does not take it, and the sharing mode would have to be set in every place that takes a lock.
 - **Put the lock file beside the folder, not in it.** Rejected for now: it changes where the lock lives, which is a larger change than the defect needs.
-
-## Open questions
-
-None.

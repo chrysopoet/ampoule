@@ -1,13 +1,13 @@
 ---
 number: 0014
-title: "The engine sandbox on macOS: a pool of App Sandbox helpers that ampoule makes, signs and reuses"
+title: "The engine sandbox on macOS: App Sandbox helpers"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: []
 needs: [0001, 0002, 0003]
 ---
-# ADR 0014: The engine sandbox on macOS: a pool of App Sandbox helpers that ampoule makes, signs and reuses
+# ADR 0014: The engine sandbox on macOS: App Sandbox helpers
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -83,8 +83,3 @@ The sandbox's codes: `policy_invalid` for a request that breaks a rule above, `s
 - **Sign the bundle again after the engine is copied in.** Signing an engine of hundreds of megabytes takes seconds at each run, and a new signature on an existing container may make macOS ask the user. Rejected.
 - **The helper starts the engine as a child, and forwards signals.** It needs signal handling in the helper. Rejected: the helper becomes the engine, and the supervisor stops it directly.
 - **A pool of helpers built with a different bundle identifier each at build time.** The number of slots and profiles would be fixed when ampoule is built. Rejected.
-
-## Open questions
-
-- **MLX's read-only exception** is given as `read_only` folders by the caller; which folders an MLX install needs is the caller's to find, as the spike did.
-- **The pool size** is fixed at four; whether a caller sets it is decided when one needs more.

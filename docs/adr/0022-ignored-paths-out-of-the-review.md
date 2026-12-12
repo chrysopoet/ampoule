@@ -1,13 +1,13 @@
 ---
 number: 0022
-title: "Ignored paths out of the review, and a review list in the policy"
+title: "Ignored paths and the review list"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0003, 0007, 0016, 0021]
 needs: [0003, 0007, 0016, 0021]
 ---
-# ADR 0022: Ignored paths out of the review, and a review list in the policy
+# ADR 0022: Ignored paths and the review list
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -59,7 +59,3 @@ The field check (2026-12-05): Dagger's container-use and plain git review only w
 - **Running `git check-ignore` on the host.** Rejected: it needs git installed and a process per run, and reads the user's global excludes.
 - **Reading the rules after the commands ran.** Rejected: a command could then hide its own changes.
 - **Listing every ignored path in the receipt.** Rejected: thousands of entries for a build, with nothing a reviewer acts on.
-
-## Open questions
-
-- **Changes inside `.git`**, as when a command commits in the copy, are reviewed as files. A changeset as a branch is where they find their form.

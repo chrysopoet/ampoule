@@ -1,13 +1,13 @@
 ---
 number: 0066
-title: "Secrets and the receipt key in the system's keychain, behind one port"
+title: "Secrets and the receipt key in the keychain"
 type: piece
 status: Approved
 date: 2026-12-09
 amends: [0007, 0016]
 needs: [0007, 0016, 0044, 0049]
 ---
-# ADR 0066: Secrets and the receipt key in the system's keychain, behind one port
+# ADR 0066: Secrets and the receipt key in the keychain
 
 Approved by the owner's standing instruction of 2026-12-09 to approve ampoule's ADRs with the recommended options.
 
@@ -81,8 +81,3 @@ In `ampoule-keychain`, on macOS only: `security-framework` 3 without its default
 - **Accounts named by the workspace's name.** A rename would lose the secrets, and a new workspace of the same name would get the old one's. Rejected.
 - **The `keyring` crate.** One crate for all three systems, but it hides each store's errors behind its own and brings a D-Bus stack on Linux before that adapter is built and tested there. Rejected.
 - **An environment variable to choose a test store.** A location from the environment, which the product's rules forbid. Rejected.
-
-## Open questions
-
-- **Listing a workspace's secrets** (`secret list`), and removing a workspace's secrets when the workspace is deleted.
-- **The Linux and Windows adapters,** with plan steps 38 and 39.

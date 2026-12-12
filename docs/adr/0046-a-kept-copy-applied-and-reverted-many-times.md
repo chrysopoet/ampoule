@@ -1,13 +1,13 @@
 ---
 number: 0046
-title: "A kept copy: its changes listed, applied and reverted many times, and forks that several agents share without overwriting each other"
+title: "A kept copy: listed, applied, reverted, and forked"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0003, 0016, 0021, 0022]
 needs: [0003, 0013, 0016, 0021, 0022, 0045]
 ---
-# ADR 0046: A kept copy: its changes listed, applied and reverted many times, and forks that several agents share without overwriting each other
+# ADR 0046: A kept copy: listed, applied, reverted, and forked
 
 ## Context
 
@@ -143,7 +143,3 @@ Checked on 2026-12-07: the workspace contract's six new cases and the kept-copy 
 - **A virtio-fs server of ampoule's that refuses a stale write,** so a shared folder is safe. It means forking libkrun or writing a file system server, for one feature. Rejected.
 - **A publish of the paths without conflict, leaving the rest.** The shared copy could hold half of a command's work, such as a renamed function without its callers. Rejected.
 - **Locks a program takes on a file.** Most programs take none. Rejected.
-
-## Open questions
-
-- **Whether libkrun's virtio-fs caches the workspace** against changes on the host, and what turning it off costs. Answered by the real-VM test above.

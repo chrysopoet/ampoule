@@ -1,13 +1,13 @@
 ---
 number: 0078
-title: "The consumer's tests of VM runs, disk grants and toolchains are Unix only, as the sandboxes they run are"
+title: "Consumer tests of VM runs are Unix only"
 type: decision
 status: Approved
 date: 2026-12-10
 amends: []
 needs: [0003, 0076]
 ---
-# ADR 0078: The consumer's tests of VM runs, disk grants and toolchains are Unix only, as the sandboxes they run are
+# ADR 0078: Consumer tests of VM runs are Unix only
 Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 ## Context
@@ -34,11 +34,3 @@ Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's 
 
 - **Port the fake VM to Windows.** Rejected for now: the VM sandbox does not exist on Windows (ADR 0003), so a fake would test only the fake.
 - **Keep the tests and mark them ignored on Windows at runtime.** Rejected: a runtime skip reads as a pass.
-
-## Open questions
-
-None.
-
-### Amendment, 2026-12-10: the kept-session files
-
-Three more consumer test files need a VM fixture (`tree_digest` of a fixture image with links, which Wine cannot create, see ADR 0080): `tests/kept_sessions.rs` is Unix only by this ADR, and the `cfg(unix)` file attribute is set on it. Its agent-loop, kept-copy and host-socket checks are not verified on Windows.

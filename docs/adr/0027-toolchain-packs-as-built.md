@@ -1,13 +1,13 @@
 ---
 number: 0027
-title: "Toolchain packs as built: a catalog, a checked download, and a pack mounted read-only"
+title: "Toolchain packs as built"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0016, 0019]
 needs: [0009, 0012, 0016, 0019, 0026]
 ---
-# ADR 0027: Toolchain packs as built: a catalog, a checked download, and a pack mounted read-only
+# ADR 0027: Toolchain packs as built
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -86,7 +86,3 @@ As built, two packs add 26 ms, within the noise (`compare`: the spreads overlap)
 - **`.tar.xz` archives.** Rejected for now: every vendor of the first catalog also publishes `.tar.gz`, and gzip needs no further dependency.
 - **mise as the downloader.** Rejected in ADR 0019; the field check above confirms it installs only for its own platform.
 - **Fetching packs in the guest.** Rejected in ADR 0019: every run would download, and the policy would need the vendor's hosts.
-
-## Open questions
-
-- None for this piece. How far back the catalog goes is a row at a time, as callers need.

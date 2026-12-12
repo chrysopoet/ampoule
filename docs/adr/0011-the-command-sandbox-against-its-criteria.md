@@ -1,13 +1,13 @@
 ---
 number: 0011
-title: "The command sandbox against its criteria: the Egress contract, the costs measured, and a relay that no longer polls"
+title: "The command sandbox against its criteria"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: []
 needs: [0003, 0005, 0009]
 ---
-# ADR 0011: The command sandbox against its criteria: the Egress contract, the costs measured, and a relay that no longer polls
+# ADR 0011: The command sandbox against its criteria
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -65,8 +65,3 @@ The task of spike 1, the changeset in 100 of its runs, and the secret scan over 
 - **A contract that sends no requests,** so the fake could stay without a socket. It would leave the relay's answers and decisions, the port's whole behaviour, outside the contract. Rejected.
 - **Timings in the run's output,** so the command itself reports where the time goes. Useful, but it changes the output's shape for a measurement only. Rejected for now; the measurement program gives the figures without it.
 - **Polling with a shorter sleep.** Still a delay on every request, and a busy thread. Rejected.
-
-## Open questions
-
-- **The cost of a large workspace:** where the 2 s for 26,000 files go (the two snapshots, the changeset, the removal), and whether a copy should be read in parallel or removed in the background. Measured with ledgerbook before any change.
-- **Which toolchains the image ships,** which the remaining three criteria wait for.

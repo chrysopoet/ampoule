@@ -1,13 +1,13 @@
 ---
 number: 0035
-title: "A VM run reports the memory its world held"
+title: "A VM run reports the memory it held"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0007, 0021]
 needs: [0003, 0021]
 ---
-# ADR 0035: A VM run reports the memory its world held
+# ADR 0035: A VM run reports the memory it held
 
 ## Context
 
@@ -37,7 +37,3 @@ The native sandbox already reports the same figures (`native run --json`). The V
 - **The caller reads the run's process group at its end.** Rejected: the runner has been reaped by then, so the group holds only the run's own process.
 - **The usage in the receipt.** Rejected: see above.
 - **Sampling the runner while the world runs.** Rejected: it misses a peak between samples.
-
-## Open questions
-
-- None for this piece.

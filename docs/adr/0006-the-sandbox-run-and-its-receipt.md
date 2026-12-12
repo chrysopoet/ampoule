@@ -1,13 +1,13 @@
 ---
 number: 0006
-title: "The sandbox run and its receipt: one call that clones, boots, checks, runs and records"
+title: "The sandbox run and its receipt"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0003]
 needs: [0003, 0004, 0005]
 ---
-# ADR 0006: The sandbox run and its receipt: one call that clones, boots, checks, runs and records
+# ADR 0006: The sandbox run and its receipt
 
 ## Context
 
@@ -70,9 +70,3 @@ needs: [0003, 0004, 0005]
 - **Add a hash crate to `ampoule-sandbox` for the policy digest.** Rejected for now: it is a new dependency of the core, which needs its own decision, and the contents of the policy are as useful in a receipt.
 - **Keep `boot_checked` as it is, and run the checks again for the receipt.** Rejected: a second check can see a different guest, and it doubles the cost.
 - **Put the whole run in the command.** Rejected: the run is the product's call, and the command is an adapter that prints its result ([ADR 0003](0003-the-command-sandbox.md)).
-
-## Open questions
-
-- **The time limit for a command.** Whether `Guest::exec` takes a limit, or the run enforces one by stopping the guest. Decided with the command.
-- **A digest of the policy** in the receipt, once a hash function is chosen as a dependency. Its own decision.
-- **Receipt signing and its key**, as ADR 0002 leaves open.

@@ -1,13 +1,13 @@
 ---
 number: 0080
-title: "A symbolic link is made by one function on every system, and a system that refuses it is an error, not a skip"
+title: "A symbolic link is made by one function"
 type: decision
 status: Approved
 date: 2026-12-10
 amends: []
 needs: [0005, 0079]
 ---
-# ADR 0080: A symbolic link is made by one function on every system, and a system that refuses it is an error, not a skip
+# ADR 0080: A symbolic link is made by one function
 Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options, after it was built and verified.
 
 ## Context
@@ -35,11 +35,3 @@ Packs contain symbolic links (`usr/bin/sh` to `busybox`). The unpacker and the c
 
 - **Copy the target's contents instead of a link.** Rejected: a pack's links are part of its content, and the copy would change the digest of the pack.
 - **Keep the skip, and say so in the output.** Rejected: a silent difference between systems, which the compatibility principles forbid.
-
-## Open questions
-
-None.
-
-### Amendment, 2026-12-10: Wine cannot make the links
-
-The link test is compiled only on Unix. Wine reports `symlink_file` as successful, yet the link is not on disk (`symlink_metadata` and `read_link` both fail; experiment in a scratch crate, the Wine image crosscheck-wine:1). So the Windows branch of `make_symlink` is not verified by any test here, and the unpacker's link tests, which create links, are a Wine limit too. What *is* tested on every system is the rule for an absolute link (`an_absolute_path_is_one_by_the_products_rule_on_every_system`, ADR 0077), which the unpacker now uses in place of `Path::is_absolute`.

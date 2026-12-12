@@ -1,13 +1,13 @@
 ---
 number: 0045
-title: "Directories are entries of the changeset: an empty one is added, and a removed one is removed"
+title: "Directories are entries of the changeset"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0003, 0022]
 needs: [0003, 0022]
 ---
-# ADR 0045: Directories are entries of the changeset: an empty one is added, and a removed one is removed
+# ADR 0045: Directories are entries of the changeset
 
 ## Context
 
@@ -77,7 +77,3 @@ Checked on 2026-12-07: the workspace contract's four new cases pass against `amp
 - **Compare directories by change time too,** as `docker diff` does. Every parent of every change would be listed. Rejected.
 - **Remove the folders an apply leaves empty.** It would remove a folder the user keeps empty on purpose. Rejected: the world says which folders exist.
 - **A trailing `/` on a directory's path** in place of a kind. A path is then text to parse, and a link to a directory is ambiguous. Rejected.
-
-## Open questions
-
-- None for this piece.

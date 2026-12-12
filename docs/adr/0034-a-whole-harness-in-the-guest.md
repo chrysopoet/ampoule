@@ -1,13 +1,13 @@
 ---
 number: 0034
-title: "A whole harness in the guest: ampoule is the sandbox, and a harness is a program it runs"
+title: "A whole harness in the guest"
 type: decision
 status: Approved
 date: 2026-12-06
 amends: []
 needs: [0003, 0016, 0030, 0033]
 ---
-# ADR 0034: A whole harness in the guest: ampoule is the sandbox, and a harness is a program it runs
+# ADR 0034: A whole harness in the guest
 
 This replaces the first text of this ADR, merged in PR #47 as an approved decision to ship Crush as a pack. The owner does not approve that text: ampoule is the sandbox and provides no harness. It is proposed again, for the owner's approval.
 
@@ -84,7 +84,3 @@ What it does not show, and ampoule does not decide:
 - **A harness in ampoule's catalog, as a pack** (the first text of this ADR). Rejected: ampoule is the sandbox only, and a catalog line per harness would tie it to each harness's releases, licence and way of being run.
 - **The agent on the host and each of its commands in the guest.** Rejected by the owner (plan 3.1.9): safety would depend on every tool of the harness being routed into the sandbox.
 - **A command that writes a harness's configuration** (`ampoule vm agent`). Rejected: configuring a harness is the harness product's job.
-
-## Open questions
-
-- None for this piece.

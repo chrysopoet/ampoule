@@ -1,13 +1,13 @@
 ---
 number: 0055
-title: "No sync and no forks: a kept copy is written by its guest, or by its caller between sessions, never both"
+title: "One writer per kept copy"
 type: piece
 status: Approved
 date: 2026-12-08
 amends: [0046, 0054]
 needs: [0046, 0054]
 ---
-# ADR 0055: No sync and no forks: a kept copy is written by its guest, or by its caller between sessions, never both
+# ADR 0055: One writer per kept copy
 
 Approved by the owner on 2026-12-08, who chose one guest, no edits to the project folder during a session, and the options in this ADR.
 
@@ -68,7 +68,3 @@ Checked on 2026-12-08: the workspace's 528 tests pass, and the 46 real-VM tests 
 - **Keep the forget step, and allow a revert during a session.** Rejected: a file was measured missing for about 3 seconds and a size cut to the old one after a change. A write that lands during a command cannot be made correct by forgetting between commands.
 - **Refresh once when a session opens, without a publish.** Rejected for now: it is a sync, and the scope has none. It is the first option in the plan's step 34.
 - **Invalidate each changed path in the guest before a revert during a session** (plan step 31). Deferred: it needs a field check and a measurement, and the scope does not need it.
-
-## Open questions
-
-- Whether the scope changes, with edits to the project folder during a session, or several guests on one project. The option is chosen in its own ADR, from the options in plan step 34.

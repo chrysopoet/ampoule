@@ -1,13 +1,13 @@
 ---
 number: 0024
-title: "A command never waits for input: no terminal, and non-interactive defaults"
+title: "A command never waits for input"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0003, 0021]
 needs: [0003, 0021]
 ---
-# ADR 0024: A command never waits for input: no terminal, and non-interactive defaults
+# ADR 0024: A command never waits for input
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -51,7 +51,3 @@ What a real guest does today (checked 2026-12-05 with `vm session` on the `rust`
 - **Detecting a read of standard input and reporting it as its own outcome.** Rejected: standard input is already empty, so a read sees its end at once; what is left is the terminal, which `setsid` removes.
 - **Setting the defaults in the image's `vinit`.** Rejected: the rule would live in a shell script in the image, not in the core with its tests, and each adapter would have to repeat it.
 - **Keeping `TERM=linux`.** Rejected: there is no terminal, and escape codes would end up in the output.
-
-## Open questions
-
-- None for this piece.

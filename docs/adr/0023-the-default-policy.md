@@ -1,13 +1,13 @@
 ---
 number: 0023
-title: "The default policy: the base image, the workspace, and nothing else"
+title: "The default policy: base image, workspace, nothing else"
 type: piece
 status: Approved
 date: 2026-12-05
 amends: [0007, 0021]
 needs: [0003, 0007, 0021]
 ---
-# ADR 0023: The default policy: the base image, the workspace, and nothing else
+# ADR 0023: The default policy: base image, workspace, nothing else
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -51,7 +51,3 @@ Today (2026-12-05) `vm run` needs `--policy` or a policy on standard input, and 
 - **A default policy file written to the user's folder.** Rejected: a file nobody asked for, and one more place grants are written.
 - **Flags for grants** (the plan's old example). Rejected: a second way to write a policy.
 - **A fixed number of processors.** Rejected: the product reads the machine (the simplicity principle, configured automatically).
-
-## Open questions
-
-- None for this piece.

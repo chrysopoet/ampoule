@@ -1,13 +1,13 @@
 ---
 number: 0036
-title: "Toolchain versions resolved on the user's machine and pinned in a lock"
+title: "Toolchain versions pinned in a lock"
 type: decision
 status: Approved
 date: 2026-12-06
 amends: [0019, 0027]
 needs: [0019, 0027]
 ---
-# ADR 0036: Toolchain versions resolved on the user's machine and pinned in a lock
+# ADR 0036: Toolchain versions pinned in a lock
 
 ## Context
 
@@ -84,10 +84,3 @@ What is worth keeping is already built and measured: a pack is fetched by the ho
 - **Nix.** Not chosen: a heavy dependency and a concept for users to learn, and nixpkgs is a catalog someone else keeps.
 - **Packs as read-only disks (squashfs or erofs) instead of a virtio-fs mount.** Not decided here, and the case for it is measured: the mount costs about 16 s of a 33 s task, and a copy into memory removes it at 4.4 s and several GiB of guest memory for each run. A disk should give the same speed with neither cost, but it is not measured: the built runner has only virtio-fs, so a disk is a feature of its own, and its own ADR.
 - **Reading `go.mod` or `.nvmrc` at each run.** Rejected in ADR 0019: a run would change when a project file did.
-
-## Open questions
-
-- **How the packs reach the guest.** The mount misses the task's criterion by 50 to 58 points of the host's time; a copy meets it. This decision does not change the mount, and is not complete until a new ADR does, or the owner relaxes the criterion. The choices are a disk (the case above), a copy into memory at the start of each run, or leaving it.
-- **The lock's place and name,** for the owner. Proposed: beside the policy file.
-- **Whether to add the OCI source** for tools without an archive adapter, and the field check that precedes it: how mise, asdf, devcontainer features and Nix pin and update versions, and which vendors sign their releases. The field check of other tools is not done (those facts are from ADR 0027 and 0019, read 2026-12-06); the cost and the reproducibility of resolving are measured, above.
-- **Whether a policy can forbid resolved rows,** so a caller who trusts only reviewed rows gets that by default.

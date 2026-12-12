@@ -1,13 +1,13 @@
 ---
 number: 0073
-title: "The relay and the network rules move to spile; ampoule keeps the Egress port and the host links"
+title: "The relay and network rules move to spile"
 type: piece
 status: Approved
 date: 2026-12-09
 amends: [0003, 0008, 0017, 0025, 0031, 0032]
 needs: [0003, 0008, 0017, 0025, 0030, 0031, 0032, 0047, 0053]
 ---
-# ADR 0073: The relay and the network rules move to spile; ampoule keeps the Egress port and the host links
+# ADR 0073: The relay and network rules move to spile
 
 Approved by the owner on 2026-12-09.
 
@@ -87,7 +87,3 @@ This ADR amends 0003 and 0025 instead, whose rules move.
 - **Keep the rules in the core, and let spile copy them.** Two matchers until spile's step 2. Rejected by the owner.
 - **Move the host links to spile.** The crossing of a host port is the sandbox's decision, and has no use in spile alone. Rejected by the owner.
 - **Take spile's placeholder form.** A guest would see a new form. Rejected by the owner.
-
-## Open questions
-
-None.

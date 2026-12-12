@@ -1,13 +1,13 @@
 ---
 number: 0018
-title: "The VM sandbox and the native sandbox: two named ways to confine a program, and the GPU as a grant"
+title: "The VM sandbox and the native sandbox"
 type: decision
 status: Approved
 date: 2026-12-05
 amends: [0003, 0007, 0014, 0015]
 needs: [0002, 0003, 0007, 0014, 0015]
 ---
-# ADR 0018: The VM sandbox and the native sandbox: two named ways to confine a program, and the GPU as a grant
+# ADR 0018: The VM sandbox and the native sandbox
 
 Approved by the owner on 2026-12-05, who chose the names `vm` and `native`, and the GPU as a grant that is off by default.
 
@@ -95,8 +95,3 @@ Checked on 2026-12-05 on this Mac: a program under an App Sandbox helper signed 
 - **One command with `--mode`.** [ADR 0003](0003-the-command-sandbox.md) rejected two shapes under one command: the two have different inputs (a workspace and a policy file, a folder and files) and different outputs (a changeset and a receipt, an exit and a memory figure).
 - **The GPU always on in the native sandbox.** It leaves a program that needs none with the exposure, against least access. Rejected.
 - **Refusing a native run without `--gpu` on macOS,** since it cannot be enforced there. It would fail the default command on one system for no gain. Rejected.
-
-## Open questions
-
-- **Receipts for the native sandbox.** A native run reports an exit and a memory figure, and no receipt. Whether it gets one, signed as [ADR 0016](0016-signed-receipts.md) says, with the grants and the GPU in it, is for when a caller needs it.
-- **A way to withhold the GPU on macOS,** if Apple adds one; then `enforced` becomes true there.

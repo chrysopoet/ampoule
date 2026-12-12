@@ -1,13 +1,13 @@
 ---
 number: 0067
-title: "A workspace's first policy proposes its registry and git hosts, written out but not allowed"
+title: "A first policy proposes registries and git hosts"
 type: piece
 status: Approved
 date: 2026-12-09
 amends: [0019, 0051]
 needs: [0008, 0017, 0019, 0048, 0051, 0066]
 ---
-# ADR 0067: A workspace's first policy proposes its registry and git hosts, written out but not allowed
+# ADR 0067: A first policy proposes registries and git hosts
 
 Approved by the owner's standing instruction of 2026-12-09 to approve ampoule's ADRs with the recommended options.
 
@@ -82,9 +82,3 @@ No product in this list proposes the hosts from the project's own files: an allo
 - **A broad preset of registries,** as Codex and Claude Code on the web offer. Rejected: it allows hosts the project does not use; a user who wants them writes them.
 - **Read the hosts from lock files** (`resolved` in `package-lock.json`, `source` in `Cargo.lock`). More exact for an alternative registry, but more parsers of untrusted files; left for when a project needs it (open questions).
 - **Run `git remote get-url`.** It would apply `insteadOf`, but it starts a program the machine may not have, for one line of a file.
-
-## Open questions
-
-- **Alternative registries:** reading `.cargo/config.toml`, `.npmrc`, `GOPROXY`, and lock files.
-- **How git sends the token so the relay can replace it.** The relay replaces the placeholder as written in an `Authorization` header; git's HTTP authentication sends `Basic` with the user name and token encoded in base64, where the placeholder is not written as such. Whether git's `http.extraHeader` with a `Bearer` placeholder is accepted by the common git hosts is not verified. A `git push` is carried out on the host by the outbox (plan step 26), which needs no token in the guest.
-- **Proposing hosts for an existing policy,** which `policy init` refuses to replace.

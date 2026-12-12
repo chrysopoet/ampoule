@@ -1,13 +1,13 @@
 ---
 number: 0026
-title: "The libc measured: a glibc base image from Wolfi's packages, and the agent as the first process"
+title: "The libc measured: glibc base image, agent first"
 type: decision
 status: Approved
 date: 2026-12-05
 amends: [0004, 0019]
 needs: [0004, 0009, 0019]
 ---
-# ADR 0026: The libc measured: a glibc base image from Wolfi's packages, and the agent as the first process
+# ADR 0026: The libc measured: glibc base image, agent first
 
 Approved by the owner's standing instruction of 2026-12-05 to approve ampoule's ADRs with the recommended options.
 
@@ -79,7 +79,3 @@ nodejs.org publishes no official musl build for arm64, so an official Node build
 - **A compatibility layer (gcompat) on Alpine.** Rejected by the owner among the options weighed.
 - **Debian slim.** Rejected above.
 - **Keeping `vinit` and adding `iproute2` and util-linux to the image.** Rejected: more packages in every image for two system calls the agent can make.
-
-## Open questions
-
-- None for this piece. Which linker the Rust pack brings (the C compiler pack, or `rust-lld`) is the Rust pack's to decide.

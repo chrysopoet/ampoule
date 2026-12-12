@@ -1,13 +1,13 @@
 ---
 number: 0039
-title: "A gcc pack from Wolfi's packages in place of the Zig pack"
+title: "A gcc pack from Wolfi's packages"
 type: piece
 status: Approved
 date: 2026-12-06
 amends: [0027]
 needs: [0004, 0026, 0027, 0037]
 ---
-# ADR 0039: A gcc pack from Wolfi's packages in place of the Zig pack
+# ADR 0039: A gcc pack from Wolfi's packages
 
 ## Context
 
@@ -90,11 +90,3 @@ How the Wolfi pack was used, in the real-VM trial: the compiler is relocated, so
 - **clang.** Same speed as gcc and five times the size.
 - **Arm's GNU toolchain.** Not tried. Official and relocatable, but with a C library that is not the guest's, and a differently named target.
 - **A gcc built by ampoule.** A build that has to be kept reproducible and kept up to date, for no gain over Wolfi's.
-
-## Open questions
-
-- **`gcc@16.2.0` and the revision.** Wolfi numbers its builds (`16.2.0-r5`). Whether the policy names the revision, or the catalog picks the newest of a version, is for the owner. ADR 0036's lock pins the files either way.
-- **Trimming the pack.** What the guest's image already has (baselayout, glibc, certificates) could be left out, if the compiler can run against the image's libc. Not tried.
-- **`cgo`, C++ and LTO.** Not tried; the criteria say so.
-- **Files of old versions.** The index lists them; that they are still served was not tried.
-- **x86-64.** The packs and the image are aarch64 only so far.

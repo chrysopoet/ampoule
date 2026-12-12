@@ -1,13 +1,13 @@
 ---
 number: 0002
-title: "The sandbox mechanism: a libkrun microVM for commands over a copy-on-write workspace, and the App Sandbox for engines"
+title: "The sandbox mechanism: libkrun microVMs and App Sandbox"
 type: decision
 status: Approved
 date: 2026-12-04
 amends: []
 needs: [0001]
 ---
-# ADR 0002: The sandbox mechanism: a libkrun microVM for commands over a copy-on-write workspace, and the App Sandbox for engines
+# ADR 0002: The sandbox mechanism: libkrun microVMs and App Sandbox
 
 ## Context
 
@@ -127,15 +127,3 @@ Both sandboxes stay. Commands are the first piece to build, and the engine sandb
 - **CUDA remoting (smolvm's, or similar).** Rejected for an OS-independent design. It needs an NVIDIA GPU, and its own documents say it is not a hardened boundary.
 - **llama.cpp's RPC backend, with the engine's parsers in the guest and a GPU worker on the host.** Not measured. The worker still needs native confinement on every system, and it adds a protocol and a second process. Rejected: it does not remove the native piece, and llama.cpp's own documents say its RPC server is "insecure". It could be revisited for llama.cpp alone if the worker became a narrow product with its own tests.
 - **A relay on a network device with firewall rules.** Rejected. The property we need is that the guest has no network device at all.
-
-## Open questions
-
-- **HTTPS.** Whether and how the relay inspects TLS to substitute a placeholder. Its own ADR, with the checks named above.
-- **Receipts.** The signing key: where it is kept, and how a receipt is verified.
-- **When libkrun releases its Windows backend.** Not released as of 2026-12-05 (latest release 1.19.8, 2026-11-06), and no release date is published. Upstream runs its unit and integration tests on Windows runners (libkrun PRs 1008 and 1052, merged 2026-11-19 and 2026-12-02). Whether ampoule's contract tests pass on a real Windows machine is not checked: none is available to the project, and Docker here runs Linux only. Until it runs there, Windows behaviour is not verified. The check is postponed to a later ADR. The likely way to run it is over SSH to a Windows x86-64 machine with Windows Hypervisor Platform on, which the owner would provide.
-- **Linux engine sandbox.** The mechanism (Landlock with namespaces and seccomp, or another) is decided in its own ADR. The engine is not in a microVM.
-- **Windows engine sandbox.** The mechanism (AppContainer with a job object, or another) is decided in its own ADR.
-- **Change time on Windows: partly checked.** libkrun's Windows virtio-fs is the only path that changes a file's times on the host, through `SetFileInformationByHandle`. It sets the access and write times and sends `ChangeTime: 0`, which Windows reads as "leave unchanged" (`src/devices/src/virtio/fs/windows/passthrough.rs`, libkrun main at 7244f04). So a guest's time change does not write NTFS's change time. Whether NTFS moves its own change time when a write time is set through a handle is not checked: it needs a Windows machine. Until it is, a changeset on Windows may miss a change whose times were put back. This check is postponed with the Windows backend, to the same Windows machine reached over SSH.
-- **ampoule's own licence: decided, `MIT OR Apache-2.0`** (owner, 2026-12-05). No crate declares it yet, and no product in chrysopoet does. Recording it for all products is an organisation decision, and no manifest carries it until that is recorded. Dynamic linking of libkrunfw is compatible with it, as above.
-- **Distribution: postponed to a later ADR.** On macOS, an ad hoc signed binary with a quarantine attribute is killed when run (exit 137), and `spctl` rejects it, with or without the hypervisor entitlement. Removing the attribute lets it run. This was checked with a simulated download, not a real one. A downloaded build needs a Developer ID signature and notarisation, or an install path that sets no quarantine. Neither is tested: this Mac has no signing identity.
-- **The spikes' code** becomes product code in ampoule, with tests, in the pieces this decision names.
