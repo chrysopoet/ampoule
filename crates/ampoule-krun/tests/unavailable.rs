@@ -68,27 +68,12 @@ fn a_world_that_is_not_valid_is_refused_before_anything_starts() {
 }
 
 /// A runner that is a script: it prints `said` on standard error and exits with `code`.
-///
-/// `cp`, another process, writes the script, so this process never has it open for writing. The
-/// tests here run in parallel, and a child that another test starts holds a copy of every file
-/// this process has open until it execs. A script written here could still be open in such a child
-/// when it is started, and Linux then refuses to run it (`ETXTBSY`, "Text file busy").
 fn fake_runner(folder: &std::path::Path, said: &str, code: i32) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let text = folder.join("runner.txt");
-    std::fs::write(
-        &text,
-        format!("#!/bin/sh\necho '{said}' >&2\nexit {code}\n"),
-    )
-    .unwrap();
     let path = folder.join("runner");
-    let copied = std::process::Command::new("cp")
-        .arg(&text)
-        .arg(&path)
-        .status()
-        .unwrap();
-    assert!(copied.success(), "cp ended with {copied}");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    ampoule_testkit::write_executable(
+        &path,
+        &format!("#!/bin/sh\necho '{said}' >&2\nexit {code}\n"),
+    );
     path
 }
 
