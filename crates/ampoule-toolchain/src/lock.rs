@@ -10,8 +10,7 @@ use std::path::Path;
 use crate::{Catalog, Pack, ToolchainError};
 
 /// The first lines of a lock file.
-const HEADER: &str =
-    "# The packs resolved on this machine (ADR 0036), in the catalog's own form.\n\
+const HEADER: &str = "# The packs resolved on this machine, in the catalog's own form.\n\
 # Written by `ampoule toolchain lock`; do not edit by hand.\n";
 
 /// Reads the lock at `path`. A lock that is not there is an empty one: nothing is pinned yet. A row

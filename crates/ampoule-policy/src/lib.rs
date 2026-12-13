@@ -424,7 +424,7 @@ pub fn default_text(arch: &str, processors: usize) -> Result<String, Error> {
 pub fn proposed_text(arch: &str, processors: usize, proposal: &Proposal) -> Result<String, Error> {
     let file = default_file(arch, processors)?;
     Ok(format!(
-        r#"# The policy of this workspace's runs in ampoule's VM sandbox (ADR 0048). Every field is
+        r#"# The policy of this workspace's runs in ampoule's VM sandbox. Every field is
 # described by `ampoule schema`, under input.
 
 # image_digest = "{digest}"   # absent: the base image this build pins, which is this one now
@@ -469,7 +469,9 @@ fn hosts_lines(proposal: &Proposal) -> String {
         text.push_str("# hosts = [\"crates.io\", \"*.github.com\"]   # the hosts the relay allows; none by default\n");
         return text;
     }
-    text.push_str("# Hosts proposed from the project (ADR 0067), not allowed until you remove the # of `hosts`:\n");
+    text.push_str(
+        "# Hosts proposed from the project, not allowed until you remove the # of `hosts`:\n",
+    );
     let width = proposal
         .hosts
         .iter()
@@ -532,7 +534,9 @@ fn toolchains_lines(detected: &[Detected]) -> String {
     if detected.is_empty() {
         return "# toolchains = [\"rust@1.100.1\"]           # packs from the catalog; another version: `ampoule toolchain lock`\n".to_string();
     }
-    let mut text = String::from("toolchains = [                           # packs from the catalog, found in the project (ADR 0051)\n");
+    let mut text = String::from(
+        "toolchains = [                           # packs from the catalog, found in the project\n",
+    );
     for d in detected {
         let note = match &d.pin_not_in_catalog {
             Some(pin) => format!(
@@ -615,7 +619,7 @@ pub fn schema() -> serde_json::Value {
             "image_digest": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{64}$",
-                "description": "The digest of the guest image, as its build states it. Absent: the base image this build of ampoule pins for the machine's architecture, which follows ampoule when it is rebuilt (ADR 0069); an architecture with none is refused with sandbox_unsupported."
+                "description": "The digest of the guest image, as its build states it. Absent: the base image this build of ampoule pins for the machine's architecture, which follows ampoule when it is rebuilt; an architecture with none is refused with sandbox_unsupported."
             },
             "memory_mib": {"type": "integer", "minimum": 1, "maximum": 4_294_967_295u64, "description": "The guest's memory, in MiB."},
             "cpus": {"type": "integer", "minimum": 1, "maximum": 255, "description": "The guest's processors."},
@@ -637,13 +641,13 @@ pub fn schema() -> serde_json::Value {
             "hosts": {
                 "type": "array",
                 "default": [],
-                "description": "The hosts the relay allows, and nothing else: a host name, a pattern `*.name` that allows every host under name at any depth (not name itself), or `*`, which allows every host and is the user's risk to take (ADR 0032). Private and special addresses are refused whatever the list says.",
+                "description": "The hosts the relay allows, and nothing else: a host name, a pattern `*.name` that allows every host under name at any depth (not name itself), or `*`, which allows every host and is the user's risk to take. Private and special addresses are refused whatever the list says.",
                 "items": host_entry
             },
             "ports": {
                 "type": "array",
                 "default": [],
-                "description": "Ports of the host's loopback the guest may reach, at its own 127.0.0.1 and the same port, each 127.0.0.1:PORT, once; not 0, and not the guest's proxy port: proxy_port, or 27631 when it is absent (ADR 0030, ADR 0033). Everything that listens there is granted.",
+                "description": "Ports of the host's loopback the guest may reach, at its own 127.0.0.1 and the same port, each 127.0.0.1:PORT, once; not 0, and not the guest's proxy port: proxy_port, or 27631 when it is absent. Everything that listens there is granted.",
                 "items": {
                     "type": "string",
                     "pattern": "^127\\.0\\.0\\.1:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$"
@@ -653,7 +657,7 @@ pub fn schema() -> serde_json::Value {
             "sockets": {
                 "type": "array",
                 "default": [],
-                "description": "Unix sockets of the host the guest may reach, each at its own 127.0.0.1 and the port given (ADR 0047). A port is not 0, not the proxy port, and not a port of `ports` or of another socket. Everything that serves on the socket is granted.",
+                "description": "Unix sockets of the host the guest may reach, each at its own 127.0.0.1 and the port given. A port is not 0, not the proxy port, and not a port of `ports` or of another socket. Everything that serves on the socket is granted.",
                 "items": {
                     "type": "object",
                     "required": ["path", "port"],
@@ -669,18 +673,18 @@ pub fn schema() -> serde_json::Value {
                 "minimum": 1,
                 "maximum": 65535,
                 "default": DEFAULT_PROXY_PORT,
-                "description": "The loopback port in the guest where commands' HTTP and HTTPS requests go to the relay, given to them as HTTP_PROXY and HTTPS_PROXY (ADR 0033). Set it only when a port the project needs in the guest is the default. No entry of ports may be it."
+                "description": "The loopback port in the guest where commands' HTTP and HTTPS requests go to the relay, given to them as HTTP_PROXY and HTTPS_PROXY. Set it only when a port the project needs in the guest is the default. No entry of ports may be it."
             },
             "toolchains": {
                 "type": "array",
                 "default": [],
-                "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool (ADR 0027). The host fetches a pack the first time.",
+                "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool. The host fetches a pack the first time.",
                 "items": {"type": "string", "pattern": ampoule_toolchain::REFERENCE_PATTERN}
             },
             "review": {
                 "type": "array",
                 "default": [],
-                "description": "Paths reviewed, and applied, even when the project's ignore files cover them, in the ignore files' syntax, such as dist/ or .env.example (ADR 0022). Without them, an ignored path a command changed is left out of the review and not applied.",
+                "description": "Paths reviewed, and applied, even when the project's ignore files cover them, in the ignore files' syntax, such as dist/ or .env.example. Without them, an ignored path a command changed is left out of the review and not applied.",
                 "items": {"type": "string", "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$"}
             },
             "secrets": {

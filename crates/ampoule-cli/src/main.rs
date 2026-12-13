@@ -556,7 +556,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = (workspace, init, policy, timeout, apply, argv, as_json);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR cz6e)",
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
                     },
                 ))
             }
@@ -591,7 +591,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = (workspace, init, policy, apply, keep, kept);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR cz6e)",
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
                     },
                 ))
             }
@@ -624,7 +624,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = (workspace, init, policy, apply, argv);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR cz6e)",
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
                     },
                 ))
             }
@@ -678,7 +678,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = command;
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR cz6e)",
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
                     },
                 ))
             }
@@ -696,7 +696,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = command;
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR cz6e)",
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
                     },
                 ))
             }
@@ -718,7 +718,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = command;
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR cz6e)",
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
                     },
                 ))
             }
@@ -735,7 +735,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 let _ = (policy, refs);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
-                        reason: "the VM sandbox is Unix only so far (ADR cz6e)",
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
                     },
                 ))
             }

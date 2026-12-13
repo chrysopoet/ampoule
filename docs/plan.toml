@@ -56,15 +56,6 @@ design = '''
 Exit 2 of vm run --apply with a refused path was checked by hand, with a user's edit made while the guest ran. The real-VM revert test was not run. Both need a VM and an image that the real-VM tests do not yet run here.
 '''
 
-[[item]]
-id = "libc-measure"
-horizon = "next"
-title = "Measure whether official Rust and Node builds run on the musl base"
-adr = ["cz6e"]
-design = '''
-Official Rust and Node builds are, as far as is known, linked against glibc and may not run on musl. Measure it first; the result decides question Q25.
-'''
-
 # --------------------------------------------------------------- later
 
 [[item]]
@@ -167,12 +158,12 @@ The compiler could run against the image's libc if these are left out. Not tried
 '''
 
 [[item]]
-id = "cgo-cxx-lto"
+id = "lto"
 horizon = "later"
-title = "Test cgo, C++ and LTO"
+title = "Test LTO"
 adr = ["cz6e"]
 design = '''
-Not tried. The criteria say so.
+cgo and C++ builds are tested; LTO is not tried. The criteria say so.
 '''
 
 [[item]]

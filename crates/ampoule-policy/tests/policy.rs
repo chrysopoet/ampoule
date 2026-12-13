@@ -252,10 +252,7 @@ fn the_default_policy_is_the_locks_base_image_and_nothing_else() {
         .and_then(|line| line.split_whitespace().last())
         .unwrap();
     let file = ampoule_policy::default_file("aarch64", 16).unwrap();
-    assert_eq!(
-        file.image_digest, None,
-        "the default follows the build (ADR 0069)"
-    );
+    assert_eq!(file.image_digest, None, "the default follows the build");
     assert_eq!(
         ampoule_policy::resolve_image_digest(None, "aarch64").unwrap(),
         pinned

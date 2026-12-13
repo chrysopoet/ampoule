@@ -2250,7 +2250,7 @@ mod workspace_policy {
         let written = ampoule_policy::parse(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(
             written.image_digest, None,
-            "a saved policy follows the build's image (ADR 0069)"
+            "a saved policy follows the build's image"
         );
         let again = run(&place, &["--json", "policy", "init"], false);
         assert_eq!(json_error(&again, 2), "policy_exists");
