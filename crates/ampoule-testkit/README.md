@@ -28,7 +28,7 @@ The egress contract also has a case for `open_port`: bytes written to a link rea
 
 ## The egress contract
 
-`egress_contract::Subject` says how to make an `Egress` that carries a request for `allowed.test` to something that answers `200`, and one that cannot listen; `egress_contract!(subject)` writes one test for each case ([ADR k5dm](../../docs/adr/6-quality/k5dm-the-command-sandbox-against-its-criteria.md)): a relay with no requests closes with no decisions; an allowed host is answered and recorded, with its path and no query; a host that is not allowed gets `403` with `egress_denied` and is recorded as denied; the decisions while open are the ones `close` returns; an egress that cannot listen fails with `egress_failed`. The cases that send requests run on Unix.
+`egress_contract::Subject` says how to make an `Egress` that carries a request for `allowed.test` to something that answers `200`, and one that cannot listen; `egress_contract!(subject)` writes one test for each case ([ADR k5dm](../../docs/adr/2026-12-05-115239-k5dm-the-command-sandbox-against-its-criteria.md)): a relay with no requests closes with no decisions; an allowed host is answered and recorded, with its path and no query; a host that is not allowed gets `403` with `egress_denied` and is recorded as denied; the decisions while open are the ones `close` returns; an egress that cannot listen fails with `egress_failed`. The cases that send requests run on Unix.
 
 `FakeEgress` is an `Egress` whose relays listen on a Unix socket and answer each plain HTTP request by the rules (`200` with `fake answer`, or `403` with the core's `egress_denied` body), record the decision and contact no host. It can refuse to listen (`cannot_listen`).
 

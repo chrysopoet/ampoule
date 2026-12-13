@@ -1,6 +1,6 @@
 # ampoule-relay
 
-The adapter of the core's `Egress` port ([ADR cz6e](../../docs/adr/1-product/cz6e-ampoule-product.md)): the host side of a guest's network. A guest's requests go through [spile](https://github.com/chrysopoet/spile)'s relay, `spile-relay`, which enforces the world's rules; spile's README says what it answers to each request. This crate opens it with ampoule's placeholder, and carries the links to the host's ports and sockets itself.
+The adapter of the core's `Egress` port ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)): the host side of a guest's network. A guest's requests go through [spile](https://github.com/chrysopoet/spile)'s relay, `spile-relay`, which enforces the world's rules; spile's README says what it answers to each request. This crate opens it with ampoule's placeholder, and carries the links to the host's ports and sockets itself.
 
 Depends on [`ampoule-sandbox`](../ampoule-sandbox/README.md), `spile-relay` and `tempfile`. Unix only: on Windows the crate is empty, so a world with a relay cannot be made there.
 

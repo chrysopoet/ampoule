@@ -1,0 +1,7 @@
+area = "design"
+needs = ["cz6e", "k5dm"]
+
+[[claim]]
+id = "c1"
+text = "A workspace's folders are read by threads, and every file is found once"
+check = "test crates/ampoule-walk/src/lib.rs::every_file_and_folder_of_a_deep_and_wide_tree_is_found_once"

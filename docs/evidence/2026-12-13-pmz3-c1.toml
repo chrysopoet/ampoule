@@ -1,7 +1,0 @@
-adr = "pmz3"
-date = 2026-12-13
-title = "A plan for another architecture is unavailable, and nothing runs"
-claims = ["c1"]
-commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
-run = "test crates/ampoule-install/tests/install.rs::a_plan_for_another_architecture_is_unavailable_and_nothing_runs"
-verdict = "pass"

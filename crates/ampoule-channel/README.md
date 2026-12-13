@@ -1,6 +1,6 @@
 # ampoule-channel
 
-A typed channel between a program on the host and a program in a guest, over a host socket the session grants ([ADR f3vm](../../docs/adr/3-interfaces/f3vm-a-typed-channel-over-a-host-socket.md), [ADR cz6e](../../docs/adr/1-product/cz6e-ampoule-product.md)): framed, ordered and cancellable. It carries messages of bytes and holds no protocol above them. It depends only on [`ampoule-wire`](../ampoule-wire/README.md), whose frame it uses, so a program in a guest links it alone. [`ampoule-vm`](../ampoule-vm/README.md) re-exports it as `ampoule_vm::channel`.
+A typed channel between a program on the host and a program in a guest, over a host socket the session grants ([ADR f3vm](../../docs/adr/2026-12-09-011409-f3vm-a-typed-channel-over-a-host-socket.md), [ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)): framed, ordered and cancellable. It carries messages of bytes and holds no protocol above them. It depends only on [`ampoule-wire`](../ampoule-wire/README.md), whose frame it uses, so a program in a guest links it alone. [`ampoule-vm`](../ampoule-vm/README.md) re-exports it as `ampoule_vm::channel`.
 
 ## Interface
 
@@ -44,5 +44,5 @@ channel.end()?;
 ## Tests
 
 - `tests/channel.rs`: order both ways, the end, limits on send and receive, malformed and cut frames, one write for each frame, a cancel of a waiting receive and of a send whose peer does not read, eight threads on one sender, the listener and its mode, and Nagle off over TCP.
-- `tests/properties.rs`: property and fuzz tests of the frame reader with a fixed seed ([ADR p34v](../../docs/adr/6-quality/p34v-property-and-fuzz-tests-of-the-parsers.md)).
+- `tests/properties.rs`: property and fuzz tests of the frame reader with a fixed seed ([ADR p34v](../../docs/adr/2026-12-05-114052-p34v-property-and-fuzz-tests-of-the-parsers.md)).
 - The real-VM test is in [`ampoule-consumer`](../ampoule-consumer/README.md) (`tests/vm_library.rs`, ignored by default). It needs the guest's end built for Linux: `cargo build --release --example echo -p ampoule-channel --target aarch64-unknown-linux-musl`, named by `AMPOULE_TEST_CHANNEL_GUEST`.

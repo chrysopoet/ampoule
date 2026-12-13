@@ -1,0 +1,12 @@
+area = "interfaces"
+needs = ["cz6e"]
+
+[[claim]]
+id = "c1"
+text = "An absolute policy path is accepted on every system"
+check = "test crates/ampoule-policy/tests/policy.rs::an_absolute_policy_path_is_accepted_on_every_system"
+
+[[claim]]
+id = "c2"
+text = "A relative policy path is refused on every system"
+check = "test crates/ampoule-policy/tests/policy.rs::a_relative_policy_path_is_refused_on_every_system"

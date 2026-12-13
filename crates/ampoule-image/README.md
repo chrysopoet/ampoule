@@ -1,6 +1,6 @@
 # ampoule-image
 
-The adapters of the core's `Images` port ([ADR cz6e](../../docs/adr/1-product/cz6e-ampoule-product.md)): the digest of a guest image folder. A run asks for it before and after it clones the image, and boots nothing when it is not the digest its request names. The [image build](../../image/README.md) runs the same code, so the digest it pins is the one a run checks.
+The adapters of the core's `Images` port ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)): the digest of a guest image folder. A run asks for it before and after it clones the image, and boots nothing when it is not the digest its request names. The [image build](../../image/README.md) runs the same code, so the digest it pins is the one a run checks.
 
 Depends on [`ampoule-sandbox`](../ampoule-sandbox/README.md) and `sha2`. It must not depend on any other adapter.
 

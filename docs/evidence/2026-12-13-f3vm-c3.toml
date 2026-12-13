@@ -1,7 +1,0 @@
-adr = "f3vm"
-date = 2026-12-13
-title = "A cancel wakes a waiting receive"
-claims = ["c3"]
-commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
-run = "test crates/ampoule-channel/tests/channel.rs::a_cancel_wakes_a_waiting_receive_and_the_peer_is_told"
-verdict = "pass"

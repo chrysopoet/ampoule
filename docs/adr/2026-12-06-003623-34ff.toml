@@ -1,0 +1,7 @@
+area = "interfaces"
+needs = ["cz6e"]
+
+[[claim]]
+id = "c1"
+text = "A program from a read-only grant runs in the guest and writes only to the workspace"
+check = "test crates/ampoule-cli/tests/cli.rs::a_program_from_a_read_only_grant_runs_in_the_guest_and_writes_only_to_the_workspace"
