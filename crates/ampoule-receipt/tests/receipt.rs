@@ -1,4 +1,4 @@
-//! Signed receipts (ADR 8d5k): what verifies, what does not, and the key.
+//! Signed receipts: what verifies, what does not, and the key.
 
 use std::path::PathBuf;
 

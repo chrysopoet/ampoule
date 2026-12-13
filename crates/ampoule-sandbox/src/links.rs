@@ -1,4 +1,4 @@
-//! Making a symbolic link, the same way on every system (ADR 0080).
+//! Making a symbolic link, the same way on every system.
 
 use std::io;
 use std::path::Path;
@@ -35,7 +35,7 @@ mod tests {
     #[cfg(unix)]
     use std::fs;
 
-    /// ADR 0080: a file link and a folder link are made where a system allows them, and read back
+    /// ADR 8d5k: a file link and a folder link are made where a system allows them, and read back
     /// with the target as written. Before the Windows branch existed this failed on Windows.
     /// Unix only: Wine reports a link made with `symlink_file` as created, but it is not on disk
     /// (proof: `/tmp/xc-link`, 2026-12-10), so the Windows branch cannot be checked there.
@@ -62,7 +62,7 @@ mod tests {
 }
 
 /// Whether a path written as text is absolute by the product's own rule, the same on every system
-/// (ADR 0077, ADR 0080): it begins with `/`, or with a drive letter, `C:\` or `C:/`. The host's
+///: it begins with `/`, or with a drive letter, `C:\` or `C:/`. The host's
 /// rule is not used, because on Windows `/usr/lib` is not absolute to `Path::is_absolute`, and a
 /// pack's link to it must mean the same there.
 pub fn is_absolute_text(text: &str) -> bool {
@@ -78,7 +78,7 @@ pub fn is_absolute_text(text: &str) -> bool {
 mod absolute_text_tests {
     use super::is_absolute_text;
 
-    /// ADR 0077, ADR 0080: the same answer on every system.
+    /// ADR 8d5k: the same answer on every system.
     #[test]
     fn an_absolute_path_is_one_by_the_products_rule_on_every_system() {
         for text in ["/usr/lib", r"C:\data", "C:/data"] {

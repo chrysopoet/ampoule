@@ -1,11 +1,3 @@
-+++
-id = "cz6e"
-title = "ampoule: sandboxes for commands and engines"
-date = 2026-12-13
-needs = []
-amends = []
-supersedes = []
-+++
 # ADR cz6e: ampoule: sandboxes for commands and engines
 
 ## Context
@@ -62,10 +54,10 @@ No crate other than the platform adapters holds `unsafe`. The platform adapters 
 
 ### Criteria
 
-Set before the work. The figures that support them are in [the evidence](../../evidence/2026-12-13-cz6e-ampoule-product.toml).
+Set before the work.
 
 - **Behaviour:** every port has a contract that its fake and its adapter pass. Each start check, each refusal and each cleanup has a test.
-- **Speed, on the developer's Mac:** a VM boot to the agent's answer has a median below the 250 ms criterion, a relay request adds little to a process start, and a further command in a session costs little beside a new run. The figures are in the evidence.
+- **Speed, on the developer's Mac:** a VM boot to the agent's answer has a median below 250 ms, a relay request adds little to a process start, and a further command in a session costs little beside a new run. The bounds on the relay and the clone are in [ADR p34v](2026-12-05-114052-p34v-how-the-sandbox-is-tested.md).
 - **Security:** a secret's value is in no VM memory or disk in 100 runs, and a request to a host the policy does not allow never reaches it.
 - **Compatibility:** macOS is verified. Linux and Windows are built and linted, and their behaviour is not verified.
 
@@ -97,7 +89,7 @@ libkrun is pinned to a build with eight patches of ampoule's own, for read-only 
 
 - **Engines in a microVM.** The GPU is not reachable from a guest on macOS, so every GPU path would still need a host process. Rejected: the engine's native piece is confined instead.
 - **One sandbox for both kinds.** A command needs a VM, and an engine needs the GPU and files in place. Rejected for the two forms above.
-- **Copies of the project per run.** Their cost grows with the workspace. Rejected for a layer over the workspace, whose start does not grow (the figures are in the evidence).
+- **Copies of the project per run.** Their cost grows with the workspace. Rejected for a layer over the workspace, whose start does not grow.
 - **Secrets as environment variables.** They appear in the process list and in shell history. Rejected for the store and placeholders.
 - **Debian as the base image.** Much larger than Wolfi's, and a second package installer. Rejected.
-- **Ollama as an engine.** Dropped on 2026-12-04, as the runtime list of the chrysopoet principles no longer names it.
+- **Ollama as an engine.** The runtime list of the chrysopoet principles no longer names it.

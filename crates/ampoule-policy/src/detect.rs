@@ -1,7 +1,7 @@
-//! The toolchains a project uses (ADR 0051), as potion reads them from the project's own files
-//! (ADR 0074): `rust`, `node` and `go`, each with the file that showed it and its pin. The version
+//! The toolchains a project uses, as potion reads them from the project's own files
+//!: `rust`, `node` and `go`, each with the file that showed it and its pin. The version
 //! is the project's pin when the catalog has it, else the catalog's newest for the architecture. A
-//! Rust project also brings `gcc`, the linker Rust calls as `cc` on Linux (ADR 0052).
+//! Rust project also brings `gcc`, the linker Rust calls as `cc` on Linux.
 
 #[cfg(test)]
 use std::fs;
@@ -70,7 +70,7 @@ pub fn detect(folder: &Path, catalog: &Catalog, arch: &str) -> Vec<Detected> {
     found
 }
 
-/// The pack a Rust project links with: `gcc`, whose `bin/cc` Rust calls (ADR 0052).
+/// The pack a Rust project links with: `gcc`, whose `bin/cc` Rust calls.
 const LINKER: &str = "gcc";
 
 /// The catalog's newest version of `tool` for `arch`.

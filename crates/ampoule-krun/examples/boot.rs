@@ -1,4 +1,4 @@
-//! Measures one guest's life on this machine, for ledgerbook (ADR 93kw): boots a clone of the image
+//! Measures one guest's life on this machine, for ledgerbook: boots a clone of the image
 //! until its agent answers, runs the start checks, runs `true`, and stops it. Prints one run in the
 //! form `ledgerbook record` reads, with each phase in milliseconds.
 //!

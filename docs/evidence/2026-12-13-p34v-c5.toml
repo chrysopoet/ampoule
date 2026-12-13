@@ -1,7 +1,0 @@
-adr = "p34v"
-date = 2026-12-13
-title = "The schema and the parser accept exactly the same files"
-claims = ["c5"]
-commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
-run = "test crates/ampoule-policy/tests/properties.rs::the_schema_accepts_exactly_the_files_the_product_accepts"
-verdict = "pass"

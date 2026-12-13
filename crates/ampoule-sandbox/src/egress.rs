@@ -1,6 +1,6 @@
-//! The network of a command's world (ADR p34v, ADR k5dm): the ports that carry a guest's requests
+//! The network of a command's world: the ports that carry a guest's requests
 //! and links. The rules that decide, the hosts a guest may reach and the secrets bound to hosts, are
-//! spile's core, given here under their names (ADR 0073).
+//! spile's core, given here under their names.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,19 +12,19 @@ pub use spile::{
 };
 
 /// The network rules of a world: which hosts it may reach, and which secrets go to which of them.
-/// spile's [`spile::Rules`] (ADR 0073).
+/// spile's [`spile::Rules`].
 pub use spile::Rules as EgressRules;
 
-/// What a guest's placeholder starts with (ADR p34v): `ampoule-placeholder-`, then the secret's name.
+/// What a guest's placeholder starts with: `ampoule-placeholder-`, then the secret's name.
 pub const PLACEHOLDER_PREFIX: &str = "ampoule-placeholder-";
 
-/// The placeholder a guest holds in place of the secret `name` (ADR p34v). It is fixed, so it is
+/// The placeholder a guest holds in place of the secret `name`. It is fixed, so it is
 /// the same on every run, and holds nothing of the value.
 pub fn placeholder_for(name: &str) -> String {
     spile::placeholder(PLACEHOLDER_PREFIX, name)
 }
 
-/// spile's errors, decided on by their identity, as this crate's codes (ADR 0073).
+/// spile's errors, decided on by their identity, as this crate's codes.
 impl From<spile::Error> for Error {
     fn from(error: spile::Error) -> Error {
         match error {
@@ -49,18 +49,18 @@ pub trait Egress {
     /// Opens a relay that enforces `rules`. Fails with [`Error::EgressFailed`] when it cannot listen.
     fn open(&self, rules: &EgressRules) -> Result<Box<dyn Relay>, Error>;
 
-    /// Opens a link to `port` on the host's `127.0.0.1` (ADR 0030). The core has decided the port
+    /// Opens a link to `port` on the host's `127.0.0.1`. The core has decided the port
     /// is granted; the adapter only carries. Fails with [`Error::EgressFailed`] when it cannot
     /// listen.
     fn open_port(&self, port: u16) -> Result<Box<dyn PortLink>, Error>;
 
-    /// Opens a link to the Unix socket `path` of the host (ADR 0047), connected when each of the
+    /// Opens a link to the Unix socket `path` of the host, connected when each of the
     /// guest's connections comes. The core has decided the socket is granted; the adapter only
     /// carries. Fails with [`Error::EgressFailed`] when it cannot listen.
     fn open_socket(&self, path: &Path) -> Result<Box<dyn PortLink>, Error>;
 }
 
-/// A link to a port of the host's loopback (ADR 0030), or to a socket of the host (ADR 0047): a Unix
+/// A link to a port of the host's loopback, or to a socket of the host: a Unix
 /// socket whose every connection is carried there. Dropping it closes it.
 pub trait PortLink: Send {
     /// The Unix socket the guest's connections come to.
@@ -69,7 +69,7 @@ pub trait PortLink: Send {
     fn close(self: Box<Self>);
 }
 
-/// A Unix socket of the host that a guest reaches at `127.0.0.1:port` (ADR 0047). Like a port, it
+/// A Unix socket of the host that a guest reaches at `127.0.0.1:port`. Like a port, it
 /// is a grant of everything that serves there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostSocket {
@@ -79,7 +79,7 @@ pub struct HostSocket {
     pub port: u16,
 }
 
-/// The guest's proxy port when the policy sets none (ADR 0033): the loopback port in the guest where
+/// The guest's proxy port when the policy sets none: the loopback port in the guest where
 /// the agent takes HTTP and HTTPS requests to the relay. A host port may not be the proxy port.
 pub const DEFAULT_PROXY_PORT: u16 = 27631;
 
@@ -94,7 +94,7 @@ pub trait Relay {
     /// Closes the relay, waits for the requests in progress, and returns every decision.
     fn close(self: Box<Self>) -> Result<Vec<Decision>, Error>;
 
-    /// The certificate, in PEM, of the authority the relay inspects HTTPS with (ADR r4m3), which the
+    /// The certificate, in PEM, of the authority the relay inspects HTTPS with, which the
     /// guest must trust; `None` for a relay that does not inspect.
     fn trust_anchor(&self) -> Option<String> {
         None

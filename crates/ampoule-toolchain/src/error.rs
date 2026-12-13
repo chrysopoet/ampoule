@@ -37,7 +37,7 @@ pub enum ToolchainError {
     },
     /// The store of packs could not be read or written.
     StoreFailed(io::Error),
-    /// The command was interrupted while a pack's disk image was written. Nothing was kept (ADR 0056).
+    /// The command was interrupted while a pack's disk image was written. Nothing was kept.
     Interrupted,
     /// A catalog line cannot be read.
     CatalogInvalid {
@@ -47,7 +47,7 @@ pub enum ToolchainError {
         reason: String,
     },
     /// The lock has a row for a pack of the catalog that this build ships, and the row is not the
-    /// shipped one (ADR 0036): a reviewed row is never replaced by a resolved one.
+    /// shipped one: a reviewed row is never replaced by a resolved one.
     LockConflict {
         /// The pack, as `TOOL@VERSION`.
         reference: String,

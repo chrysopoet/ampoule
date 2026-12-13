@@ -1,4 +1,4 @@
-//! The image a run is given (ADR 0069): a policy that names an image this build does not pin, on a
+//! The image a run is given: a policy that names an image this build does not pin, on a
 //! machine that does not have it, is `sandbox_unavailable`, and says which image the build pins.
 //! The VM sandbox is composed on Unix systems only.
 

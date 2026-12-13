@@ -1,4 +1,4 @@
-//! The lock (ADR 0036): the rows of the packs a user resolved on this machine, in the catalog's own
+//! The lock: the rows of the packs a user resolved on this machine, in the catalog's own
 //! text, in a file beside the policy. A run reads the policy's exact versions and takes each pack's
 //! rows from the shipped catalog or from the lock; nothing is resolved or downloaded for that. The
 //! file is written by [`add_to_lock`] and never by hand.

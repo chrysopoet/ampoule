@@ -1,4 +1,4 @@
-//! The core of the ampoule sandbox (ADR p34v, ADR k5dm). It holds the types and ports of a command's
+//! The core of the ampoule sandbox. It holds the types and ports of a command's
 //! world and the rules that decide, so that every adapter gives the same answer: what a run changed
 //! ([`Changeset::between`]) and whether a changeset may still be applied
 //! ([`Changeset::check_applicable`]).

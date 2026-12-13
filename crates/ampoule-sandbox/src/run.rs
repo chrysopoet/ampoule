@@ -1,4 +1,4 @@
-//! Running commands in a sandbox (ADR k5dm, ADR 494k, ADR pmz3, ADR 0021): clone the workspace and
+//! Running commands in a sandbox: clone the workspace and
 //! the image, check the image, relay, boot, check; then run commands in a sandbox session, one after
 //! another; then stop, record. Every failure after the clone deletes the copies and closes the
 //! relay.
@@ -15,18 +15,18 @@ use crate::{
 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
 pub const WORKSPACE_GUEST_PATH: &str = "/work";
-/// Where the guest sees ampoule's own folders, such as a layer's (ADR 0056). No grant may be under it.
+/// Where the guest sees ampoule's own folders, such as a layer's. No grant may be under it.
 pub const RESERVED_GUEST_PATH: &str = "/.ampoule";
 /// Where the guest sees the caller's folder under a layer, read-only.
 const LAYER_LOWER_GUEST_PATH: &str = "/.ampoule/lower";
 /// Where the guest sees a layer's own folder, which it writes.
 const LAYER_GUEST_PATH: &str = "/.ampoule/layer";
 
-/// The `PATH` of a command, after the `bin` folders of the run's toolchain packs (ADR 0027): the
+/// The `PATH` of a command, after the `bin` folders of the run's toolchain packs: the
 /// image's own.
 pub const DEFAULT_PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
-/// A toolchain pack a run mounts (ADR 0027, ADR 0037): a read-only disk, mounted at
+/// A toolchain pack a run mounts: a read-only disk, mounted at
 /// `/toolchains/<tool>`, with its `bin` folder first on `PATH`. The caller has checked the image
 /// against its digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,7 +42,7 @@ pub struct PackMount {
     /// The SHA-256 of the image file: what the guest runs.
     pub image_digest: String,
     /// Whether the pack's rows were resolved on this machine and pinned in a lock, and not reviewed
-    /// and shipped with the build (ADR 0036). The receipt says which.
+    /// and shipped with the build. The receipt says which.
     pub resolved: bool,
 }
 
@@ -53,7 +53,7 @@ impl PackMount {
     }
 }
 
-/// The variables every command is given, under its own, so it never waits for input (ADR 0024): no
+/// The variables every command is given, under its own, so it never waits for input: no
 /// pager, no editor, no prompt, and no terminal.
 pub const NON_INTERACTIVE: &[(&str, &str)] = &[
     ("CI", "1"),
@@ -73,11 +73,11 @@ pub struct Sandbox<'a> {
     images: &'a dyn Images,
     expected_build: String,
     disks: Option<(&'a dyn DiskWriter, PathBuf)>,
-    /// The flag an interruption sets; a disk image being written stops when it is set (ADR 0056).
+    /// The flag an interruption sets; a disk image being written stops when it is set.
     interrupted: Arc<AtomicBool>,
 }
 
-/// The disk images a run wrote for its read-only grants (ADR 0038). They are removed when this is
+/// The disk images a run wrote for its read-only grants. They are removed when this is
 /// dropped, so a run that ends, fails or is dropped leaves none behind.
 #[derive(Default)]
 struct TempImages(Vec<PathBuf>);
@@ -98,7 +98,7 @@ pub struct Request {
     pub source: PathBuf,
     /// The folder of the guest's image. A run boots a clone of it, never the folder itself.
     pub image: PathBuf,
-    /// The image's digest (ADR pmz3). A run boots nothing when its clone has another.
+    /// The image's digest. A run boots nothing when its clone has another.
     pub image_digest: String,
     /// Folders of the host the guest sees besides the workspace. None may be at `/work`.
     pub grants: Vec<Grant>,
@@ -108,19 +108,19 @@ pub struct Request {
     pub memory_mib: u32,
     /// The guest's processors.
     pub cpus: u8,
-    /// Paths reviewed even when the project's ignore rules cover them, in their syntax (ADR 0022).
+    /// Paths reviewed even when the project's ignore rules cover them, in their syntax.
     pub review: Vec<String>,
-    /// The toolchain packs the guest mounts (ADR 0027).
+    /// The toolchain packs the guest mounts.
     pub toolchains: Vec<PackMount>,
-    /// The host ports the guest may reach (ADR 0030).
+    /// The host ports the guest may reach.
     pub ports: Vec<u16>,
-    /// The guest's proxy port (ADR 0033), [`crate::DEFAULT_PROXY_PORT`] unless the policy sets one.
+    /// The guest's proxy port, [`crate::DEFAULT_PROXY_PORT`] unless the policy sets one.
     pub proxy_port: u16,
-    /// The host's Unix sockets the guest may reach, each at a loopback port (ADR 0047).
+    /// The host's Unix sockets the guest may reach, each at a loopback port.
     pub sockets: Vec<crate::HostSocket>,
 }
 
-/// Refuses a request's host sockets that it cannot grant (ADR 0047): a port that is 0, the proxy
+/// Refuses a request's host sockets that it cannot grant: a port that is 0, the proxy
 /// port, a granted host port, or another socket's; a path that is not absolute; a path longer than
 /// the system's socket address allows.
 fn check_sockets(request: &Request) -> Result<(), Error> {
@@ -144,22 +144,22 @@ fn check_sockets(request: &Request) -> Result<(), Error> {
 }
 
 /// What a run, or a sandbox session, produced. The workspace holds the commands' changes until it
-/// is applied or deleted; dropping the run deletes them, unless the copy was kept (ADR 0046).
+/// is applied or deleted; dropping the run deletes them, unless the copy was kept.
 pub struct Run {
     /// The record of the run. Its changeset is what is reviewed.
     pub receipt: Receipt,
     /// The changes left out of the review: the project ignores them and the request's `review` does
-    /// not name them (ADR 0022). They are never applied.
+    /// not name them. They are never applied.
     pub ignored: Changeset,
     /// The copy the commands ran in, shared with every [`Changes`] handle the session gave.
     pub workspace: Changes,
-    /// The memory the world held (ADR 0035).
+    /// The memory the world held.
     pub usage: Usage,
 }
 
 impl Run {
     /// Writes the reviewed changes, the receipt's changeset, to the caller's folder, as they are
-    /// now in the copy, path by path (ADR 0054). A path that changed in the caller's folder meanwhile
+    /// now in the copy, path by path. A path that changed in the caller's folder meanwhile
     /// is refused with [`Error::WorkspaceChanged`] and not written; the others are.
     pub fn apply(&mut self) -> Result<Applied, Error> {
         let pending = self.workspace.list()?.only(&self.receipt.changeset);
@@ -167,13 +167,13 @@ impl Run {
     }
 
     /// Keeps the copy on disk under an id, so a later sandbox session opens on it and its changes
-    /// can be applied or discarded by another process (ADR 0046).
+    /// can be applied or discarded by another process.
     pub fn keep(&self) -> Result<crate::KeptId, Error> {
         self.workspace.keep()
     }
 }
 
-/// A sandbox session (ADR 0021): one guest over one copy, that runs commands one after another until
+/// A sandbox session: one guest over one copy, that runs commands one after another until
 /// it is finished. Each command sees what the ones before it wrote. Dropping it deletes it: the
 /// guest is stopped, the relay closed, and both copies removed.
 pub struct Session {
@@ -225,7 +225,7 @@ impl Open {
         let removed = image.delete();
         match (stopped, decisions, removed) {
             (Ok(usage), Ok(decisions), Ok(())) => {
-                // The guest is stopped, so the copy is no longer written by it (ADR 0055).
+                // The guest is stopped, so the copy is no longer written by it.
                 workspace.end_session();
                 Ok(Closed {
                     decisions,
@@ -267,7 +267,7 @@ impl Session {
     }
 
     /// A handle to the session's copy, to list, apply and discard from any thread while a command
-    /// runs (ADR 0046).
+    /// runs.
     pub fn changes(&self) -> Result<Changes, Error> {
         self.open
             .as_ref()
@@ -275,10 +275,10 @@ impl Session {
             .ok_or_else(ended)
     }
 
-    /// Runs `command` on a terminal of `rows` and `cols` (ADR 0029), as [`Session::exec`] runs one
+    /// Runs `command` on a terminal of `rows` and `cols`, as [`Session::exec`] runs one
     /// without: over the same copy, recorded in the receipt, and an error ends the sandbox session.
     /// `events` carries the input and the new sizes. A command on a terminal gets no
-    /// non-interactive defaults (ADR 0024); its `TERM` is the caller's.
+    /// non-interactive defaults; its `TERM` is the caller's.
     pub fn terminal(
         &mut self,
         command: GuestCommand,
@@ -446,13 +446,13 @@ impl<'a> Sandbox<'a> {
     }
 
     /// This sandbox, cloning the guest's image with `image_cloner` and the caller's folder with the
-    /// cloner it was made with, which may be a layer's (ADR 0056). Without it, both are the same.
+    /// cloner it was made with, which may be a layer's. Without it, both are the same.
     pub fn with_image_cloner(mut self, image_cloner: &'a dyn Cloner) -> Sandbox<'a> {
         self.image_cloner = Some(image_cloner);
         self
     }
 
-    /// This sandbox, giving a read-only grant of many small files as a disk (ADR 0038): `writer`
+    /// This sandbox, giving a read-only grant of many small files as a disk: `writer`
     /// measures a grant's folder and, when [`crate::FolderStats::prefers_disk`] says so, writes it as
     /// an image in `scratch`, a folder only the user can read, which the run empties as it ends. A
     /// sandbox without this gives every grant as a share.
@@ -465,14 +465,14 @@ impl<'a> Sandbox<'a> {
         self
     }
 
-    /// This sandbox, stopping a disk image's write when `interrupted` is set (ADR 0056): the write
+    /// This sandbox, stopping a disk image's write when `interrupted` is set: the write
     /// returns [`Error::Interrupted`]. Without it, nothing is interrupted.
     pub fn with_interrupt(mut self, interrupted: Arc<AtomicBool>) -> Sandbox<'a> {
         self.interrupted = interrupted;
         self
     }
 
-    /// The request's grants as the guest gets them (ADR 0038): each read-only grant whose folder
+    /// The request's grants as the guest gets them: each read-only grant whose folder
     /// prefers a disk is written as an image, and the others stay shares. Returns the shares, the
     /// disks, the record of each grant for the receipt, and the images to remove.
     #[allow(clippy::type_complexity)]
@@ -530,7 +530,7 @@ impl<'a> Sandbox<'a> {
     }
 
     /// Checks that the request's image has the request's digest, clones it, and checks it again
-    /// (ADR pmz3, ADR 6bf6). The image was the checked one before and after the clone was made, so the
+    ///. The image was the checked one before and after the clone was made, so the
     /// clone holds what was checked. On any failure nothing is left behind.
     fn clone_image(&self, request: &Request) -> Result<Box<dyn Workspace>, Error> {
         self.check_image(request)?;
@@ -566,7 +566,7 @@ impl<'a> Sandbox<'a> {
         Ok(())
     }
 
-    /// Opens a sandbox session (ADR 0021): clones the request's folder, checks and clones the image,
+    /// Opens a sandbox session: clones the request's folder, checks and clones the image,
     /// opens a relay, and boots and checks a guest. On any failure nothing is left behind.
     pub fn open(&self, request: Request) -> Result<Session, Error> {
         self.open_with(request, |request| {
@@ -574,11 +574,11 @@ impl<'a> Sandbox<'a> {
         })
     }
 
-    /// Opens a sandbox session on the kept copy `id` of `kept` in place of a new clone (ADR 0046).
+    /// Opens a sandbox session on the kept copy `id` of `kept` in place of a new clone.
     /// The request's source must be the copy's source, or it is refused as
     /// [`crate::PolicyProblem::KeptSourceDiffers`]. A session already open on the copy refuses it
     /// with [`Error::KeptCopyBusy`]. The copy is opened as it was left: nothing of the project
-    /// folder is taken in (ADR 0055). On a failure the kept copy stays as it was.
+    /// folder is taken in. On a failure the kept copy stays as it was.
     pub fn open_kept(
         &self,
         kept: &dyn crate::KeptCopies,
@@ -654,7 +654,7 @@ impl<'a> Sandbox<'a> {
             }
         }
         // A layer is two shares, the caller's folder read-only and the layer's own folder, with an
-        // overlay of them at /work (ADR 0056); a folder of its own is one share at /work.
+        // overlay of them at /work; a folder of its own is one share at /work.
         let (workspace_grants, overlay) = match workspace.layer() {
             Some(layer) => (
                 vec![
@@ -700,7 +700,7 @@ impl<'a> Sandbox<'a> {
         }
         let mut grants = workspace_grants;
         grants.extend(shares);
-        // Each pack is a read-only disk, which the start checks see as a mount like any other (ADR 0037).
+        // Each pack is a read-only disk, which the start checks see as a mount like any other.
         let disks: Vec<crate::Disk> = request
             .toolchains
             .iter()

@@ -1,4 +1,4 @@
-//! The catalog of packs (ADR 0027): `part TOOL VERSION ARCH LAYOUT URL SHA256` lines, and one
+//! The catalog of packs: `part TOOL VERSION ARCH LAYOUT URL SHA256` lines, and one
 //! `tree TOOL VERSION ARCH DIGEST` line for each pack.
 
 use crate::{ToolchainError, ToolchainRef};
@@ -11,10 +11,10 @@ pub enum Layout {
     /// A Rust component installer: the files its `manifest.in` lists go where its `install.sh`
     /// would put them. The script is never run.
     Rust,
-    /// A whole root, as the guest image is (ADR 0028): no top folder, and links may be absolute,
+    /// A whole root, as the guest image is: no top folder, and links may be absolute,
     /// since they are resolved in the guest; unpacking never follows a link either way.
     Root,
-    /// A Wolfi package (an `apk`, ADR 0039): gzip members that are one tar, of which the entries
+    /// A Wolfi package (an `apk`): gzip members that are one tar, of which the entries
     /// whose names begin with a dot (the signature, `.PKGINFO` and the install scripts) are not
     /// files of the pack and are skipped, never run. Its files are written where the package says,
     /// absolute links kept as in a root; several parts make one tree.
@@ -32,7 +32,7 @@ pub struct Part {
     pub sha256: String,
 }
 
-/// A script the store writes into a pack after its parts (ADR 0039).
+/// A script the store writes into a pack after its parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Script {
     /// Where in the pack, such as `bin/cc`.
@@ -56,12 +56,12 @@ pub struct Pack {
     pub scripts: Vec<Script>,
     /// Paths, relative to the pack's root, that unpacking does not write: a file, or a folder and
     /// all it holds. Each is a reviewed omission, such as a file whose name differs from another's
-    /// only in case, which a case-insensitive file system cannot hold beside it (ADR 0039). What
+    /// only in case, which a case-insensitive file system cannot hold beside it. What
     /// is left is the tree, and its digest counts only that.
     pub omits: Vec<String>,
-    /// The digest of the assembled tree (ADR pmz3).
+    /// The digest of the assembled tree.
     pub tree: String,
-    /// Whether the pack's rows were resolved on this machine and pinned in a lock (ADR 0036), and
+    /// Whether the pack's rows were resolved on this machine and pinned in a lock, and
     /// not reviewed and shipped with this build. A catalog read from text has none that is.
     pub resolved: bool,
 }
@@ -98,7 +98,7 @@ impl Pack {
     }
 
     /// Whether `other` names the same pack, with the same parts, scripts and tree: what the lock
-    /// must hold for a pack that the shipped catalog has (ADR 0036).
+    /// must hold for a pack that the shipped catalog has.
     fn same_rows(&self, other: &Pack) -> bool {
         self.parts == other.parts
             && self.scripts == other.scripts
@@ -262,7 +262,7 @@ impl Catalog {
         Ok(Catalog { packs })
     }
 
-    /// This catalog with the packs of `lock` added (ADR 0036): a pack the catalog does not have is
+    /// This catalog with the packs of `lock` added: a pack the catalog does not have is
     /// added, marked as resolved on this machine; a pack it has, with the same rows, stays as it is,
     /// reviewed; a pack it has with other rows is [`ToolchainError::LockConflict`].
     pub fn with_lock(&self, lock: &Catalog) -> Result<Catalog, ToolchainError> {
@@ -440,7 +440,7 @@ mod tests {
         );
     }
 
-    /// ADR 0039: what the compiler of the gcc pack builds runs on the guest's libc, so the glibc
+    /// What the compiler of the gcc pack builds runs on the guest's libc, so the glibc
     /// and the dynamic linker the pack pins are the very files the guest's image pins.
     #[test]
     fn the_gcc_pack_and_the_guest_image_pin_the_same_glibc() {

@@ -1,4 +1,4 @@
-//! The Keychain adapter against the secret store's contract (ADR 0066). It uses the user's real
+//! The Keychain adapter against the secret store's contract. It uses the user's real
 //! default keychain, under a service name of this test run's own, and removes every item it made,
 //! so it is in the 1-hour group, which holds the tests that need the Keychain:
 //!

@@ -1,4 +1,4 @@
-//! The composition of the VM sandbox (ADR 0049), moved here from the command so another product
+//! The composition of the VM sandbox, moved here from the command so another product
 //! runs the same one.
 
 use std::io;
@@ -24,9 +24,9 @@ use crate::{Secrets, VmError};
 /// A step of [`Vm::prepare`] that takes time, for a caller to show: each is one line of progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event<'a> {
-    /// The base image is being fetched (ADR 0028).
+    /// The base image is being fetched.
     Image(&'a str),
-    /// A toolchain pack is being fetched (ADR 0027).
+    /// A toolchain pack is being fetched.
     Pack(&'a str),
 }
 
@@ -83,17 +83,17 @@ impl Vm {
         self.secrets.locations()
     }
 
-    /// The workspaces' secrets and the receipt key (ADR 0066).
+    /// The workspaces' secrets and the receipt key.
     pub fn secrets(&self) -> &Secrets {
         &self.secrets
     }
 
-    /// The store of kept copies (ADR 0046).
+    /// The store of kept copies.
     pub fn kept(&self) -> LayerKept {
         LayerKept::new(self.locations().kept_dir())
     }
 
-    /// The policy file of the workspace of `dir`, when `dir` is in a workspace (ADR 0048), for
+    /// The policy file of the workspace of `dir`, when `dir` is in a workspace, for
     /// [`Source::find`]. Nothing is made.
     pub fn workspace_policy(&self, dir: &Path) -> Option<PathBuf> {
         let source = std::fs::canonicalize(dir).ok()?;
@@ -102,7 +102,7 @@ impl Vm {
     }
 
     /// The catalog's packs for the policy's `toolchains`, with the lock beside a policy that is a
-    /// file (ADR 0036). Nothing is fetched, so a pack the catalog does not have is refused before
+    /// file. Nothing is fetched, so a pack the catalog does not have is refused before
     /// anything is made.
     pub fn packs(&self, file: &PolicyFile, source: &Source) -> Result<Vec<Pack>, VmError> {
         let refs = ampoule_policy::toolchains_of(&file.toolchains)?;
@@ -204,7 +204,7 @@ impl Vm {
         self.open_with(prepared, None)
     }
 
-    /// Opens a sandbox session on the kept copy `id` (ADR 0046), as it was left (ADR 0055). The
+    /// Opens a sandbox session on the kept copy `id`, as it was left. The
     /// request's source is the project the copy was made from.
     pub fn open_kept(&self, id: &KeptId, prepared: Prepared) -> Result<VmSession, VmError> {
         self.open_with(prepared, Some(id))
@@ -219,7 +219,7 @@ impl Vm {
         } = prepared;
         let locations = self.locations();
         let hold = locations.hold(&workspace)?;
-        // The project is not copied: the guest reads it through a layer (ADR 0056). Only the guest's
+        // The project is not copied: the guest reads it through a layer. Only the guest's
         // image, which is small, is cloned for each run.
         let copies = locations.copies_dir(&workspace)?;
         let cloner = LayerCloner::new(&copies).with_kept(locations.kept_dir());
@@ -232,7 +232,7 @@ impl Vm {
             self.runner.clone(),
         )
         .with_socket_folder(folder);
-        // A read-only grant of many small files is given as a disk (ADR 0038), written in a folder
+        // A read-only grant of many small files is given as a disk, written in a folder
         // of the workspace that only the user can read, and removed as the run ends.
         let writer = ampoule_erofs::ErofsWriter;
         let sandbox = Sandbox::new(
@@ -258,7 +258,7 @@ impl Vm {
         })
     }
 
-    /// The signature of a receipt in its JSON form, with this user's key (ADR 8d5k), read from the
+    /// The signature of a receipt in its JSON form, with this user's key, read from the
     /// secret store once.
     pub fn sign(&self, receipt: &Json) -> Result<Json, VmError> {
         Ok(self.secrets.receipt_key()?.sign(receipt)?)
@@ -283,13 +283,13 @@ impl Prepared {
         });
     }
 
-    /// Adds a host socket the guest reaches at its port (ADR 0047), checked by the same rules as
+    /// Adds a host socket the guest reaches at its port, checked by the same rules as
     /// the policy's when the session opens.
     pub fn add_socket(&mut self, socket: HostSocket) {
         self.request.sockets.push(socket);
     }
 
-    /// Grants the socket of a channel's `listener` at the guest's port `port` (ADR 0068): a
+    /// Grants the socket of a channel's `listener` at the guest's port `port`: a
     /// program in the guest reaches it with `Channel::connect(("127.0.0.1", port))`. The same
     /// grant as [`Prepared::add_socket`], checked by the same rules when the session opens.
     pub fn add_channel(&mut self, listener: &ampoule_channel::Listener, port: u16) {
@@ -306,13 +306,13 @@ impl VmSession {
         &mut self.session
     }
 
-    /// A handle to the session's copy (ADR 0046).
+    /// A handle to the session's copy.
     pub fn changes(&self) -> Result<Changes, VmError> {
         Ok(self.session.changes()?)
     }
 
     /// Ends the session and gives its run, whose receipt says where the policy was read from
-    /// (ADR 0048).
+    ///.
     pub fn finish(self) -> Result<Run, VmError> {
         let VmSession {
             session, source, ..
@@ -324,7 +324,7 @@ impl VmSession {
 }
 
 /// Each pack fetched, if this machine does not have it yet; the check of the packs runs beside the
-/// boot, and is waited for before the first command (ADR 0027).
+/// boot, and is waited for before the first command.
 fn ensure_packs(
     locations: &Locations,
     packs: &[Pack],
@@ -354,11 +354,11 @@ fn ensure_packs(
 }
 
 /// Fetches the base image this build pins, when the policy names it and this machine does not have
-/// it (ADR 0028): its archive from the lock's URL, checked against the lock's SHA-256, unpacked,
+/// it: its archive from the lock's URL, checked against the lock's SHA-256, unpacked,
 /// and its tree checked against its digest, through the same mechanism as a toolchain pack. Another
 /// image is not fetched: the caller then finds it missing.
 /// What is missing when the machine has no image `digest` at `image`: said with the image this
-/// build pins when the policy names another, which no first use fetches (ADR 0069).
+/// build pins when the policy names another, which no first use fetches.
 fn missing_image(image: &Path, digest: &str) -> String {
     match ampoule_policy::base_image_digest(std::env::consts::ARCH) {
         Some(pinned) if pinned != digest => format!(

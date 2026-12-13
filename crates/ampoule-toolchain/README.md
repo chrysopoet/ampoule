@@ -1,6 +1,6 @@
 # ampoule-toolchain
 
-Toolchain packs ([ADR cz6e](../../docs/adr/1-product/cz6e-ampoule-product.md)): official toolchains, fetched by the host from a catalog, checked by the digest of each download and of the assembled tree, and mounted read-only in the guest at `/toolchains/<tool>`. It depends on `ampoule-sandbox` and `ampoule-image`, and on no adapter: downloads go through its `Download` port.
+Toolchain packs ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)): official toolchains, fetched by the host from a catalog, checked by the digest of each download and of the assembled tree, and mounted read-only in the guest at `/toolchains/<tool>`. It depends on `ampoule-sandbox` and `ampoule-image`, and on no adapter: downloads go through its `Download` port.
 
 ## Interface
 

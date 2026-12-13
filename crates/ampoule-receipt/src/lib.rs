@@ -1,6 +1,6 @@
-//! The receipt of a run in the VM sandbox (ADR 494k, ADR 8d5k, ADR 0044): its JSON form, its
+//! The receipt of a run in the VM sandbox: its JSON form, its
 //! canonical bytes, and its signature with Ed25519 and ML-DSA-65 together, made and checked through
-//! touchmark (ADR 0072). Any product renders, signs and verifies a receipt the same way through it.
+//! touchmark. Any product renders, signs and verifies a receipt the same way through it.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
@@ -29,7 +29,7 @@ pub enum Error {
     Malformed(String),
     /// The kept key is not one this crate made, or could not be made or used: the reason says why.
     Key(String),
-    /// The secret store that keeps the key refused or is not there (ADR 0066). Its code is the
+    /// The secret store that keeps the key refused or is not there. Its code is the
     /// store's.
     Store(ampoule_secrets::SecretError),
 }
@@ -118,7 +118,7 @@ pub fn paths(list: &[PathBuf]) -> Json {
 }
 
 /// A list of changes as JSON: each `{"path", "kind"}`, the kind `file`, `symlink` or `directory`
-/// (ADR 0045).
+///.
 pub fn changes(list: &[Change]) -> Json {
     list.iter()
         .map(|change| {
@@ -157,7 +157,7 @@ pub fn exit_json(exit: &GuestExit) -> Json {
     }
 }
 
-/// One grant as JSON (ADR 0038): how it reached the guest, and for a disk the digest of its image
+/// One grant as JSON: how it reached the guest, and for a disk the digest of its image
 /// and the entries the image left out. A share has no image, so it has neither key: a receipt holds
 /// no null.
 fn grant_json(grant: &GrantRecord) -> Json {

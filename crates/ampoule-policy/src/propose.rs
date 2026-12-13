@@ -1,4 +1,4 @@
-//! What a workspace's first policy proposes (ADR 0051, ADR 0067): the project's toolchains, the
+//! What a workspace's first policy proposes: the project's toolchains, the
 //! registry hosts each one fetches from, the host of the project's git remote, and a token bound to
 //! that host. The toolchains are written allowed; the hosts and the token are written commented out,
 //! so nothing leaves the guest that the user did not write down.
@@ -18,7 +18,7 @@ use crate::detect::{detect, Detected};
 /// The secret a git token is proposed as, bound to the git host. Its value is never read here.
 pub const GIT_TOKEN: &str = "GIT_TOKEN";
 
-/// The hosts each tool's registry is reached at, checked on 2026-12-09 (ADR 0067), and what the
+/// The hosts each tool's registry is reached at, checked on 2026-12-09, and what the
 /// policy's comment calls them.
 const REGISTRIES: &[(&str, &[&str], &str)] = &[
     (
@@ -40,7 +40,7 @@ const MAX_CONFIG_BYTES: u64 = 1 << 20;
 /// What a first policy of a project proposes.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Proposal {
-    /// The toolchains, written allowed in `toolchains` (ADR 0051).
+    /// The toolchains, written allowed in `toolchains`.
     pub toolchains: Vec<Detected>,
     /// The hosts, each once, in the order of the toolchains and then the git remote; written
     /// commented out.
@@ -151,7 +151,7 @@ pub struct GitRemote {
 }
 
 impl GitRemote {
-    /// Reads a remote's URL, in any form git takes (ADR 0067). `None` for a URL of no known form
+    /// Reads a remote's URL, in any form git takes. `None` for a URL of no known form
     /// (another scheme, an empty one). The result has no name.
     pub fn parse(url: &str) -> Option<GitRemote> {
         let url = url.trim();

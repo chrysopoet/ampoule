@@ -1,7 +1,0 @@
-adr = "494k"
-date = 2026-12-13
-title = "A runner that refuses its command line is named with its exit code"
-claims = ["c1"]
-commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
-run = "test crates/ampoule-krun/tests/unavailable.rs::a_runner_that_refuses_its_command_line_is_named_with_its_exit_code"
-verdict = "pass"

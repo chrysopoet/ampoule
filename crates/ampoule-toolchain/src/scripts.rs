@@ -1,8 +1,8 @@
-//! The scripts a pack's catalog can name (ADR 0039): small programs the store writes into a pack
+//! The scripts a pack's catalog can name: small programs the store writes into a pack
 //! after its parts, covered by its tree digest. `{pack}` stands for the folder the pack is mounted
 //! at in the guest.
 
-/// A compiler of the gcc pack (ADR 0039), as a script. The pack is Wolfi's packages unpacked at the
+/// A compiler of the gcc pack, as a script. The pack is Wolfi's packages unpacked at the
 /// place they are mounted, so the compiler needs two things where it is: `--sysroot` finds the C
 /// library's headers and files in the pack, and `LD_LIBRARY_PATH` lets the compiler's own programs
 /// (`cc1`, `ld`, `as`) find the libraries they are linked against. The variable is set for this call

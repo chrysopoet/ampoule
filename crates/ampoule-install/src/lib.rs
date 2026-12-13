@@ -1,4 +1,4 @@
-//! potion's install world on ampoule's VM sandbox (ADR 0075, in the repository's `docs/adr/`): a
+//! potion's install world on ampoule's VM sandbox (ADR 34ff): a
 //! pack's installer runs in a VM whose network reaches only the installer's hosts, and what it
 //! wrote is given back to the caller's folder.
 #![warn(missing_docs)]

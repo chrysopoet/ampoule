@@ -1,0 +1,81 @@
+# ADR 34ff: How other products use the VM sandbox
+
+## Context
+
+Three kinds of caller use the VM sandbox of [ADR cz6e](2026-12-04-153039-cz6e-ampoule-product.md) as a component, and each needs something of it without ampoule becoming their product:
+
+- **An agent harness** is a program that talks to a model and acts on files and commands, such as Crush, opencode or Codex CLI. A harness is a product of its own: ampoule's job is to be the best sandbox for a harness in general, not to contain one. On a host, a harness asks its user before each write, command or request, or is routed to the sandbox tool by tool, and what it forgets to route it does on the real project. In the guest every tool of the harness runs inside the boundary, whatever tools it has or gains, so a question per action adds friction and no safety.
+- **A product that runs its own program in a guest,** such as an agent loop, talks to it over a host socket the session grants: the host listens on a Unix socket and the guest's program connects at `127.0.0.1:PORT`. ampoule carries the bytes and nothing more. Written by each caller, framing is a place for the same bugs: one caller paid a delay for each small message after the first because Nagle's algorithm was on at the guest's TCP end, which is the program's own and which no ampoule test shows.
+- **potion** builds packs from their installers. The installer runs in an install world: a confined world whose network reaches only the installer's hosts, and whose changes are given back to the caller. potion defines that as a port, `InstallWorld`, and depends on no sandbox. The first install world is this sandbox's VM sandbox, which already runs a command in a VM over a folder, with its network limited to a policy's `hosts`, and gives back the changes (`Run::apply`).
+
+## Decision
+
+### The whole harness runs in the guest
+
+- **ampoule has no harness.** No harness is in its catalog, scripts, documents or tests. Which harness to use, how it is obtained, configured and started, and what it needs from a model server are decisions of the harness product.
+- **The whole harness runs in the guest,** as any other program does. The harness's own approvals are not ampoule's concern: what leaves the world is decided by the policy before and by the changeset after.
+- **ampoule provides, for any harness,** all of it already built:
+  - to be in the guest: a read-only grant of the folder that holds it, at a guest path of the policy's choice, with no pack and no catalog entry, and a toolchain pack for a harness that needs a runtime such as Node;
+  - a local model: a granted host port, reached at the guest's own `127.0.0.1`, which no proxy port clashes with;
+  - a remote model: the relay to named hosts, with the key replaced by a placeholder, so the key is never in the guest;
+  - a place to work: a copy of the project at `/work`, and the harness's own configuration and data in the guest's `/root` and `/tmp`, which are not in the changeset;
+  - review: one changeset and one signed receipt for the whole session, and a refusal and a record of a request to any host the policy does not allow.
+- **What ampoule provides is tested with a generic program,** a shell script from a read-only grant: it runs in the guest with no pack, writes to `/work` and to `/tmp`, only `/work` is in the changeset, and the granted folder cannot be written. The granted port has its own real-VM test. No harness name is in the repository other than in the records of the harness products.
+
+### A typed channel over a granted host socket
+
+- **A crate of its own, `ampoule-channel`, that depends only on `ampoule-wire`.** A program in a guest links it with nothing of the VM sandbox; the host links the same crate. `ampoule-vm` re-exports it as `ampoule_vm::channel` and adds `Prepared::add_channel(&listener, port)`, which grants the listener's socket by the rules of `add_socket`.
+- **The frame is the wire's.** `ampoule-wire` makes its frame reader and writer public, `read_frame(from, limit)` and `write_frame(to, payload, limit)`, so there is one frame parser: a 4-byte big-endian length and its bytes. A channel's payload is a kind byte and its bytes: 0 a message, 1 the end, 2 a cancel. A frame of no known kind, or an end or cancel with bytes, is `channel_malformed`.
+- **One write for each frame,** its length and bytes together, so no small write waits for an acknowledgement. **A channel over TCP turns Nagle off** (`Channel::connect`, `Channel::over_tcp`), on the guest's end too.
+- **Ordered, and shared safely.** `Channel` has `send`, `receive`, `end`, and `split` into a `Sender` (cloneable; a frame is written whole under a lock, so the messages of many threads never interleave) and a `Receiver`. `receive` gives `None` after the peer's end, every time.
+- **A limit for each channel,** 1 MiB unless set, at most 16 MiB. A message over it is refused on send before anything is written, and the channel goes on; on receive, before anything is allocated, and the channel is broken (`channel_broken` after).
+- **Cancellable.** A `Canceller`, from any thread, wakes a waiting `receive` and makes later calls on this end `channel_cancelled`. It writes a cancel frame when it can without waiting, and shuts the connection down either way, so the peer reads `channel_peer_cancelled` or `channel_cut`, never a hang. `Listener::canceller()` stops a waiting `accept`.
+- **The host's end is `Listener`** (Unix only, as the VM sandbox is): it binds a socket only its owner may open (mode 0600, set right after the bind, so the caller's folder should be its own as well), and removes it when dropped. A file already at the path is not replaced.
+- **Errors carry a code:** `channel_io`, `channel_too_large`, `channel_limit_invalid`, `channel_malformed`, `channel_cut`, `channel_cancelled`, `channel_peer_cancelled`, `channel_ended`, `channel_broken`, listed in `ChannelError::CODES`. No command uses the channel, so `ampoule schema` does not list them.
+- **It carries bytes and holds no harness:** no request ids, no message types, no encoding of what is inside.
+- **Checks:** order, ends, refusals, cancels and the listener are in `tests/channel.rs`; the frame reader has property and fuzz tests with a fixed seed ([ADR p34v](2026-12-05-114052-p34v-how-the-sandbox-is-tested.md)); a small message makes a round trip host to guest through a real guest; two small messages in a row are not held back, with the median exchange bounded at 30 ms in the opt-in real-VM consumer test; and a product uses the channel through the library alone, in `ampoule-consumer`'s real-VM test.
+
+### The install world of potion
+
+1. **A new adapter crate, `ampoule-install`,** implements potion's `InstallWorld` on `ampoule-vm`. It is the only crate that uses both. The command does not use it, and nothing in ampoule depends on it.
+2. **A run of a plan is one VM session:**
+   - the folder the caller gives is made a workspace, as the command's `--init` makes one (`locate_or_create_workspace`);
+   - the policy is the default one for the host's architecture, with its `hosts` set to the plan's hosts, and no other grant, secret, socket or port;
+   - the plan's program runs with the time limit the caller set;
+   - a run that exits 0 has its changes applied to the folder; a run that did not exit 0 applies nothing.
+3. **Errors are mapped to potion's identities from data, never from text:**
+   - a request the policy refused (a receipt decision with `allowed` false) is `Refused`;
+   - a run stopped at its time limit is `TimedOut`;
+   - an exit code is `Failed { exit }`, and a signal is `Failed` with `128 + signal`;
+   - a run that could not start, the interrupt, or a failure of the VM is `Unavailable`, with the sandbox's own message as detail.
+4. **The architecture of a plan must be the host's.** A plan for another is `Unavailable`; there is no cross-architecture run.
+5. **The adapter holds no pack logic.** Which hosts, which program and which version are potion's. The adapter decides only how the sandbox runs it.
+
+## Consequences
+
+**Positive**
+- Any harness runs in the guest with no change to ampoule, and no harness's release has to be followed in ampoule.
+- A product talks to its program in a guest without writing framing, without the Nagle delay on either end, and can stop a wait from another thread. There is one frame parser for the agent's messages and the channel's.
+- potion packs are installed by their own installers, in a world that reaches only their hosts, with no catalog in ampoule. The VM sandbox's composition is used by a second product without a second copy of its rules.
+
+**Negative**
+- ampoule does not make a harness easy to start: the user or the harness product prepares the folder, the configuration and the policy. A harness's background requests show up as a denial with a policy line to add, which is right for a host the user wants and wrong for the harness's own update check; ampoule cannot tell them apart.
+- One more crate, and `ampoule-wire` has two more public functions. A guest program in another language implements the frame itself: the format is in the crate's README, and is small.
+- The guest's end of the channel is built for Linux by the product: the real-VM test needs `ampoule-channel`'s example built for `aarch64-unknown-linux-musl`.
+- A pack's first install needs the network and minutes; a cached pack needs neither. The install adapter is Unix only, as the VM sandbox is.
+- Recorded gap, not proven: a test helper writes a program's input, and a program that refuses before it reads closes the pipe first. The helper ignores that one broken-pipe error. No test fails without this, because the race does not reproduce on demand.
+- The potion install example's `error` field is not built here; potion defers it to this adapter.
+- Not verified: Linux and Windows hosts, where the channel is tested in the cross-system container with Unix sockets or built and linted only; x86-64.
+
+## Alternatives considered
+
+- **A harness in ampoule's catalog, as a pack.** It would tie ampoule to each harness's releases, licence and way of being run.
+- **The agent on the host and each of its commands in the guest.** Safety would depend on every tool of the harness being routed into the sandbox.
+- **A command that writes a harness's configuration** (`ampoule vm agent`). Configuring a harness is the harness product's job.
+- **The channel in `ampoule-vm`.** A guest's program would link the VM sandbox's composition, with libkrun's adapter and the relay.
+- **The channel in `ampoule-wire`.** The wire is the agent's protocol with the host; the channel is a caller's, though the frame is shared.
+- **tokio-util's `LengthDelimitedCodec`, or ttrpc.** An async runtime, or a protocol with requests and streams, for a channel that carries bytes. Firecracker's vsock leaves message boundaries to the application, the same gap as before.
+- **JSON lines.** No limit before allocation without a reader of its own, and a message cannot hold a newline unescaped.
+- **A cancel that always tells the peer,** by waiting for the frame to be written. A peer that does not read would make the cancel hang; the peer sees a cut instead.
+- **The install adapter in `ampoule-vm`.** `ampoule-vm` would then depend on potion.
+- **The command as the install world.** potion would run `ampoule vm run` and parse its text; a library uses another library, not a command's output.

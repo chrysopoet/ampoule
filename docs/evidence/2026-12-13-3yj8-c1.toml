@@ -1,7 +1,0 @@
-adr = "3yj8"
-date = 2026-12-13
-title = "A workspace's folders are read by threads, and every file is found once"
-claims = ["c1"]
-commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
-run = "test crates/ampoule-walk/src/lib.rs::every_file_and_folder_of_a_deep_and_wide_tree_is_found_once"
-verdict = "pass"

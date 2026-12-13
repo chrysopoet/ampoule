@@ -1,4 +1,4 @@
-//! What the helper `ampoule-confine` does (ADR 5mmp): reads its command line, confines itself, and
+//! What the helper `ampoule-confine` does: reads its command line, confines itself, and
 //! becomes the program. In the library, so its rules are tested and documented with it.
 
 use std::io;
@@ -19,7 +19,7 @@ pub struct Policy {
     pub devices: Vec<String>,
     /// Whether the program may bind TCP ports.
     pub listen: bool,
-    /// Whether the program may make a Unix socket in its `write` paths (ADR 0040).
+    /// Whether the program may make a Unix socket in its `write` paths.
     pub socket: bool,
     /// The program the helper becomes.
     pub program: String,
@@ -129,7 +129,7 @@ pub fn confine(policy: &Policy) -> Result<(), String> {
     } else {
         AccessNet::from_all(abi)
     };
-    // Without a socket grant, the folders it writes do not let it make one (ADR 0040).
+    // Without a socket grant, the folders it writes do not let it make one.
     let write = if policy.socket {
         AccessFs::from_all(abi)
     } else {

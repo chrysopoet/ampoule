@@ -1,6 +1,6 @@
 # ampoule-sandbox
 
-The core of the sandbox ([ADR cz6e](../../docs/adr/1-product/cz6e-ampoule-product.md)): the types and ports of a command's world, and the rules that decide what a run changed. It depends on the cores of [sequester](https://github.com/chrysopoet/sequester) and [spile](https://github.com/chrysopoet/spile) only, and knows no system.
+The core of the sandbox ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)): the types and ports of a command's world, and the rules that decide what a run changed. It depends on the cores of [sequester](https://github.com/chrysopoet/sequester) and [spile](https://github.com/chrysopoet/spile) only, and knows no system.
 
 ## Interface
 

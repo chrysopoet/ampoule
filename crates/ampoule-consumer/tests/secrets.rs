@@ -1,6 +1,6 @@
 #![cfg(unix)]
-//! A product keeps a workspace's secret and the user's receipt key through `ampoule-vm` alone (ADR
-//! 0066), with the secret store it composes, here the fake one: the secret reaches the policy's
+//! A product keeps a workspace's secret and the user's receipt key through `ampoule-vm` alone, with
+//! the secret store it composes, here the fake one: the secret reaches the policy's
 //! rules, and a receipt signed with the key verifies.
 
 use std::fs;

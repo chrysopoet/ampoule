@@ -1,8 +1,0 @@
-adr = "34ff"
-date = 2026-12-13
-title = "A program from a read-only grant runs in the guest and writes only to the workspace"
-claims = ["c1"]
-commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
-run = "test crates/ampoule-cli/tests/cli.rs::a_program_from_a_read_only_grant_runs_in_the_guest_and_writes_only_to_the_workspace"
-verdict = "fail"
-note = "no test named a_program_from_a_read_only_grant_runs_in_the_guest_and_writes_only_to_the_workspace ran"

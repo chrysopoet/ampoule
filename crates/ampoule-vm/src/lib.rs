@@ -1,10 +1,10 @@
-//! The VM sandbox of ampoule, composed (ADR 0049): the policy found, the image and the packs fetched,
+//! The VM sandbox of ampoule, composed: the policy found, the image and the packs fetched,
 //! the workspace held, and the real adapters put together, in the order a run needs them. The
 //! command calls it, and so does another product, so both run the same composition. It decides
 //! nothing the core decides: the policy's rules, a grant's checks and the changeset stay in
 //! `ampoule-sandbox` and `ampoule-policy`.
 //!
-//! Unix only, as the VM sandbox is (ADR k5dm); elsewhere only [`VmError`] is here.
+//! Unix only, as the VM sandbox is; elsewhere only [`VmError`] is here.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
@@ -16,7 +16,7 @@ pub use ampoule_policy::{
     Detected, GitRemote, HostReason, Proposal, ProposedHost, ProposedSecret, Transport,
 };
 
-/// The typed channel between a program on the host and a program in a guest (ADR 0068), over a
+/// The typed channel between a program on the host and a program in a guest, over a
 /// host socket the session grants: [`Prepared::add_channel`] grants a listener's socket.
 pub use ampoule_channel as channel;
 
@@ -41,9 +41,9 @@ pub enum VmError {
     Toolchain(ampoule_toolchain::ToolchainError),
     /// The receipt key could not be used. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
-    /// The secret store refused, or this system has none yet (ADR 0066). Its code is the store's.
+    /// The secret store refused, or this system has none yet. Its code is the store's.
     Secrets(ampoule_secrets::SecretError),
-    /// A policy is already at this path, so it is not written (ADR 0048): `policy_exists`.
+    /// A policy is already at this path, so it is not written: `policy_exists`.
     PolicyExists(PathBuf),
 }
 
@@ -110,7 +110,7 @@ impl From<ampoule_secrets::SecretError> for VmError {
     }
 }
 
-/// What a first policy of the project at `project` would hold (ADR 0051, ADR 0067): its toolchains,
+/// What a first policy of the project at `project` would hold: its toolchains,
 /// from its marker files, that this build's catalog has for this machine's architecture, and the
 /// registry and git hosts and the git token it would propose, not allowed.
 pub fn propose_policy(project: &Path) -> Result<Proposal, VmError> {
@@ -122,7 +122,7 @@ pub fn propose_policy(project: &Path) -> Result<Proposal, VmError> {
     ))
 }
 
-/// Writes the first policy of the project at `project` at `path` (ADR 0048, ADR 0051, ADR 0067):
+/// Writes the first policy of the project at `project` at `path`:
 /// the default policy with what [`propose_policy`] finds, the packs locked beside it from the
 /// catalog, without the network, and the hosts and the git token written commented out. Refused
 /// with [`VmError::PolicyExists`] when a file is at `path`; an existing file is never changed.

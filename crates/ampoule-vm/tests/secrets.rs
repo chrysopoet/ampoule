@@ -1,4 +1,4 @@
-//! A workspace's secrets and the receipt key in a secret store (ADR 0066), with the fake store, on a
+//! A workspace's secrets and the receipt key in a secret store, with the fake store, on a
 //! home directory of the test's own.
 
 use std::fs;

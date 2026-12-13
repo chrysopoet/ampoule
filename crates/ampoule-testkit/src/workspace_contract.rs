@@ -114,7 +114,7 @@ fn files(root: &Path) -> BTreeMap<String, String> {
 }
 
 /// Every file and directory under `root`, by relative path: a file with its content, a directory
-/// as `/` (ADR 0045).
+/// as `/`.
 fn tree(root: &Path) -> BTreeMap<String, String> {
     fn walk(root: &Path, dir: &Path, found: &mut BTreeMap<String, String>) {
         for entry in fs::read_dir(dir).unwrap() {
@@ -329,7 +329,7 @@ pub fn apply_makes_the_source_equal_the_copy(subject: &dyn Subject) {
     assert_eq!(tree(&scratch.source), tree(&root));
 }
 
-/// Apply writes the changes it is given and leaves the others out (ADR 0022); a path that is not a
+/// Apply writes the changes it is given and leaves the others out; a path that is not a
 /// change of the copy is not written.
 pub fn apply_writes_only_the_changes_it_is_given(subject: &dyn Subject) {
     let scratch = scratch(subject);
@@ -355,7 +355,7 @@ pub fn apply_writes_only_the_changes_it_is_given(subject: &dyn Subject) {
 }
 
 /// The ignore files are read as the copy was made: `.git/info/exclude` first, then each
-/// `.gitignore` with its folder; a later change in the copy does not change them (ADR 0022).
+/// `.gitignore` with its folder; a later change in the copy does not change them.
 pub fn the_ignore_files_are_those_of_the_copy_as_it_was_made(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
@@ -453,7 +453,7 @@ pub fn a_source_that_is_not_a_folder_is_refused(subject: &dyn Subject) {
 }
 
 /// A folder made, emptied and removed, a rename of a folder, and a tree made at once are each found,
-/// folders included (ADR 0045).
+/// folders included.
 pub fn directories_made_and_removed_are_found(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
@@ -491,7 +491,7 @@ pub fn directories_made_and_removed_are_found(subject: &dyn Subject) {
     );
 }
 
-/// A folder whose files are added, changed or removed is not itself a change (ADR 0045).
+/// A folder whose files are added, changed or removed is not itself a change.
 pub fn a_directory_is_not_changed_by_what_happens_inside_it(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
@@ -507,7 +507,7 @@ pub fn a_directory_is_not_changed_by_what_happens_inside_it(subject: &dyn Subjec
 }
 
 /// After an apply of everything, the source holds the copy's folders too: an empty one made, a
-/// removed tree gone, a renamed folder without its old name, a tree made at once (ADR 0045).
+/// removed tree gone, a renamed folder without its old name, a tree made at once.
 pub fn apply_makes_and_removes_directories_as_the_copy_holds_them(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
@@ -528,7 +528,7 @@ pub fn apply_makes_and_removes_directories_as_the_copy_holds_them(subject: &dyn 
 }
 
 /// A folder the copy removed is not removed from the source when the source has something in it the
-/// copy never saw; the whole apply is refused and nothing is written (ADR 0045).
+/// copy never saw; the whole apply is refused and nothing is written.
 pub fn apply_never_removes_a_directory_holding_what_the_copy_did_not_see(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
@@ -558,7 +558,7 @@ pub fn apply_never_removes_a_directory_holding_what_the_copy_did_not_see(subject
 }
 
 /// Several applies and a discard on one copy: the source ends with exactly the paths applied, and a
-/// discarded path is the source's again in the copy (ADR 0046).
+/// discarded path is the source's again in the copy.
 pub fn apply_discard_and_apply_again_leave_only_what_was_applied(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
@@ -605,7 +605,7 @@ pub fn apply_discard_and_apply_again_leave_only_what_was_applied(subject: &dyn S
 }
 
 /// An apply writes what was listed: a path changed in the copy after the listing is refused with
-/// `change_moved`, nothing is written, and the next listing has it (ADR 0046).
+/// `change_moved`, nothing is written, and the next listing has it.
 pub fn a_path_written_after_it_was_listed_is_refused_and_listed_again(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
@@ -635,7 +635,7 @@ pub fn a_path_written_after_it_was_listed_is_refused_and_listed_again(subject: &
     );
 }
 
-/// The starting point moves per path (ADR 0046): a user's edit in the source made while another path
+/// The starting point moves per path: a user's edit in the source made while another path
 /// is applied is not taken as the starting point, so a later apply of that path is refused with
 /// `workspace_changed` and never overwrites it.
 pub fn a_users_edit_during_an_apply_is_never_overwritten_later(subject: &dyn Subject) {
@@ -661,7 +661,7 @@ pub fn a_users_edit_during_an_apply_is_never_overwritten_later(subject: &dyn Sub
 }
 
 /// A discard puts the caller's present version in the copy, whatever it was when the copy was made,
-/// and settles a path both sides changed (ADR 0046).
+/// and settles a path both sides changed.
 pub fn a_discard_takes_the_callers_present_version(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
@@ -687,7 +687,7 @@ pub fn a_discard_takes_the_callers_present_version(subject: &dyn Subject) {
 }
 
 /// Discarding an added directory removes what the copy made below it too, and discarding a removed
-/// one brings back the source's files (ADR 0046).
+/// one brings back the source's files.
 pub fn discarding_a_directory_discards_what_is_below_it(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
@@ -707,17 +707,17 @@ pub fn discarding_a_directory_discards_what_is_below_it(subject: &dyn Subject) {
 }
 
 /// Replaces `target` with `staged` as an editor saves a file: a save that Windows refuses while
-/// another process holds the file is retried, after a short wait, until it goes through (ADR 0082).
+/// another process holds the file is retried, after a short wait, until it goes through.
 /// Any other error is a failure of the test.
 fn replace_as_an_editor(staged: &Path, target: &Path) -> io::Result<()> {
     // One attempt, no retry. On Windows a replace is refused while another handle holds the file
-    // (ADR 0082), and that refusal is the outcome this writer records; it is not waited out.
+    //, and that refusal is the outcome this writer records; it is not waited out.
     fs::rename(staged, target)
 }
 
 /// A file a program keeps writing while it is applied reaches the source whole, as it was listed,
 /// or the apply is refused with `change_moved`; it is never torn, and stays a change until applied
-/// as it is (ADR 0046).
+/// as it is.
 pub fn a_file_written_while_it_is_applied_is_applied_whole_or_refused(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);

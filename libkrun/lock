@@ -1,4 +1,4 @@
-# The libkrun ampoule loads on macOS (ADR 0056): upstream at a pinned commit, with ampoule's patch.
+# The libkrun ampoule loads on macOS: upstream at a pinned commit, with ampoule's patch.
 #   source URL TAG COMMIT   the upstream repository, the tag, and the commit the tag must name
 #   patch FILE SHA256       a patch of this folder, applied in this order, checked by its digest
 #   build NAME              the name of the build: its folder under ~/.chrysopoet/ampoule/libkrun

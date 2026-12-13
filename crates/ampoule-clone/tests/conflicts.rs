@@ -1,5 +1,5 @@
 //! A conflict (a path both the copy and the caller's folder changed) is never decided by a bulk
-//! discard, and a named discard takes the caller's version (ADR 0054).
+//! discard, and a named discard takes the caller's version.
 
 use std::fs;
 use std::path::Path;

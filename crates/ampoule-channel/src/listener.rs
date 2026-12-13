@@ -1,4 +1,4 @@
-//! The host's end: a Unix socket a sandbox session grants (ADR 0047), on which the guest's program
+//! The host's end: a Unix socket a sandbox session grants, on which the guest's program
 //! connects.
 
 use std::os::unix::fs::PermissionsExt;

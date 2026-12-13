@@ -1,4 +1,4 @@
-//! The agent binary: the first process of a guest (ADR 0026). It mounts what commands need and the
+//! The agent binary: the first process of a guest. It mounts what commands need and the
 //! host folders, then listens on vsock and serves each connection on a thread of its own. It only
 //! ever runs in a Linux guest.
 
@@ -7,13 +7,13 @@ fn main() {
     use std::fs::File;
     use std::thread;
 
-    // The agent is the guest's first process (ADR 0026): it mounts and cleans up before it listens.
+    // The agent is the guest's first process: it mounts and cleans up before it listens.
     ampoule_agent::init::start(
         &std::env::var("AMPOULE_MOUNTS").unwrap_or_default(),
         &std::env::var("AMPOULE_DISKS").unwrap_or_default(),
         &std::env::var("AMPOULE_OVERLAY").unwrap_or_default(),
     );
-    // The guest gives back what its file cache holds (ADR 0070).
+    // The guest gives back what its file cache holds.
     thread::spawn(ampoule_agent::memory::watch);
     let listener = match ampoule_agent::sys::listen_vsock(ampoule_wire::PORT) {
         Ok(listener) => listener,
@@ -22,8 +22,8 @@ fn main() {
             std::process::exit(1);
         }
     };
-    // With a relay, the guest's HTTP clients reach the host through a loopback port (ADR k5dm), the
-    // one the host names at boot (ADR 0033).
+    // With a relay, the guest's HTTP clients reach the host through a loopback port, the
+    // one the host names at boot.
     if let Ok(text) = std::env::var("AMPOULE_PROXY_PORT") {
         use std::net::TcpListener;
         use std::os::fd::OwnedFd;
@@ -42,7 +42,7 @@ fn main() {
         });
         thread::spawn(move || ampoule_agent::forward::forward(proxy, connect));
     }
-    // Each host port the guest may reach, at the guest's own loopback (ADR 0030).
+    // Each host port the guest may reach, at the guest's own loopback.
     if let Ok(ports) = std::env::var("AMPOULE_PORTS") {
         use std::net::TcpListener;
         use std::os::fd::OwnedFd;

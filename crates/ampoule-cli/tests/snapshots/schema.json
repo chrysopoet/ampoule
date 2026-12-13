@@ -561,7 +561,7 @@
     },
     "native_run": {
       "additionalProperties": false,
-      "description": "How a program run by `native run` ended (ADR kvq7, ADR 5mmp, ADR 0018, ADR 0040).",
+      "description": "How a program run by `native run` ended (ADR cz6e).",
       "properties": {
         "exit_code": {
           "description": "The program's exit code; null when a signal ended it.",

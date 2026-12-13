@@ -1,4 +1,4 @@
-//! potion's install world on the real VM sandbox (ADR 0075). Opt-in: they need the VM (macOS with
+//! potion's install world on the real VM sandbox. Opt-in: they need the VM (macOS with
 //! libkrun and the runner built beside the command), so they are ignored by default; run them with
 //! `cargo test -p ampoule-install -- --ignored`. None needs the network: a host the policy does
 //! not allow is refused, which is the case under test.

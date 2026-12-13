@@ -1,5 +1,5 @@
 //! The ports of the workspace: the folder a command writes to instead of the caller's, and the
-//! store of kept copies (ADR k5dm, ADR 0046).
+//! store of kept copies.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -16,7 +16,7 @@ pub trait Cloner {
     fn clone_workspace(&self, source: &Path) -> Result<Box<dyn Workspace>, Error>;
 }
 
-/// The id of a kept copy: 32 lowercase hex digits (ADR 0046).
+/// The id of a kept copy: 32 lowercase hex digits.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeptId(String);
 
@@ -58,7 +58,7 @@ impl fmt::Display for KeptId {
     }
 }
 
-/// What a listing found (ADR 0046): the changes, and the entry each listed path had in the copy
+/// What a listing found: the changes, and the entry each listed path had in the copy
 /// then, so an apply writes what was listed and nothing newer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pending {
@@ -84,7 +84,7 @@ impl Pending {
     }
 }
 
-/// A workspace that is a layer over the caller's folder (ADR 0056): the guest sees `lower`, the
+/// A workspace that is a layer over the caller's folder: the guest sees `lower`, the
 /// caller's folder, read-only, with an overlay whose upper folder is `dir/upper` and whose work
 /// folder is `dir/work`. Nothing is copied, so a world's start does not depend on the folder's size.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,7 +108,7 @@ pub trait Workspace: Send {
     /// [`Layer`], the folder of its changes, where each changed path is at its own place.
     fn root(&self) -> &Path;
 
-    /// The layer this workspace is, when it is one (ADR 0056); `None` for a folder of its own.
+    /// The layer this workspace is, when it is one; `None` for a folder of its own.
     fn layer(&self) -> Option<Layer> {
         None
     }
@@ -123,8 +123,8 @@ pub trait Workspace: Send {
         Ok(self.list()?.changeset)
     }
 
-    /// Writes each path of `pending` to the caller's folder, as it was listed, on its own (ADR
-    /// 0054). A path that is no longer as it was listed is refused with [`Error::ChangeMoved`], and a
+    /// Writes each path of `pending` to the caller's folder, as it was listed, on its own. A path
+    /// that is no longer as it was listed is refused with [`Error::ChangeMoved`], and a
     /// path the caller's folder changed where it would write is refused with
     /// [`Error::WorkspaceChanged`] ([`Changeset::check_applicable`]). A refused path is not written;
     /// every other path is, and is named in the result when it was not. Each file is written beside
@@ -135,26 +135,26 @@ pub trait Workspace: Send {
     /// change of the copy: a file, a link, a directory, or nothing. Discarding a directory discards
     /// what is below it too. A path the caller's folder changed as well is a conflict: with
     /// [`Conflicts::Take`] it is discarded like the others, and with [`Conflicts::Skip`] it is left
-    /// and named (ADR 0054). The starting point moves for the discarded paths.
+    /// and named. The starting point moves for the discarded paths.
     fn discard(&mut self, changes: &Changeset, conflicts: Conflicts) -> Result<Discarded, Error>;
 
-    /// The copy's changes as one git patch against the base commit (ADR 0054).
+    /// The copy's changes as one git patch against the base commit.
     fn patch(&self) -> Result<String, Error>;
 
     /// Creates branch `name` in the project's repository, with one commit on the base commit that
-    /// holds the copy's changes (ADR 0054). Returns the commit's id.
+    /// holds the copy's changes. Returns the commit's id.
     fn branch(&self, name: &str) -> Result<String, Error>;
 
-    /// The project's ignore files that speak of the copy's changes (ADR 0022): `.git/info/exclude`
+    /// The project's ignore files that speak of the copy's changes: `.git/info/exclude`
     /// first, then the `.gitignore` files, read from the caller's folder, so a command's change to
     /// them does not change what is reviewed.
     fn ignore_files(&self) -> Result<Vec<IgnoreFile>, Error>;
 
-    /// Keeps the copy on disk under an id, so it outlives this value (ADR 0046). Keeping a kept copy
+    /// Keeps the copy on disk under an id, so it outlives this value. Keeping a kept copy
     /// returns its id.
     fn keep(&mut self) -> Result<KeptId, Error>;
 
-    /// Ends the sandbox session's hold on the copy, once its guest is stopped (ADR 0055): a kept
+    /// Ends the sandbox session's hold on the copy, once its guest is stopped: a kept
     /// copy's session lease is released, so the copy can be discarded and opened by another session
     /// while the caller still holds this value. A copy with no session has nothing to end.
     fn end_session(&mut self) {}
@@ -164,7 +164,7 @@ pub trait Workspace: Send {
     fn delete(self: Box<Self>) -> Result<(), Error>;
 }
 
-/// One path an apply did not write, and why (ADR 0054).
+/// One path an apply did not write, and why.
 #[derive(Debug)]
 pub struct Refusal {
     /// The path, relative to the folder.
@@ -173,7 +173,7 @@ pub struct Refusal {
     pub error: Error,
 }
 
-/// What an apply wrote, and the paths it refused (ADR 0054).
+/// What an apply wrote, and the paths it refused.
 #[derive(Debug, Default)]
 pub struct Applied {
     /// The changes written to the caller's folder.
@@ -182,17 +182,17 @@ pub struct Applied {
     pub refused: Vec<Refusal>,
 }
 
-/// What a discard does with a path that the caller's folder changed as well (ADR 0054).
+/// What a discard does with a path that the caller's folder changed as well.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Conflicts {
-    /// Discard it: the caller's present version wins (ADR 0046). For a path the caller names.
+    /// Discard it: the caller's present version wins. For a path the caller names.
     Take,
     /// Leave it, and name it in the result. For a discard of every change, which must not decide a
     /// conflict for the caller.
     Skip,
 }
 
-/// What a discard discarded, and the conflicts it left (ADR 0054).
+/// What a discard discarded, and the conflicts it left.
 #[derive(Debug, Default)]
 pub struct Discarded {
     /// The changes discarded in the copy.
@@ -212,7 +212,7 @@ pub struct KeptInfo {
     pub made: u64,
 }
 
-/// The store of kept copies (ADR 0046). Any number of processes may use it at once: each operation
+/// The store of kept copies. Any number of processes may use it at once: each operation
 /// that writes a copy's state holds that copy's lock while it runs.
 pub trait KeptCopies: Send + Sync {
     /// Every kept copy, in id order.
@@ -234,7 +234,7 @@ pub trait KeptCopies: Send + Sync {
     fn delete(&self, id: &KeptId) -> Result<(), Error>;
 }
 
-/// What was applied and discarded through a [`Changes`] handle, for the receipt (ADR 0046).
+/// What was applied and discarded through a [`Changes`] handle, for the receipt.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChangesLog {
     /// Every path applied, in the order applied.
@@ -244,7 +244,7 @@ pub struct ChangesLog {
 }
 
 /// A handle to one copy's changes, shared by a sandbox session and any thread of its caller
-/// (ADR 0046): it lists, applies and discards while another thread waits for a command.
+///: it lists, applies and discards while another thread waits for a command.
 #[derive(Clone)]
 pub struct Changes {
     workspace: Arc<Mutex<Option<Box<dyn Workspace>>>>,
@@ -335,7 +335,7 @@ impl Changes {
         self.log.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
-    /// Ends the sandbox session's hold on the copy (ADR 0055), see [`Workspace::end_session`].
+    /// Ends the sandbox session's hold on the copy, see [`Workspace::end_session`].
     pub(crate) fn end_session(&self) {
         if let Some(workspace) = self.lock().as_mut() {
             workspace.end_session();

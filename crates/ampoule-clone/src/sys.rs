@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
-/// Opens a file for reading, so that another process may replace it while it is open (ADR 0082).
+/// Opens a file for reading, so that another process may replace it while it is open.
 /// On Windows a file opened without `FILE_SHARE_DELETE` cannot be renamed over: a save by the
 /// user's editor, or a command in the copy, would be refused while apply reads it. Elsewhere a
 /// rename over an open file already succeeds.
@@ -26,7 +26,7 @@ pub(crate) fn open_shared(path: &Path) -> io::Result<File> {
 }
 
 /// Copies the content and permissions of the file `from` into the new file `to`, reading `from`
-/// with `open_shared` (ADR 0082). `std::fs::copy` opens its source without delete sharing, so on
+/// with `open_shared`. `std::fs::copy` opens its source without delete sharing, so on
 /// Windows it would refuse a replace of `from` while it copies.
 pub(crate) fn copy_shared(from: &Path, to: &Path) -> io::Result<u64> {
     let mut source = open_shared(from)?;
@@ -91,7 +91,7 @@ pub(crate) fn clone_file(_from: &Path, _to: &Path) -> io::Result<()> {
 }
 
 /// Makes a symbolic link at `link` that points to `target`, by the sandbox crate's one function on
-/// every system (ADR 0080). A system that refuses it returns its error; nothing is skipped.
+/// every system. A system that refuses it returns its error; nothing is skipped.
 pub(crate) fn symlink(target: &Path, link: &Path) -> io::Result<()> {
     ampoule_sandbox::make_symlink(target, link)
 }

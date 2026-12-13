@@ -1,7 +1,0 @@
-adr = "p34v"
-date = 2026-12-13
-title = "Every generated request and response decodes to itself"
-claims = ["c1"]
-commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
-run = "test crates/ampoule-wire/tests/properties.rs::every_request_decodes_to_itself"
-verdict = "pass"

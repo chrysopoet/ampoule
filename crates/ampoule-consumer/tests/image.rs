@@ -1,4 +1,4 @@
-//! Another product names no image (ADR 0069): its own policy text and the first policy ampoule
+//! Another product names no image: its own policy text and the first policy ampoule
 //! writes leave `image_digest` out, and the policy a run is given carries the digest of the image
 //! this build of ampoule pins, so a rebuilt image costs the product no edit.
 

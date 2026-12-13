@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The most lines the main README may have. ADR 3yj8 sets the limit.
+/// The most lines the main README may have.
 const MAX_MAIN_README_LINES: usize = 100;
 
 fn repository() -> PathBuf {
@@ -118,7 +118,7 @@ fn the_golden_path_of_the_main_readme_runs() {
             assert!(cloned.success());
         }
     }
-    // The runner loads ampoule's own libkrun from the home's data folder (ADR 0056): the one
+    // The runner loads ampoule's own libkrun from the home's data folder: the one
     // `libkrun/build` made for this user, linked into the test's home.
     let built = std::env::home_dir()
         .unwrap()

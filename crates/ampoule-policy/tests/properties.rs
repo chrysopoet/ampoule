@@ -1,4 +1,4 @@
-//! Property and fuzz tests of the policy file (ADR mme3). The seed and the number of cases are fixed,
+//! Property and fuzz tests of the policy file (ADR p34v). The seed and the number of cases are fixed,
 //! so every run checks the same inputs.
 //!
 //! The schema states every rule a policy file must meet that can be checked from the file alone. So
@@ -6,7 +6,7 @@
 //! `Policy::from_file`, then the core's `World::validate`), and a file it refuses is refused there,
 //! for every file whose other rules hold: its folders exist, its secrets have values, its secrets
 //! are bound to allowed hosts, no two grants share a guest path, and no port is a `proxy_port` the
-//! file sets (ADR 0033).
+//! file sets.
 
 use std::path::{Path, PathBuf};
 
@@ -254,7 +254,7 @@ fn document() -> impl Strategy<Value = Value> {
         ])
         .prop_map(Some),
     ];
-    // Sockets at ports no port or proxy port above is (ADR 0047): a collision between two fields is
+    // Sockets at ports no port or proxy port above is: a collision between two fields is
     // the parser's to refuse, which the schema cannot say.
     let sockets = prop_oneof![
         4 => Just(None),
@@ -277,7 +277,7 @@ fn document() -> impl Strategy<Value = Value> {
         ])
         .prop_map(Some),
     ];
-    // A proxy port none of the ports above is, so a collision comes only from the default (ADR 0033).
+    // A proxy port none of the ports above is, so a collision comes only from the default.
     // Mostly absent, so the default's rule is met often.
     let proxy_port = prop_oneof![
         8 => Just(None),
@@ -370,7 +370,7 @@ proptest! {
 
     #[test]
     fn the_schema_accepts_exactly_the_files_the_product_accepts(document in document()) {
-        // Without `image_digest` a file runs the image this build pins for the machine (ADR 0069),
+        // Without `image_digest` a file runs the image this build pins for the machine,
         // which the schema cannot see: on an architecture with none, such a file is refused.
         prop_assume!(
             document.get("image_digest").is_some()

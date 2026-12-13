@@ -1,4 +1,4 @@
-//! The secret store adapter for the macOS Keychain (ADR 0066). Each value is a generic password
+//! The secret store adapter for the macOS Keychain. Each value is a generic password
 //! item in the user's login keychain, under one service name, with the account as the item's
 //! account. The value is given to the Keychain's API in memory, never on a command line.
 //!

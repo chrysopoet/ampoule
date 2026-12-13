@@ -71,7 +71,7 @@ pub fn document() -> Json {
             "receipt_key": { "type": "object", "required": ["public_key"], "additionalProperties": false,
                 "properties": { "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "This user's public key, in hex: the Ed25519 key, then the ML-DSA-65 key (ADR 0044)." } } },
             "native_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail", "gpu", "socket"], "additionalProperties": false,
-                "description": "How a program run by `native run` ended (ADR kvq7, ADR 5mmp, ADR 0018, ADR 0040).",
+                "description": "How a program run by `native run` ended (ADR cz6e).",
                 "properties": {
                     "exit_code": { "type": ["integer", "null"], "description": "The program's exit code; null when a signal ended it." },
                     "peak_memory_bytes": { "type": "integer", "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes: the helper becomes the program." },
@@ -144,7 +144,7 @@ pub fn document() -> Json {
     document
 }
 
-/// The `--json` output of `vm run` (ADR f3vm, ADR 0018): the outcome, the changes, the receipt (ADR 494k),
+/// The `--json` output of `vm run`: the outcome, the changes, the receipt,
 /// and whether they were applied. The receipt holds no secret value.
 fn vm_run_output() -> Json {
     json!({
@@ -265,12 +265,12 @@ fn lock_file_schema() -> Json {
     })
 }
 
-/// The pattern of a receipt's public key in hex, from the receipt crate's length (ADR 0044).
+/// The pattern of a receipt's public key in hex, from the receipt crate's length.
 fn public_key_pattern() -> String {
     format!("^[0-9a-f]{{{}}}$", 2 * ampoule_receipt::PUBLIC_KEY_BYTES)
 }
 
-/// The schemas of the `--json` outputs of `kept` (ADR 0046), by name.
+/// The schemas of the `--json` outputs of `kept`, by name.
 fn kept_schemas() -> Vec<(&'static str, Json)> {
     let changeset = json!({"$ref": "#/$defs/changeset"});
     let info = json!({

@@ -1,4 +1,4 @@
-//! The port that writes a folder as a read-only disk image (ADR 0037, ADR 0038), and the rule that
+//! The port that writes a folder as a read-only disk image, and the rule that
 //! chooses, for a read-only grant, between a disk and a virtio-fs share.
 
 use std::path::Path;
@@ -18,7 +18,7 @@ pub struct DiskImage {
     pub skipped: u64,
 }
 
-/// What a folder holds, as far as the choice between a share and a disk needs (ADR 0038).
+/// What a folder holds, as far as the choice between a share and a disk needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FolderStats {
     /// The number of regular files, at any depth. Symlinks, folders and special files are not counted.
@@ -28,8 +28,8 @@ pub struct FolderStats {
 }
 
 /// A read-only grant is given as a disk only when its folder holds at least this many files
-/// ([ADR 0038](../../docs/adr/0038-read-only-grants-as-disks.md)): a disk saves time for each file
-/// the guest touches, and a folder of a few files does not save what its image costs.
+/// (a disk saves time for each file the guest touches, and a folder of a few files does not
+/// save what its image costs).
 pub const DISK_MIN_FILES: u64 = 1000;
 
 /// A read-only grant is given as a disk only when its files average less than this many bytes
@@ -40,7 +40,7 @@ pub const DISK_MIN_FILES: u64 = 1000;
 pub const DISK_MAX_AVERAGE_FILE_BYTES: u64 = 256 * 1024;
 
 impl FolderStats {
-    /// Whether a read-only grant of this folder is given as a disk (ADR 0038): at least
+    /// Whether a read-only grant of this folder is given as a disk: at least
     /// [`DISK_MIN_FILES`] files, averaging less than [`DISK_MAX_AVERAGE_FILE_BYTES`].
     pub fn prefers_disk(&self) -> bool {
         self.files >= DISK_MIN_FILES && self.bytes / self.files < DISK_MAX_AVERAGE_FILE_BYTES

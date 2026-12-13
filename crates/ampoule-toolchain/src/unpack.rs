@@ -1,4 +1,4 @@
-//! Unpacking a part (ADR 0027). An archive is untrusted input: an entry may only be a file, a folder
+//! Unpacking a part. An archive is untrusted input: an entry may only be a file, a folder
 //! or a link, under a relative path of plain names; a link may not point outside the pack; and
 //! nothing is written through a link, so whatever an archive holds, unpacking writes only inside the
 //! folder it is given. Modes are kept, without set-id bits; owners and times are not.
@@ -85,7 +85,7 @@ fn set_mode(_path: &Path, _mode: u32) -> io::Result<()> {
     Ok(())
 }
 
-/// The link, made by the sandbox crate's one function on every system (ADR 0080).
+/// The link, made by the sandbox crate's one function on every system.
 fn symlink(target: &Path, link: &Path) -> io::Result<()> {
     ampoule_sandbox::make_symlink(target, link)
 }
@@ -121,7 +121,7 @@ pub(crate) fn unpack_top(archive: &Path, into: &Path) -> Result<(), ToolchainErr
 }
 
 /// Unpacks `archive` into `into`; with `strip_top`, without its one top folder, and with links only
-/// inside the pack; without it, as a whole root, whose links may be absolute (ADR 0028).
+/// inside the pack; without it, as a whole root, whose links may be absolute.
 fn unpack_tar(archive: &Path, into: &Path, strip_top: bool) -> Result<(), ToolchainError> {
     let mut tar = tar::Archive::new(open_tar(archive)?);
     let mut top: Option<String> = None;
@@ -262,7 +262,7 @@ fn write_entry<R: Read>(
     set_mode(&dest, mode | 0o600).map_err(store)
 }
 
-/// Unpacks the Wolfi package `archive` (ADR 0039) into `into`, as a root: its gzip members are read
+/// Unpacks the Wolfi package `archive` into `into`, as a root: its gzip members are read
 /// as one tar, the entries named with a leading dot are skipped (the signature, `.PKGINFO`, the
 /// install scripts: nothing in them is used or run), and the others are written under the rules of
 /// any archive of a pack. Several packages unpack into one folder; a file that two of them hold is

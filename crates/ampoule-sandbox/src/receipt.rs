@@ -1,12 +1,12 @@
-//! The receipt of a run (ADR k5dm, ADR 494k): what a run was allowed to do, what it did, and what was
+//! The receipt of a run: what a run was allowed to do, what it did, and what was
 //! checked before its commands ran. It holds no secret value; its signature is `ampoule-receipt`'s
-//! (ADR 8d5k).
+//!.
 
 use std::path::PathBuf;
 
 use crate::{Access, Changeset, Decision, GuestExit, GuestReport, HostRule, SecretBinding};
 
-/// How a grant reached the guest (ADR 0038).
+/// How a grant reached the guest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GrantTransport {
     /// A virtio-fs share of the folder itself, live: what the host changes in it, the guest sees.
@@ -44,7 +44,7 @@ pub struct ChecksRecord {
     pub mounts: Vec<(String, bool)>,
 }
 
-/// A command of a run, and how it ended (ADR 0021).
+/// A command of a run, and how it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandRecord {
     /// Its arguments, as UTF-8 with invalid bytes replaced.
@@ -53,7 +53,7 @@ pub struct CommandRecord {
     pub exit: GuestExit,
 }
 
-/// A toolchain pack a run mounted (ADR 0027).
+/// A toolchain pack a run mounted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolchainRecord {
     /// The tool.
@@ -62,14 +62,14 @@ pub struct ToolchainRecord {
     pub version: String,
     /// The digest of its tree.
     pub digest: String,
-    /// The SHA-256 of its disk image: what the guest ran (ADR 0037).
+    /// The SHA-256 of its disk image: what the guest ran.
     pub image_digest: String,
     /// Whether its rows were resolved on this machine and pinned in a lock, and not reviewed and
-    /// shipped with the build (ADR 0036): the trust in it is the vendor's checksum, taken once.
+    /// shipped with the build: the trust in it is the vendor's checksum, taken once.
     pub resolved: bool,
 }
 
-/// How many changes a run left out of its review (ADR 0022).
+/// How many changes a run left out of its review.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IgnoredCount {
     /// Paths added.
@@ -104,27 +104,27 @@ pub struct Receipt {
     pub bindings: Vec<SecretBinding>,
     /// Every request the relay decided on, in order.
     pub decisions: Vec<Decision>,
-    /// What the commands changed in the workspace, less what the project ignores (ADR 0022): what
+    /// What the commands changed in the workspace, less what the project ignores: what
     /// is reviewed and applied.
     pub changeset: Changeset,
     /// How many changes were left out of the review.
     pub ignored: IgnoredCount,
     /// The toolchain packs the guest mounted, each with its digest.
     pub toolchains: Vec<ToolchainRecord>,
-    /// The host ports the guest could reach (ADR 0030).
+    /// The host ports the guest could reach.
     pub ports: Vec<u16>,
-    /// The host sockets the guest could reach, each at its port (ADR 0047).
+    /// The host sockets the guest could reach, each at its port.
     pub sockets: Vec<crate::HostSocket>,
     /// What the start checks found.
     pub checks: ChecksRecord,
     /// The commands, in the order they ran, each with how it ended.
     pub commands: Vec<CommandRecord>,
-    /// Where the policy was read from, as the caller says (ADR 0048): `file`, `standard_input`,
+    /// Where the policy was read from, as the caller says: `file`, `standard_input`,
     /// `workspace` or `default`; `None` when the caller does not say.
     pub policy: Option<String>,
-    /// The paths applied to the caller's folder during the session, in order (ADR 0046).
+    /// The paths applied to the caller's folder during the session, in order.
     pub applied: Vec<crate::Change>,
-    /// The paths discarded in the copy during the session, in order (ADR 0046).
+    /// The paths discarded in the copy during the session, in order.
     pub discarded: Vec<crate::Change>,
 }
 

@@ -1,7 +1,7 @@
-//! A product runs ampoule's VM sandbox through `ampoule-vm` alone (ADR 0049), never through the
+//! A product runs ampoule's VM sandbox through `ampoule-vm` alone, never through the
 //! command: prepare, open, run a command, finish, apply, and sign the receipt. It needs a real
 //! machine, so it is ignored by default. Its policies name no image, so they run the one this build
-//! pins (ADR 0069), cloned from the user's home, where `image/build` and a first use keep it:
+//! pins, cloned from the user's home, where `image/build` and a first use keep it:
 //!
 //! cargo test -p ampoule-consumer --test vm_library -- --ignored
 
@@ -46,7 +46,7 @@ fn signed_runner(dir: &Path) -> PathBuf {
 /// A VM sandbox composed in `scratch` as a product composes it: a home of its own with the image
 /// cloned into it, the fake secret store, and a signed runner. Gives the sandbox, the project
 /// folder and a folder of tools. The image is the one this build pins, which the product never
-/// names (ADR 0069).
+/// names.
 fn composed(scratch: &Path) -> (ampoule_vm::Vm, PathBuf, PathBuf) {
     let home = scratch.join("home");
     let project = scratch.join("project");
@@ -79,7 +79,7 @@ fn composed(scratch: &Path) -> (ampoule_vm::Vm, PathBuf, PathBuf) {
     let locations = ampoule_data::Locations::at(home.clone(), home.clone());
     locations.locate_or_create_workspace(&project).unwrap();
     // The product composes the secret store: here the fake one, so the test leaves nothing in the
-    // user's Keychain (ADR 0066).
+    // user's Keychain.
     let secrets = ampoule_vm::Secrets::new(
         locations,
         Arc::new(ampoule_testkit::FakeSecretStore::default()),
@@ -127,7 +127,7 @@ fn a_product_runs_a_sandbox_session_through_the_library_alone() {
     assert!(ampoule_receipt::verify(&document).is_ok());
 }
 
-/// A product talks to its own program in a guest over a typed channel (ADR 0068): it listens on a
+/// A product talks to its own program in a guest over a typed channel: it listens on a
 /// socket, grants it, and the program connects at `127.0.0.1:PORT`. Messages come back whole and in
 /// order, and two small messages in a row are not held back by Nagle's algorithm: a held message
 /// waits for the guest's delayed acknowledgement, about 40 ms, which the bound on the median below

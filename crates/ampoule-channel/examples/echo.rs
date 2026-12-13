@@ -1,4 +1,4 @@
-//! The guest's end of a channel, as a program in a guest uses it (ADR 0068): connects to the host
+//! The guest's end of a channel, as a program in a guest uses it: connects to the host
 //! socket granted at `127.0.0.1:PORT`, sends back every message it receives, and ends when the host
 //! ends. The real-machine test of the channel runs it in a guest, built for Linux:
 //!

@@ -1,4 +1,4 @@
-//! `ampoule secret set` and `ampoule secret delete` (ADR 0066): a workspace's secrets, kept in the
+//! `ampoule secret set` and `ampoule secret delete`: a workspace's secrets, kept in the
 //! system's secret store. The rules are `ampoule-vm`'s; this module reads the value and prints.
 
 use std::io::{self, BufRead, Read, Write};

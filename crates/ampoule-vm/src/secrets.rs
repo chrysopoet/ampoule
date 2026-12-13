@@ -1,4 +1,4 @@
-//! A workspace's secrets and the user's receipt key, in the system's secret store (ADR 0066). The
+//! A workspace's secrets and the user's receipt key, in the system's secret store. The
 //! store is chosen here, for every caller: the Keychain on macOS; a system with no adapter yet gets
 //! a store that refuses, so nothing is kept in a weaker place.
 
@@ -74,7 +74,7 @@ impl Secrets {
         Ok(self.store.read(&account)?)
     }
 
-    /// This user's receipt key, made and kept the first time (ADR 8d5k). It is read once, then
+    /// This user's receipt key, made and kept the first time. It is read once, then
     /// kept in memory for this value's life.
     pub fn receipt_key(&self) -> Result<Arc<ReceiptKey>, VmError> {
         if let Some(key) = self.key.get() {

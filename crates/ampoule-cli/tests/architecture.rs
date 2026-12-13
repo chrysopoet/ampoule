@@ -7,10 +7,10 @@ use std::fs;
 use std::path::PathBuf;
 
 /// The ampoule, sequester and touchmark crates each crate may depend on in its normal
-/// `[dependencies]` section. sequester is the supervisor, another product (ADR 0053): its core is a
+/// `[dependencies]` section. sequester is the supervisor, another product: its core is a
 /// port every crate may use, and its process adapter is taken only where programs are started for
-/// real. touchmark signs records, another product (ADR 0072): only the receipt takes it. spile holds
-/// the network rules and the relay, another product (ADR 0073): its core is a port every crate may use,
+/// real. touchmark signs records, another product: only the receipt takes it. spile holds
+/// the network rules and the relay, another product: its core is a port every crate may use,
 /// as sequester's is, and its relay is taken only by `ampoule-relay`.
 fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
@@ -21,25 +21,25 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-secrets",
             "ampoule-toolchain",
         ],
-        // ADR k5dm: the core of the sandbox knows no adapter, and an adapter knows only the core.
+        // The core of the sandbox knows no adapter, and an adapter knows only the core.
         "ampoule-sandbox" => &["sequester", "spile"],
         "ampoule-clone" => &["ampoule-sandbox", "ampoule-walk"],
         "ampoule-walk" => &[],
         "ampoule-wire" => &[],
         "ampoule-agent" => &["ampoule-wire"],
-        // ADR 0068: the typed channel frames as the wire does, and knows nothing else, so a program
+        // ADR 34ff: the typed channel frames as the wire does, and knows nothing else, so a program
         // in a guest links it alone.
         "ampoule-channel" => &["ampoule-wire"],
         "ampoule-krun" => &["sequester", "ampoule-sandbox", "ampoule-wire"],
-        // ADR 0073: the adapter of the core's `Egress` port, over spile's relay.
+        // The adapter of the core's `Egress` port, over spile's relay.
         "ampoule-relay" => &["ampoule-sandbox", "spile-relay"],
-        // ADR pmz3: the image's digest, the adapter of the core's `Images` port.
+        // The image's digest, the adapter of the core's `Images` port.
         "ampoule-image" => &["ampoule-sandbox", "ampoule-walk"],
-        // ADR kvq7: the native sandbox on macOS starts every process through the supervisor's port.
+        // The native sandbox on macOS starts every process through the supervisor's port.
         "ampoule-appsandbox" => &["sequester", "ampoule-sandbox"],
-        // ADR 5mmp: the native sandbox on Linux, the same shape as on macOS.
+        // The native sandbox on Linux, the same shape as on macOS.
         "ampoule-landlock" => &["sequester", "ampoule-sandbox"],
-        // ADR 8d5k: the receipt's form, a library over the core; ADR 0072: signed through touchmark.
+        // The receipt's form, a library over the core, signed through touchmark.
         "ampoule-receipt" => &[
             "sequester",
             "ampoule-sandbox",
@@ -47,19 +47,19 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "touchmark",
             "touchmark-aws-lc",
         ],
-        // ADR 0066: the secret store's port knows nothing; each system's store is an adapter of it.
+        // The secret store's port knows nothing; each system's store is an adapter of it.
         "ampoule-secrets" => &[],
         "ampoule-keychain" => &["ampoule-secrets"],
         // A stand-in for a product that depends on ampoule: its tests do the using.
         "ampoule-consumer" => &[],
-        // ADR f3vm: the command composes the adapters and the libraries; it holds no rule of its own.
+        // The command composes the adapters and the libraries; it holds no rule of its own.
         "ampoule-data" => &[],
         "ampoule-policy" => &["ampoule-sandbox", "ampoule-toolchain"],
         "ampoule-toolchain" => &["ampoule-sandbox", "ampoule-image"],
         "ampoule-download" => &["ampoule-toolchain"],
-        // ADR 0037: the adapter of the core's `DiskWriter` port, on the library of an erofs writer.
+        // The adapter of the core's `DiskWriter` port, on the library of an erofs writer.
         "ampoule-erofs" => &["ampoule-sandbox"],
-        // ADR 0049: the VM sandbox's composition is a library, and the command calls it; the command
+        // The VM sandbox's composition is a library, and the command calls it; the command
         // uses no adapter of the VM sandbox itself.
         "ampoule-vm" => &[
             "ampoule-sandbox",
@@ -79,7 +79,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-erofs",
             "ampoule-channel",
         ],
-        // ADR 0075: potion's install world on the VM sandbox; an adapter of the composition, and no
+        // ADR 34ff: potion's install world on the VM sandbox; an adapter of the composition, and no
         // command.
         "ampoule-install" => &["ampoule-sandbox", "ampoule-policy", "ampoule-vm"],
         "ampoule-cli" => &[
@@ -161,7 +161,7 @@ fn uses_unsafe(source: &str) -> bool {
         })
 }
 
-/// ADR cz6e, amended by ADR k5dm and ADR 0053: only the platform adapters have `unsafe` code.
+/// ADR cz6e: only the platform adapters have `unsafe` code.
 #[test]
 fn only_the_platform_adapters_have_unsafe_code() {
     let crates_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -176,7 +176,7 @@ fn only_the_platform_adapters_have_unsafe_code() {
             let text = fs::read_to_string(&path).unwrap_or_default();
             if !matches!(
                 name.as_str(),
-                // ADR 0066: the Keychain adapter reads the user's record to find the login keychain.
+                // The Keychain adapter reads the user's record to find the login keychain.
                 "ampoule-clone" | "ampoule-agent" | "ampoule-krun" | "ampoule-keychain"
             ) {
                 assert!(!uses_unsafe(&text), "{} has unsafe code", path.display());

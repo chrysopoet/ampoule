@@ -1,4 +1,4 @@
-//! Toolchain packs of the ampoule sandbox (ADR 0019, ADR 0027): official toolchains, fetched by the
+//! Toolchain packs of the ampoule sandbox: official toolchains, fetched by the
 //! host from a catalog, checked by the digest of each download and of the assembled tree, and
 //! mounted read-only in the guest at `/toolchains/<tool>`.
 //!

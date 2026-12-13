@@ -1,6 +1,6 @@
-//! `ampoule vm run`, `vm session` and `vm shell` (ADR f3vm, ADR 0018, ADR 0021): run commands in the
+//! `ampoule vm run`, `vm session` and `vm shell`: run commands in the
 //! VM sandbox over a copy of a project. The command reads the policy, finds or makes the project's
-//! workspace, asking on a terminal, and prints; the composition is `ampoule-vm`'s (ADR 0049), and
+//! workspace, asking on a terminal, and prints; the composition is `ampoule-vm`'s, and
 //! the rules are in the libraries (`ampoule-sandbox`, `ampoule-policy`, `ampoule-data`).
 
 use std::ffi::OsString;
@@ -48,7 +48,7 @@ fn read_policy(path: &Path) -> Result<String, CliError> {
     })
 }
 
-/// The default policy (ADR 0023), said on standard error so the user knows what the run was given.
+/// The default policy, said on standard error so the user knows what the run was given.
 fn default_policy() -> Result<PolicyFile, CliError> {
     let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
     let arch = std::env::consts::ARCH;
@@ -77,8 +77,8 @@ fn read_source(source: &Source) -> Result<PolicyFile, CliError> {
     }
 }
 
-/// The policy of `vm run` (ADR 0048): the file; with none, standard input when it is not a
-/// terminal; then the workspace's policy; then the default (ADR 0023).
+/// The policy of `vm run`: the file; with none, standard input when it is not a
+/// terminal; then the workspace's policy; then the default.
 fn run_policy(
     vm: &Vm,
     path: &Option<PathBuf>,
@@ -93,7 +93,7 @@ fn run_policy(
     Ok((source, file))
 }
 
-/// The policy of `vm session` and `vm shell` (ADR 0048): the file, the workspace's policy, or the
+/// The policy of `vm session` and `vm shell`: the file, the workspace's policy, or the
 /// default; standard input carries the commands or the terminal.
 fn session_policy(
     vm: &Vm,
@@ -120,7 +120,7 @@ pub(crate) fn interactive() -> bool {
         || (io::stdin().is_terminal() && io::stderr().is_terminal())
 }
 
-/// The workspace of the project (ADR 0020). With `--init`, workroom's proposal is made when there
+/// The workspace of the project. With `--init`, workroom's proposal is made when there
 /// is none; on a terminal, workroom's questions are asked first; otherwise a folder with none is
 /// refused. What was made is said on standard error.
 fn workspace(
@@ -168,7 +168,7 @@ fn progress(event: Event<'_>) {
 }
 
 /// Checks the policy's packs, finds or makes the workspace of `dir` (asking on a terminal), then lets
-/// `ampoule-vm` prepare the rest (ADR 0049). A pack the catalog does not have is refused before a
+/// `ampoule-vm` prepare the rest. A pack the catalog does not have is refused before a
 /// workspace is made.
 fn prepare(
     vm: &Vm,
@@ -184,7 +184,7 @@ fn prepare(
     Ok(vm.prepare(&project, file, source, &progress)?)
 }
 
-/// A sink that writes a command's output to ampoule's own streams as it comes (ADR 0021).
+/// A sink that writes a command's output to ampoule's own streams as it comes.
 fn passthrough() -> OutputSink {
     OutputSink::new(|stream, data| {
         let _ = match stream {
@@ -219,7 +219,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
             // ampoule's interruption (exit 130), as `ampoule run` does.
             return Err(CliError::Supervisor(sequester::Error::Interrupted));
         }
-        // Each path is written on its own (ADR 0054): a refused one is named and the command exits 2.
+        // Each path is written on its own: a refused one is named and the command exits 2.
         let refused = if args.apply {
             apply_run(&mut run)?
         } else {
@@ -259,7 +259,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
     }
 }
 
-/// Applies a run's reviewed changes to the project, a path at a time (ADR 0054). The paths that were
+/// Applies a run's reviewed changes to the project, a path at a time. The paths that were
 /// refused are returned as `path (code)`, and the caller says so and exits 2.
 fn apply_run(run: &mut ampoule_sandbox::Run) -> Result<Vec<String>, CliError> {
     let applied = run.apply()?;
@@ -307,7 +307,7 @@ pub struct SessionArgs {
     pub policy: Option<PathBuf>,
     /// Whether to apply the changes at the end.
     pub apply: bool,
-    /// Whether to keep the copy at the end (ADR 0046).
+    /// Whether to keep the copy at the end.
     pub keep: bool,
     /// The kept copy to open on, in place of a new copy.
     pub kept: Option<String>,
@@ -324,7 +324,7 @@ fn emit(out: &Mutex<io::Stdout>, event: &Json) -> Result<(), CliError> {
 /// How often the sandbox session looks at Ctrl-C while it waits for the next line.
 const LINE_POLL: Duration = Duration::from_millis(50);
 
-/// Runs a sandbox session (ADR 0021): one command per line of standard input, one event per line of
+/// Runs a sandbox session: one command per line of standard input, one event per line of
 /// standard output, and the run's document at the end of input. Everything is written as it comes;
 /// the answer is empty.
 pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
@@ -423,7 +423,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
             number += 1;
         }
         let mut run = opened.finish()?;
-        // Each path is written on its own (ADR 0054): a refused one is named and the command exits 2.
+        // Each path is written on its own: a refused one is named and the command exits 2.
         let refused = if args.apply {
             apply_run(&mut run)?
         } else {
@@ -450,7 +450,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
 }
 
 /// The policy line that would allow the hosts `decisions` refused, or `None` when they refused
-/// none that a line can allow (ADR 0025).
+/// none that a line can allow.
 fn policy_line(rules: &ampoule_sandbox::EgressRules, decisions: &[Decision]) -> Option<String> {
     let refused = rules.refused_hosts(decisions);
     (!refused.is_empty()).then(|| rules.hosts_line(&refused))
@@ -474,7 +474,7 @@ fn ended(exit: &GuestExit) -> String {
     }
 }
 
-/// The changes as the report counts them, with those left out of the review (ADR 0022).
+/// The changes as the report counts them, with those left out of the review.
 fn changes(receipt: &Receipt) -> String {
     let changes = &receipt.changeset;
     let ignored = receipt.ignored;
@@ -493,7 +493,7 @@ fn changes(receipt: &Receipt) -> String {
 }
 
 /// The `--json` document of a run, as `ampoule schema` describes it: the receipt in the receipt
-/// crate's form, and its signature with the user's key (ADR 8d5k).
+/// crate's form, and its signature with the user's key.
 fn document(
     outcome: Option<&ampoule_sandbox::GuestOutcome>,
     run: &ampoule_sandbox::Run,
@@ -520,7 +520,7 @@ fn document(
     Ok(document)
 }
 
-/// The world's usage in a run's `--json` document (ADR 0035), with the names `native run` uses.
+/// The world's usage in a run's `--json` document, with the names `native run` uses.
 fn usage_json(usage: &ampoule_sandbox::Usage) -> Json {
     json!({
         "peak_memory_bytes": usage.peak_memory,
@@ -530,14 +530,14 @@ fn usage_json(usage: &ampoule_sandbox::Usage) -> Json {
     })
 }
 
-/// The world's peak memory for the report on standard error (ADR 0035): its footprint where the
+/// The world's peak memory for the report on standard error: its footprint where the
 /// system gives one, which counts what resident memory leaves out.
 fn usage_text(usage: &ampoule_sandbox::Usage) -> String {
     let bytes = usage.peak_footprint.unwrap_or(usage.peak_memory);
     format!("world peak memory {:.1} MiB", bytes as f64 / 1048576.0)
 }
 
-/// What `vm shell` was given (ADR 0029).
+/// What `vm shell` was given.
 pub struct ShellArgs {
     /// The project folder.
     pub workspace: PathBuf,
@@ -589,7 +589,7 @@ fn window_size() -> (u16, u16) {
 /// How often the window's size is looked at while a shell runs.
 const SIZE_POLL: Duration = Duration::from_millis(200);
 
-/// Runs a program on a terminal in the VM sandbox (ADR 0029), with the user's terminal attached:
+/// Runs a program on a terminal in the VM sandbox, with the user's terminal attached:
 /// keys and window sizes go to the guest, what it shows comes back. The changes and the receipt are
 /// as for `vm run`.
 pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
@@ -674,7 +674,7 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
         drop(raw);
         let outcome = outcome?;
         let mut run = opened.finish()?;
-        // Each path is written on its own (ADR 0054): a refused one is named and the command exits 2.
+        // Each path is written on its own: a refused one is named and the command exits 2.
         let refused = if args.apply {
             apply_run(&mut run)?
         } else {
@@ -723,7 +723,7 @@ pub(crate) fn project_dir(dir: Option<PathBuf>) -> Result<PathBuf, CliError> {
         .map_err(|error| CliError::Usage(format!("{} cannot be used ({error})", dir.display())))
 }
 
-/// `ampoule policy init` (ADR 0048, ADR 0051, ADR 0067): writes the default policy, with a comment
+/// `ampoule policy init`: writes the default policy, with a comment
 /// on each field, the project's toolchains, locked, and its registry and git hosts and a git token
 /// proposed but commented out, as the workspace's policy. Refused when one is there.
 pub fn policy_init(dir: Option<PathBuf>, init: bool) -> Result<Answer, CliError> {
@@ -804,7 +804,7 @@ pub fn policy_init(dir: Option<PathBuf>, init: bool) -> Result<Answer, CliError>
     })
 }
 
-/// `ampoule policy path` (ADR 0048): where the workspace's policy is, and whether it is there.
+/// `ampoule policy path`: where the workspace's policy is, and whether it is there.
 pub fn policy_path(dir: Option<PathBuf>) -> Result<Answer, CliError> {
     let source = project_dir(dir)?;
     let locations = ampoule_data::Locations::here()?;
