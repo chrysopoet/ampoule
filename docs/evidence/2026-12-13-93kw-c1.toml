@@ -1,0 +1,7 @@
+adr = "93kw"
+date = 2026-12-13
+title = "An absolute policy path is accepted on every system"
+claims = ["c1"]
+commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
+run = "test crates/ampoule-policy/tests/policy.rs::an_absolute_policy_path_is_accepted_on_every_system"
+verdict = "pass"

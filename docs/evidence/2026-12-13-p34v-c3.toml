@@ -1,0 +1,7 @@
+adr = "p34v"
+date = 2026-12-13
+title = "A frame longer than the limit is refused, whatever follows"
+claims = ["c3"]
+commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
+run = "test crates/ampoule-wire/tests/properties.rs::a_frame_longer_than_the_limit_is_refused_whatever_follows"
+verdict = "pass"

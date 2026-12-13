@@ -11,5 +11,5 @@ Part of the [ADR index](../README.md). Read the table from the top: each ADR com
 | [mme3](mme3-unix-only-tests-and-the-sandbox-refusal-first.md) | Tests of the sandboxes are Unix only | Proposed | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
 | [6bf6](6bf6-the-consumer-tests-of-the-vm-disks-and-toolchains-are-unix-only.md) | Consumer tests of VM runs are Unix only | Proposed | needs [cz6e](../1-product/cz6e-ampoule-product.md), [mme3](mme3-unix-only-tests-and-the-sandbox-refusal-first.md) |
 | [5mmp](5mmp-policy-and-git-tests-that-need-a-base-image-or-git-are-unix-only.md) | Policy tests needing sandboxes are Unix only | Proposed | needs [cz6e](../1-product/cz6e-ampoule-product.md), [mme3](mme3-unix-only-tests-and-the-sandbox-refusal-first.md), [6bf6](6bf6-the-consumer-tests-of-the-vm-disks-and-toolchains-are-unix-only.md) |
-| [p34v](p34v-property-and-fuzz-tests-of-the-parsers.md) | Property and fuzz tests of the parsers | Proposed | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
+| [p34v](p34v-property-and-fuzz-tests-of-the-parsers.md) | Property and fuzz tests of the parsers | Built | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
 <!-- adr-index:end -->

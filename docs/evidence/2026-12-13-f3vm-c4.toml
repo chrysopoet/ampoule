@@ -1,0 +1,7 @@
+adr = "f3vm"
+date = 2026-12-13
+title = "Senders on many threads never interleave"
+claims = ["c4"]
+commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
+run = "test crates/ampoule-channel/tests/channel.rs::senders_on_many_threads_never_interleave_and_each_keeps_its_order"
+verdict = "pass"

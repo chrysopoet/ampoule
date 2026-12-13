@@ -7,7 +7,7 @@ Part of the [ADR index](../README.md). Read the table from the top: each ADR com
 <!-- adr-index:start -->
 | ADR | Title | Status | Relations |
 |---|---|---|---|
-| [3yj8](3yj8-a-workspace-read-by-several-threads.md) | A workspace's snapshots are read by several threads | Proposed | needs [cz6e](../1-product/cz6e-ampoule-product.md), [k5dm](../6-quality/k5dm-the-command-sandbox-against-its-criteria.md) |
+| [3yj8](3yj8-a-workspace-read-by-several-threads.md) | A workspace's snapshots are read by several threads | Built | needs [cz6e](../1-product/cz6e-ampoule-product.md), [k5dm](../6-quality/k5dm-the-command-sandbox-against-its-criteria.md) |
 | [5z9p](5z9p-a-world-is-charged-once-for-its-guests-memory.md) | A world is charged once per page | Proposed | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
 | [kvq7](kvq7-symbolic-links-are-made-the-same-way-on-every-system.md) | A symbolic link is made by one function | Proposed | needs [cz6e](../1-product/cz6e-ampoule-product.md), [k5mb](../4-data/k5mb-change-paths-are-named-with-slashes-on-every-system.md) |
 <!-- adr-index:end -->

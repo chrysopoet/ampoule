@@ -1,0 +1,7 @@
+adr = "494k"
+date = 2026-12-13
+title = "Every error code has an example that returns its code"
+claims = ["c2"]
+commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
+run = "test crates/ampoule-cli/src/error.rs::every_example_returns_its_row_code"
+verdict = "pass"
