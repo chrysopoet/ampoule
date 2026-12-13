@@ -1,4 +1,4 @@
-//! A probe for the tests of the Linux native sandbox (ADR 0015, ADR 0018): run as the program, it
+//! A probe for the tests of the Linux native sandbox (ADR 5mmp, ADR 0018): run as the program, it
 //! tries each access its arguments name and prints one line for each, `NAME: allowed` or
 //! `NAME: denied`, on standard error, then `done`, and waits until it is stopped. `device` opens a
 //! device to read and write, or lists it when it is a folder, such as `/dev/dri`.

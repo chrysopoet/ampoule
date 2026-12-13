@@ -1,4 +1,4 @@
-//! The native sandbox of ampoule on macOS (ADR 0014, ADR 0018): [`AppSandbox`] implements the core's
+//! The native sandbox of ampoule on macOS (ADR kvq7, ADR 0018): [`AppSandbox`] implements the core's
 //! [`Confiner`] with a pool of App Sandbox helpers that it makes, signs ad hoc and reuses. Each slot
 //! of a pool is a folder with a copy of the helper `ampoule-cell`, whose embedded bundle identifier
 //! is the slot's, signed with the entitlements the program needs. A start empties the slot's
@@ -27,7 +27,7 @@ use sequester::{
 use sha2::{Digest, Sha256};
 
 /// The bundle identifier embedded in the built helper, which each container's copy replaces with its
-/// own of the same length (ADR 0014, ADR 0043).
+/// own of the same length (ADR kvq7, ADR 0043).
 pub const PLACEHOLDER_IDENTIFIER: &str = "org.chrysopoet.ampoule.cell.00000000.00000000";
 
 /// Runs programs under the App Sandbox, from pools of helpers in a folder of its own.

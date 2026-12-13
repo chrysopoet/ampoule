@@ -1,0 +1,7 @@
+adr = "k5mb"
+date = 2026-12-13
+title = "A relative path is named with slashes on every system"
+claims = ["c1"]
+commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
+run = "test crates/ampoule-sandbox/src/changeset.rs::a_relative_path_is_named_with_slashes_on_every_system"
+verdict = "pass"

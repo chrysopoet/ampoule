@@ -1,4 +1,4 @@
-//! What the guest looks like, for the start checks of ADR 0002.
+//! What the guest looks like, for the start checks of ADR p34v.
 
 use std::fs;
 use std::io;

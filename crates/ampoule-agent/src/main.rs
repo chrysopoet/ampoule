@@ -22,7 +22,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    // With a relay, the guest's HTTP clients reach the host through a loopback port (ADR 0003), the
+    // With a relay, the guest's HTTP clients reach the host through a loopback port (ADR k5dm), the
     // one the host names at boot (ADR 0033).
     if let Ok(text) = std::env::var("AMPOULE_PROXY_PORT") {
         use std::net::TcpListener;

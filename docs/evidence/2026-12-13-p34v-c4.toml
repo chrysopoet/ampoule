@@ -1,0 +1,7 @@
+adr = "p34v"
+date = 2026-12-13
+title = "Random text never makes the policy parser panic"
+claims = ["c4"]
+commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
+run = "test crates/ampoule-policy/tests/properties.rs::random_text_never_makes_the_parser_panic"
+verdict = "pass"

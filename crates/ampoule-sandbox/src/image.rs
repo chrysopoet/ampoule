@@ -1,4 +1,4 @@
-//! The port of the guest image: what a run asks of the folder it boots (ADR 0009).
+//! The port of the guest image: what a run asks of the folder it boots (ADR pmz3).
 
 use std::path::Path;
 

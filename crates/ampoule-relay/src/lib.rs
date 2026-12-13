@@ -1,4 +1,4 @@
-//! The relay of the sandbox (ADR 0002, ADR 0003): the adapter of the core's `Egress` port. A
+//! The relay of the sandbox (ADR p34v, ADR k5dm): the adapter of the core's `Egress` port. A
 //! guest's requests go through spile's relay, which enforces the world's rules (ADR 0073); this crate
 //! opens it with ampoule's placeholder, and keeps the links to the host's loopback ports (ADR 0030)
 //! and sockets (ADR 0047).
@@ -39,7 +39,7 @@ impl RelayEgress {
         }
     }
 
-    /// Checks the certificates of inspected hosts (ADR 0017) against these roots, PEM certificates,
+    /// Checks the certificates of inspected hosts (ADR r4m3) against these roots, PEM certificates,
     /// instead of the Mozilla roots. Tests use it with a stand-in host and an authority of their own.
     pub fn with_upstream_roots(mut self, pem: impl Into<String>) -> RelayEgress {
         self.relays = self.relays.check_upstreams_with(pem);

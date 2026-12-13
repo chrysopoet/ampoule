@@ -1,0 +1,7 @@
+adr = "r4m3"
+date = 2026-12-13
+title = "A kept layer is listed, opened, held by one session and deleted"
+claims = ["c1"]
+commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
+run = "test crates/ampoule-clone/src/layer.rs::a_kept_layer_is_listed_opened_held_by_one_session_and_deleted"
+verdict = "pass"

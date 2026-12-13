@@ -74,7 +74,7 @@ impl Secrets {
         Ok(self.store.read(&account)?)
     }
 
-    /// This user's receipt key, made and kept the first time (ADR 0016). It is read once, then
+    /// This user's receipt key, made and kept the first time (ADR 8d5k). It is read once, then
     /// kept in memory for this value's life.
     pub fn receipt_key(&self) -> Result<Arc<ReceiptKey>, VmError> {
         if let Some(key) = self.key.get() {

@@ -96,7 +96,7 @@ pub enum Refusal {
     Other,
 }
 
-/// What a guest looks like, as the agent reads it, for the start checks of ADR 0002.
+/// What a guest looks like, as the agent reads it, for the start checks of ADR p34v.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Checks {
     /// The identity of the agent's build.

@@ -10,7 +10,7 @@ use ampoule_sandbox::{Entry, Kind, Snapshot, Stamp};
 
 /// Every file, link and directory under `root`, by path relative to it; `root` itself is not an
 /// entry (ADR 0045). Anything else (a socket, a pipe) is left out. The tree is read by several
-/// threads (ADR 0013).
+/// threads (ADR k5mb).
 pub(crate) fn take(root: &Path) -> io::Result<Snapshot> {
     let entries = std::sync::Mutex::new(Vec::new());
     let first_error = std::sync::Mutex::new(None);

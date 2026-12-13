@@ -1,4 +1,4 @@
-//! The stamp of a checked image (ADR 0012): what an image folder looked like when its digest was last
+//! The stamp of a checked image (ADR 6bf6): what an image folder looked like when its digest was last
 //! computed, so the next check reads metadata only while nothing has changed.
 
 use std::fs;

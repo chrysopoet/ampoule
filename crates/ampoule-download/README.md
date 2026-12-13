@@ -1,6 +1,6 @@
 # ampoule-download
 
-The download adapter ([ADR 0001](../../docs/adr/0001-ampoule-product.md)): `HttpDownload` implements `ampoule_toolchain::Download` over HTTP and HTTPS, with ureq, rustls (its `aws-lc-rs` provider, whose key exchange offers the post-quantum hybrid X25519MLKEM768 first) and the web's root certificates, following redirects and with no limit on the size of a body. It decides nothing about what it fetched: the toolchain store checks each download against the catalog's digest or the vendor's. It depends on `ampoule-toolchain` and on no other ampoule crate.
+The download adapter ([ADR cz6e](../../docs/adr/1-product/cz6e-ampoule-product.md)): `HttpDownload` implements `ampoule_toolchain::Download` over HTTP and HTTPS, with ureq, rustls (its `aws-lc-rs` provider, whose key exchange offers the post-quantum hybrid X25519MLKEM768 first) and the web's root certificates, following redirects and with no limit on the size of a body. It decides nothing about what it fetched: the toolchain store checks each download against the catalog's digest or the vendor's. It depends on `ampoule-toolchain` and on no other ampoule crate.
 
 Resolving a pack on this machine, which this crate's maintainer tool did before, is `ampoule toolchain lock` ([`ampoule-cli`](../ampoule-cli/README.md)), over the library of [`ampoule-toolchain`](../ampoule-toolchain/README.md).
 

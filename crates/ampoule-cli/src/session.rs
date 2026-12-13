@@ -1,7 +1,7 @@
 //! The lines of `ampoule vm session` (ADR 0021): the command line it reads, checked against one table
 //! of fields that also makes its schema, and the events it writes.
 //!
-//! `vm session` runs only on Unix (ADR 0003), so elsewhere only the schema is used; the parser and
+//! `vm session` runs only on Unix (ADR k5dm), so elsewhere only the schema is used; the parser and
 //! its tests are kept on every system so the schema stays checked there too.
 #![cfg_attr(not(unix), allow(dead_code))]
 

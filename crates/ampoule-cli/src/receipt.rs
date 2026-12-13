@@ -1,4 +1,4 @@
-//! `ampoule receipt verify` and `ampoule receipt key` (ADR 0016), the key in the secret store (ADR 0066). The rules are the receipt crate's;
+//! `ampoule receipt verify` and `ampoule receipt key` (ADR 8d5k), the key in the secret store (ADR 0066). The rules are the receipt crate's;
 //! this module reads the document and prints.
 
 use std::fs;

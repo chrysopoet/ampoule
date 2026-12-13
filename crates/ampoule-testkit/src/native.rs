@@ -1,4 +1,4 @@
-//! A fake native sandbox, and the contract every [`Confiner`] passes (ADR 0014, ADR 0018,
+//! A fake native sandbox, and the contract every [`Confiner`] passes (ADR kvq7, ADR 0018,
 //! ADR 0040).
 
 use std::io;

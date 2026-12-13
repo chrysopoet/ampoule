@@ -1,6 +1,6 @@
 //! `ampoule-confine [--require-abi N] [--exec PATH]... [--read PATH]... [--write PATH]...
 //! [--device PATH]... [--listen] -- PROGRAM [ARGS...]`: the Linux helper of the native sandbox
-//! (ADR 0015). It confines itself with Landlock (ABI 6 at least, every restriction a hard
+//! (ADR 5mmp). It confines itself with Landlock (ABI 6 at least, every restriction a hard
 //! requirement) and seccomp, then becomes `PROGRAM`, which keeps them. It runs nothing (exit 125)
 //! unless every restriction is in force; 126 when the program cannot be started; 2 for a wrong
 //! command line.

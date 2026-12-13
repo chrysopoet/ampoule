@@ -59,7 +59,7 @@ pub struct Pack {
     /// only in case, which a case-insensitive file system cannot hold beside it (ADR 0039). What
     /// is left is the tree, and its digest counts only that.
     pub omits: Vec<String>,
-    /// The digest of the assembled tree (ADR 0009).
+    /// The digest of the assembled tree (ADR pmz3).
     pub tree: String,
     /// Whether the pack's rows were resolved on this machine and pinned in a lock (ADR 0036), and
     /// not reviewed and shipped with this build. A catalog read from text has none that is.

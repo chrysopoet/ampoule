@@ -128,7 +128,7 @@ pub enum PolicyProblem {
     },
 }
 
-/// Which start check a guest failed ([ADR 0002](../../docs/adr/0002-the-sandbox-mechanism.md)).
+/// Which start check a guest failed ([ADR p34v](../../docs/adr/6-quality/p34v-property-and-fuzz-tests-of-the-parsers.md)).
 /// Nothing ran in a guest that failed one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartCheckFailure {
@@ -202,7 +202,7 @@ pub enum Error {
         /// The secret's name.
         name: String,
     },
-    /// The image is not the one the request names: its digest is another (ADR 0009). Nothing was
+    /// The image is not the one the request names: its digest is another (ADR pmz3). Nothing was
     /// booted.
     ImageMismatch {
         /// The digest the request names.

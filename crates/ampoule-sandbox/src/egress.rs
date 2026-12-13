@@ -1,4 +1,4 @@
-//! The network of a command's world (ADR 0002, ADR 0003): the ports that carry a guest's requests
+//! The network of a command's world (ADR p34v, ADR k5dm): the ports that carry a guest's requests
 //! and links. The rules that decide, the hosts a guest may reach and the secrets bound to hosts, are
 //! spile's core, given here under their names (ADR 0073).
 
@@ -15,10 +15,10 @@ pub use spile::{
 /// spile's [`spile::Rules`] (ADR 0073).
 pub use spile::Rules as EgressRules;
 
-/// What a guest's placeholder starts with (ADR 0002): `ampoule-placeholder-`, then the secret's name.
+/// What a guest's placeholder starts with (ADR p34v): `ampoule-placeholder-`, then the secret's name.
 pub const PLACEHOLDER_PREFIX: &str = "ampoule-placeholder-";
 
-/// The placeholder a guest holds in place of the secret `name` (ADR 0002). It is fixed, so it is
+/// The placeholder a guest holds in place of the secret `name` (ADR p34v). It is fixed, so it is
 /// the same on every run, and holds nothing of the value.
 pub fn placeholder_for(name: &str) -> String {
     spile::placeholder(PLACEHOLDER_PREFIX, name)
@@ -94,7 +94,7 @@ pub trait Relay {
     /// Closes the relay, waits for the requests in progress, and returns every decision.
     fn close(self: Box<Self>) -> Result<Vec<Decision>, Error>;
 
-    /// The certificate, in PEM, of the authority the relay inspects HTTPS with (ADR 0017), which the
+    /// The certificate, in PEM, of the authority the relay inspects HTTPS with (ADR r4m3), which the
     /// guest must trust; `None` for a relay that does not inspect.
     fn trust_anchor(&self) -> Option<String> {
         None

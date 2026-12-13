@@ -142,7 +142,7 @@ impl CliError {
             },
             Self::Data(DataError::NoWorkspace { .. } | DataError::BadDigest(_)) => 2,
             Self::Data(_) => 1,
-            // ADR 0016: a receipt that does not verify is exit 3, ampoule's own code.
+            // ADR 8d5k: a receipt that does not verify is exit 3, ampoule's own code.
             Self::Receipt(ampoule_receipt::Error::Invalid(_)) => 3,
             Self::Receipt(ampoule_receipt::Error::Malformed(_)) => 2,
             Self::Receipt(ampoule_receipt::Error::Key(_)) => 1,

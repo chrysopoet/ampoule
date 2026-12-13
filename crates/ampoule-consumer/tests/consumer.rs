@@ -970,7 +970,7 @@ mod vm_run {
     }
 }
 
-/// What a product does to run a program in the native sandbox (ADR 0014, ADR 0018): a request, one
+/// What a product does to run a program in the native sandbox (ADR kvq7, ADR 0018): a request, one
 /// start, a service it stops, and the GPU grant it reports. The fake confiner checks the request as
 /// the core does; the real ones are in `ampoule-appsandbox` and `ampoule-landlock`.
 mod native {

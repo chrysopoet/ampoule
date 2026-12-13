@@ -561,7 +561,7 @@
     },
     "native_run": {
       "additionalProperties": false,
-      "description": "How a program run by `native run` ended (ADR 0014, ADR 0015, ADR 0018, ADR 0040).",
+      "description": "How a program run by `native run` ended (ADR kvq7, ADR 5mmp, ADR 0018, ADR 0040).",
       "properties": {
         "exit_code": {
           "description": "The program's exit code; null when a signal ended it.",
@@ -864,7 +864,7 @@
     },
     "receipt_verify": {
       "additionalProperties": false,
-      "description": "A receipt that verified (ADR 0016). One that does not is an error, receipt_invalid, exit 3.",
+      "description": "A receipt that verified (ADR 8d5k). One that does not is an error, receipt_invalid, exit 3.",
       "properties": {
         "public_key": {
           "description": "The public key that signed it, in hex: the Ed25519 key, then the ML-DSA-65 key (ADR 0044).",
@@ -1275,7 +1275,7 @@
         },
         "signature": {
           "additionalProperties": false,
-          "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 0016, ADR 0044); `receipt verify` checks it, and both parts must verify.",
+          "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 8d5k, ADR 0044); `receipt verify` checks it, and both parts must verify.",
           "properties": {
             "algorithm": {
               "const": "ed25519+ml-dsa-65"
@@ -1697,7 +1697,7 @@
             },
             "signature": {
               "additionalProperties": false,
-              "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 0016, ADR 0044); `receipt verify` checks it, and both parts must verify.",
+              "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 8d5k, ADR 0044); `receipt verify` checks it, and both parts must verify.",
               "properties": {
                 "algorithm": {
                   "const": "ed25519+ml-dsa-65"

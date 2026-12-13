@@ -1,0 +1,7 @@
+adr = "f3vm"
+date = 2026-12-13
+title = "Messages arrive whole and in order, both ways"
+claims = ["c1"]
+commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
+run = "test crates/ampoule-channel/tests/channel.rs::messages_arrive_whole_and_in_order_both_ways"
+verdict = "pass"

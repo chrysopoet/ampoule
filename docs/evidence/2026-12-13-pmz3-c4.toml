@@ -1,0 +1,8 @@
+adr = "pmz3"
+date = 2026-12-13
+title = "A failing program gives its exit code and applies nothing"
+claims = ["c4"]
+commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
+run = "test crates/ampoule-install/tests/install.rs::a_failing_program_gives_its_exit_code_and_applies_nothing"
+verdict = "fail"
+note = "no test named a_failing_program_gives_its_exit_code_and_applies_nothing ran"

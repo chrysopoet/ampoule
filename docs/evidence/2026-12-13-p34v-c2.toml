@@ -1,0 +1,7 @@
+adr = "p34v"
+date = 2026-12-13
+title = "Random bytes as frames never make the decoder panic"
+claims = ["c2"]
+commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
+run = "test crates/ampoule-wire/tests/properties.rs::random_bytes_as_frames_never_make_the_decoder_panic"
+verdict = "pass"

@@ -1,0 +1,8 @@
+adr = "pmz3"
+date = 2026-12-13
+title = "A program that writes a file gives it back to the folder"
+claims = ["c2"]
+commit = "bd60a4540323781a0edf0ddb52afa88519b8270e"
+run = "test crates/ampoule-install/tests/install.rs::a_program_that_writes_a_file_gives_it_back_to_the_folder"
+verdict = "fail"
+note = "no test named a_program_that_writes_a_file_gives_it_back_to_the_folder ran"

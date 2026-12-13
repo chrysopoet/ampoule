@@ -1,4 +1,4 @@
-//! The native sandbox on this Mac (ADR 0014, ADR 0018, ADR 0042). These tests make helpers, sign them, and leave their
+//! The native sandbox on this Mac (ADR kvq7, ADR 0018, ADR 0042). These tests make helpers, sign them, and leave their
 //! containers for good (at most four for each profile of the `test` pool), so they are ignored by
 //! default:
 //!

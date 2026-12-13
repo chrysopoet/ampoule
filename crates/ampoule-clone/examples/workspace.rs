@@ -1,4 +1,4 @@
-//! Measures one workspace's life on this machine, for ledgerbook (ADR 0013): the clone (the copy and
+//! Measures one workspace's life on this machine, for ledgerbook (ADR k5mb): the clone (the copy and
 //! the two snapshots it takes), the changes, and the removal. Prints one run in the form
 //! `ledgerbook record` reads, with each phase in milliseconds.
 //!

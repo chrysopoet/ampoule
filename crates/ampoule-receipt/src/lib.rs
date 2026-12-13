@@ -1,4 +1,4 @@
-//! The receipt of a run in the VM sandbox (ADR 0006, ADR 0016, ADR 0044): its JSON form, its
+//! The receipt of a run in the VM sandbox (ADR 494k, ADR 8d5k, ADR 0044): its JSON form, its
 //! canonical bytes, and its signature with Ed25519 and ML-DSA-65 together, made and checked through
 //! touchmark (ADR 0072). Any product renders, signs and verifies a receipt the same way through it.
 

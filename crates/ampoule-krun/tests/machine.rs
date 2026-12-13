@@ -1102,7 +1102,7 @@ fn a_command_opens_a_tunnel_to_an_allowed_host_and_is_refused_for_another() {
     assert!(!decisions[1].allowed);
 }
 
-/// HTTPS inspection from a command in a guest (ADR 0017): `wget` fetches an HTTPS address of a host
+/// HTTPS inspection from a command in a guest (ADR r4m3): `wget` fetches an HTTPS address of a host
 /// with a secret bound to it, through the guest's proxy; the relay's authority is in the guest's
 /// trust (added to the run's image clone), the placeholder is replaced, and the stand-in host, whose
 /// certificate a test authority signed, sees the real value.

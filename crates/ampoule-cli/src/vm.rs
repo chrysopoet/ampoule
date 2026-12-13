@@ -1,4 +1,4 @@
-//! `ampoule vm run`, `vm session` and `vm shell` (ADR 0007, ADR 0018, ADR 0021): run commands in the
+//! `ampoule vm run`, `vm session` and `vm shell` (ADR f3vm, ADR 0018, ADR 0021): run commands in the
 //! VM sandbox over a copy of a project. The command reads the policy, finds or makes the project's
 //! workspace, asking on a terminal, and prints; the composition is `ampoule-vm`'s (ADR 0049), and
 //! the rules are in the libraries (`ampoule-sandbox`, `ampoule-policy`, `ampoule-data`).
@@ -493,7 +493,7 @@ fn changes(receipt: &Receipt) -> String {
 }
 
 /// The `--json` document of a run, as `ampoule schema` describes it: the receipt in the receipt
-/// crate's form, and its signature with the user's key (ADR 0016).
+/// crate's form, and its signature with the user's key (ADR 8d5k).
 fn document(
     outcome: Option<&ampoule_sandbox::GuestOutcome>,
     run: &ampoule_sandbox::Run,
