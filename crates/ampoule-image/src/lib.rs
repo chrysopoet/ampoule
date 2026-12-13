@@ -1,4 +1,4 @@
-//! The image adapter of ampoule (ADR pmz3): [`tree_digest`] computes the identity of a guest image
+//! The image adapter of ampoule: [`tree_digest`] computes the identity of a guest image
 //! folder, and [`TreeImages`] implements the [`Images`] port with it, so a run refuses an image that
 //! is not the one its policy names. The same function is the build's digest, through the
 //! `ampoule-image-digest` binary, so the build and the check cannot disagree.

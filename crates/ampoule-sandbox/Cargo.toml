@@ -8,7 +8,7 @@ publish.workspace = true
 
 [dependencies]
 sequester = { path = "../../../../sequester/src/crates/sequester" }
-# The network rules (ADR 0073).
+# The network rules.
 spile = { path = "../../../../spile/src/crates/spile" }
 
 [dev-dependencies]

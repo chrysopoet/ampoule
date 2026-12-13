@@ -1,5 +1,5 @@
-area = "interfaces"
-needs = ["cz6e"]
+area = "design"
+needs = ["cz6e", "p34v"]
 
 [[claim]]
 id = "c1"
@@ -10,3 +10,8 @@ check = "test crates/ampoule-krun/tests/unavailable.rs::a_runner_that_refuses_it
 id = "c2"
 text = "Every error code has an example that returns its code"
 check = "test crates/ampoule-cli/src/error.rs::every_example_returns_its_row_code"
+
+[[claim]]
+id = "c3"
+text = "A workspace's folders are read by threads, and every file is found once"
+check = "test crates/ampoule-walk/src/lib.rs::every_file_and_folder_of_a_deep_and_wide_tree_is_found_once"

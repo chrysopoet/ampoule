@@ -7,7 +7,7 @@ use std::io;
 use std::path::Path;
 
 /// The build of libkrun macOS loads: upstream with ampoule's patch, built by `libkrun/build` into
-/// `~/.chrysopoet/ampoule/libkrun/<BUILD>/libkrun.dylib` (ADR 0056). It is the `build` line of
+/// `~/.chrysopoet/ampoule/libkrun/<BUILD>/libkrun.dylib`. It is the `build` line of
 /// `libkrun/lock`, which a test keeps equal.
 pub const PINNED_BUILD: &str = "1.19.8-ampoule.8";
 
@@ -70,8 +70,8 @@ unsafe fn symbol<T: Copy>(handle: *mut c_void, name: &str) -> io::Result<T> {
 
 impl Krun {
     /// Loads libkrun: from the file `AMPOULE_LIBKRUN` names if it is set; else, on macOS, the pinned
-    /// build alone, since the system's lists a folder that holds a deleted path as not empty (ADR
-    /// 0056); else from the usual places.
+    /// build alone, since the system's lists a folder that holds a deleted path as not empty; else
+    /// from the usual places.
     pub fn load() -> io::Result<Krun> {
         if let Some(path) = std::env::var_os("AMPOULE_LIBKRUN") {
             return Krun::open(Path::new(&path).to_string_lossy().as_ref());
@@ -149,7 +149,7 @@ impl Krun {
         unsafe { (self.set_vm_config)(ctx, cpus, memory_mib) }
     }
 
-    /// Gives the memory the guest frees back to macOS (ADR 0070). The guest reports its free pages
+    /// Gives the memory the guest frees back to macOS. The guest reports its free pages
     /// through the balloon device; by default libkrun `madvise`s them, which on macOS releases
     /// nothing the guest has written to, so a world would hold the most it ever touched until it
     /// ends. In replace mode libkrun swaps those pages for fresh ones, which macOS takes back.

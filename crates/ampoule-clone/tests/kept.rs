@@ -1,4 +1,4 @@
-//! The kept-copy contract (ADR 0046) against `DiskKept`, cloning and copying.
+//! The kept-copy contract against `DiskKept`, cloning and copying.
 
 use std::path::Path;
 

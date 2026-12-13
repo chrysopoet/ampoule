@@ -1,4 +1,4 @@
-//! What the agent does first, as the guest's first process (ADR 0026): mount what commands need, then
+//! What the agent does first, as the guest's first process: mount what commands need, then
 //! the host folders the guest was given, and remove the kernel's `dummy0` interface. It needs no
 //! tool of the image. A step that fails is said on standard error, and the start checks then refuse
 //! the guest, since its mounts or interfaces are not what the grants say.
@@ -69,7 +69,7 @@ pub fn parse_disks(text: &str) -> Result<Vec<(String, String)>, String> {
         .collect()
 }
 
-/// An overlay to mount, as `AMPOULE_OVERLAY` names it (ADR 0056).
+/// An overlay to mount, as `AMPOULE_OVERLAY` names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OverlaySpec {
     /// Where it is mounted.
@@ -115,7 +115,7 @@ pub fn parse_overlay(text: &str) -> Result<Option<OverlaySpec>, String> {
     }
 }
 
-/// The read-ahead of each host folder the guest mounts, in KiB (ADR 0065). The kernel gives a
+/// The read-ahead of each host folder the guest mounts, in KiB. The kernel gives a
 /// FUSE mount 128; one large file read once takes a third less time from 512 up, and no more less
 /// beyond.
 #[cfg(target_os = "linux")]
@@ -165,7 +165,7 @@ pub fn start(mounts: &str, disks: &str, overlay: &str) {
         }
         Err(problem) => eprintln!("ampoule-agent: {problem}"),
     }
-    // The overlay goes last: its layers are host folders mounted above (ADR 0056).
+    // The overlay goes last: its layers are host folders mounted above.
     match parse_overlay(overlay) {
         Ok(Some(spec)) => {
             if let Err(error) = sys::mount_data("overlay", "overlay", &spec.target, &spec.options())

@@ -1,4 +1,4 @@
-//! `ampoule native run` (ADR kvq7, ADR 5mmp, ADR 0018): runs a program in the native sandbox, in the
+//! `ampoule native run`: runs a program in the native sandbox, in the
 //! foreground, until it exits or Ctrl-C, and reports how it ended, the memory of its group and its
 //! GPU grant. The rules of a request and of the grant are the core's; this module only reads the
 //! command line and prints.
@@ -63,8 +63,8 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
     let exe = std::env::current_exe()
         .map_err(|error| CliError::Supervisor(sequester::Error::Machine(error)))?;
     let program = Box::new(System::new(interrupted.clone()));
-    // Each system's own sandbox: Landlock on Linux (ADR 5mmp), the App Sandbox elsewhere, which
-    // refuses every system but macOS (ADR kvq7).
+    // Each system's own sandbox: Landlock on Linux, the App Sandbox elsewhere, which
+    // refuses every system but macOS.
     let confiner: Box<dyn Confiner> = if cfg!(target_os = "linux") {
         Box::new(ampoule_landlock::Landlock::new(
             program,

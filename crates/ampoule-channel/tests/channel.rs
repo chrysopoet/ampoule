@@ -1,4 +1,4 @@
-//! The channel's behaviour (ADR 0068): order, ends, limits, refusals, cancels, and the listener.
+//! The channel's behaviour: order, ends, limits, refusals, cancels, and the listener.
 //! Unix only: the tests pair Unix streams, and the listener is the host's, a Unix socket.
 
 #![cfg(unix)]

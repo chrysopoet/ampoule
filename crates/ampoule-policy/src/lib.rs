@@ -1,4 +1,4 @@
-//! The sandbox policy file (ADR f3vm): what a command may see and reach, written in TOML so a person
+//! The sandbox policy file: what a command may see and reach, written in TOML so a person
 //! can read and review it. [`parse`] reads the file, and [`Policy::from_file`] checks it against the
 //! sandbox's rules and gives the grants, the network rules and the sizes of a run. [`schema`]
 //! describes the file as JSON Schema, from the same field names the parser reads.
@@ -33,7 +33,7 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 pub struct PolicyFile {
     /// The digest of the guest image, 64 lowercase hex digits. `None` is the `base` image this
-    /// build's lock pins (ADR 0069), resolved by [`resolve_image_digest`].
+    /// build's lock pins, resolved by [`resolve_image_digest`].
     #[serde(default)]
     pub image_digest: Option<String>,
     /// The guest's memory, in MiB.
@@ -49,24 +49,24 @@ pub struct PolicyFile {
     /// The secrets, each with the hosts it may be sent to.
     #[serde(default)]
     pub secrets: Vec<SecretEntry>,
-    /// Paths reviewed even when the project's ignore rules cover them, in their syntax (ADR 0022).
+    /// Paths reviewed even when the project's ignore rules cover them, in their syntax.
     #[serde(default)]
     pub review: Vec<String>,
-    /// The toolchain packs the guest mounts, each `TOOL@VERSION` (ADR 0027).
+    /// The toolchain packs the guest mounts, each `TOOL@VERSION`.
     #[serde(default)]
     pub toolchains: Vec<String>,
-    /// Ports of the host's loopback the guest may reach, each `127.0.0.1:PORT` (ADR 0030).
+    /// Ports of the host's loopback the guest may reach, each `127.0.0.1:PORT`.
     #[serde(default)]
     pub ports: Vec<String>,
-    /// The guest's proxy port (ADR 0033); [`DEFAULT_PROXY_PORT`] when absent.
+    /// The guest's proxy port; [`DEFAULT_PROXY_PORT`] when absent.
     #[serde(default)]
     pub proxy_port: Option<u16>,
-    /// Unix sockets of the host the guest may reach, each at a loopback port (ADR 0047).
+    /// Unix sockets of the host the guest may reach, each at a loopback port.
     #[serde(default)]
     pub sockets: Vec<SocketEntry>,
 }
 
-/// A Unix socket of the host, and the guest's port it is reached at (ADR 0047).
+/// A Unix socket of the host, and the guest's port it is reached at.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SocketEntry {
@@ -119,7 +119,7 @@ pub fn parse(text: &str) -> Result<PolicyFile, Error> {
 /// A policy that the sandbox's rules accept: what a run is given.
 #[derive(Debug)]
 pub struct Policy {
-    /// The digest of the image: the one the file names, else the one this build pins (ADR 0069).
+    /// The digest of the image: the one the file names, else the one this build pins.
     pub image_digest: String,
     /// The guest's memory, in MiB.
     pub memory_mib: u32,
@@ -129,15 +129,15 @@ pub struct Policy {
     pub grants: Vec<Grant>,
     /// The network rules, with the secrets' values.
     pub rules: EgressRules,
-    /// Paths reviewed even when ignored (ADR 0022).
+    /// Paths reviewed even when ignored.
     pub review: Vec<String>,
-    /// The toolchain packs, one for each tool (ADR 0027).
+    /// The toolchain packs, one for each tool.
     pub toolchains: Vec<ToolchainRef>,
-    /// The host ports the guest may reach (ADR 0030).
+    /// The host ports the guest may reach.
     pub ports: Vec<u16>,
-    /// The guest's proxy port (ADR 0033).
+    /// The guest's proxy port.
     pub proxy_port: u16,
-    /// The host sockets the guest may reach (ADR 0047).
+    /// The host sockets the guest may reach.
     pub sockets: Vec<ampoule_sandbox::HostSocket>,
 }
 
@@ -288,11 +288,11 @@ pub fn toolchains_of(list: &[String]) -> Result<Vec<ToolchainRef>, Error> {
     Ok(refs)
 }
 
-/// The lock of the guest images this build was made with (ADR 3yj8): its `image-sha256` lines name
+/// The lock of the guest images this build was made with: its `image-sha256` lines name
 /// the `base` image of each architecture.
 const IMAGE_LOCK: &str = include_str!("../../../image/lock");
 
-/// The memory of the default policy's guest, in MiB (ADR 0023).
+/// The memory of the default policy's guest, in MiB.
 pub const DEFAULT_MEMORY_MIB: u32 = 2048;
 
 /// The digest of the `base` image that this build's lock pins for `arch` (as Rust names it, such as
@@ -309,7 +309,7 @@ pub fn base_image_digest(arch: &str) -> Option<String> {
     })
 }
 
-/// The digest of the image a policy runs (ADR 0069): the one it names in `pinned`, else the `base`
+/// The digest of the image a policy runs: the one it names in `pinned`, else the `base`
 /// image this build's lock pins for `arch`. With neither, `sandbox_unsupported`: the build has no
 /// image for this architecture.
 pub fn resolve_image_digest(pinned: Option<String>, arch: &str) -> Result<String, Error> {
@@ -321,7 +321,7 @@ pub fn resolve_image_digest(pinned: Option<String>, arch: &str) -> Result<String
     }
 }
 
-/// The archive of a base image that this build's lock pins (ADR 0028): what a run fetches when the
+/// The archive of a base image that this build's lock pins: what a run fetches when the
 /// machine has no image.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageAsset {
@@ -352,7 +352,7 @@ pub fn base_image_asset(arch: &str) -> Option<ImageAsset> {
     })
 }
 
-/// Where a run's policy comes from (ADR 0048), as a caller finds it: the file it was given, a
+/// Where a run's policy comes from, as a caller finds it: the file it was given, a
 /// policy on standard input, the workspace's own, or the default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -387,7 +387,7 @@ impl Source {
         }
     }
 
-    /// The lock of the policy's packs: the file beside it with the extension `lock` (ADR 0036), for
+    /// The lock of the policy's packs: the file beside it with the extension `lock`, for
     /// a policy that is a file.
     pub fn lock(&self) -> Option<PathBuf> {
         match self {
@@ -410,7 +410,7 @@ impl Source {
     }
 }
 
-/// The default policy as a file for a person to edit (ADR 0048): the default's values, then every
+/// The default policy as a file for a person to edit: the default's values, then every
 /// other field written out as a comment that says what it does. [`parse`] reads it as
 /// [`default_file`].
 pub fn default_text(arch: &str, processors: usize) -> Result<String, Error> {
@@ -418,9 +418,9 @@ pub fn default_text(arch: &str, processors: usize) -> Result<String, Error> {
 }
 
 /// The default policy's text, as [`default_text`], with what `proposal` holds: `toolchains` naming
-/// its packs, each with a comment on the file that showed it (ADR 0051), and its hosts and secrets
+/// its packs, each with a comment on the file that showed it, and its hosts and secrets
 /// written commented out, each with what showed it, so the user allows them by removing a `#`
-/// (ADR 0067). An empty proposal gives [`default_text`].
+///. An empty proposal gives [`default_text`].
 pub fn proposed_text(arch: &str, processors: usize, proposal: &Proposal) -> Result<String, Error> {
     let file = default_file(arch, processors)?;
     Ok(format!(
@@ -455,14 +455,14 @@ cpus = {cpus}                     # the guest's processors
 }
 
 /// The `hosts` line of a policy's text: an example when nothing is proposed, else every proposed
-/// host on one commented line, after a comment naming what showed each (ADR 0067). Every host has
+/// host on one commented line, after a comment naming what showed each. Every host has
 /// passed the core's rule and the remote's URL the safe set, so no line here ends early.
 fn hosts_lines(proposal: &Proposal) -> String {
     let remote = proposal.git_remote.as_ref();
     let mut text = String::new();
     if let Some(port) = remote.and_then(|r| r.port_not_carried) {
         text.push_str(&format!(
-            "# The project's git remote is on port {port}, which the relay does not carry (ADR 5z9p).\n"
+            "# The project's git remote is on port {port}, which the relay does not carry.\n"
         ));
     }
     if proposal.hosts.is_empty() {
@@ -505,7 +505,7 @@ fn hosts_lines(proposal: &Proposal) -> String {
 }
 
 /// The `[[secrets]]` lines of a policy's text: an example when nothing is proposed, else each
-/// proposed secret as a commented block (ADR 0067). Its value is never here.
+/// proposed secret as a commented block. Its value is never here.
 fn secrets_lines(secrets: &[ProposedSecret]) -> String {
     if secrets.is_empty() {
         return "# [[secrets]]\n# name = \"TOKEN\"         # its value is in the system's keychain: ampoule secret set TOKEN\n# hosts = [\"crates.io\"]\n".to_string();
@@ -547,8 +547,8 @@ fn toolchains_lines(detected: &[Detected]) -> String {
     text
 }
 
-/// The default policy (ADR 0023): the workspace alone, no host, no secret, no `image_digest`, so
-/// the `base` image this build pins for `arch` (ADR 0069), [`DEFAULT_MEMORY_MIB`] of memory, and
+/// The default policy: the workspace alone, no host, no secret, no `image_digest`, so
+/// the `base` image this build pins for `arch`, [`DEFAULT_MEMORY_MIB`] of memory, and
 /// half of `processors`, at least 1 and at most 8. An architecture with no pinned base image has no
 /// default: `sandbox_unsupported`.
 pub fn default_file(arch: &str, processors: usize) -> Result<PolicyFile, Error> {
@@ -578,7 +578,7 @@ fn expand(text: &str, home: &Path) -> Option<PathBuf> {
     if let Some(rest) = text.strip_prefix("~/") {
         return Some(home.join(rest));
     }
-    // ADR 0077: the product's own rule, the same on every system (ampoule-sandbox).
+    // ADR 8d5k: the product's own rule, the same on every system (ampoule-sandbox).
     ampoule_sandbox::is_absolute_text(text).then(|| PathBuf::from(text))
 }
 
@@ -592,14 +592,14 @@ pub fn schema() -> serde_json::Value {
         "maxLength": 253,
         "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
     });
-    // A host entry (ADR 0031, ADR 0032): a host name, `*.` followed by one, which allows every host under
+    // A host entry: a host name, `*.` followed by one, which allows every host under
     // it, or `*`, which allows every host.
     let host_entry = serde_json::json!({
         "type": "string",
         "maxLength": 255,
         "pattern": "^(\\*|(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)$"
     });
-    // Without `proxy_port`, the default proxy port may not be granted (ADR 0033). A `ports` entry
+    // Without `proxy_port`, the default proxy port may not be granted. A `ports` entry
     // equal to a `proxy_port` the file sets is refused by the parser: the schema cannot compare two
     // fields' values.
     let default_proxy = format!("127.0.0.1:{DEFAULT_PROXY_PORT}");

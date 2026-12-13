@@ -240,7 +240,7 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
     );
 }
 
-/// The default policy (ADR 0023): the lock's base image, the workspace alone, and sizes from the
+/// The default policy: the lock's base image, the workspace alone, and sizes from the
 /// machine.
 #[cfg(unix)]
 #[test]
@@ -275,7 +275,7 @@ fn an_architecture_with_no_pinned_base_image_has_no_default() {
     assert_eq!(error.code(), ampoule_sandbox::ErrorCode::SandboxUnsupported);
 }
 
-/// The toolchains list (ADR 0027): exact `TOOL@VERSION` references, one for each tool.
+/// The toolchains list: exact `TOOL@VERSION` references, one for each tool.
 #[test]
 fn toolchains_are_read_and_a_bad_or_second_one_for_a_tool_is_refused() {
     let read = policy(
@@ -297,7 +297,7 @@ fn toolchains_are_read_and_a_bad_or_second_one_for_a_tool_is_refused() {
     }
 }
 
-/// Host ports (ADR 0030): `127.0.0.1:PORT`, once each; not 0 or the guest's proxy port.
+/// Host ports: `127.0.0.1:PORT`, once each; not 0 or the guest's proxy port.
 #[test]
 fn ports_are_read_and_another_address_zero_the_proxy_port_or_twice_is_refused() {
     let read = policy(
@@ -328,7 +328,7 @@ fn ports_are_read_and_another_address_zero_the_proxy_port_or_twice_is_refused() 
     }
 }
 
-/// Host sockets (ADR 0047): a path under `~/` is made absolute, and a port that is 0, the proxy
+/// Host sockets: a path under `~/` is made absolute, and a port that is 0, the proxy
 /// port, a host port or another socket's is refused, as a relative path is.
 #[test]
 fn sockets_are_read_and_a_taken_port_or_a_relative_path_is_refused() {
@@ -379,7 +379,7 @@ fn sockets_are_read_and_a_taken_port_or_a_relative_path_is_refused() {
     ));
 }
 
-/// The guest's proxy port (ADR 0033): 27631 by default, any other port when set, and never a host port.
+/// The guest's proxy port: 27631 by default, any other port when set, and never a host port.
 #[test]
 fn the_proxy_port_is_the_default_or_the_policy_s_and_no_host_port_may_be_it() {
     let read = policy(&full(), &value).unwrap();
@@ -458,7 +458,7 @@ fn a_secret_bound_to_a_pattern_or_to_any_host_is_refused() {
     }
 }
 
-/// Which policy a run reads (ADR 0048): a file given wins, then standard input when it carries one,
+/// Which policy a run reads: a file given wins, then standard input when it carries one,
 /// then the workspace's file when it is there, then the default.
 #[test]
 fn the_source_of_a_policy_is_the_file_then_standard_input_then_the_workspace_then_the_default() {
@@ -498,7 +498,7 @@ fn the_source_of_a_policy_is_the_file_then_standard_input_then_the_workspace_the
     assert_eq!(names, ["file", "standard_input", "workspace", "default"]);
 }
 
-/// The file `policy init` writes reads back as the default policy (ADR 0048).
+/// The file `policy init` writes reads back as the default policy.
 #[test]
 fn the_default_text_reads_as_the_default_policy() {
     let text = ampoule_policy::default_text("aarch64", 8).unwrap();
@@ -509,7 +509,7 @@ fn the_default_text_reads_as_the_default_policy() {
     assert!(text.contains("# [[sockets]]"));
 }
 
-/// A policy without `image_digest` runs the base image this build pins (ADR 0069), and one that
+/// A policy without `image_digest` runs the base image this build pins, and one that
 /// names a digest runs that one.
 #[test]
 fn a_policy_without_a_digest_runs_the_image_this_build_pins() {
@@ -533,7 +533,7 @@ fn policy_digest(text: &str) -> String {
 }
 
 /// An architecture whose lock pins no image refuses a policy that names none, and runs one that
-/// names its own (ADR 0069).
+/// names its own.
 #[test]
 fn an_architecture_with_no_pinned_image_needs_a_digest_in_the_policy() {
     let error = ampoule_policy::resolve_image_digest(None, "riscv64").unwrap_err();
@@ -545,7 +545,7 @@ fn an_architecture_with_no_pinned_image_needs_a_digest_in_the_policy() {
 }
 
 /// The text `policy init` writes names no image, so a saved policy follows a rebuilt image
-/// (ADR 0069); the digest this build pins is shown in a comment.
+///; the digest this build pins is shown in a comment.
 #[test]
 fn the_written_policy_names_no_image_and_shows_the_builds_in_a_comment() {
     let text = ampoule_policy::default_text("aarch64", 4).unwrap();
@@ -560,7 +560,7 @@ fn the_written_policy_names_no_image_and_shows_the_builds_in_a_comment() {
 }
 
 /// The base image's digest is written in one place in this repository, `image/lock`, so a rebuilt
-/// image needs no other edit (ADR 0069). ADRs record history and may name old and current digests.
+/// image needs no other edit. ADRs record history and may name old and current digests.
 #[test]
 fn the_base_digest_is_written_only_in_the_lock() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -588,7 +588,7 @@ fn the_base_digest_is_written_only_in_the_lock() {
 }
 
 /// The text with detected packs reads back with exactly those packs, and with none it is the
-/// default text (ADR 0051).
+/// default text.
 #[test]
 fn the_text_with_detected_toolchains_reads_back_with_them() {
     let detected = [
@@ -663,7 +663,7 @@ fn uncommented(text: &str) -> String {
     out
 }
 
-/// ADR 0067: the registry hosts of each detected toolchain and the remote's host are proposed on one
+/// The registry hosts of each detected toolchain and the remote's host are proposed on one
 /// commented line, with a git token bound to the remote's host; the file as written allows nothing.
 #[cfg(unix)]
 #[test]
@@ -754,7 +754,7 @@ fn a_remote_on_another_port_is_named_and_not_proposed() {
     );
 }
 
-/// ADR 0077: a policy path is absolute by the policy's own rule, so each of these is accepted on
+/// ADR 8d5k: a policy path is absolute by the policy's own rule, so each of these is accepted on
 /// every system, Windows included.
 #[test]
 fn an_absolute_policy_path_is_accepted_on_every_system() {
@@ -767,7 +767,7 @@ fn an_absolute_policy_path_is_accepted_on_every_system() {
     }
 }
 
-/// ADR 0077: a relative path is refused on every system, a drive name without its separator too.
+/// ADR 8d5k: a relative path is refused on every system, a drive name without its separator too.
 #[test]
 fn a_relative_policy_path_is_refused_on_every_system() {
     for path in ["data/cache", "./data", r"C:data", "C"] {

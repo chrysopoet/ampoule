@@ -1,7 +1,0 @@
-area = "data"
-needs = ["cz6e"]
-
-[[claim]]
-id = "c1"
-text = "A relative path is named with slashes on every system"
-check = "test crates/ampoule-sandbox/src/changeset.rs::a_relative_path_is_named_with_slashes_on_every_system"

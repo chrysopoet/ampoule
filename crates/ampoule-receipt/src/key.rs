@@ -1,4 +1,4 @@
-//! The user's receipt key (ADR 8d5k, ADR 0044, ADR 0066): an Ed25519 key and an ML-DSA-65 key,
+//! The user's receipt key: an Ed25519 key and an ML-DSA-65 key,
 //! kept as their two seeds in the secret store, made the first time it is needed.
 
 use ampoule_secrets::SecretStore;

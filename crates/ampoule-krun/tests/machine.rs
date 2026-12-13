@@ -147,7 +147,7 @@ fn a_guest_has_no_network_device_and_no_other_mount() {
     guest.stop().unwrap();
 }
 
-/// A read-only share is read without open and release (ADR 0059): the guest reads whole files, a
+/// A read-only share is read without open and release: the guest reads whole files, a
 /// range of a large one, an empty one and a script it runs, and still cannot write.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
@@ -159,7 +159,7 @@ fn a_read_only_share_is_read_without_a_handle() {
     std::fs::write(folder.path().join("big"), &big).unwrap();
     std::fs::write(folder.path().join("small"), "hello").unwrap();
     std::fs::write(folder.path().join("empty"), "").unwrap();
-    // More files than the file server keeps open (ADR 0061), read one after another and again.
+    // More files than the file server keeps open, read one after another and again.
     std::fs::create_dir(folder.path().join("many")).unwrap();
     for n in 1..=100 {
         std::fs::write(folder.path().join(format!("many/{n}")), format!("{n}\n")).unwrap();
@@ -206,7 +206,7 @@ fn a_read_only_share_is_read_without_a_handle() {
     guest.stop().unwrap();
 }
 
-/// An overlay over a read-only share lists, reads, copies up and deletes (ADR 0060): the share
+/// An overlay over a read-only share lists, reads, copies up and deletes: the share
 /// refuses extended attributes, and the overlay still works without them.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
@@ -273,7 +273,7 @@ fn an_overlay_over_a_read_only_share_works_without_extended_attributes() {
     );
 }
 
-/// A read-only share reports a file's mode and owner as the host has them (ADR 0062): the
+/// A read-only share reports a file's mode and owner as the host has them: the
 /// attribute in which the file server keeps a guest's own mode is not read there.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
@@ -311,7 +311,7 @@ fn a_read_only_share_reports_the_host_mode_and_owner() {
     guest.stop().unwrap();
 }
 
-/// A read-only share's folders are listed from the guest's cache (ADR 0063), and a file the host
+/// A read-only share's folders are listed from the guest's cache, and a file the host
 /// adds is listed once the folder's attributes are refreshed, within the attribute timeout.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
@@ -329,7 +329,7 @@ fn a_read_only_share_lists_from_its_cache_and_sees_a_new_file() {
     }]);
     let (mut guest, _) =
         ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
-    // The agent gave the share a read-ahead of 1 MiB (ADR 0065).
+    // The agent gave the share a read-ahead of 1 MiB.
     let read_ahead = guest
         .exec(&command(&[
             "sh",
@@ -419,7 +419,7 @@ fn footprint_falls_to(pid: i32, limit: u64) -> u64 {
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_world_gives_back_the_memory_its_guest_freed_and_its_file_cache() {
-    // A runner of its own, so its process is found by its path while other tests run (ADR 0070).
+    // A runner of its own, so its process is found by its path while other tests run.
     let copy = scratch().join("ampoule-krun-runner-memory");
     std::fs::copy(runner(), &copy).unwrap();
     let machine = KrunMachine::new(Box::<System>::default(), &copy);
@@ -483,7 +483,7 @@ fn a_world_gives_back_the_memory_its_guest_freed_and_its_file_cache() {
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_page_the_guest_wrote_through_a_share_is_charged_once() {
-    // A runner of its own, so its process is found by its path while other tests run (ADR 0071).
+    // A runner of its own, so its process is found by its path while other tests run.
     let copy = scratch().join("ampoule-krun-runner-charge");
     std::fs::copy(runner(), &copy).unwrap();
     let machine = KrunMachine::new(Box::<System>::default(), &copy);
@@ -509,7 +509,7 @@ fn a_page_the_guest_wrote_through_a_share_is_charged_once() {
     let idle = phys_footprint(pid);
 
     // The guest writes 64 MiB through the share and keeps the pages in its file cache, below what
-    // the agent drops (ADR 0070). The VMM read them to write the file, so before ADR 0071 macOS
+    // the agent drops. The VMM read them to write the file, so before the patch of ADR 494k macOS
     // charged them twice for as long as the guest kept them.
     let wrote = guest
         .exec(&command(&[
@@ -541,7 +541,7 @@ fn a_guest_killed_under_a_command_is_lost() {
     let (mut guest, _) =
         ampoule_sandbox::boot_checked(&*machine, &world, &Real.expected_build()).unwrap();
     // The guest powers itself off in the middle of a command, through the kernel: the image has
-    // no poweroff (ADR 0026).
+    // no poweroff.
     let outcome = guest.exec(&command(&[
         "sh",
         "-c",
@@ -592,7 +592,7 @@ fn a_command_runs_in_the_directory_it_is_given() {
     let _ = Access::ReadOnly;
 }
 
-/// ADR 0037: a disk is attached read-only and mounted at the path the world names, in the order the
+/// A disk is attached read-only and mounted at the path the world names, in the order the
 /// disks are given, and a write into it fails. The images are written by the erofs adapter.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
@@ -642,7 +642,7 @@ fn disks_are_mounted_read_only_at_their_paths_in_the_order_given() {
     guest.stop().unwrap();
 }
 
-/// ADR 0038 on a real machine, through the whole sandbox: a read-only grant of many small files is
+/// A read-only grant of many small files, on a real machine and through the whole sandbox, is
 /// written as an image by the erofs adapter, mounted read-only in the guest at the grant's path, read
 /// there, refused a write, named in the receipt as a disk with its image's digest, and its image is
 /// gone when the run ends. A grant of a few files stays a share.
@@ -855,7 +855,7 @@ fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
                 port: 80,
                 path: "/data".into(),
                 allowed: true,
-                // The entry that allowed it, and the address it reached (ADR 0031).
+                // The entry that allowed it, and the address it reached.
                 allowed_by: Some("stand-in.test".into()),
                 address: Some(std::net::Ipv4Addr::LOCALHOST.into()),
                 substitutions: 1,
@@ -1055,7 +1055,7 @@ fn a_command_opens_a_tunnel_to_an_allowed_host_and_is_refused_for_another() {
         .open(&rules)
         .unwrap();
     let machine = Real.machine();
-    // A proxy port set by the policy, not the default (ADR 0033): the agent learns it at boot.
+    // A proxy port set by the policy, not the default: the agent learns it at boot.
     let world = World {
         relay: Some(relay.address().to_path_buf()),
         trust: None,
@@ -1102,7 +1102,7 @@ fn a_command_opens_a_tunnel_to_an_allowed_host_and_is_refused_for_another() {
     assert!(!decisions[1].allowed);
 }
 
-/// HTTPS inspection from a command in a guest (ADR r4m3): `wget` fetches an HTTPS address of a host
+/// HTTPS inspection from a command in a guest: `wget` fetches an HTTPS address of a host
 /// with a secret bound to it, through the guest's proxy; the relay's authority is in the guest's
 /// trust (added to the run's image clone), the placeholder is replaced, and the stand-in host, whose
 /// certificate a test authority signed, sees the real value.
@@ -1250,7 +1250,7 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
 }
 
 /// A command has no terminal to wait on, and empty standard input, so neither `cat /dev/tty` nor
-/// `read` waits for its limit; and it has the non-interactive defaults (ADR 0024).
+/// `read` waits for its limit; and it has the non-interactive defaults.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_command_in_a_sandbox_session_never_waits_for_input() {
@@ -1310,7 +1310,7 @@ fn a_command_in_a_sandbox_session_never_waits_for_input() {
 }
 
 /// A granted host port is reached at the guest's own 127.0.0.1 and the same port, and a port not
-/// granted is not reachable (ADR 0030).
+/// granted is not reachable.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_granted_host_port_is_reached_at_the_guests_loopback() {
@@ -1389,7 +1389,7 @@ fn a_granted_host_port_is_reached_at_the_guests_loopback() {
         "a port not granted was reached"
     );
     drop(other);
-    // 8080 is free in the guest (ADR 0033): a server the agent starts there may take it.
+    // 8080 is free in the guest: a server the agent starts there may take it.
     let served = session
         .exec(sh(
             "busybox nc -l -p 8080 > /tmp/got & sleep 1; echo up | busybox nc -w 2 127.0.0.1 8080; sleep 1; cat /tmp/got",
@@ -1406,7 +1406,7 @@ fn a_granted_host_port_is_reached_at_the_guests_loopback() {
 }
 
 /// Folders a guest makes, empties and removes are in the changeset, and an apply leaves the
-/// project's folders as the guest left them (ADR 0045).
+/// project's folders as the guest left them.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn folders_a_guest_makes_and_removes_are_applied() {
@@ -1499,7 +1499,7 @@ fn kept_request(project: &Path) -> ampoule_sandbox::Request {
 }
 
 /// A discard between two sessions is what the next session's guest reads at its first command, and
-/// an apply from another thread while a command runs reaches the project (ADR 0046, ADR 0055). A
+/// an apply from another thread while a command runs reaches the project. A
 /// discard while the session runs is refused: the guest never reads a copy the host is writing.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
@@ -1596,7 +1596,7 @@ fn a_discard_between_sessions_is_what_the_next_guest_reads() {
 }
 
 /// A granted host socket is reached at the guest's own 127.0.0.1 and its port; a server that
-/// listens only on a Unix socket, and on no TCP port, is reached (ADR 0047).
+/// listens only on a Unix socket, and on no TCP port, is reached.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_granted_host_socket_is_reached_at_the_guests_loopback() {

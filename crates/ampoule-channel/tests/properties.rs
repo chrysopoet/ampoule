@@ -1,4 +1,4 @@
-//! Property and fuzz tests of the channel's frame reader (ADR 0068, in the form of ADR mme3): the
+//! Property and fuzz tests of the channel's frame reader (ADR 34ff, in the form of ADR p34v): the
 //! peer is not trusted, so no input makes a receive panic or loop. The seed and the number of cases
 //! are fixed, so every run checks the same inputs.
 

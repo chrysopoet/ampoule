@@ -60,11 +60,11 @@ pub enum CliError {
     Data(DataError),
     /// A receipt or its key. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
-    /// A toolchain pack (ADR 0027). Its code is the toolchain crate's.
+    /// A toolchain pack. Its code is the toolchain crate's.
     Toolchain(ampoule_toolchain::ToolchainError),
-    /// The secret store (ADR 0066). Its code is the store's.
+    /// The secret store. Its code is the store's.
     Secrets(ampoule_secrets::SecretError),
-    /// `policy init` found the workspace's policy there already (ADR 0048). `policy init` is Unix
+    /// `policy init` found the workspace's policy there already. `policy init` is Unix
     /// only, as the VM sandbox is, but its code is in the schema on every system.
     #[cfg_attr(not(unix), allow(dead_code))]
     PolicyExists(std::path::PathBuf),
@@ -122,7 +122,7 @@ impl CliError {
             Self::Usage(_) | Self::Supervisor(Error::NoProgram) | Self::PolicyExists(_) => 2,
             Self::Supervisor(Error::NotStarted { .. } | Error::Machine(_)) => 1,
             // Interrupted (Ctrl-C or SIGTERM), as every product's command reports it: also while a
-            // disk image is being written (ADR 0056).
+            // disk image is being written.
             Self::Supervisor(Error::Interrupted)
             | Self::Sandbox(SandboxError::Interrupted)
             | Self::Toolchain(ampoule_toolchain::ToolchainError::Interrupted) => 130,
@@ -142,11 +142,11 @@ impl CliError {
             },
             Self::Data(DataError::NoWorkspace { .. } | DataError::BadDigest(_)) => 2,
             Self::Data(_) => 1,
-            // ADR 8d5k: a receipt that does not verify is exit 3, ampoule's own code.
+            // A receipt that does not verify is exit 3, ampoule's own code.
             Self::Receipt(ampoule_receipt::Error::Invalid(_)) => 3,
             Self::Receipt(ampoule_receipt::Error::Malformed(_)) => 2,
             Self::Receipt(ampoule_receipt::Error::Key(_)) => 1,
-            // ADR 0066: a system with no store cannot do what was asked; a store that refused failed.
+            // A system with no store cannot do what was asked; a store that refused failed.
             Self::Receipt(ampoule_receipt::Error::Store(error)) | Self::Secrets(error) => {
                 match error {
                     ampoule_secrets::SecretError::Unsupported { .. } => 2,

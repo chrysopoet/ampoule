@@ -1,4 +1,4 @@
-//! One measurement of potion's install world (ADR 0075): `first` installs rust 1.100.1 into a new
+//! One measurement of potion's install world: `first` installs rust 1.100.1 into a new
 //! folder and keeps it in a new store; `cached` checks a pack already kept under `--digest` in
 //! `--store`. Prints one run as JSON, for ledgerbook. A measurement program, not a product command.
 

@@ -1,5 +1,6 @@
-# Questions the owner decides. An open question has no date; an answered one has a date and says
-# where the answer is recorded. Decisions only: what is built or to be built is in docs/plan.toml.
+# Questions the owner decides. Each is about one ADR (`adr`) or one plan item (`item`). An open
+# question has no date; an answered one has a date and says where the answer is recorded
+# (`answer_in`). Decisions only: what is built or to be built is in docs/plan.toml.
 
 [[question]]
 id = "Q1"
@@ -22,7 +23,7 @@ id = "Q3"
 adr = "cz6e"
 state = "open"
 text = '''
-**Which toolchains the image ships, and how a caller brings its own.** The remaining criteria of the image wait for this. (From ADR cz6e and ADR k5dm.)
+**Which toolchains the image ships, and how a caller brings its own.** The remaining criteria of the image wait for this. (From ADR cz6e and ADR p34v.)
 '''
 
 [[question]]
@@ -38,7 +39,7 @@ id = "Q5"
 adr = "cz6e"
 state = "open"
 text = '''
-**Where the C compiler for the pack comes from:** a Nix closure, a gcc built for a fixed prefix, or a clang with a sysroot. Each needs a check of who builds it, how it is pinned, and its size. The measurement is in the evidence. (From ADR cz6e.)
+**Where the C compiler for the pack comes from:** a Nix closure, a gcc built for a fixed prefix, or a clang with a sysroot. Each needs a check of who builds it, how it is pinned, and its size. (From ADR cz6e.)
 '''
 
 [[question]]
@@ -187,10 +188,10 @@ text = '''
 
 [[question]]
 id = "Q24"
-adr = "5z9p"
+adr = "494k"
 state = "open"
 text = '''
-**Whether to offer the libkrun patch upstream.** The patch would serve every user of libkrun's replace mode on macOS. (From ADR 5z9p.)
+**Whether to offer the libkrun patch upstream.** The patch would serve every user of libkrun's replace mode on macOS. (From ADR 494k.)
 '''
 
 [[question]]

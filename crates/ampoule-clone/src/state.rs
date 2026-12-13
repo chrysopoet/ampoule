@@ -1,4 +1,4 @@
-//! What a kept copy keeps on disk beside its folder (ADR 0046): its source, its starting points, its
+//! What a kept copy keeps on disk beside its folder: its source, its starting points, its
 //! ignore files, and the journal of an apply under way. Each file is written beside its place and
 //! renamed in, so it is never half written.
 
@@ -35,7 +35,7 @@ pub(crate) struct State {
     /// The project's ignore files as the copy was made.
     pub(crate) ignore_files: Vec<IgnoreFile>,
     /// The source's `HEAD` commit when the copy was made, which a patch and a branch are made against
-    /// (ADR 0054). None when the source was not a git repository with a commit then. A copy's own
+    ///. None when the source was not a git repository with a commit then. A copy's own
     /// `HEAD` may move, so it is not read from the copy.
     pub(crate) base: Option<String>,
 }
@@ -204,7 +204,8 @@ impl State {
                 })
             })
             .collect::<io::Result<_>>()?;
-        // A state written before ADR 0054 has no base: such a copy has none, and a patch refuses it.
+        // A state written before the base was kept has no base: such a copy has none, and a patch
+        // refuses it.
         let base = match value.get("base") {
             None | Some(Json::Null) => None,
             Some(Json::String(commit)) => Some(commit.clone()),

@@ -249,7 +249,7 @@ fn the_runner_is_the_one_beside_the_binary() {
     );
 }
 
-// A workspace made on first use, through workroom (ADR 0020).
+// A workspace made on first use, through workroom.
 
 #[test]
 fn a_first_use_makes_the_proposed_workspace_once() {

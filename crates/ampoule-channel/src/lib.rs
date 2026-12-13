@@ -1,5 +1,5 @@
-//! A typed channel between a program on the host and a program in a guest (ADR 0068): framed,
-//! ordered and cancellable, over the host socket a sandbox session grants (ADR 0047). It carries
+//! A typed channel between a program on the host and a program in a guest: framed,
+//! ordered and cancellable, over the host socket a sandbox session grants. It carries
 //! messages of bytes and holds no protocol of its own above them.
 //!
 //! The host listens on a Unix socket with [`Listener`] and grants its path; the guest reaches it at

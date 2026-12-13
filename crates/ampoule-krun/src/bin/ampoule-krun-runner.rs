@@ -47,7 +47,7 @@ fn main() {
         krun.set_vm_config(ctx, args.cpus, args.memory_mib),
     );
     // On Linux the guest's freed memory goes back to the host already; on macOS only in replace
-    // mode (ADR 0070).
+    // mode.
     #[cfg(target_os = "macos")]
     check("return_free_memory", krun.return_free_memory(ctx));
     check("set_root", krun.set_root(ctx, &args.image));
@@ -58,7 +58,7 @@ fn main() {
         );
     }
     // The read-only disks, in the order the guest names them (`vda`, `vdb`, ...): attached read-only, and
-    // raw only (ADR 0037).
+    // raw only.
     for (n, disk) in args.disks.iter().enumerate() {
         check(
             "add_disk",
@@ -74,7 +74,7 @@ fn main() {
             krun.add_vsock_connector(ctx, ampoule_wire::RELAY_PORT, relay),
         );
     }
-    // Each host port the guest may reach: its vsock port carried to the port's link (ADR 0030).
+    // Each host port the guest may reach: its vsock port carried to the port's link.
     for (port, socket) in &args.ports {
         check(
             "add_vsock_connector",
@@ -91,8 +91,8 @@ fn main() {
         format!("AMPOULE_MOUNTS={}", args.mounts_variable()),
         format!("AMPOULE_DISKS={}", args.disks_variable()),
     ];
-    // With a relay, the agent serves the proxy port and commands use it for HTTP (ADR k5dm). The port
-    // is the policy's, given at boot, so the image holds none (ADR 0033).
+    // With a relay, the agent serves the proxy port and commands use it for HTTP. The port
+    // is the policy's, given at boot, so the image holds none.
     let mut env = env;
     if let Some(overlay) = args.overlay_variable() {
         env.push(format!("AMPOULE_OVERLAY={overlay}"));
@@ -102,7 +102,7 @@ fn main() {
         env.push(format!("AMPOULE_PROXY_PORT={}", args.proxy_port));
         env.push(format!("HTTP_PROXY={proxy}"));
         env.push(format!("http_proxy={proxy}"));
-        // HTTPS goes through the same port, as a tunnel (ADR 5z9p).
+        // HTTPS goes through the same port, as a tunnel.
         env.push(format!("HTTPS_PROXY={proxy}"));
         env.push(format!("https_proxy={proxy}"));
     }

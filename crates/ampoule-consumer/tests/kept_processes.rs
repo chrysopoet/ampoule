@@ -1,4 +1,4 @@
-//! Kept copies used by several processes at once (ADR 0046), through ampoule's libraries alone. The
+//! Kept copies used by several processes at once, through ampoule's libraries alone. The
 //! test binary runs itself again as each child: `child` does the work an environment variable names,
 //! and nothing when it is not set.
 

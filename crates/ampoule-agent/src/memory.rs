@@ -1,4 +1,4 @@
-//! The guest gives back the memory its file cache holds (ADR 0070). The guest's kernel keeps every
+//! The guest gives back the memory its file cache holds. The guest's kernel keeps every
 //! file it read or wrote in its page cache until it needs the memory, and a guest of a few GiB
 //! rarely needs it, so the cache grows to the guest's size and holds that much of the host's
 //! memory. The host already caches the same files. The agent therefore watches the cache and, when
@@ -63,7 +63,7 @@ pub fn should_drop(meminfo: &str) -> bool {
 
 /// Looks at the guest's memory every [`CHECK_EVERY`], for as long as the guest runs, and takes the
 /// [`next_step`]. It drops file pages only (`1`), so the kernel keeps its folders and inodes, which
-/// spare a share its slowest calls (ADR 0063). A failure is said once on standard error, and the
+/// spare a share its slowest calls. A failure is said once on standard error, and the
 /// watch stops: the guest works as before, holding more of the host's memory.
 #[cfg(target_os = "linux")]
 pub fn watch() {

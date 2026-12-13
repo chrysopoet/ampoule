@@ -12,7 +12,7 @@ pub enum Request {
     /// [`Response::Exited`], or with one [`Response::Refused`] when it could not be started. While it
     /// runs the host sends nothing more on the connection, and closing the connection stops it.
     Run(RunRequest),
-    /// Run a command on a terminal of this size (ADR 0029). Answered as a [`Request::Run`], with the
+    /// Run a command on a terminal of this size. Answered as a [`Request::Run`], with the
     /// terminal's bytes as standard output. Until the command ends, the host may send
     /// [`Request::Input`] and [`Request::Resize`] on the same connection.
     Terminal {
@@ -96,7 +96,7 @@ pub enum Refusal {
     Other,
 }
 
-/// What a guest looks like, as the agent reads it, for the start checks of ADR p34v.
+/// What a guest looks like, as the agent reads it, for the start checks of ADR cz6e.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Checks {
     /// The identity of the agent's build.

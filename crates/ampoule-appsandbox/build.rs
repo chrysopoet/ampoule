@@ -1,5 +1,5 @@
 //! Embeds the helper's `Info.plist` in the `ampoule-cell` binary on macOS, with a placeholder bundle
-//! identifier that each container's copy replaces (ADR kvq7, ADR 0043). The App Sandbox reads a bare binary's
+//! identifier that each container's copy replaces. The App Sandbox reads a bare binary's
 //! bundle identifier from this section.
 
 fn main() {

@@ -1,8 +1,6 @@
 # image
 
-The guest image of the sandbox, and the scripts that build it ([ADR 0001](../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)). The image is a folder: Wolfi's packages for a small glibc system (glibc, `busybox-full`, `libgcc`, `libatomic`, `libstdc++`, `zlib`, the CA bundle), so official Node, Rust and Go builds run in it, and the [agent](../crates/ampoule-agent/README.md) as `/usr/bin/ampoule-agent` (`/sbin` is a link to `/usr/bin`). The agent is the guest's first process: it mounts `/proc`, `/sys`, `/dev`, `/tmp` and the host folders, and removes the kernel's `dummy0` interface. Each run clones the image and the guest boots the clone, so a command cannot change the image. Languages come as toolchain packs, not in the image.
-
-The image's size and entry count are in [the evidence](../docs/evidence/2026-12-13-cz6e-ampoule-product.toml).
+The guest image of the sandbox, and the scripts that build it ([ADR cz6e](../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)). The image is a folder: Wolfi's packages for a small glibc system (glibc, `busybox-full`, `libgcc`, `libatomic`, `libstdc++`, `zlib`, the CA bundle), so official Node, Rust and Go builds run in it, and the [agent](../crates/ampoule-agent/README.md) as `/usr/bin/ampoule-agent` (`/sbin` is a link to `/usr/bin`). The agent is the guest's first process: it mounts `/proc`, `/sys`, `/dev`, `/tmp` and the host folders, and removes the kernel's `dummy0` interface. Each run clones the image and the guest boots the clone, so a command cannot change the image. Languages come as toolchain packs, not in the image.
 
 ## Build
 

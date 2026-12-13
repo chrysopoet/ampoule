@@ -1,4 +1,4 @@
-//! A workspace that is a layer over the caller's folder (ADR 0056). Nothing is copied: the guest
+//! A workspace that is a layer over the caller's folder. Nothing is copied: the guest
 //! reads the caller's folder through a read-only share and writes an overlay's upper folder, which is
 //! a folder of the layer on this machine. The changes are read from that folder alone, so a start,
 //! a listing and an apply cost what was changed, not the size of the caller's folder.
@@ -41,10 +41,10 @@ const LAYER: &str = "layer";
 const STATE: &str = "state.json";
 /// The lock every operation that writes the state takes.
 const LOCK: &str = "lock";
-/// The session lease, locked while a sandbox session runs on a kept layer (ADR 0055).
+/// The session lease, locked while a sandbox session runs on a kept layer.
 const SESSION: &str = "session";
 
-/// A [`Cloner`] whose workspaces are layers (ADR 0056): each is a folder of its own under `base`,
+/// A [`Cloner`] whose workspaces are layers: each is a folder of its own under `base`,
 /// made at once whatever the size of the caller's folder.
 #[derive(Debug, Clone)]
 pub struct LayerCloner {
@@ -62,7 +62,7 @@ impl LayerCloner {
     }
 
     /// This cloner, whose layers are kept in `kept`, the folder of a [`LayerKept`], when
-    /// [`Workspace::keep`] is called (ADR 0046). `kept` has to be on the same file system as `base`.
+    /// [`Workspace::keep`] is called. `kept` has to be on the same file system as `base`.
     pub fn with_kept(mut self, kept: impl Into<PathBuf>) -> LayerCloner {
         self.kept = Some(kept.into());
         self
@@ -114,7 +114,7 @@ struct State {
     source: PathBuf,
     /// When it was kept, in seconds since the Unix epoch; 0 before.
     made: u64,
-    /// The caller's `HEAD` commit when the layer was made, for a patch and a branch (ADR 0054).
+    /// The caller's `HEAD` commit when the layer was made, for a patch and a branch.
     base: Option<String>,
     /// When the latest sandbox session on the layer began.
     session_started: Stamp,
@@ -225,7 +225,7 @@ enum Place {
     },
     Kept {
         id: KeptId,
-        /// The session lease, held while a sandbox session uses this layer (ADR 0055).
+        /// The session lease, held while a sandbox session uses this layer.
         session: Option<File>,
     },
 }
@@ -591,7 +591,7 @@ fn changes(upper: &Path, source: &Path) -> io::Result<Pending> {
 
 /// Whether the caller's folder changed `path` after `reference`. A folder's change time moves with
 /// every entry added to it or removed, so a folder is judged by its entries, each on its own, and
-/// never by its time (ADR 0045).
+/// never by its time.
 fn changed_after(source: &Path, path: &Path, reference: Stamp) -> io::Result<bool> {
     Ok(lstat(&source.join(path))?.is_some_and(|meta| !meta.is_dir() && stamp(&meta) > reference))
 }
@@ -709,7 +709,7 @@ impl LayerWorkspace {
         }
     }
 
-    /// The session lease of a kept layer, taken for a write into it (ADR 0055): refused with
+    /// The session lease of a kept layer, taken for a write into it: refused with
     /// [`Error::KeptCopyBusy`] while a sandbox session holds it.
     fn lease(&self) -> Result<Option<File>, Error> {
         match &self.place {
@@ -836,7 +836,7 @@ impl Workspace for LayerWorkspace {
         conflicts: Conflicts,
     ) -> Result<Discarded, Error> {
         let failed = Error::WorkspaceFailed;
-        // The layer is written, so no session may open on it while this runs (ADR 0055).
+        // The layer is written, so no session may open on it while this runs.
         let _lease = self.lease()?;
         let (upper, source) = (self.upper.clone(), self.source.clone());
         self.with_state(|state| {
@@ -990,7 +990,7 @@ impl Workspace for LayerWorkspace {
 }
 
 impl LayerWorkspace {
-    /// The base commit, for a patch or a branch (ADR 0054).
+    /// The base commit, for a patch or a branch.
     fn base(&self) -> Result<String, Error> {
         let base = self.with_state(|state| Ok(state.base.clone()))?;
         match base {
@@ -1017,7 +1017,7 @@ fn keep_paths(list: &[Change], paths: &[PathBuf]) -> Vec<Change> {
         .collect()
 }
 
-/// The store of kept layers in one folder (ADR 0046, ADR 0056): each is `<id>/layer`, beside its
+/// The store of kept layers in one folder: each is `<id>/layer`, beside its
 /// state, its lock and its session lease.
 #[derive(Debug, Clone)]
 pub struct LayerKept {

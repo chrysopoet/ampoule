@@ -1,4 +1,4 @@
-//! Walks a tree with one thread per processor, sixteen at most (ADR k5mb, ADR 0027). The threads share
+//! Walks a tree with one thread per processor, sixteen at most (ADR 494k). The threads share
 //! a queue of folders: each takes a folder, reads it, visits every entry, and puts its subfolders back
 //! on the queue, so a deep tree and a wide one are both shared out. Used by the workspace's snapshots
 //! and by the fingerprint of an image or a toolchain pack.

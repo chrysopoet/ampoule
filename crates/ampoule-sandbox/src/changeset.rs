@@ -17,7 +17,7 @@ pub struct Stamp {
     pub nanoseconds: u32,
 }
 
-/// What kind of entry a path is (ADR 0045).
+/// What kind of entry a path is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     /// A regular file, empty or not.
@@ -51,7 +51,7 @@ pub struct Entry {
 
 impl Entry {
     /// Whether `self` and `other` are the same entry for a changeset: the same kind, and for a file
-    /// or a link the same change time. A directory's change time is not compared (ADR 0045).
+    /// or a link the same change time. A directory's change time is not compared.
     pub fn same_as(&self, other: &Entry) -> bool {
         self.kind == other.kind && (self.kind == Kind::Directory || self.changed == other.changed)
     }
@@ -80,8 +80,8 @@ impl Snapshot {
         self.entries.get(path)
     }
 
-    /// Records `entry` at `path`, or removes what is recorded there when it is `None` (ADR 0046:
-    /// a starting point moves one path at a time).
+    /// Records `entry` at `path`, or removes what is recorded there when it is `None`:
+    /// a starting point moves one path at a time.
     pub fn set(&mut self, path: impl Into<PathBuf>, entry: Option<Entry>) {
         let path = path.into();
         match entry {
@@ -122,7 +122,7 @@ impl Snapshot {
 }
 
 /// One path of a changeset and what it is: after the change for an added or changed path, before it
-/// for a deleted one (ADR 0045).
+/// for a deleted one.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Change {
     /// The path, relative to the folder.
@@ -223,11 +223,11 @@ impl Changeset {
         self.added.is_empty() && self.changed.is_empty() && self.deleted.is_empty()
     }
 
-    /// Splits this changeset by what the folder allows (ADR 0054). `recorded` is the folder when the
+    /// Splits this changeset by what the folder allows. `recorded` is the folder when the
     /// copy was made, and `current` is it now. A path is refused when something else added, changed
     /// or deleted it meanwhile, and a directory the changeset deletes, or turns into a file or a
-    /// link, is refused when it holds in `current` anything this changeset does not delete (ADR
-    /// 0045): an apply never removes what the copy did not see. The refused paths are returned with
+    /// link, is refused when it holds in `current` anything this changeset does not delete: an
+    /// apply never removes what the copy did not see. The refused paths are returned with
     /// their errors, in path order, and the changeset left holds every other path.
     pub fn split_applicable(
         &self,
@@ -529,7 +529,7 @@ mod tests {
 
 /// The text of a path relative to a folder, the same on every system: its parts joined by `/`, so a
 /// receipt, a list of changes and a refusal name a file the same way on macOS, Linux and Windows
-/// (ADR 0078). A part that is not a name (`.`, `..`, a root) is left out.
+///. A part that is not a name (`.`, `..`, a root) is left out.
 pub fn relative_text(path: &std::path::Path) -> String {
     let parts: Vec<String> = path
         .components()
@@ -546,7 +546,7 @@ mod relative_text_tests {
     use super::relative_text;
     use std::path::Path;
 
-    /// ADR 0078: the same file has the same name on every system, whatever its separators.
+    /// ADR 8d5k: the same file has the same name on every system, whatever its separators.
     #[test]
     fn a_relative_path_is_named_with_slashes_on_every_system() {
         assert_eq!(relative_text(Path::new("src/main.rs")), "src/main.rs");

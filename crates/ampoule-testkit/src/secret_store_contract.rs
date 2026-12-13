@@ -1,4 +1,4 @@
-//! The contract of the [`SecretStore`] port (ADR 0066): the cases every adapter passes. Each case
+//! The contract of the [`SecretStore`] port: the cases every adapter passes. Each case
 //! uses accounts of its own, and removes what it kept.
 
 use std::sync::atomic::{AtomicU64, Ordering};

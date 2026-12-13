@@ -8,13 +8,13 @@ publish.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 ampoule-sandbox = { path = "../ampoule-sandbox" }
-# The relay itself (ADR 0073).
+# The relay itself.
 spile-relay = { path = "../../../../spile/src/crates/spile-relay" }
 tempfile = "3"
 
 [features]
 # Lets tests reach a stand-in server on this machine, through `RelayEgress::with_local_resolver`, which
-# does not check the address (ADR 0031). The product never enables it.
+# does not check the address. The product never enables it.
 test-stand-ins = ["spile-relay/test-stand-ins"]
 
 [dev-dependencies]

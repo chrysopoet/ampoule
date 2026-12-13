@@ -27,14 +27,14 @@ serde_json.workspace = true
 
 ampoule-vm = { path = "../ampoule-vm" }
 
-# The command runs the VM sandbox only where it exists (Unix, ADR 0003); its composition is
-# `ampoule-vm`'s (ADR 0049). `toolchain lock` downloads with the download adapter.
+# The command runs the VM sandbox only where it exists (Unix, ADR cz6e); its composition is
+# `ampoule-vm`'s. `toolchain lock` downloads with the download adapter.
 [target.'cfg(unix)'.dependencies]
 ampoule-download = { path = "../ampoule-download" }
 rustix = { version = "1", features = ["termios", "std"] }
 
 [dev-dependencies]
-# A test makes a kept copy the way a sandbox session leaves one (ADR 0046).
+# A test makes a kept copy the way a sandbox session leaves one.
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-receipt = { path = "../ampoule-receipt" }
 ampoule-testkit = { path = "../ampoule-testkit" }

@@ -1,4 +1,4 @@
-//! The contract of the [`DiskWriter`] port (ADR 0037, ADR 0038): the cases every adapter passes. They
+//! The contract of the [`DiskWriter`] port: the cases every adapter passes. They
 //! check what any image writer promises and need no reader of the image: the same folder gives the
 //! same bytes, the digest is the SHA-256 of the file, symlinks are kept, special files are skipped
 //! and counted, a name that is not UTF-8 is refused, and a failure leaves nothing.
@@ -264,7 +264,7 @@ pub fn a_failure_leaves_no_image(subject: &dyn Subject) {
 }
 
 /// Once the cancel flag is set, the write stops: it returns [`Error::Interrupted`] and nothing is
-/// left at the image's path (ADR 0056).
+/// left at the image's path.
 pub fn a_set_cancel_stops_the_write_and_leaves_no_image(subject: &dyn Subject) {
     let writer = subject.writer();
     let source = folder(&[("a.txt", "one"), ("sub/b.txt", "two")]);

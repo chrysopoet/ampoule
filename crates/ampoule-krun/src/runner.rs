@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use ampoule_sandbox::{Access, World};
 
-/// The number of the runner's command line (ADR 0057). Any change that a runner built before it would
+/// The number of the runner's command line. Any change that a runner built before it would
 /// not accept raises it. The host sends it first, and a runner with another number refuses at once.
 pub const PROTOCOL: u32 = 1;
 /// The runner exited because the host sent another [`PROTOCOL`]. Its standard error is then its own
@@ -35,7 +35,7 @@ pub fn protocol_of_runner(output: &[u8]) -> Option<u32> {
 }
 
 /// What `ampoule-krun-runner --help` prints: the program's purpose, its protocol and its exit codes,
-/// built from the constants so it cannot drift from them (ADR 0057).
+/// built from the constants so it cannot drift from them.
 pub fn help() -> String {
     format!(
         "ampoule-krun-runner: starts one libkrun microVM and does not return while it runs.\n\
@@ -71,7 +71,7 @@ pub struct Share {
     pub read_only: bool,
 }
 
-/// A read-only disk image attached to the guest (ADR 0037).
+/// A read-only disk image attached to the guest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiskArg {
     /// The image file on the host.
@@ -98,11 +98,11 @@ pub struct RunnerArgs {
     pub disks: Vec<DiskArg>,
     /// The relay's Unix socket, which the guest reaches at vsock port 6000.
     pub relay: Option<PathBuf>,
-    /// The host ports the guest may reach, each with its link's Unix socket (ADR 0030).
+    /// The host ports the guest may reach, each with its link's Unix socket.
     pub ports: Vec<(u16, PathBuf)>,
-    /// The loopback port in the guest where the agent takes requests to the relay (ADR 0033).
+    /// The loopback port in the guest where the agent takes requests to the relay.
     pub proxy_port: u16,
-    /// The overlay the agent mounts over a layer (ADR 0056): target, lower, upper and work, as guest
+    /// The overlay the agent mounts over a layer: target, lower, upper and work, as guest
     /// paths.
     pub overlay: Option<[String; 4]>,
 }
@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn the_command_line_of_a_fixed_world_is_pinned() {
-        // A change to this line is a change of the protocol (ADR 0057): raise `PROTOCOL` with it.
+        // A change to this line is a change of the protocol: raise `PROTOCOL` with it.
         let line = RunnerArgs::for_world(&world(), "/tmp/ak/agent.sock").to_command_line();
         let words: Vec<&str> = line.iter().map(String::as_str).collect();
         assert_eq!(

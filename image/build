@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the guest image reproducibly (ADR 0004, ADR 0009, ADR 0026): `image/build`. It needs Docker
+# Builds the guest image reproducibly: `image/build`. It needs Docker
 # and the network.
 #
 # The image is a folder: Wolfi's packages that the lock pins (glibc, busybox and the libraries the
@@ -22,7 +22,7 @@ epoch=$(lock_one epoch)
 packages=$(lock_entries package | awk -v a="$arch" '$1 == "base" && $2 == a { print $3, $4 }')
 [ -n "$packages" ] || die "$lock pins no packages for $arch; pin them with image/lock-packages" 2
 root=$(cd "$here/.." && pwd)
-# ampoule depends on workroom by path while both are developed side by side (ADR 0007), so cargo
+# ampoule depends on workroom by path while both are developed side by side, so cargo
 # needs workroom's repository to read the workspace, at the place the manifests name: beside this
 # one. It is mounted read-only; nothing of it goes into the image.
 workroom=$(cd "$root/../../workroom/src" 2>/dev/null && pwd) ||
@@ -73,7 +73,7 @@ docker run --rm -v "$root:/src:ro" -v "$workroom:/workroom/src:ro" -v "$sequeste
 
 # 3. The tree, installed by apk into an empty folder, offline. Wolfi signs its index, not each
 # package, so the trust is the lock: every file was taken from the signed index by image/lock-packages,
-# and checked against its pinned digest in step 1, so apk installs them as given. Then the agent, and the tree's digest (ADR 0009), computed by the same code
+# and checked against its pinned digest in step 1, so apk installs them as given. Then the agent, and the tree's digest, computed by the same code
 # a run checks it with. apk keeps no cache and no log; the tree's own apk database stays.
 printf 'image: assembling the tree\n' >&2
 docker run --rm --network none -v "$work/agent:/agent:ro" -v "$work/tree:/out" \
@@ -108,7 +108,7 @@ pinned=$(lock_entries image-sha256 | awk -v a="$arch" '$1 == "base" && $2 == a {
 [ -n "$pinned" ] || die "$lock pins no digest for $arch; this build is $digest. If it is the image to use, add: image-sha256 base $arch $digest" 3
 [ "$pinned" = "$digest" ] || die "the image for $arch is not the pinned one: built $digest, $lock has $pinned" 3
 
-# 5. The archive a run fetches when this machine has no image (ADR 0028): the tree as a tar with
+# 5. The archive a run fetches when this machine has no image: the tree as a tar with
 # its names sorted, the lock's epoch as every time and owners 0, gzipped without a name or a time,
 # by the pinned builder, so two builds give the same bytes. Its digest must be the lock's, when the
 # lock pins one.

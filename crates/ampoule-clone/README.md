@@ -57,8 +57,8 @@ A discard writes into the copy in place, keeping a file's inode, because a guest
 | Windows | copies; block cloning is not used yet | |
 
 - **Put `base` on the folder's file system,** or every file is copied.
-- **Links** are copied as links on every system; on Windows a link needs the privilege to make one, and a refusal is reported, not skipped ([ADR kvq7](../../docs/adr/2026-12-10-144631-kvq7-symbolic-links-are-made-the-same-way-on-every-system.md)).
-- **Replace while applying:** a file of the copy is read with delete sharing on Windows, so a save of it is not refused during an apply; this is not shown on Wine, which refuses any replace of an open file ([ADR 8d5k](../../docs/adr/2026-12-10-144631-8d5k-reads-do-not-block-a-replace-on-windows.md)).
+- **Links** are copied as links on every system; on Windows a link needs the privilege to make one, and a refusal is reported, not skipped ([ADR 8d5k](../../docs/adr/2026-12-10-144631-8d5k-one-behaviour-on-every-system.md)).
+- **Replace while applying:** a file of the copy is read with delete sharing on Windows, so a save of it is not refused during an apply; this is not shown on Wine, which refuses any replace of an open file ([ADR 8d5k](../../docs/adr/2026-12-10-144631-8d5k-one-behaviour-on-every-system.md)).
 - **Change time:** on Unix the file's change time. **On Windows the modification time,** which a program can put back, so a change that restores it is missed there. Windows is built and linted, not run.
 - **A coarse clock:** after each snapshot the adapter waits until a change would get a later time, so a change made at once is found on any file system.
 - **Apply** writes those of the changes it is given that are changes of the copy, each beside its place and renamed in, so a path is never half written.
@@ -72,8 +72,7 @@ A discard writes into the copy in place, keeping a file's inode, because a guest
 - **Patch.** Built in a scratch bare repository with a temporary index: the base commit's tree, then the changed paths read from the copy. It lists unapplied changes only, as `kept show` does. Ignored paths are left out, the copy's `.git` is excluded, and a conflicting path carries the copy's version. Applying it with `git apply` on a clean checkout of the base gives the copy's tree.
 - **Branch.** One commit on the base, with the message `Changes made in a sandbox copy` and the machine's git identity as author. The working tree, the index and the current branch are not touched. An existing branch name is `branch_exists`, and a name git does not allow is `branch_invalid`; both write nothing.
 - **Refusals.** A project with no commit is `not_a_repository`, and a `git` that is missing or fails is `git_unavailable`.
-- **Timings** of `kept show`, `kept patch` and `kept branch` are in [the evidence](../../docs/evidence/2026-12-13-cz6e-ampoule-product.toml).
 
 ## Speed
 
-A snapshot is read by one thread per processor, sixteen at most, sharing a queue of folders, with [`ampoule-walk`](../ampoule-walk/README.md) ([ADR 3yj8](../../docs/adr/2026-12-12-233433-3yj8-a-workspace-read-by-several-threads.md)). `examples/workspace.rs` measures one workspace's phases (the copy, the changes, the removal) and prints them as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES`.
+A snapshot is read by one thread per processor, sixteen at most, sharing a queue of folders, with [`ampoule-walk`](../ampoule-walk/README.md) ([ADR 494k](../../docs/adr/2026-12-08-145326-494k-the-vm-runner-its-errors-memory-and-workspace-walk.md)). `examples/workspace.rs` measures one workspace's phases (the copy, the changes, the removal) and prints them as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES`.

@@ -1,4 +1,4 @@
-//! The secret store (ADR 0066): the port through which ampoule keeps the values of a workspace's
+//! The secret store: the port through which ampoule keeps the values of a workspace's
 //! secrets and the user's receipt key, in the system's keychain. Each system's keychain is one
 //! adapter; a system that has none yet answers [`SecretError::Unsupported`] through
 //! [`UnsupportedStore`], so nothing falls back to a file.

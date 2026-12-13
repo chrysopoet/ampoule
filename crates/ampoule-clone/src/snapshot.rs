@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use ampoule_sandbox::{Entry, Kind, Snapshot, Stamp};
 
 /// Every file, link and directory under `root`, by path relative to it; `root` itself is not an
-/// entry (ADR 0045). Anything else (a socket, a pipe) is left out. The tree is read by several
-/// threads (ADR k5mb).
+/// entry. Anything else (a socket, a pipe) is left out. The tree is read by several
+/// threads (ADR 494k).
 pub(crate) fn take(root: &Path) -> io::Result<Snapshot> {
     let entries = std::sync::Mutex::new(Vec::new());
     let first_error = std::sync::Mutex::new(None);

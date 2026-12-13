@@ -1,7 +1,7 @@
-//! The relay of the sandbox (ADR p34v, ADR k5dm): the adapter of the core's `Egress` port. A
-//! guest's requests go through spile's relay, which enforces the world's rules (ADR 0073); this crate
-//! opens it with ampoule's placeholder, and keeps the links to the host's loopback ports (ADR 0030)
-//! and sockets (ADR 0047).
+//! The relay of the sandbox: the adapter of the core's `Egress` port. A
+//! guest's requests go through spile's relay, which enforces the world's rules; this crate
+//! opens it with ampoule's placeholder, and keeps the links to the host's loopback ports
+//! and sockets.
 //!
 //! The relay runs on Unix, where its socket is a Unix socket. A system without one has no relay.
 
@@ -39,7 +39,7 @@ impl RelayEgress {
         }
     }
 
-    /// Checks the certificates of inspected hosts (ADR r4m3) against these roots, PEM certificates,
+    /// Checks the certificates of inspected hosts against these roots, PEM certificates,
     /// instead of the Mozilla roots. Tests use it with a stand-in host and an authority of their own.
     pub fn with_upstream_roots(mut self, pem: impl Into<String>) -> RelayEgress {
         self.relays = self.relays.check_upstreams_with(pem);
@@ -47,7 +47,7 @@ impl RelayEgress {
     }
 
     /// A relay that connects to a host name with `resolve`, and refuses any address that is not public
-    /// (ADR 0031), as the product does.
+    ///, as the product does.
     pub fn with_resolver(
         folder: impl Into<PathBuf>,
         resolve: impl Fn(&str) -> io::Result<SocketAddr> + Send + Sync + 'static,
@@ -59,7 +59,7 @@ impl RelayEgress {
 
     /// A relay that connects to a host name with `resolve` and does not check the address, so a test
     /// can send an allowed name to a stand-in server on this machine. Only tests use it: the product
-    /// refuses a private address, and a stand-in is on one (ADR 0031). It exists only with the
+    /// refuses a private address, and a stand-in is on one. It exists only with the
     /// `test-stand-ins` feature, which the product never enables.
     #[cfg(feature = "test-stand-ins")]
     pub fn with_local_resolver(
