@@ -1,21 +1,20 @@
----
-number: 0003
-title: "The command sandbox against its criteria"
-type: piece
-status: Approved
-date: 2026-12-05
-amends: []
-needs: [0001]
----
-# ADR 0003: The command sandbox against its criteria
++++
+id = "k5dm"
+title = "The command sandbox against its criteria"
+date = 2026-12-05
+needs = ["cz6e"]
+amends = []
+supersedes = []
++++
+# ADR k5dm: The command sandbox against its criteria
 
 ## Context
 
-[ADR 0001](0001-ampoule-product.md) sets the criteria of the command sandbox. Before this piece:
+[ADR cz6e](../1-product/cz6e-ampoule-product.md) sets the criteria of the command sandbox. Before this piece:
 
 - **The `Egress` port had no contract.** `Workspace` and `Machine` have one that the fake and the real adapter pass; `Egress` had a fake that took no requests, and the relay had tests of its own.
-- **The costs were measured on the spikes, not on the product.** The boot, the relay and the clone had figures from the spikes behind [ADR 0001](0001-ampoule-product.md) only.
-- **Three criteria need a task the image cannot run:** the task of spike 1 (`cargo test` of a Rust project in the guest, at most 25% slower than on the host), the changeset exact in 100 of its runs, and the secret scan over 100 runs. The image has no toolchain ([ADR 0001](0001-ampoule-product.md) leaves which toolchains it ships open).
+- **The costs were measured on the spikes, not on the product.** The boot, the relay and the clone had figures from the spikes behind [ADR cz6e](../1-product/cz6e-ampoule-product.md) only.
+- **Three criteria need a task the image cannot run:** the task of spike 1 (`cargo test` of a Rust project in the guest, at most 25% slower than on the host), the changeset exact in 100 of its runs, and the secret scan over 100 runs. The image has no toolchain ([ADR cz6e](../1-product/cz6e-ampoule-product.md) leaves which toolchains it ships open).
 
 ## Decision
 
@@ -27,9 +26,9 @@ needs: [0001]
 
 ### The costs against their criteria
 
-The boot, the relay and the clone are measured through the product and met their criteria: a boot until the agent answers in 250 ms median at most, a request through the relay in 2 ms median at most, and a clone with its changeset in 100 ms at most. The results, their specs and their spreads are in [the evidence](../evidence/0003-the-command-sandbox-against-its-criteria.md).
+The boot, the relay and the clone are measured through the product and met their criteria: a boot until the agent answers in 250 ms median at most, a request through the relay in 2 ms median at most, and a clone with its changeset in 100 ms at most. The results, their specs and their spreads are in [the evidence](../../evidence/2026-12-05-k5dm-the-command-sandbox-against-its-criteria.toml).
 
-A large workspace is covered by no criterion. Where its time goes is left open in [ADR 0004](0004-a-workspace-read-by-several-threads.md).
+A large workspace is covered by no criterion. Where its time goes is left open in [ADR 3yj8](../2-design/3yj8-a-workspace-read-by-several-threads.md).
 
 ### A relay that no longer polls
 

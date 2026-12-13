@@ -1,13 +1,12 @@
----
-number: 0014
-title: "A symbolic link is made by one function"
-type: decision
-status: Approved
-date: 2026-12-10
-amends: []
-needs: [0001, 0013]
----
-# ADR 0014: A symbolic link is made by one function
++++
+id = "kvq7"
+title = "A symbolic link is made by one function"
+date = 2026-12-10
+needs = ["cz6e", "k5mb"]
+amends = []
+supersedes = []
++++
+# ADR kvq7: A symbolic link is made by one function
 
 ## Context
 

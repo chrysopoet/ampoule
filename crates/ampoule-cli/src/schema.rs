@@ -47,7 +47,7 @@ pub fn document() -> Json {
             "vm_run": vm_run_output(),
             "vm_session_event": crate::session::events_schema(vm_run_output()),
             "receipt_verify": { "type": "object", "required": ["valid", "public_key", "this_users_key"], "additionalProperties": false,
-                "description": "A receipt that verified (ADR 0016). One that does not is an error, receipt_invalid, exit 3.",
+                "description": "A receipt that verified (ADR 8d5k). One that does not is an error, receipt_invalid, exit 3.",
                 "properties": {
                     "valid": { "const": true },
                     "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "The public key that signed it, in hex: the Ed25519 key, then the ML-DSA-65 key (ADR 0044)." },
@@ -71,7 +71,7 @@ pub fn document() -> Json {
             "receipt_key": { "type": "object", "required": ["public_key"], "additionalProperties": false,
                 "properties": { "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "This user's public key, in hex: the Ed25519 key, then the ML-DSA-65 key (ADR 0044)." } } },
             "native_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail", "gpu", "socket"], "additionalProperties": false,
-                "description": "How a program run by `native run` ended (ADR 0014, ADR 0015, ADR 0018, ADR 0040).",
+                "description": "How a program run by `native run` ended (ADR kvq7, ADR 5mmp, ADR 0018, ADR 0040).",
                 "properties": {
                     "exit_code": { "type": ["integer", "null"], "description": "The program's exit code; null when a signal ended it." },
                     "peak_memory_bytes": { "type": "integer", "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes: the helper becomes the program." },
@@ -144,7 +144,7 @@ pub fn document() -> Json {
     document
 }
 
-/// The `--json` output of `vm run` (ADR 0007, ADR 0018): the outcome, the changes, the receipt (ADR 0006),
+/// The `--json` output of `vm run` (ADR f3vm, ADR 0018): the outcome, the changes, the receipt (ADR 494k),
 /// and whether they were applied. The receipt holds no secret value.
 fn vm_run_output() -> Json {
     json!({
@@ -210,7 +210,7 @@ fn vm_run_output() -> Json {
                 "discarded": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths discarded in the copy during the session, in order (ADR 0046)."}
             }},
             "signature": {"type": "object", "required": ["algorithm", "public_key", "value"], "additionalProperties": false,
-                "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 0016, ADR 0044); `receipt verify` checks it, and both parts must verify.",
+                "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together (ADR 8d5k, ADR 0044); `receipt verify` checks it, and both parts must verify.",
                 "properties": {
                     "algorithm": {"const": ampoule_receipt::ALGORITHM},
                     "public_key": {"type": "string", "pattern": public_key_pattern(), "description": "The Ed25519 public key, then the ML-DSA-65 public key, in hex."},

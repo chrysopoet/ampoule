@@ -1,19 +1,23 @@
----
-number: 0004
-title: "A workspace's snapshots are read by several threads"
-type: piece
-status: Approved
-date: 2026-12-05
-amends: []
-needs: [0001, 0003]
----
-# ADR 0004: A workspace's snapshots are read by several threads
++++
+id = "3yj8"
+title = "A workspace's snapshots are read by several threads"
+date = 2026-12-05
+needs = ["cz6e", "k5dm"]
+amends = []
+supersedes = []
+
+[[claims]]
+id = "c1"
+text = "A workspace's folders are read by threads, and every file is found once"
+check = "test crates/ampoule-walk/src/lib.rs::every_file_and_folder_of_a_deep_and_wide_tree_is_found_once"
++++
+# ADR 3yj8: A workspace's snapshots are read by several threads
 
 ## Context
 
-[ADR 0003](0003-the-command-sandbox-against-its-criteria.md) measured a run with a large workspace as much slower than one with a small workspace, and left open where the time goes. The workspace adapter takes three snapshots of the tree (the source and the copy when the copy is made, the copy again for the changes) and removes the copy at the end, each by one thread.
+[ADR k5dm](../6-quality/k5dm-the-command-sandbox-against-its-criteria.md) measured a run with a large workspace as much slower than one with a small workspace, and left open where the time goes. The workspace adapter takes three snapshots of the tree (the source and the copy when the copy is made, the copy again for the changes) and removes the copy at the end, each by one thread.
 
-The phases of one workspace were measured with ledgerbook; the figures are in [the evidence](../evidence/0004-a-workspace-read-by-several-threads.md).
+The phases of one workspace were measured with ledgerbook; the figures are in [the evidence](../../evidence/2026-12-05-3yj8-a-workspace-read-by-several-threads.toml).
 
 The removal is no quicker with several threads: on APFS, removing files from one tree from several threads at once gains nothing.
 
@@ -23,7 +27,7 @@ The removal is no quicker with several threads: on APFS, removing files from one
 - **The removal stays one thread** (the standard library's), since several gained nothing.
 - **`ampoule-clone` has a measurement program,** `examples/workspace.rs`, which prints the phases of one workspace as a ledgerbook run.
 
-The run's figures, before and after, are in [the evidence](../evidence/0004-a-workspace-read-by-several-threads.md).
+The run's figures, before and after, are in [the evidence](../../evidence/2026-12-05-3yj8-a-workspace-read-by-several-threads.toml).
 
 ## Consequences
 

@@ -1,6 +1,10 @@
-# Evidence for ADR 0008: a world is charged once per page
-
-The decision is in [ADR 0008](../adr/0008-a-world-is-charged-once-for-its-guests-memory.md). The question it answers was left open by [ADR 0001](../adr/0001-ampoule-product.md): during a build the runner's `phys_footprint` peaked about 1.3 GiB above the guest's 2048 MiB ceiling.
+adr = "5z9p"
+date = 2026-12-09
+title = "Evidence for ADR 5z9p: a world is charged once per page"
+claims = []
+source = "migrated"   # measured by hand before results were recorded by a tool; it does not make an ADR Built
+note = '''
+The decision is in [ADR 5z9p](../adr/2-design/5z9p-a-world-is-charged-once-for-its-guests-memory.md). The question it answers was left open by [ADR cz6e](../adr/1-product/cz6e-ampoule-product.md): during a build the runner's `phys_footprint` peaked about 1.3 GiB above the guest's 2048 MiB ceiling.
 
 ## 2026-12-09: Diagnosis, 2026-12-09
 
@@ -12,7 +16,7 @@ With `vmmap`, `footprint` and `vm_stat` (not recorded as a run; the figures here
 
 ## 2026-12-09: After the patch
 
-Measured on the machine of [ADR 0001](../adr/0001-ampoule-product.md), with the default policy (2048 MiB), through ledgerbook (`vm-memory-charge-write`, 5 runs a cell, image `e781b385f299` whose agent keeps the file cache; `vm-memory-charge-build`, 3 runs a cell, image `cf51e94d86ba`, ADR 0001's build; runs interleaved, all passed). Medians, with the range where the spreads are close:
+Measured on the machine of [ADR cz6e](../adr/1-product/cz6e-ampoule-product.md), with the default policy (2048 MiB), through ledgerbook (`vm-memory-charge-write`, 5 runs a cell, image `e781b385f299` whose agent keeps the file cache; `vm-memory-charge-build`, 3 runs a cell, image `cf51e94d86ba`, ADR cz6e's build; runs interleaved, all passed). Medians, with the range where the spreads are close:
 
 | Measure | Before (`1.19.8-ampoule.7`) | After (`1.19.8-ampoule.8`) |
 |---|---|---|
@@ -30,3 +34,4 @@ Measured on the machine of [ADR 0001](../adr/0001-ampoule-product.md), with the 
 - The machine tests of `ampoule-krun` pass against real microVMs with the new library.
 - The build took 1% longer (57.5 s against 56.9 s; the spreads do not overlap), and the whole write run 8% longer (39.5 s against 36.5 s). Which of its steps is slower was not measured.
 - The build's peak is still about 350 MiB above the guest's ceiling and the runner's own memory together. It was not broken down; the pages the devices touched since the last sweep are the likely part.
+'''

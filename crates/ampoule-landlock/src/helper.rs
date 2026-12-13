@@ -1,4 +1,4 @@
-//! What the helper `ampoule-confine` does (ADR 0015): reads its command line, confines itself, and
+//! What the helper `ampoule-confine` does (ADR 5mmp): reads its command line, confines itself, and
 //! becomes the program. In the library, so its rules are tested and documented with it.
 
 use std::io;

@@ -1,13 +1,17 @@
----
-number: 0005
-title: "A whole harness in the guest"
-type: decision
-status: Approved
-date: 2026-12-06
-amends: []
-needs: [0001]
----
-# ADR 0005: A whole harness in the guest
++++
+id = "34ff"
+title = "A whole harness in the guest"
+date = 2026-12-06
+needs = ["cz6e"]
+amends = []
+supersedes = []
+
+[[claims]]
+id = "c1"
+text = "A program from a read-only grant runs in the guest and writes only to the workspace"
+check = "test crates/ampoule-cli/tests/cli.rs::a_program_from_a_read_only_grant_runs_in_the_guest_and_writes_only_to_the_workspace"
++++
+# ADR 34ff: A whole harness in the guest
 
 This replaces the first text of this ADR, merged in PR #47 as an approved decision to ship Crush as a pack. The owner does not approve that text: ampoule is the sandbox and provides no harness. It is proposed again, for the owner's approval.
 
@@ -25,13 +29,13 @@ On a host, a harness asks its user before each file write, command or request, o
 
 | The harness needs | ampoule provides | Decided in |
 |---|---|---|
-| To be in the guest | A read-only grant of the folder that holds it, at a guest path of the policy's choice; no pack, no catalog entry. A toolchain pack, for a harness that needs a runtime such as Node | [0003](0001-ampoule-product.md), [0027](0001-ampoule-product.md) |
-| A local model | A granted host port, reached at the guest's own `127.0.0.1`, which no proxy port clashes with | [0030](0001-ampoule-product.md), [0033](0001-ampoule-product.md) |
-| A remote model | The relay to named hosts, with the key replaced by a placeholder, so the key is never in the guest | [0003](0001-ampoule-product.md) |
-| A place to work | A copy of the project at `/work`; its own configuration and data in the guest's `/root` and `/tmp`, which are not in the changeset | [0003](0001-ampoule-product.md) |
-| To be reviewed | One changeset and one signed receipt for the whole sandbox session; a request to any host the policy does not allow is refused and recorded | [0016](0001-ampoule-product.md), [0021](0001-ampoule-product.md), [0025](0001-ampoule-product.md) |
+| To be in the guest | A read-only grant of the folder that holds it, at a guest path of the policy's choice; no pack, no catalog entry. A toolchain pack, for a harness that needs a runtime such as Node | [0003](../1-product/cz6e-ampoule-product.md), [0027](../1-product/cz6e-ampoule-product.md) |
+| A local model | A granted host port, reached at the guest's own `127.0.0.1`, which no proxy port clashes with | [0030](../1-product/cz6e-ampoule-product.md), [0033](../1-product/cz6e-ampoule-product.md) |
+| A remote model | The relay to named hosts, with the key replaced by a placeholder, so the key is never in the guest | [0003](../1-product/cz6e-ampoule-product.md) |
+| A place to work | A copy of the project at `/work`; its own configuration and data in the guest's `/root` and `/tmp`, which are not in the changeset | [0003](../1-product/cz6e-ampoule-product.md) |
+| To be reviewed | One changeset and one signed receipt for the whole sandbox session; a request to any host the policy does not allow is refused and recorded | [0016](../1-product/cz6e-ampoule-product.md), [0021](../1-product/cz6e-ampoule-product.md), [0025](../1-product/cz6e-ampoule-product.md) |
 
-- **The test of what ampoule provides uses a generic program,** a shell script from a read-only grant: it runs in the guest, writes to `/work` and to `/tmp`, only `/work` is in the changeset, and the granted folder cannot be written. The granted port has its own real-VM test ([ADR 0001](0001-ampoule-product.md)).
+- **The test of what ampoule provides uses a generic program,** a shell script from a read-only grant: it runs in the guest, writes to `/work` and to `/tmp`, only `/work` is in the changeset, and the granted folder cannot be written. The granted port has its own real-VM test ([ADR cz6e](../1-product/cz6e-ampoule-product.md)).
 
 ### Criteria
 
@@ -40,12 +44,12 @@ On a host, a harness asks its user before each file write, command or request, o
 | A program from a read-only grant runs in the guest, with no pack | The real-VM test `a_program_from_a_read_only_grant_runs_in_the_guest_and_writes_only_to_the_workspace` |
 | What it wrote to the workspace is in the changeset; what it wrote elsewhere in the guest is not | The same test |
 | The granted folder is not writable | The same test |
-| A granted host port is reached from the guest | The real-VM test of [ADR 0001](0001-ampoule-product.md) |
+| A granted host port is reached from the guest | The real-VM test of [ADR cz6e](../1-product/cz6e-ampoule-product.md) |
 | ampoule names no harness | A search of the repository for the harnesses' names finds only this ADR's evidence |
 
 ### Evidence that a whole harness works in the guest
 
-A harness was run in the guest once, with several model servers, to check that the approach works. The runs, their times, what they showed about the sandbox, and what they do not show are in [the evidence](../evidence/0005-a-whole-harness-in-the-guest.md). Findings about individual harnesses belong to the harness products' own records.
+A harness was run in the guest once, with several model servers, to check that the approach works. The runs, their times, what they showed about the sandbox, and what they do not show are in [the evidence](../../evidence/2026-12-06-34ff-a-whole-harness-in-the-guest.toml). Findings about individual harnesses belong to the harness products' own records.
 
 **Not verified:** Linux and Windows hosts; x86-64.
 

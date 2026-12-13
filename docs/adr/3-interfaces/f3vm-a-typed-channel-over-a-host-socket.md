@@ -1,17 +1,41 @@
----
-number: 0007
-title: "A typed channel over a granted host socket"
-type: piece
-status: Approved
-date: 2026-12-09
-amends: []
-needs: [0001, 0002]
----
-# ADR 0007: A typed channel over a granted host socket
++++
+id = "f3vm"
+title = "A typed channel over a granted host socket"
+date = 2026-12-09
+needs = ["cz6e", "p34v"]
+amends = []
+supersedes = []
+
+[[claims]]
+id = "c1"
+text = "Messages arrive whole and in order, both ways"
+check = "test crates/ampoule-channel/tests/channel.rs::messages_arrive_whole_and_in_order_both_ways"
+
+[[claims]]
+id = "c2"
+text = "A message over the limit is refused on send, and the channel goes on"
+check = "test crates/ampoule-channel/tests/channel.rs::a_message_over_the_limit_is_refused_on_send_and_the_channel_goes_on"
+
+[[claims]]
+id = "c3"
+text = "A cancel wakes a waiting receive"
+check = "test crates/ampoule-channel/tests/channel.rs::a_cancel_wakes_a_waiting_receive_and_the_peer_is_told"
+
+[[claims]]
+id = "c4"
+text = "Senders on many threads never interleave"
+check = "test crates/ampoule-channel/tests/channel.rs::senders_on_many_threads_never_interleave_and_each_keeps_its_order"
+
+[[claims]]
+id = "c5"
+text = "Each message is one write of its whole frame"
+check = "test crates/ampoule-channel/tests/channel.rs::each_message_is_one_write_of_its_whole_frame"
++++
+# ADR f3vm: A typed channel over a granted host socket
 
 ## Context
 
-A product that runs its own program in a guest, such as an agent loop, talks to it over a host socket the session grants ([ADR 0001](0001-ampoule-product.md)): the host listens on a Unix socket, and the guest's program connects at `127.0.0.1:PORT`. ampoule carries the bytes and nothing more, so each such product writes its own framing over them. One that did, in JSON lines, paid a delay for each small message after the first, because the carriers' TCP sides had Nagle's algorithm on; [ADR 0001](0001-ampoule-product.md) turned it off in the carriers. The guest's program still opens its own TCP connection to the forwarder, and that one is the program's: a program that does not turn Nagle off has the same delay again, and no test of ampoule shows it.
+A product that runs its own program in a guest, such as an agent loop, talks to it over a host socket the session grants ([ADR cz6e](../1-product/cz6e-ampoule-product.md)): the host listens on a Unix socket, and the guest's program connects at `127.0.0.1:PORT`. ampoule carries the bytes and nothing more, so each such product writes its own framing over them. One that did, in JSON lines, paid a delay for each small message after the first, because the carriers' TCP sides had Nagle's algorithm on; [ADR cz6e](../1-product/cz6e-ampoule-product.md) turned it off in the carriers. The guest's program still opens its own TCP connection to the forwarder, and that one is the program's: a program that does not turn Nagle off has the same delay again, and no test of ampoule shows it.
 
 Every caller needs the same few things: whole messages, in order, a size limit checked before memory is taken, a way to stop a wait from another thread, and Nagle off on its TCP end. Written by each caller, each is a place for that bug class.
 
@@ -19,7 +43,7 @@ Every caller needs the same few things: whole messages, in order, a size limit c
 
 | Option | What it does | For this |
 |---|---|---|
-| ampoule's own wire (`ampoule-wire`) | A frame is a 4-byte big-endian length and its bytes, refused over a limit before allocation, with property tests ([ADR 0002](0002-property-and-fuzz-tests-of-the-parsers.md)) | The framing, already tested; its reader and writer were private |
+| ampoule's own wire (`ampoule-wire`) | A frame is a 4-byte big-endian length and its bytes, refused over a limit before allocation, with property tests ([ADR p34v](../6-quality/p34v-property-and-fuzz-tests-of-the-parsers.md)) | The framing, already tested; its reader and writer were private |
 | tokio-util `LengthDelimitedCodec` | The same frame shape (big-endian `u32` length, by default) | An async runtime and a dependency for 20 lines ampoule already has; the guest's program would need tokio |
 | containerd's ttrpc (Kata's agent) | A 10-byte header: length, stream id, type, flags; data capped at 4 MB. Streams close with a flag; the protocol has no cancel and no reset | Request and response semantics, protobuf above it: a protocol, which this channel must not hold |
 | Firecracker's vsock | A guest's connection to the host reaches `uds_path_PORT`; the host's to the guest sends `CONNECT PORT\n`. After that, no framing: "applications must define their own message boundaries" | The same gap ampoule leaves today |
@@ -44,11 +68,11 @@ ttrpc's and Firecracker's descriptions are from their documentation, not from us
 |---|---|
 | A small message makes a round trip host to guest | ledgerbook `channel-round-trip`, through a real guest |
 | Two small messages in a row are not held back by Nagle's algorithm | Each frame is one write, and a channel over TCP has Nagle off. Opt-in real-VM: the consumer test bounds the median exchange at 30 ms |
-| The frame reader survives any input | Property and fuzz tests with a fixed seed (ADR 0002's form) |
+| The frame reader survives any input | Property and fuzz tests with a fixed seed (ADR p34v's form) |
 | Order, ends, refusals, cancels and the listener | `tests/channel.rs` |
 | A product uses it through the library alone | `ampoule-consumer`'s real-VM test |
 
-The results are in [the evidence](../evidence/0007-a-typed-channel-over-a-host-socket.md).
+The results are in [the evidence](../../evidence/2026-12-09-f3vm-a-typed-channel-over-a-host-socket.toml).
 
 ## Consequences
 

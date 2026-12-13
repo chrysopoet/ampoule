@@ -21,7 +21,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-secrets",
             "ampoule-toolchain",
         ],
-        // ADR 0003: the core of the sandbox knows no adapter, and an adapter knows only the core.
+        // ADR k5dm: the core of the sandbox knows no adapter, and an adapter knows only the core.
         "ampoule-sandbox" => &["sequester", "spile"],
         "ampoule-clone" => &["ampoule-sandbox", "ampoule-walk"],
         "ampoule-walk" => &[],
@@ -33,13 +33,13 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-krun" => &["sequester", "ampoule-sandbox", "ampoule-wire"],
         // ADR 0073: the adapter of the core's `Egress` port, over spile's relay.
         "ampoule-relay" => &["ampoule-sandbox", "spile-relay"],
-        // ADR 0009: the image's digest, the adapter of the core's `Images` port.
+        // ADR pmz3: the image's digest, the adapter of the core's `Images` port.
         "ampoule-image" => &["ampoule-sandbox", "ampoule-walk"],
-        // ADR 0014: the native sandbox on macOS starts every process through the supervisor's port.
+        // ADR kvq7: the native sandbox on macOS starts every process through the supervisor's port.
         "ampoule-appsandbox" => &["sequester", "ampoule-sandbox"],
-        // ADR 0015: the native sandbox on Linux, the same shape as on macOS.
+        // ADR 5mmp: the native sandbox on Linux, the same shape as on macOS.
         "ampoule-landlock" => &["sequester", "ampoule-sandbox"],
-        // ADR 0016: the receipt's form, a library over the core; ADR 0072: signed through touchmark.
+        // ADR 8d5k: the receipt's form, a library over the core; ADR 0072: signed through touchmark.
         "ampoule-receipt" => &[
             "sequester",
             "ampoule-sandbox",
@@ -52,7 +52,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-keychain" => &["ampoule-secrets"],
         // A stand-in for a product that depends on ampoule: its tests do the using.
         "ampoule-consumer" => &[],
-        // ADR 0007: the command composes the adapters and the libraries; it holds no rule of its own.
+        // ADR f3vm: the command composes the adapters and the libraries; it holds no rule of its own.
         "ampoule-data" => &[],
         "ampoule-policy" => &["ampoule-sandbox", "ampoule-toolchain"],
         "ampoule-toolchain" => &["ampoule-sandbox", "ampoule-image"],
@@ -161,7 +161,7 @@ fn uses_unsafe(source: &str) -> bool {
         })
 }
 
-/// ADR 0001, amended by ADR 0003 and ADR 0053: only the platform adapters have `unsafe` code.
+/// ADR cz6e, amended by ADR k5dm and ADR 0053: only the platform adapters have `unsafe` code.
 #[test]
 fn only_the_platform_adapters_have_unsafe_code() {
     let crates_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");

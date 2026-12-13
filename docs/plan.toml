@@ -1,0 +1,194 @@
+# What is left to do. Work, not decisions and not current state: the decisions are in docs/adr/,
+# what is built is in the README, the measurements are in docs/evidence/, and the open decisions
+# are in docs/questions.toml.
+#
+# One [[item]] for each piece of work. An item is removed when its work is done, and version
+# control keeps the history.
+#
+# horizon  "next": the order of work now.  "later": designed, not started. A later item becomes an
+#          ADR (and then work) when the owner starts it.
+# adr      ids of the ADRs the item concerns.
+
+# --------------------------------------------------------------- next
+
+[[item]]
+id = "footprint-above-ceiling"
+horizon = "next"
+title = "Explain the runner's footprint above the guest's ceiling"
+adr = ["cz6e"]
+design = '''
+During a build the runner's footprint is above the guest ceiling, and about 1.3 GiB of it is not the guest's own memory. Find where it comes from: the host's share, the runner, or libkrun's replace mode. It may change the design.
+'''
+
+[[item]]
+id = "build-peak-and-write-timing"
+horizon = "next"
+title = "What the rest of the build's peak is, and which step of the write run is slower"
+adr = ["5z9p"]
+design = '''
+Find what the rest of the build's peak is, whether a shorter sampling interval removes it at an acceptable cost, and which step of the write run is slower, and why. Measured with ledgerbook.
+'''
+
+[[item]]
+id = "git-unavailable-test"
+horizon = "next"
+title = "Cover git_unavailable with a test"
+adr = ["cz6e"]
+design = '''
+A test with git removed from the PATH covers the git_unavailable error, which has no test yet.
+'''
+
+[[item]]
+id = "real-vm-revert-test"
+horizon = "next"
+title = "Automate the real-VM checks: vm run --apply with a refused path, and the revert test"
+adr = ["cz6e"]
+design = '''
+Exit 2 of vm run --apply with a refused path was checked by hand, with a user's edit made while the guest ran. The real-VM revert test was not run. Both need a VM and an image that the real-VM tests do not yet run here.
+'''
+
+[[item]]
+id = "libc-measure"
+horizon = "next"
+title = "Measure whether official Rust and Node builds run on the musl base"
+adr = ["cz6e"]
+design = '''
+Official Rust and Node builds are, as far as is known, linked against glibc and may not run on musl. Measure it first; the result decides question Q25.
+'''
+
+# --------------------------------------------------------------- later
+
+[[item]]
+id = "windows-verification"
+horizon = "later"
+title = "Run the contract tests and the change-time check on a real Windows machine"
+adr = ["cz6e"]
+design = '''
+Whether the contract tests pass on Windows, and whether NTFS moves its change time when a write time is set through a handle, are not checked. The likely way is over SSH to a Windows x86-64 machine with Windows Hypervisor Platform on, which the owner would provide. Until then a changeset on Windows may miss a change whose times were put back.
+'''
+
+[[item]]
+id = "linux-host"
+horizon = "later"
+title = "Linux steps of the plan"
+adr = ["cz6e", "5z9p"]
+design = '''
+Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 requires. Not verified: whether the file-sharing server there writes the same attribute or a real character device, whether it needs a privilege, how a Linux host charges a world, and whether it gives memory back with the default mode.
+'''
+
+[[item]]
+id = "x86-64-digest-and-packs"
+horizon = "later"
+title = "x86-64 packs, image and digest"
+adr = ["cz6e"]
+design = '''
+The packs and the image are aarch64 only so far. The x86-64 digest needs a build on that architecture, or under emulation, to put in the lock.
+'''
+
+[[item]]
+id = "field-check-other-tools"
+horizon = "later"
+title = "Field check of mise, asdf, devcontainer features and Nix"
+adr = ["cz6e"]
+design = '''
+How these pin and fetch tools, and which vendors sign their releases. It precedes question Q8. The formats of the files in the list of sources are from memory and are checked against real projects when the parsers are built.
+'''
+
+[[item]]
+id = "alternative-registries"
+horizon = "later"
+title = "Read alternative registries: .cargo/config.toml, .npmrc, GOPROXY and lock files"
+adr = ["cz6e"]
+design = '''
+Reading the registry settings of a project, so a pack can use the registry it names.
+'''
+
+[[item]]
+id = "relay-windows"
+horizon = "later"
+title = "The relay on Windows"
+adr = ["cz6e"]
+design = '''
+It needs a named pipe or a TCP port on loopback with a token. Not decided, and it waits for the Windows backend.
+'''
+
+[[item]]
+id = "git-token-check"
+horizon = "later"
+title = "Check how git sends the token so the relay can replace it"
+adr = ["cz6e"]
+design = '''
+git's HTTP authentication sends Basic with the token encoded in base64, so the placeholder is not written as such. Whether git's http.extraHeader with a Bearer placeholder is accepted by the common git hosts is not verified. A git push is carried out on the host by the outbox, which needs no token in the guest.
+'''
+
+[[item]]
+id = "concurrency-helpers"
+horizon = "later"
+title = "Test many helpers of many profiles sharing one container"
+adr = ["cz6e"]
+design = '''
+Whether runs starting and stopping together can share one container is not measured. It needs a test before implementation.
+'''
+
+[[item]]
+id = "folder-walk-cost"
+horizon = "later"
+title = "Measure the walk of a very large folder, such as a cache of models"
+adr = ["cz6e"]
+design = '''
+The rule reads the folder at the start and walks it. The cost of the walk for a very large folder is not measured.
+'''
+
+[[item]]
+id = "slower-disk"
+horizon = "later"
+title = "Measure the cold cost on a slower host disk"
+adr = ["cz6e"]
+design = '''
+The cold measurement used the Mac's SSD. A slower host disk could show a cost. Not measured.
+'''
+
+[[item]]
+id = "pack-trim"
+horizon = "later"
+title = "Trim the pack: baselayout, glibc and certificates the image already has"
+adr = ["cz6e"]
+design = '''
+The compiler could run against the image's libc if these are left out. Not tried.
+'''
+
+[[item]]
+id = "cgo-cxx-lto"
+horizon = "later"
+title = "Test cgo, C++ and LTO"
+adr = ["cz6e"]
+design = '''
+Not tried. The criteria say so.
+'''
+
+[[item]]
+id = "old-versions-served"
+horizon = "later"
+title = "Check that old versions in the index are still served"
+adr = ["cz6e"]
+design = '''
+The index lists old versions. That they are still served was not tried.
+'''
+
+[[item]]
+id = "several-workspace-folders"
+horizon = "later"
+title = "Several folders in a workspace"
+adr = ["cz6e"]
+design = '''
+The copies folder assumes one workspace folder per project, as workroom has today. A project with several folders needs its own decision and work.
+'''
+
+[[item]]
+id = "git-internal-changes"
+horizon = "later"
+title = "Changes inside .git, as when a command commits in the copy"
+adr = ["cz6e"]
+design = '''
+These are reviewed as files now. A changeset as a branch is where they may find their form.
+'''

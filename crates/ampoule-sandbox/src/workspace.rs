@@ -1,5 +1,5 @@
 //! The ports of the workspace: the folder a command writes to instead of the caller's, and the
-//! store of kept copies (ADR 0003, ADR 0046).
+//! store of kept copies (ADR k5dm, ADR 0046).
 
 use std::collections::BTreeMap;
 use std::fmt;

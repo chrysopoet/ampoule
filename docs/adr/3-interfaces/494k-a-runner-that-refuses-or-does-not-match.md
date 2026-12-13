@@ -1,13 +1,22 @@
----
-number: 0006
-title: "Runner refusals have their own error"
-type: decision
-status: Approved
-date: 2026-12-08
-amends: []
-needs: [0001]
----
-# ADR 0006: Runner refusals have their own error
++++
+id = "494k"
+title = "Runner refusals have their own error"
+date = 2026-12-08
+needs = ["cz6e"]
+amends = []
+supersedes = []
+
+[[claims]]
+id = "c1"
+text = "A runner that refuses its command line is named with its exit code"
+check = "test crates/ampoule-krun/tests/unavailable.rs::a_runner_that_refuses_its_command_line_is_named_with_its_exit_code"
+
+[[claims]]
+id = "c2"
+text = "Every error code has an example that returns its code"
+check = "test crates/ampoule-cli/src/error.rs::every_example_returns_its_row_code"
++++
+# ADR 494k: Runner refusals have their own error
 
 ## Context
 
@@ -44,5 +53,5 @@ Today only exit code 3 (no libkrun) has its own error. Every other exit of the r
 
 - **Only name the exit code (no protocol number).** Smaller, but a runner that is newer than the host, or that fails for another reason with code 2, is not told apart from a stale one, and no numbers are given.
 - **A separate `--version` call before each start.** Gives the same answer for one more process per start, which is slower on the path of every guest.
-- **One binary: the host runs itself in runner mode.** This removes the mismatch, but on macOS the host would need the hypervisor entitlement ([ampoule-krun README](../../crates/ampoule-krun/README.md)), so every product that uses ampoule would be signed with it and would hold more access than it needs. The host would also have to call a start hook before anything else, and a host that forgets it would start itself as a runner. It is better decided with how the product is distributed, in its own ADR, if one binary per product is wanted there.
+- **One binary: the host runs itself in runner mode.** This removes the mismatch, but on macOS the host would need the hypervisor entitlement ([ampoule-krun README](../../../crates/ampoule-krun/README.md)), so every product that uses ampoule would be signed with it and would hold more access than it needs. The host would also have to call a start hook before anything else, and a host that forgets it would start itself as a runner. It is better decided with how the product is distributed, in its own ADR, if one binary per product is wanted there.
 - **Look for the stale flag in the runner's text.** Rejected by the coding style: a decision is never made on another program's words.

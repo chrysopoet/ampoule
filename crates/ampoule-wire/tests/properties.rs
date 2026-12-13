@@ -1,4 +1,4 @@
-//! Property and fuzz tests of the encoding (ADR 0010). The seed and the number of cases are fixed,
+//! Property and fuzz tests of the encoding (ADR mme3). The seed and the number of cases are fixed,
 //! so every run checks the same inputs.
 
 use std::io::Cursor;

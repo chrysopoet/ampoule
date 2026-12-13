@@ -1,19 +1,18 @@
----
-number: 0010
-title: "Tests of the sandboxes are Unix only"
-type: decision
-status: Approved
-date: 2026-12-10
-amends: []
-needs: [0001]
----
-# ADR 0010: Tests of the sandboxes are Unix only
++++
+id = "mme3"
+title = "Tests of the sandboxes are Unix only"
+date = 2026-12-10
+needs = ["cz6e"]
+amends = []
+supersedes = []
++++
+# ADR mme3: Tests of the sandboxes are Unix only
 
 Approved by the owner's standing instruction of 2026-12-10 to approve ampoule's ADRs with the recommended options.
 
 ## Context
 
-The VM sandbox is Unix only so far ([ADR 0001](0001-ampoule-product.md)), and the native sandboxes run in place on macOS and Linux ([ADR 0001](0001-ampoule-product.md), [ADR 0001](0001-ampoule-product.md)). Ten tests of `ampoule-cli` assume one of them, or run native Unix programs such as `sh`. On a clean `main`, under Wine in crosscheck (2026-12-10), 11 of them fail with exit 3. The failures are not from the change in ADR 0009.
+The VM sandbox is Unix only so far ([ADR cz6e](../1-product/cz6e-ampoule-product.md)), and the native sandboxes run in place on macOS and Linux ([ADR cz6e](../1-product/cz6e-ampoule-product.md), [ADR cz6e](../1-product/cz6e-ampoule-product.md)). Ten tests of `ampoule-cli` assume one of them, or run native Unix programs such as `sh`. On a clean `main`, under Wine in crosscheck (2026-12-10), 11 of them fail with exit 3. The failures are not from the change in ADR pmz3.
 
 Two causes:
 

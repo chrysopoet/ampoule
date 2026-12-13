@@ -1,21 +1,20 @@
----
-number: 0008
-title: "A world is charged once per page"
-type: decision
-status: Approved
-date: 2026-12-09
-amends: []
-needs: [0001]
----
-# ADR 0008: A world is charged once per page
++++
+id = "5z9p"
+title = "A world is charged once per page"
+date = 2026-12-09
+needs = ["cz6e"]
+amends = []
+supersedes = []
++++
+# ADR 5z9p: A world is charged once per page
 
 Approved by the owner on 2026-12-09 ("fix About 1.3 GiB unexplained during a build … do whatever you can to fix it. i approve").
 
 ## Context
 
-[ADR 0001](0001-ampoule-product.md) left one question open: during a build the runner's `phys_footprint` rose well above the guest's memory ceiling (the figures are in [the evidence](../evidence/0008-a-world-is-charged-once-for-its-guests-memory.md)), and no one knew whose memory that was. `phys_footprint` is the figure Activity Monitor and `top` show, and the peak a world reports ([ADR 0001](0001-ampoule-product.md)).
+[ADR cz6e](../1-product/cz6e-ampoule-product.md) left one question open: during a build the runner's `phys_footprint` rose well above the guest's memory ceiling (the figures are in [the evidence](../../evidence/2026-12-09-5z9p-a-world-is-charged-once-for-its-guests-memory.toml)), and no one knew whose memory that was. `phys_footprint` is the figure Activity Monitor and `top` show, and the peak a world reports ([ADR cz6e](../1-product/cz6e-ampoule-product.md)).
 
-A diagnosis on 2026-12-09, with `vmmap`, `footprint` and `vm_stat`, found that the extra is not memory. Its observations are in [the evidence](../evidence/0008-a-world-is-charged-once-for-its-guests-memory.md):
+A diagnosis on 2026-12-09, with `vmmap`, `footprint` and `vm_stat`, found that the extra is not memory. Its observations are in [the evidence](../../evidence/2026-12-09-5z9p-a-world-is-charged-once-for-its-guests-memory.toml):
 
 - At the build's peak the runner's VM objects held the guest's memory, while `phys_footprint` was well above what they held. The system's anonymous pages had grown by about what the objects hold.
 - A file written through a share was charged twice, and so was a share read into pages the guest had used before. Memory only the guest touched, and a file read into pages the guest had never used, was charged once.
@@ -27,7 +26,7 @@ The charge belongs to the VMM's page table entries, not to the pages: replacing 
 
 ## Decision
 
-- **An eighth patch to the pinned libkrun** (`libkrun/guest-memory-charged-once.patch`, build `1.19.8-ampoule.8`): in the replace mode of free page reporting, which the runner sets on macOS ([ADR 0001](0001-ampoule-product.md)), the VMM's worker thread remaps each 2 MiB block of guest RAM onto itself every 2 s. The pages, what they hold and the guest's mapping stay as they are; the VMM's page table entries for them go, and its next access maps the page again.
+- **An eighth patch to the pinned libkrun** (`libkrun/guest-memory-charged-once.patch`, build `1.19.8-ampoule.8`): in the replace mode of free page reporting, which the runner sets on macOS ([ADR cz6e](../1-product/cz6e-ampoule-product.md)), the VMM's worker thread remaps each 2 MiB block of guest RAM onto itself every 2 s. The pages, what they hold and the guest's mapping stay as they are; the VMM's page table entries for them go, and its next access maps the page again.
 - **It runs on the thread that replaces blocks for free page reports,** under the same lock, so a remap never races a replacement and never maps an old block back. A block that cannot be remapped stays as it was, and the first failure of a sweep is logged.
 - **The firmware and the shared memory regions are left alone,** as replace mode leaves them. Without replace mode nothing changes.
 - **Linux is not changed.** KVM charges guest memory differently, and the patch is in the macOS code of libkrun only.
@@ -35,10 +34,10 @@ The charge belongs to the VMM's page table entries, not to the pages: replacing 
 
 ## Consequences
 
-The effect was measured on the machine of [ADR 0001](0001-ampoule-product.md), with the default policy, and is in [the evidence](../evidence/0008-a-world-is-charged-once-for-its-guests-memory.md), with the checks that every run made of what the guest wrote.
+The effect was measured on the machine of [ADR cz6e](../1-product/cz6e-ampoule-product.md), with the default policy, and is in [the evidence](../../evidence/2026-12-09-5z9p-a-world-is-charged-once-for-its-guests-memory.toml), with the checks that every run made of what the guest wrote.
 
 **Positive**
-- A world's `phys_footprint`, what Activity Monitor shows and [ADR 0001](0001-ampoule-product.md) reports, is close to the memory it holds once the guest's I/O settles.
+- A world's `phys_footprint`, what Activity Monitor shows and [ADR cz6e](../1-product/cz6e-ampoule-product.md) reports, is close to the memory it holds once the guest's I/O settles.
 - A build's peak falls, and an idle world is charged less.
 
 **Negative**
@@ -51,7 +50,7 @@ The effect was measured on the machine of [ADR 0001](0001-ampoule-product.md), w
 
 - **Report the memory the VM objects hold instead of `phys_footprint`.** Activity Monitor and `top` would still show twice the memory, and no public call gives the objects' figure.
 - **Copy through a buffer in virtio-fs.** The copy reads the guest's page through the VMM's mapping, which is what charges it a second time.
-- **Touch all guest RAM from the VMM at boot,** so the VMM's mapping comes first. The whole ceiling would be charged from the start, which undoes [ADR 0001](0001-ampoule-product.md).
+- **Touch all guest RAM from the VMM at boot,** so the VMM's mapping comes first. The whole ceiling would be charged from the start, which undoes [ADR cz6e](../1-product/cz6e-ampoule-product.md).
 - **Take the VMM's access away and give it back (`mprotect`).** A device thread that touched guest memory in between would crash the VM; the remap replaces the range in one step, under the map's lock.
 - **Drop the guest's file cache more often.** It lowers the extra but does not end it (the pages a program keeps mapped stay), and every file read again comes from the host.
 - **Remap after each device request.** It would cost a Mach call per request; a sweep every 2 s costs the same whatever the load.

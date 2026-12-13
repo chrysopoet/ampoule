@@ -1,21 +1,40 @@
----
-number: 0009
-title: "The install world of potion"
-type: decision
-status: Approved
-date: 2026-12-10
-amends: []
-needs: [0001]
----
-# ADR 0009: The install world of potion
++++
+id = "pmz3"
+title = "The install world of potion"
+date = 2026-12-10
+needs = ["cz6e"]
+amends = []
+supersedes = []
+
+[[claims]]
+id = "c1"
+text = "A plan for another architecture is unavailable, and nothing runs"
+check = "test crates/ampoule-install/tests/install.rs::a_plan_for_another_architecture_is_unavailable_and_nothing_runs"
+
+[[claims]]
+id = "c2"
+text = "A program that writes a file gives it back to the folder"
+check = "test crates/ampoule-install/tests/install.rs::a_program_that_writes_a_file_gives_it_back_to_the_folder"
+
+[[claims]]
+id = "c3"
+text = "A host the plan does not allow is refused"
+check = "test crates/ampoule-install/tests/install.rs::a_host_the_plan_does_not_allow_is_refused"
+
+[[claims]]
+id = "c4"
+text = "A failing program gives its exit code and applies nothing"
+check = "test crates/ampoule-install/tests/install.rs::a_failing_program_gives_its_exit_code_and_applies_nothing"
++++
+# ADR pmz3: The install world of potion
 
 ## Context
 
-potion builds packs from their installers (potion ADR 0001, in its repository). The installer runs in an install world: a confined world whose network reaches only the installer's hosts, and whose changes are given back to the caller. potion defines that as a port, `InstallWorld`, and depends on no sandbox. The first install world is this sandbox's VM sandbox, as the owner's phase instruction names it.
+potion builds packs from their installers (potion ADR cz6e, in its repository). The installer runs in an install world: a confined world whose network reaches only the installer's hosts, and whose changes are given back to the caller. potion defines that as a port, `InstallWorld`, and depends on no sandbox. The first install world is this sandbox's VM sandbox, as the owner's phase instruction names it.
 
-This sandbox already runs a command in a VM over a folder, with its network limited to a policy's `hosts` (ADRs 0048, 0049), and gives back the changes to the folder it was given (`Run::apply`). What it lacks is a way for another product to use it as a world without its command, which ADR 0001 composes for the command and for other products: `ampoule-vm`.
+This sandbox already runs a command in a VM over a folder, with its network limited to a policy's `hosts` (ADRs 0048, 0049), and gives back the changes to the folder it was given (`Run::apply`). What it lacks is a way for another product to use it as a world without its command, which ADR cz6e composes for the command and for other products: `ampoule-vm`.
 
-The checks of 2026-12-10 and the measurements of the first install are in [the evidence](../evidence/0009-the-install-world-of-potion.md).
+The checks of 2026-12-10 and the measurements of the first install are in [the evidence](../../evidence/2026-12-10-pmz3-the-install-world-of-potion.toml).
 
 ## Decision
 
@@ -43,7 +62,7 @@ The checks of 2026-12-10 and the measurements of the first install are in [the e
 - A pack's first install needs the network and minutes (see the evidence); a cached pack needs neither.
 - The adapter is Unix-only, as the VM sandbox is.
 - **Recorded gap, not proven:** a test helper writes a program's input, and a program that refuses before it reads closes the pipe first. The helper now ignores that one broken-pipe error. No test fails without this, because the race does not reproduce on demand. It was seen once, on Linux, under crosscheck.
-- **Not built:** the potion install example's `error` field (potion ADR 0001 defers it to this adapter). Its example source is not on `main`.
+- **Not built:** the potion install example's `error` field (potion ADR cz6e defers it to this adapter). Its example source is not on `main`.
 
 ## Alternatives considered
 

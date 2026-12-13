@@ -1,20 +1,19 @@
----
-number: 0015
-title: "Policy tests needing sandboxes are Unix only"
-type: decision
-status: Approved
-date: 2026-12-10
-amends: []
-needs: [0001, 0010, 0012]
----
-# ADR 0015: Policy tests needing sandboxes are Unix only
++++
+id = "5mmp"
+title = "Policy tests needing sandboxes are Unix only"
+date = 2026-12-10
+needs = ["cz6e", "mme3", "6bf6"]
+amends = []
+supersedes = []
++++
+# ADR 5mmp: Policy tests needing sandboxes are Unix only
 
 ## Context
 
 Under Wine, five more tests fail for three causes that are not in the product code:
-- **No base image for Windows.** The policy's default image is pinned per architecture, and no image is pinned for Windows, because the VM sandbox is Unix only ([ADR 0001](0001-ampoule-product.md)). A policy on Windows is therefore refused with `sandbox_unsupported`, which is correct. Three tests assume a policy with an image: `the_default_policy_is_the_locks_base_image_and_nothing_else`, `the_proposed_hosts_are_written_out_but_not_allowed`, and the schema property test `the_schema_accepts_exactly_the_files_the_product_accepts` (it reads a policy through the same full check).
+- **No base image for Windows.** The policy's default image is pinned per architecture, and no image is pinned for Windows, because the VM sandbox is Unix only ([ADR cz6e](../1-product/cz6e-ampoule-product.md)). A policy on Windows is therefore refused with `sandbox_unsupported`, which is correct. Three tests assume a policy with an image: `the_default_policy_is_the_locks_base_image_and_nothing_else`, `the_proposed_hosts_are_written_out_but_not_allowed`, and the schema property test `the_schema_accepts_exactly_the_files_the_product_accepts` (it reads a policy through the same full check).
 - **No `git` in the Wine image.** `the_core_ignores_what_git_ignores` compares the ignore rules with `git`. The crosscheck image has no `git`, and changing the image is a tool change this loop does not make.
-- **A Linux sandbox test.** `the_policy_grants_the_program_its_files_its_run_and_nothing_more` (landlock, Linux only, ADR 0001) compares a path written with `/`, which Windows writes with `\`.
+- **A Linux sandbox test.** `the_policy_grants_the_program_its_files_its_run_and_nothing_more` (landlock, Linux only, ADR cz6e) compares a path written with `/`, which Windows writes with `\`.
 
 ## Decision
 

@@ -1,13 +1,17 @@
----
-number: 0013
-title: "A changed path is named with slashes"
-type: decision
-status: Approved
-date: 2026-12-10
-amends: []
-needs: [0001]
----
-# ADR 0013: A changed path is named with slashes
++++
+id = "k5mb"
+title = "A changed path is named with slashes"
+date = 2026-12-10
+needs = ["cz6e"]
+amends = []
+supersedes = []
+
+[[claims]]
+id = "c1"
+text = "A relative path is named with slashes on every system"
+check = "test crates/ampoule-sandbox/src/changeset.rs::a_relative_path_is_named_with_slashes_on_every_system"
++++
+# ADR k5mb: A changed path is named with slashes
 
 ## Context
 

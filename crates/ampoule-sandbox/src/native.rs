@@ -1,4 +1,4 @@
-//! The native sandbox (ADR 0014, ADR 0015, ADR 0018, ADR 0040): what a caller asks for when it runs
+//! The native sandbox (ADR kvq7, ADR 5mmp, ADR 0018, ADR 0040): what a caller asks for when it runs
 //! a program under the system's own sandbox, the rules a request must meet, the GPU and socket
 //! grants, the link a caller connects to, and the port an adapter implements.
 

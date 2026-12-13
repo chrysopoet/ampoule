@@ -1,4 +1,4 @@
-//! Property and fuzz tests of the policy file (ADR 0010). The seed and the number of cases are fixed,
+//! Property and fuzz tests of the policy file (ADR mme3). The seed and the number of cases are fixed,
 //! so every run checks the same inputs.
 //!
 //! The schema states every rule a policy file must meet that can be checked from the file alone. So

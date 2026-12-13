@@ -258,7 +258,7 @@ impl Vm {
         })
     }
 
-    /// The signature of a receipt in its JSON form, with this user's key (ADR 0016), read from the
+    /// The signature of a receipt in its JSON form, with this user's key (ADR 8d5k), read from the
     /// secret store once.
     pub fn sign(&self, receipt: &Json) -> Result<Json, VmError> {
         Ok(self.secrets.receipt_key()?.sign(receipt)?)

@@ -1,13 +1,12 @@
----
-number: 0001
-title: "ampoule: sandboxes for commands and engines"
-type: decision
-status: Proposed
-date: 2026-12-13
-amends: []
-needs: []
----
-# ADR 0001: ampoule: sandboxes for commands and engines
++++
+id = "cz6e"
+title = "ampoule: sandboxes for commands and engines"
+date = 2026-12-13
+needs = []
+amends = []
+supersedes = []
++++
+# ADR cz6e: ampoule: sandboxes for commands and engines
 
 ## Context
 
@@ -63,7 +62,7 @@ No crate other than the platform adapters holds `unsafe`. The platform adapters 
 
 ### Criteria
 
-Set before the work. The figures that support them are in [the evidence](../evidence/0001-ampoule-product.md).
+Set before the work. The figures that support them are in [the evidence](../../evidence/2026-12-13-cz6e-ampoule-product.toml).
 
 - **Behaviour:** every port has a contract that its fake and its adapter pass. Each start check, each refusal and each cleanup has a test.
 - **Speed, on the developer's Mac:** a VM boot to the agent's answer has a median below the 250 ms criterion, a relay request adds little to a process start, and a further command in a session costs little beside a new run. The figures are in the evidence.

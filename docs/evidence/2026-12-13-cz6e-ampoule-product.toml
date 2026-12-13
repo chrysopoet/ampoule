@@ -1,12 +1,16 @@
-# Evidence for ADR 0001: ampoule: sandboxes for commands and engines
-
-The decisions are in [ADR 0001](../adr/0001-ampoule-product.md). The figures that support them are here. Each was taken with ledgerbook on the developer's Mac, release builds, unless it says otherwise. Each section starts with the date its figures were taken where a source records it; the others are dated by the decision they support.
+adr = "cz6e"
+date = 2026-12-13
+title = "Evidence for ADR cz6e: ampoule: sandboxes for commands and engines"
+claims = []
+source = "migrated"   # measured by hand before results were recorded by a tool; it does not make an ADR Built
+note = '''
+The decisions are in [ADR cz6e](../adr/1-product/cz6e-ampoule-product.md). The figures that support them are here. Each was taken with ledgerbook on the developer's Mac, release builds, unless it says otherwise. Each section starts with the date its figures were taken where a source records it; the others are dated by the decision they support.
 
 ## 2026-12-13: Costs of the VM sandbox
 
 - **Boot until the agent answers:** median 153 ms (132 to 201), against the 250 ms criterion. Measured with the `boot` example of `ampoule-krun`, 20 runs after 2 warm-up runs.
 - **Sessions:** one `vm run` of `true` has a median of 231 ms, a session of one command 234 ms, a session of ten commands 240 ms, and ten `vm run`s 2,177 ms. Ten commands in one session cost one boot plus 0.7 ms each: about nine times less than ten runs. Measured with `sandbox-session`, 10 runs, a small workspace.
-- **Relay and clone:** the relay request and the clone with its changeset are measured in [the evidence of ADR 0003](0003-the-command-sandbox-against-its-criteria.md), and the workspace reads in [the evidence of ADR 0004](0004-a-workspace-read-by-several-threads.md).
+- **Relay and clone:** the relay request and the clone with its changeset are measured in [the evidence of ADR k5dm](../adr/6-quality/k5dm-the-command-sandbox-against-its-criteria.md), and the workspace reads in [the evidence of ADR 3yj8](../adr/2-design/3yj8-a-workspace-read-by-several-threads.md).
 
 ## 2026-12-08: Layer over clone
 
@@ -33,3 +37,4 @@ On a copy of 30,587 files: `kept show` 412 ms, `kept patch` 529 ms (+117 ms), `k
 ## 2026-12-08: Kept copies
 
 Listing the pending changes of a large kept copy takes about 0.1 s.
+'''

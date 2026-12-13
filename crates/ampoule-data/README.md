@@ -1,6 +1,6 @@
 # ampoule-data
 
-Where ampoule keeps its files ([ADR 0001](../../docs/adr/0001-ampoule-product.md)). It depends on workroom (in its own repository) and its file-system adapter, by path, and on nothing else of ampoule.
+Where ampoule keeps its files ([ADR cz6e](../../docs/adr/1-product/cz6e-ampoule-product.md)). It depends on workroom (in its own repository) and its file-system adapter, by path, and on nothing else of ampoule.
 
 ## What it answers
 

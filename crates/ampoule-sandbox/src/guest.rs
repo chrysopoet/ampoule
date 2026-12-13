@@ -49,7 +49,7 @@ pub struct Disk {
 pub struct World {
     /// The folder that is the guest's root.
     pub image: PathBuf,
-    /// The SHA-256 of the image, in lowercase hex, as the image's build states it (ADR 0004). The
+    /// The SHA-256 of the image, in lowercase hex, as the image's build states it (ADR 3yj8). The
     /// receipt records it; ampoule does not check it against the folder.
     pub image_digest: String,
     /// The host folders the guest sees. It sees no other, and has no network device.
@@ -60,11 +60,11 @@ pub struct World {
     pub memory_mib: u32,
     /// The guest's processors.
     pub cpus: u8,
-    /// The Unix socket of the relay that carries the guest's requests (ADR 0003), reached by the guest
+    /// The Unix socket of the relay that carries the guest's requests (ADR k5dm), reached by the guest
     /// at vsock port 6000. `None` gives the guest no way out at all.
     pub relay: Option<PathBuf>,
     /// A certificate, in PEM, that the guest's HTTPS clients must trust: the relay's authority for
-    /// this run (ADR 0017). The adapter adds it to the trust bundle of the guest's root, which is the
+    /// this run (ADR r4m3). The adapter adds it to the trust bundle of the guest's root, which is the
     /// run's own clone of the image. `None` adds nothing.
     pub trust: Option<String>,
     /// The host ports the guest may reach (ADR 0030), each with the Unix socket of its link on the
@@ -94,7 +94,7 @@ pub struct Overlay {
 
 impl World {
     /// What the guest must report as mounted: the grants, and each disk as a read-only grant. The
-    /// start checks compare the guest with this (ADR 0002, ADR 0037).
+    /// start checks compare the guest with this (ADR p34v, ADR 0037).
     pub fn expected_mounts(&self) -> Vec<Grant> {
         self.grants
             .iter()
@@ -256,10 +256,10 @@ pub struct GuestCommand {
     /// Variables to set, on top of the guest's.
     pub env: Vec<(OsString, OsString)>,
     /// How long the command may run. At the limit the guest stops it, and `exec` returns
-    /// [`GuestExit::TimedOut`] with the output so far (ADR 0007).
+    /// [`GuestExit::TimedOut`] with the output so far (ADR f3vm).
     pub timeout: Option<Duration>,
     /// Set by the caller when it is interrupted (as on Ctrl-C). A set flag stops the command, and
-    /// `exec` returns [`GuestExit::Interrupted`] (ADR 0007).
+    /// `exec` returns [`GuestExit::Interrupted`] (ADR f3vm).
     pub interrupted: Option<Arc<AtomicBool>>,
     /// Where the output goes as it comes, besides the outcome (ADR 0021). `None` keeps it only in the
     /// outcome.

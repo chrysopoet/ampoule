@@ -1,0 +1,202 @@
+# Questions the owner decides. An open question has no date; an answered one has a date and says
+# where the answer is recorded. Decisions only: what is built or to be built is in docs/plan.toml.
+
+[[question]]
+id = "Q1"
+concerns = "cz6e"
+state = "open"
+text = '''
+**How the runner is distributed.** A downloaded macOS build needs a Developer ID signature and notarisation, or an install path that sets no quarantine attribute. Neither is tested: this Mac has no signing identity. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q2"
+concerns = "cz6e"
+state = "open"
+text = '''
+**Where the image build script lives:** a tool in `tools/`, or a script in this repository. The principles say to ask before creating a tool. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q3"
+concerns = "cz6e"
+state = "open"
+text = '''
+**Which toolchains the image ships, and how a caller brings its own.** The remaining criteria of the image wait for this. (From ADR cz6e and ADR k5dm.)
+'''
+
+[[question]]
+id = "Q4"
+concerns = "cz6e"
+state = "open"
+text = '''
+**The memory and CPU a guest gets by default,** and whether the product reads the need from somewhere or leaves it to the policy. One task needed more memory than the default and failed. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q5"
+concerns = "cz6e"
+state = "open"
+text = '''
+**Where the C compiler for the pack comes from:** a Nix closure, a gcc built for a fixed prefix, or a clang with a sysroot. Each needs a check of who builds it, how it is pinned, and its size. The measurement is in the evidence. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q6"
+concerns = "cz6e"
+state = "open"
+text = '''
+**How secrets are stored in general:** keep the current lookup for the sandbox's secrets, or move to the system's keychain as the chrysopoet principles name. The owner decides when a second product needs secrets. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q7"
+concerns = "cz6e"
+state = "open"
+text = '''
+**Recording the licence for all products.** ampoule's own licence is `MIT OR Apache-2.0`, but no crate declares it yet, and recording it for every product is an organisation decision. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q8"
+concerns = "cz6e"
+state = "open"
+text = '''
+**Whether to add an OCI source** for tools without an archive adapter. It needs a field check first of how mise, asdf, devcontainer features and Nix pin and update versions. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q9"
+concerns = "cz6e"
+state = "open"
+text = '''
+**Whether a policy can forbid resolved rows,** so that a caller who trusts only reviewed rows gets that by default. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q10"
+concerns = "cz6e"
+state = "open"
+text = '''
+**The lock file's place and name.** Proposed: beside the policy file. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q11"
+concerns = "cz6e"
+state = "open"
+text = '''
+**Where the pinned package files are kept** if a mirror drops them: a copy in a release of this repository, or none until it happens. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q12"
+concerns = "cz6e"
+state = "open"
+text = '''
+**How the packs reach the guest.** The current mount misses the task's criterion. The choices are a disk, a copy into memory at the start of each run, or leaving it. The owner may instead relax the criterion. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q13"
+concerns = "cz6e"
+state = "open"
+text = '''
+**When the image digest is checked:** at every start, after a build or an install, or from a stored result that is valid until a file's change time moves. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q14"
+concerns = "cz6e"
+state = "open"
+text = '''
+**The scope of a session:** edits to the project folder during a session, or several guests on one project. Each option is chosen in its own ADR. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q15"
+concerns = "cz6e"
+state = "open"
+text = '''
+**How a conflict is found without a start snapshot.** The options are to record each path's stat when it first appears in the layer, to compare only at list and at apply, or to rely on the rule of no edits during a session and say so. The owner decides in a separate ADR. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q16"
+concerns = "cz6e"
+state = "open"
+text = '''
+**Read-only grants written as disks:** which grants, whether the image is made for each run or kept by a fingerprint of the folder, and what a guest sees when the folder changes while it runs. Its own ADR. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q17"
+concerns = "cz6e"
+state = "open"
+text = '''
+**The native sandbox's read-only grant** is live, while in the VM it is a snapshot. Whether that difference is documented or removed. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q18"
+concerns = "cz6e"
+state = "open"
+text = '''
+**HTTPS through the relay:** whether it inspects TLS for secret-bound hosts, and where the image's trust store and the run's authority come from. Its own ADR, with the checks named in the product ADR. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q19"
+concerns = "cz6e"
+state = "open"
+text = '''
+**Receipt signing and its key:** where the key is kept, and how a receipt is verified. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q20"
+concerns = "cz6e"
+state = "open"
+text = '''
+**The Linux engine sandbox mechanism:** Landlock with namespaces and seccomp, or another. Its own ADR. The engine is not in a microVM. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q21"
+concerns = "cz6e"
+state = "open"
+text = '''
+**The Windows engine sandbox mechanism:** AppContainer with a job object, or another. Its own ADR. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q22"
+concerns = "cz6e"
+state = "open"
+text = '''
+**When to remove a profile's helper:** never, a fixed number of profiles kept, or those unused for a number of days. The existing containers need the owner to grant Full Disk Access or App Management to the terminal, and ampoule cannot remove them. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q23"
+concerns = "cz6e"
+state = "open"
+text = '''
+**Whether a folder on a network or removable volume is refused.** Not decided and not measured. (From ADR cz6e.)
+'''
+
+[[question]]
+id = "Q24"
+concerns = "5z9p"
+state = "open"
+text = '''
+**Whether to offer the libkrun patch upstream.** The patch would serve every user of libkrun's replace mode on macOS. (From ADR 5z9p.)
+'''
+
+[[question]]
+id = "Q25"
+concerns = "cz6e"
+state = "open"
+text = '''
+**The libc of the base image:** Alpine (musl) stays, or the base changes, or a compatibility layer is added. The measurement comes first, and decides it. (From ADR cz6e.)
+'''

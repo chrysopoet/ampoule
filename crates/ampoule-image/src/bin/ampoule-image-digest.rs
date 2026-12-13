@@ -1,4 +1,4 @@
-//! `ampoule-image-digest DIR`: prints the digest of a guest image folder (ADR 0009). `image/build`
+//! `ampoule-image-digest DIR`: prints the digest of a guest image folder (ADR pmz3). `image/build`
 //! and `image/digest` run it, so the build pins the digest a run checks.
 
 use std::path::Path;

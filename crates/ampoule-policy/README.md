@@ -1,6 +1,6 @@
 # ampoule-policy
 
-The sandbox policy file, in TOML ([ADR 0001](../../docs/adr/0001-ampoule-product.md)). It reads the file, checks it against the sandbox's rules, and says what a run is given. Any product that reads the same file uses this crate, so the rules live in one place.
+The sandbox policy file, in TOML ([ADR cz6e](../../docs/adr/1-product/cz6e-ampoule-product.md)). It reads the file, checks it against the sandbox's rules, and says what a run is given. Any product that reads the same file uses this crate, so the rules live in one place.
 
 ## The file
 
@@ -55,4 +55,4 @@ hosts = ["crates.io"]   # must be allowed hosts
 
 `tests/remote_properties.rs` checks, the same way, that random and altered remotes and configurations never panic or end a comment in the policy, and that a remote's user name and password never reach its result or the policy.
 
-`tests/properties.rs` ([ADR 0002](../../docs/adr/0002-property-and-fuzz-tests-of-the-parsers.md)) checks, with a fixed seed, that the schema accepts exactly the files the product accepts (parse, `Policy::from_file`, then the core's `World::validate`), validated by `jsonschema`, for files whose other rules hold: folders that exist, secrets that have values and are bound to allowed hosts, and guest paths used once. It also checks that the schema's patterns for a guest path and a host name are the core's rules, that random and altered text never makes `parse` panic, and that a valid file means the values it was made from.
+`tests/properties.rs` ([ADR p34v](../../docs/adr/6-quality/p34v-property-and-fuzz-tests-of-the-parsers.md)) checks, with a fixed seed, that the schema accepts exactly the files the product accepts (parse, `Policy::from_file`, then the core's `World::validate`), validated by `jsonschema`, for files whose other rules hold: folders that exist, secrets that have values and are bound to allowed hosts, and guest paths used once. It also checks that the schema's patterns for a guest path and a host name are the core's rules, that random and altered text never makes `parse` panic, and that a valid file means the values it was made from.

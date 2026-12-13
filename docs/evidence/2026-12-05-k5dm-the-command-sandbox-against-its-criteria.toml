@@ -1,6 +1,10 @@
-# Evidence for ADR 0003: the command sandbox against its criteria
-
-The decision and the criteria are in [ADR 0003](../adr/0003-the-command-sandbox-against-its-criteria.md). Measured through the product with ledgerbook, on the developer's Mac, release builds, 20 runs per cell after 2 warm-up runs. The spec of each measurement is recorded with its runs. The piece is dated 2026-12-05. Its commands were then named `sandbox run`; they are now `vm run`.
+adr = "k5dm"
+date = 2026-12-05
+title = "Evidence for ADR k5dm: the command sandbox against its criteria"
+claims = []
+source = "migrated"   # measured by hand before results were recorded by a tool; it does not make an ADR Built
+note = '''
+The decision and the criteria are in [ADR k5dm](../adr/6-quality/k5dm-the-command-sandbox-against-its-criteria.md). Measured through the product with ledgerbook, on the developer's Mac, release builds, 20 runs per cell after 2 warm-up runs. The spec of each measurement is recorded with its runs. The piece is dated 2026-12-05. Its commands were then named `sandbox run`; they are now `vm run`.
 
 | Criterion | Measurement | Result | Met |
 |---|---|---|---|
@@ -9,9 +13,10 @@ The decision and the criteria are in [ADR 0003](../adr/0003-the-command-sandbox-
 | A clone and a changeset of 100 ms at most for a project's workspace | `sandbox-cost`: `sandbox run -- true`, this repository's sources (125 files) less a workspace of one file | 13 ms more (272 against 258 ms median) | yes |
 
 - `sandbox run -- true` takes 258 ms median (235 to 274) with a workspace of one file.
-- With a workspace of 26,020 files (483 MB) it takes 2.30 s: about 2 s to copy, read and remove a large workspace. No criterion covers it; where the time goes is in [the evidence of ADR 0004](0004-a-workspace-read-by-several-threads.md).
+- With a workspace of 26,020 files (483 MB) it takes 2.30 s: about 2 s to copy, read and remove a large workspace. No criterion covers it; where the time goes is in [the evidence of ADR 3yj8](../adr/2-design/3yj8-a-workspace-read-by-several-threads.md).
 
 ## 2026-12-05: The relay before and after the fix
 
 - The first measurement failed its criterion: 6.4 ms a request beyond starting a process (1,734 against 446 ms median for 201 requests).
 - After the fix the relay's listener blocks in `accept`. The measurement in the table above is after it.
+'''

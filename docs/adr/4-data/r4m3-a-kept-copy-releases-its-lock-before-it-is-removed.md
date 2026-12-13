@@ -1,13 +1,22 @@
----
-number: 0017
-title: "A kept copy releases its lock before removal"
-type: decision
-status: Approved
-date: 2026-12-10
-amends: []
-needs: [0001, 0016]
----
-# ADR 0017: A kept copy releases its lock before removal
++++
+id = "r4m3"
+title = "A kept copy releases its lock before removal"
+date = 2026-12-10
+needs = ["cz6e", "8d5k"]
+amends = []
+supersedes = []
+
+[[claims]]
+id = "c1"
+text = "A kept layer is listed, opened, held by one session and deleted"
+check = "test crates/ampoule-clone/src/layer.rs::a_kept_layer_is_listed_opened_held_by_one_session_and_deleted"
+
+[[claims]]
+id = "c2"
+text = "A change made in one session is a conflict when the project changes it before the next"
+check = "test crates/ampoule-clone/src/layer.rs::a_change_made_in_one_session_is_a_conflict_when_the_project_changes_it_before_the_next"
++++
+# ADR r4m3: A kept copy releases its lock before removal
 
 ## Context
 

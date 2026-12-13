@@ -1,17 +1,41 @@
----
-number: 0002
-title: "Property and fuzz tests of the parsers"
-type: piece
-status: Approved
-date: 2026-12-05
-amends: []
-needs: [0001]
----
-# ADR 0002: Property and fuzz tests of the parsers
++++
+id = "p34v"
+title = "Property and fuzz tests of the parsers"
+date = 2026-12-05
+needs = ["cz6e"]
+amends = []
+supersedes = []
+
+[[claims]]
+id = "c1"
+text = "Every generated request and response decodes to itself"
+check = "test crates/ampoule-wire/tests/properties.rs::every_request_decodes_to_itself"
+
+[[claims]]
+id = "c2"
+text = "Random bytes as frames never make the decoder panic"
+check = "test crates/ampoule-wire/tests/properties.rs::random_bytes_as_frames_never_make_the_decoder_panic"
+
+[[claims]]
+id = "c3"
+text = "A frame longer than the limit is refused, whatever follows"
+check = "test crates/ampoule-wire/tests/properties.rs::a_frame_longer_than_the_limit_is_refused_whatever_follows"
+
+[[claims]]
+id = "c4"
+text = "Random text never makes the policy parser panic"
+check = "test crates/ampoule-policy/tests/properties.rs::random_text_never_makes_the_parser_panic"
+
+[[claims]]
+id = "c5"
+text = "The schema and the parser accept exactly the same files"
+check = "test crates/ampoule-policy/tests/properties.rs::the_schema_accepts_exactly_the_files_the_product_accepts"
++++
+# ADR p34v: Property and fuzz tests of the parsers
 
 ## Context
 
-[ADR 0001](0001-ampoule-product.md) requires fuzz tests of the two parsers that read untrusted input: the `ampoule-wire` decoder, which reads what a guest sends, and the policy parser, which [ADR 0001](0001-ampoule-product.md) made a TOML file read by `ampoule-policy`. The testing principles add property-based tests for parsers and validators, and require every test to be deterministic and in a group. Neither parser has such tests: the decoder has example tests, and the policy's agreement with its schema is checked on six samples by hand, not by a schema validator.
+[ADR cz6e](../1-product/cz6e-ampoule-product.md) requires fuzz tests of the two parsers that read untrusted input: the `ampoule-wire` decoder, which reads what a guest sends, and the policy parser, which [ADR cz6e](../1-product/cz6e-ampoule-product.md) made a TOML file read by `ampoule-policy`. The testing principles add property-based tests for parsers and validators, and require every test to be deterministic and in a group. Neither parser has such tests: the decoder has example tests, and the policy's agreement with its schema is checked on six samples by hand, not by a schema validator.
 
 A coverage-guided fuzzer (`cargo-fuzz`) needs a nightly toolchain and a runner of its own, and runs until it is stopped. The machine has a stable toolchain only.
 

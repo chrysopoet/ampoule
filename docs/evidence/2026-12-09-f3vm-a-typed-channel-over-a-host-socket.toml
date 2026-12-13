@@ -1,10 +1,14 @@
-# Evidence for ADR 0007: a typed channel over a granted host socket
-
-The decision and the criteria are in [ADR 0007](../adr/0007-a-typed-channel-over-a-host-socket.md). Results are of 2026-12-09.
+adr = "f3vm"
+date = 2026-12-09
+title = "Evidence for ADR f3vm: a typed channel over a granted host socket"
+claims = []
+source = "migrated"   # measured by hand before results were recorded by a tool; it does not make an ADR Built
+note = '''
+The decision and the criteria are in [ADR f3vm](../adr/3-interfaces/f3vm-a-typed-channel-over-a-host-socket.md). Results are of 2026-12-09.
 
 ## 2026-12-09: Why Nagle is turned off
 
-A product that wrote JSON lines over the carrier paid about 40 ms for each small message after the first, because the carriers' TCP sides had Nagle's algorithm on. This is what [ADR 0001](../adr/0001-ampoule-product.md) turned off in the carriers.
+A product that wrote JSON lines over the carrier paid about 40 ms for each small message after the first, because the carriers' TCP sides had Nagle's algorithm on. This is what [ADR cz6e](../adr/1-product/cz6e-ampoule-product.md) turned off in the carriers.
 
 ## 2026-12-09: Criteria
 
@@ -21,3 +25,4 @@ A product that wrote JSON lines over the carrier paid about 40 ms for each small
 The command ships 134 crates on macOS against 133 before (`cargo tree -e normal -p ampoule-cli`): the new crate, with no external crate of its own.
 
 Ttrpc's and Firecracker's descriptions are from their documentation, not from use; nothing was measured on them.
+'''

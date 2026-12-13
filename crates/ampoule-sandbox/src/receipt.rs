@@ -1,6 +1,6 @@
-//! The receipt of a run (ADR 0003, ADR 0006): what a run was allowed to do, what it did, and what was
+//! The receipt of a run (ADR k5dm, ADR 494k): what a run was allowed to do, what it did, and what was
 //! checked before its commands ran. It holds no secret value; its signature is `ampoule-receipt`'s
-//! (ADR 0016).
+//! (ADR 8d5k).
 
 use std::path::PathBuf;
 

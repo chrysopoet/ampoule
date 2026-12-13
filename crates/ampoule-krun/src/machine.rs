@@ -108,7 +108,7 @@ impl Machine for KrunMachine {
 
 /// libkrun loads libkrunfw by its bare name, and macOS looks for that only in `/usr/local/lib` and
 /// `/usr/lib` unless told. Homebrew installs it in `/opt/homebrew/lib`, so the runner is told to look
-/// there too. Where the libraries are found is decided with the distribution (ADR 0002).
+/// there too. Where the libraries are found is decided with the distribution (ADR p34v).
 #[cfg(target_os = "macos")]
 fn with_library_path(start: Start) -> Start {
     start.env(
@@ -470,7 +470,7 @@ impl Watch {
 /// The trust bundle of a guest's root, which its HTTPS clients check certificates against.
 pub const TRUST_BUNDLE: &str = "etc/ssl/certs/ca-certificates.crt";
 
-/// Adds the certificate `pem` to the trust bundle of the root `image` (ADR 0017). The root is the
+/// Adds the certificate `pem` to the trust bundle of the root `image` (ADR r4m3). The root is the
 /// run's own clone of the image, so the image itself is never changed.
 pub fn trust_in(image: &std::path::Path, pem: &str) -> io::Result<()> {
     use std::io::Write;

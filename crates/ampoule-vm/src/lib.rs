@@ -4,7 +4,7 @@
 //! nothing the core decides: the policy's rules, a grant's checks and the changeset stay in
 //! `ampoule-sandbox` and `ampoule-policy`.
 //!
-//! Unix only, as the VM sandbox is (ADR 0003); elsewhere only [`VmError`] is here.
+//! Unix only, as the VM sandbox is (ADR k5dm); elsewhere only [`VmError`] is here.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]

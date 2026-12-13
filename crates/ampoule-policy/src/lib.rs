@@ -1,4 +1,4 @@
-//! The sandbox policy file (ADR 0007): what a command may see and reach, written in TOML so a person
+//! The sandbox policy file (ADR f3vm): what a command may see and reach, written in TOML so a person
 //! can read and review it. [`parse`] reads the file, and [`Policy::from_file`] checks it against the
 //! sandbox's rules and gives the grants, the network rules and the sizes of a run. [`schema`]
 //! describes the file as JSON Schema, from the same field names the parser reads.
@@ -288,7 +288,7 @@ pub fn toolchains_of(list: &[String]) -> Result<Vec<ToolchainRef>, Error> {
     Ok(refs)
 }
 
-/// The lock of the guest images this build was made with (ADR 0004): its `image-sha256` lines name
+/// The lock of the guest images this build was made with (ADR 3yj8): its `image-sha256` lines name
 /// the `base` image of each architecture.
 const IMAGE_LOCK: &str = include_str!("../../../image/lock");
 
@@ -462,7 +462,7 @@ fn hosts_lines(proposal: &Proposal) -> String {
     let mut text = String::new();
     if let Some(port) = remote.and_then(|r| r.port_not_carried) {
         text.push_str(&format!(
-            "# The project's git remote is on port {port}, which the relay does not carry (ADR 0008).\n"
+            "# The project's git remote is on port {port}, which the relay does not carry (ADR 5z9p).\n"
         ));
     }
     if proposal.hosts.is_empty() {

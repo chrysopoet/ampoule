@@ -1,4 +1,4 @@
-//! `ampoule-cell --denied HOME -- PROGRAM [ARGS...]`: the App Sandbox helper of ampoule (ADR 0014).
+//! `ampoule-cell --denied HOME -- PROGRAM [ARGS...]`: the App Sandbox helper of ampoule (ADR kvq7).
 //! It runs nothing unless it is confined: a listing of `HOME`, the user's real home folder, must be
 //! refused. Then it becomes `PROGRAM`, which keeps its sandbox. Exit 125 when it is not confined,
 //! 126 when the program cannot be started, 2 for a wrong command line.

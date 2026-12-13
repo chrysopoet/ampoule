@@ -1,13 +1,22 @@
----
-number: 0011
-title: "Policy paths are absolute on every system"
-type: decision
-status: Approved
-date: 2026-12-10
-amends: []
-needs: [0001]
----
-# ADR 0011: Policy paths are absolute on every system
++++
+id = "93kw"
+title = "Policy paths are absolute on every system"
+date = 2026-12-10
+needs = ["cz6e"]
+amends = []
+supersedes = []
+
+[[claims]]
+id = "c1"
+text = "An absolute policy path is accepted on every system"
+check = "test crates/ampoule-policy/tests/policy.rs::an_absolute_policy_path_is_accepted_on_every_system"
+
+[[claims]]
+id = "c2"
+text = "A relative policy path is refused on every system"
+check = "test crates/ampoule-policy/tests/policy.rs::a_relative_policy_path_is_refused_on_every_system"
++++
+# ADR 93kw: Policy paths are absolute on every system
 
 ## Context
 
@@ -17,7 +26,7 @@ A policy names folders, files and sockets by path. `expand` in `ampoule-policy` 
 
 1. A policy path is absolute when it begins with `/`, when it begins with `~/` (the home folder), or, on every system, when it begins with a drive letter and `:` followed by `\` or `/` (`C:\data`, `C:/data`). The rule reads the text, not the host, so it gives the same answer everywhere.
 2. A relative path (`vendor`, `./x`) is still refused as `BadGrantPath`, on every system.
-3. Native sandboxes, which are Unix-only today (ADR 0001), keep their own check in `ampoule-sandbox`. This ADR changes only the policy's reading.
+3. Native sandboxes, which are Unix-only today (ADR cz6e), keep their own check in `ampoule-sandbox`. This ADR changes only the policy's reading.
 
 ## Consequences
 

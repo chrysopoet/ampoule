@@ -1,6 +1,6 @@
 # ampoule-erofs
 
-The disk image adapter ([ADR 0001](../../docs/adr/0001-ampoule-product.md)): `ErofsWriter` implements the `DiskWriter` port of [`ampoule-sandbox`](../ampoule-sandbox/README.md) and writes a folder as one uncompressed, read-only erofs image, the same bytes for the same folder. A guest mounts the image as a disk.
+The disk image adapter ([ADR cz6e](../../docs/adr/1-product/cz6e-ampoule-product.md)): `ErofsWriter` implements the `DiskWriter` port of [`ampoule-sandbox`](../ampoule-sandbox/README.md) and writes a folder as one uncompressed, read-only erofs image, the same bytes for the same folder. A guest mounts the image as a disk.
 
 It depends on `ampoule-sandbox` and on the library of `rust-fs-erofs`, pinned to one version, and on no other ampoule crate. Nothing that does not write an image depends on it, so the library's twenty or so crates (among them decompressors that an uncompressed writer does not use, and that its features cannot switch off) are here and nowhere else.
 

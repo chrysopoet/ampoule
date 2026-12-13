@@ -1,4 +1,4 @@
-//! Where ampoule keeps its files (ADR 0007). A project's copies are in its workspace,
+//! Where ampoule keeps its files (ADR f3vm). A project's copies are in its workspace,
 //! in the folder workroom gives the product `ampoule`; the guest image is not per project, so it is
 //! in the product's own folder. No environment variable names a location.
 
@@ -264,7 +264,7 @@ impl Locations {
 
 impl Locations {
     /// The folder of the native sandbox's helpers on macOS: `<home>/.chrysopoet/ampoule/cells`
-    /// (ADR 0014). It is not per project.
+    /// (ADR kvq7). It is not per project.
     pub fn cells_dir(&self) -> PathBuf {
         workroom_fs::products_root(&self.home)
             .join(PRODUCT)
@@ -273,7 +273,7 @@ impl Locations {
 }
 
 impl Locations {
-    /// The folder of the native runs on Linux: `<home>/.chrysopoet/ampoule/native-runs` (ADR 0015).
+    /// The folder of the native runs on Linux: `<home>/.chrysopoet/ampoule/native-runs` (ADR 5mmp).
     /// Each run has a folder in it, removed when the program stops.
     pub fn native_runs_dir(&self) -> PathBuf {
         workroom_fs::products_root(&self.home)
@@ -292,7 +292,7 @@ impl Locations {
 }
 
 impl Locations {
-    /// The account of the user's receipt key in the secret store (ADR 0016, ADR 0066):
+    /// The account of the user's receipt key in the secret store (ADR 8d5k, ADR 0066):
     /// `<id>/receipt-key`, where the id is that of ampoule's own folder,
     /// `<home>/.chrysopoet/ampoule`, made the first time it is asked for. It is not per project.
     pub fn receipt_key_account(&self) -> Result<String, DataError> {
@@ -302,13 +302,13 @@ impl Locations {
     }
 }
 
-/// The Landlock helper `ampoule-confine` installed beside the `ampoule` binary `exe` (ADR 0015). It
+/// The Landlock helper `ampoule-confine` installed beside the `ampoule` binary `exe` (ADR 5mmp). It
 /// is never looked for on the `PATH`.
 pub fn confine_beside(exe: &Path) -> PathBuf {
     exe.with_file_name("ampoule-confine")
 }
 
-/// The App Sandbox helper `ampoule-cell` installed beside the `ampoule` binary `exe` (ADR 0014). It
+/// The App Sandbox helper `ampoule-cell` installed beside the `ampoule` binary `exe` (ADR kvq7). It
 /// is never looked for on the `PATH`.
 pub fn cell_beside(exe: &Path) -> PathBuf {
     exe.with_file_name("ampoule-cell")

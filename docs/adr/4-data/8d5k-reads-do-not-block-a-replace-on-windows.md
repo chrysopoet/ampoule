@@ -1,13 +1,12 @@
----
-number: 0016
-title: "A file being applied is opened for replacement"
-type: decision
-status: Approved
-date: 2026-12-10
-amends: []
-needs: [0014]
----
-# ADR 0016: A file being applied is opened for replacement
++++
+id = "8d5k"
+title = "A file being applied is opened for replacement"
+date = 2026-12-10
+needs = ["kvq7"]
+amends = []
+supersedes = []
++++
+# ADR 8d5k: A file being applied is opened for replacement
 
 ## Context
 

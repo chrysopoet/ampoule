@@ -1,4 +1,4 @@
-//! Property and fuzz tests of the git remote parser (ADR 0010, ADR 0067). A remote's URL comes from
+//! Property and fuzz tests of the git remote parser (ADR mme3, ADR 0067). A remote's URL comes from
 //! the project's files, which are not trusted, and what the parser keeps is written into a policy's
 //! comments. The seed and the number of cases are fixed, so every run checks the same inputs.
 

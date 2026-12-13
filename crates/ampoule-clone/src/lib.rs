@@ -1,6 +1,6 @@
 //! The workspace adapter of ampoule: a [`Cloner`] that copies a folder on this machine, cloning
 //! (copy-on-write) where the file system can and copying where it cannot, a [`Workspace`] that reads
-//! what changed from the files' change times and applies and discards it (ADR 0003, ADR 0046,
+//! what changed from the files' change times and applies and discards it (ADR k5dm, ADR 0046,
 //! ADR 0055), and [`DiskKept`], the store of kept copies. It holds no rule of its own:
 //! what changed and whether it may be applied are decided by `ampoule-sandbox`.
 

@@ -91,7 +91,7 @@ fn main() {
         format!("AMPOULE_MOUNTS={}", args.mounts_variable()),
         format!("AMPOULE_DISKS={}", args.disks_variable()),
     ];
-    // With a relay, the agent serves the proxy port and commands use it for HTTP (ADR 0003). The port
+    // With a relay, the agent serves the proxy port and commands use it for HTTP (ADR k5dm). The port
     // is the policy's, given at boot, so the image holds none (ADR 0033).
     let mut env = env;
     if let Some(overlay) = args.overlay_variable() {
@@ -102,7 +102,7 @@ fn main() {
         env.push(format!("AMPOULE_PROXY_PORT={}", args.proxy_port));
         env.push(format!("HTTP_PROXY={proxy}"));
         env.push(format!("http_proxy={proxy}"));
-        // HTTPS goes through the same port, as a tunnel (ADR 0008).
+        // HTTPS goes through the same port, as a tunnel (ADR 5z9p).
         env.push(format!("HTTPS_PROXY={proxy}"));
         env.push(format!("https_proxy={proxy}"));
     }

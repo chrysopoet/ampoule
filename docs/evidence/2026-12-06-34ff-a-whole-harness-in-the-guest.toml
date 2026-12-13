@@ -1,6 +1,10 @@
-# Evidence for ADR 0005: a whole harness in the guest
-
-The decision is in [ADR 0005](../adr/0005-a-whole-harness-in-the-guest.md). This record is about harnesses in general; the runs below were made to find out whether the approach works, not to choose a harness. Each result is one run, by hand, not recorded in ledgerbook.
+adr = "34ff"
+date = 2026-12-06
+title = "Evidence for ADR 34ff: a whole harness in the guest"
+claims = []
+source = "migrated"   # measured by hand before results were recorded by a tool; it does not make an ADR Built
+note = '''
+The decision is in [ADR 34ff](../adr/3-interfaces/34ff-a-whole-harness-in-the-guest.md). This record is about harnesses in general; the runs below were made to find out whether the approach works, not to choose a harness. Each result is one run, by hand, not recorded in ledgerbook.
 
 ## 2026-12-06: Crush in the guest, 2026-12-06
 
@@ -27,3 +31,4 @@ The generic test of what ampoule provides passes in 1.4 seconds.
 - How a model server is run. On a 24 GB machine `mlx_lm.server` ran out of GPU memory with the 16 GB model until started with `--prompt-cache-size 1 --kv-bits 4 --quantized-kv-start 0 --prefill-step-size 256`; that is a setting of the model server.
 
 Not verified: Linux and Windows hosts; x86-64.
+'''

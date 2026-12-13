@@ -2,7 +2,9 @@
 
 ampoule runs a command in a sandbox, so it reaches only the files, hosts and secrets its caller grants: in a Linux microVM over a copy of a project, or under the system's own sandbox. A VM run returns the command's writes as changes to review, with a signed receipt of what the run was allowed to reach and did.
 
-Part of the [chrysopoet](https://github.com/chrysopoet) family. Stage: incubating (the interface may still change).
+Part of the [chrysopoet](https://github.com/chrysopoet) family.
+
+Stage: incubating (the interface may still change).
 
 ## Why ampoule
 
@@ -59,7 +61,7 @@ ampoule: the program could make a socket in its own folder without --socket: thi
 ## Explore further
 
 - **Commands and formats:** `ampoule --help` lists the commands, and `ampoule schema` prints every `--json` output, each input and every error code.
-- **Decisions:** the design is in [`docs/adr/`](docs/adr/), starting with [ADR 0001](docs/adr/0001-ampoule-product.md).
+- **Decisions:** the design is in [`docs/adr/`](docs/adr/), starting with [ADR cz6e](docs/adr/1-product/cz6e-ampoule-product.md).
 - **Crates:** each crate in [`crates/`](crates/) has its own README.
 
 ## License

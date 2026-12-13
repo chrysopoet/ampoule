@@ -1,4 +1,4 @@
-//! The messages between the host and the agent in a guest, and their encoding (ADR 0003). The host
+//! The messages between the host and the agent in a guest, and their encoding (ADR k5dm). The host
 //! sends a [`Request`]; the agent answers with [`Response`]s. Both travel as frames over the vsock
 //! connection: a length (4 bytes, big-endian, at most [`MAX_FRAME`]) and then that many bytes.
 //!

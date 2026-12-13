@@ -1,5 +1,5 @@
 //! The guest's side of the relay: a loopback listener whose connections are carried to the host's
-//! relay, byte for byte. A command in the guest reaches the network only through it (ADR 0003).
+//! relay, byte for byte. A command in the guest reaches the network only through it (ADR k5dm).
 
 use std::io;
 use std::net::{Shutdown, TcpListener, TcpStream};

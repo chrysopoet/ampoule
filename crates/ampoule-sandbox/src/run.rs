@@ -1,4 +1,4 @@
-//! Running commands in a sandbox (ADR 0003, ADR 0006, ADR 0009, ADR 0021): clone the workspace and
+//! Running commands in a sandbox (ADR k5dm, ADR 494k, ADR pmz3, ADR 0021): clone the workspace and
 //! the image, check the image, relay, boot, check; then run commands in a sandbox session, one after
 //! another; then stop, record. Every failure after the clone deletes the copies and closes the
 //! relay.
@@ -98,7 +98,7 @@ pub struct Request {
     pub source: PathBuf,
     /// The folder of the guest's image. A run boots a clone of it, never the folder itself.
     pub image: PathBuf,
-    /// The image's digest (ADR 0009). A run boots nothing when its clone has another.
+    /// The image's digest (ADR pmz3). A run boots nothing when its clone has another.
     pub image_digest: String,
     /// Folders of the host the guest sees besides the workspace. None may be at `/work`.
     pub grants: Vec<Grant>,
@@ -530,7 +530,7 @@ impl<'a> Sandbox<'a> {
     }
 
     /// Checks that the request's image has the request's digest, clones it, and checks it again
-    /// (ADR 0009, ADR 0012). The image was the checked one before and after the clone was made, so the
+    /// (ADR pmz3, ADR 6bf6). The image was the checked one before and after the clone was made, so the
     /// clone holds what was checked. On any failure nothing is left behind.
     fn clone_image(&self, request: &Request) -> Result<Box<dyn Workspace>, Error> {
         self.check_image(request)?;
