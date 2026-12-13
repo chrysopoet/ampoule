@@ -9,7 +9,7 @@ fn main() {
 
 #[cfg(not(unix))]
 fn main() {
-    eprintln!("install: needs the VM sandbox, which is unix only (ADR 0075)");
+    eprintln!("install: needs the VM sandbox, which is unix only");
     std::process::exit(2);
 }
 
