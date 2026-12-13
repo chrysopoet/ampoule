@@ -7,7 +7,7 @@ Part of the [ADR index](../README.md). Read the table from the top: each ADR com
 <!-- adr-index:start -->
 | ADR | Title | Status | Relations |
 |---|---|---|---|
-| [k5mb](k5mb-change-paths-are-named-with-slashes-on-every-system.md) | A changed path is named with slashes | Built | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
+| [k5mb](k5mb-change-paths-are-named-with-slashes-on-every-system.md) | A changed path is named with slashes | Approved | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
 | [8d5k](8d5k-reads-do-not-block-a-replace-on-windows.md) | A file being applied is opened for replacement | Proposed | needs [kvq7](../2-design/kvq7-symbolic-links-are-made-the-same-way-on-every-system.md) |
-| [r4m3](r4m3-a-kept-copy-releases-its-lock-before-it-is-removed.md) | A kept copy releases its lock before removal | Built | needs [cz6e](../1-product/cz6e-ampoule-product.md), [8d5k](8d5k-reads-do-not-block-a-replace-on-windows.md) |
+| [r4m3](r4m3-a-kept-copy-releases-its-lock-before-it-is-removed.md) | A kept copy releases its lock before removal | Approved | needs [cz6e](../1-product/cz6e-ampoule-product.md), [8d5k](8d5k-reads-do-not-block-a-replace-on-windows.md) |
 <!-- adr-index:end -->

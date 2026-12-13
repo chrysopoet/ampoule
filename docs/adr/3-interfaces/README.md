@@ -7,9 +7,9 @@ Part of the [ADR index](../README.md). Read the table from the top: each ADR com
 <!-- adr-index:start -->
 | ADR | Title | Status | Relations |
 |---|---|---|---|
-| [34ff](34ff-a-whole-harness-in-the-guest.md) | A whole harness in the guest | Proposed | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
-| [494k](494k-a-runner-that-refuses-or-does-not-match.md) | Runner refusals have their own error | Built | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
-| [93kw](93kw-policy-paths-are-absolute-on-every-system.md) | Policy paths are absolute on every system | Built | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
-| [f3vm](f3vm-a-typed-channel-over-a-host-socket.md) | A typed channel over a granted host socket | Built | needs [cz6e](../1-product/cz6e-ampoule-product.md), [p34v](../6-quality/p34v-property-and-fuzz-tests-of-the-parsers.md) |
-| [pmz3](pmz3-the-install-world-of-potion.md) | The install world of potion | Proposed | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
+| [34ff](34ff-a-whole-harness-in-the-guest.md) | A whole harness in the guest | Approved | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
+| [494k](494k-a-runner-that-refuses-or-does-not-match.md) | Runner refusals have their own error | Approved | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
+| [93kw](93kw-policy-paths-are-absolute-on-every-system.md) | Policy paths are absolute on every system | Approved | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
+| [f3vm](f3vm-a-typed-channel-over-a-host-socket.md) | A typed channel over a granted host socket | Approved | needs [cz6e](../1-product/cz6e-ampoule-product.md), [p34v](../6-quality/p34v-property-and-fuzz-tests-of-the-parsers.md) |
+| [pmz3](pmz3-the-install-world-of-potion.md) | The install world of potion | Approved | needs [cz6e](../1-product/cz6e-ampoule-product.md) |
 <!-- adr-index:end -->
