@@ -1,0 +1,76 @@
+commit = "047eea33d1740fef18bba1d1ca95e6843983af4d"
+date = 2026-12-14
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::the_machine_contract_passes_for_the_belljar_tier"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_write_under_a_read_only_grant_never_reaches_its_folder"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_later_command_sees_what_an_earlier_one_wrote"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_terminal_is_refused_and_the_guest_goes_on"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_system_call_belljar_does_not_answer_is_named_by_its_number"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/refusals.rs::each_feature_the_tier_cannot_give_is_refused_before_a_runner_starts"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/src/apply.rs::each_change_reaches_the_folder_it_belongs_to"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/src/compose.rs::each_grant_is_packed_at_its_guest_path_over_the_root"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/runner.rs::each_way_a_runner_ends_before_it_answers_has_its_own_code"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/properties.rs::every_answer_decodes_to_itself_and_random_bytes_never_panic"
+verdict = "pass"
+
+[[result]]
+check = "measurement ampoule-tiers total_ms belljar-start microvm-start"
+verdict = "pass"
+note = "total_ms gains 60.2%, the bound is 40%"
+
+[[result]]
+check = "measurement ampoule-tiers peak_footprint_mib belljar-start microvm-start"
+verdict = "pass"
+note = "peak_footprint_mib gains 79.2%, the bound is 50%"
+
+[[result]]
+check = "measurement ampoule-tiers total_ms belljar-read microvm-read"
+verdict = "pass"
+note = "total_ms gains 87.9%, the bound is 50%"
+
+[[result]]
+check = "measurement ampoule-tiers peak_footprint_mib belljar-read microvm-read"
+verdict = "pass"
+note = "peak_footprint_mib gains 72.1%, the bound is 50%"
+
+[[result]]
+check = "measurement ampoule-tiers exec_ms belljar-build microvm-build"
+verdict = "pass"
+note = "exec_ms gains 41.6%, the bound is 25%"
+
+[[result]]
+check = "measurement ampoule-tiers peak_footprint_mib belljar-build microvm-build"
+verdict = "pass"
+note = "peak_footprint_mib gains 54.5%, the bound is 30%"
+
+[[result]]
+check = "measurement ampoule-tiers boot_ms microvm-build belljar-build"
+verdict = "pass"
