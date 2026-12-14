@@ -17,6 +17,10 @@ ampoule-vm = { path = "../ampoule-vm" }
 [dev-dependencies]
 ampoule-data = { path = "../ampoule-data" }
 ampoule-testkit = { path = "../ampoule-testkit" }
+potion-apk = { path = "../../../../potion/src/crates/potion-apk" }
+potion-go = { path = "../../../../potion/src/crates/potion-go" }
+potion-node = { path = "../../../../potion/src/crates/potion-node" }
+potion-python = { path = "../../../../potion/src/crates/potion-python" }
 potion-rust = { path = "../../../../potion/src/crates/potion-rust" }
 potion-store = { path = "../../../../potion/src/crates/potion-store" }
 tempfile = "3"

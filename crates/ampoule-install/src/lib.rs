@@ -10,7 +10,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ampoule_sandbox::{Error as SandboxError, GuestCommand, GuestExit};
+use ampoule_policy::PolicyFile;
+use ampoule_sandbox::{Error as SandboxError, GuestCommand, GuestExit, HostRule};
 use ampoule_vm::{Vm, VmError};
 use potion::{InstallError, InstallWorld, Plan};
 
@@ -43,6 +44,25 @@ fn sandbox(e: SandboxError) -> InstallError {
     InstallError::Unavailable {
         detail: e.to_string(),
     }
+}
+
+/// The policy a plan runs under: the default policy for this machine, whose `hosts` are the plan's
+/// hosts and nothing else, with no grant, secret, socket, port or pack. Each host must be one name,
+/// allowed exactly: a pattern such as `*.example.com` or `*`, or a name that is not a host, is
+/// `Unavailable` before anything is made, so a plan never widens its world beyond the hosts it names.
+pub fn policy_for(plan: &Plan) -> Result<PolicyFile, InstallError> {
+    if let Some(bad) = plan
+        .hosts
+        .iter()
+        .find(|host| !HostRule::new(host).is_ok_and(|rule| rule.is_name()))
+    {
+        return Err(InstallError::Unavailable {
+            detail: format!("the plan names {bad:?}, which is not one host name"),
+        });
+    }
+    let mut file = ampoule_policy::default_file(std::env::consts::ARCH, 4).map_err(sandbox)?;
+    file.hosts = plan.hosts.clone();
+    Ok(file)
 }
 
 /// A workspace the install made for its folder, deleted when the install ends, whatever its outcome.
@@ -78,7 +98,7 @@ impl Drop for MadeWorkspace<'_> {
 }
 
 impl InstallWorld for VmInstallWorld {
-    /// Runs the plan in one VM session over `into`. The folder is made a workspace for the run when
+    /// Runs the plan in one VM session over `into`, under [`policy_for`] the plan. The folder is made a workspace for the run when
     /// it is in none, and that workspace is deleted as the install ends, failed or not, so an
     /// install leaves none behind. When the install failed, its own error is returned; when it
     /// passed and the workspace cannot be deleted, that is `Unavailable`.
@@ -92,6 +112,7 @@ impl InstallWorld for VmInstallWorld {
                 ),
             });
         }
+        let file = policy_for(plan)?;
         let locations = self.vm.locations();
         let (workspace, created) =
             locations
@@ -103,7 +124,7 @@ impl InstallWorld for VmInstallWorld {
             locations,
             workspace: created.then_some(workspace),
         };
-        let outcome = self.run(plan, into);
+        let outcome = self.run(plan, into, file);
         let deleted = made.delete();
         outcome.and(deleted)
     }
@@ -113,9 +134,7 @@ impl VmInstallWorld {
     /// The plan's program in one VM session over `into`, which is in a workspace; the changes of a
     /// run that exits 0 applied to it. The session and its run are over when this returns, so the
     /// workspace is no longer held.
-    fn run(&self, plan: &Plan, into: &Path) -> Result<(), InstallError> {
-        let mut file = ampoule_policy::default_file(std::env::consts::ARCH, 4).map_err(sandbox)?;
-        file.hosts = plan.hosts.clone();
+    fn run(&self, plan: &Plan, into: &Path, file: PolicyFile) -> Result<(), InstallError> {
         let source = ampoule_policy::Source::Default;
         let prepared = self
             .vm

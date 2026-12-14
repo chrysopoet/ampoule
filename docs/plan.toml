@@ -48,15 +48,6 @@ Exit 2 of vm run --apply with a refused path was checked by hand, with a user's 
 '''
 
 [[item]]
-id = "install-world-network"
-horizon = "next"
-title = "The install world's network is limited to the hosts each potion plan names"
-adr = ["cz6e"]
-design = '''
-packages.wolfi.dev, static.rust-lang.org, nodejs.org, dl.google.com, and github.com with release-assets.githubusercontent.com for Python. A host outside a plan is refused, and a test shows it.
-'''
-
-[[item]]
 id = "install-world-case-check"
 horizon = "next"
 title = "The case check is a property of the install world on macOS"
@@ -69,7 +60,7 @@ The userland and Python packs hold names that differ only in case. The install w
 id = "delete-toolchain-catalog"
 horizon = "next"
 title = "Serve every project file through potion's packs, and delete the toolchain catalog"
-after = ["install-world-network", "install-world-case-check"]
+after = ["install-world-case-check"]
 adr = ["cz6e"]
 design = '''
 An ampoule ADR first, rewriting ADRs 0019, 0027, 0036, 0037 and 0039. Every project file the catalog serves today is served by potion; ampoule deletes `ampoule-toolchain`, `toolchains/catalog`, and `ampoule-download` if nothing else uses it, in the same change. Delivers row 5 for the project item `potion-install-world`.

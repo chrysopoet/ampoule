@@ -10,6 +10,7 @@ The install world of potion on ampoule's VM sandbox (ADR 34ff). It implements po
 |---|---|
 | `VmInstallWorld::new(vm, timeout)` | The world over a composed `Vm`, stopping each plan at `timeout` |
 | `VmInstallWorld::here(timeout)` | The world on this machine, with the runner found beside the running program |
+| `policy_for(plan)` | The policy a plan runs under: the default one, whose `hosts` are the plan's hosts, each one exact name, and nothing else. A pattern or anything that is not a host name is `Unavailable` |
 
 The folder is made a workspace for the run when it is in none, and that workspace is deleted as the install ends, failed or not, so an install leaves none behind. A folder already in a workspace keeps it.
 
@@ -17,6 +18,7 @@ Errors map from data, never from text: a refused request is `Refused`, a time li
 
 ## Tests
 
+- `tests/network.rs`, no VM: the policy of each of potion's plans (userland, Rust, Node, Go, Python) allows that plan's hosts, and refuses the other plans' hosts, a host under one of its own and any other; a pattern or a name that is not a host is `Unavailable`.
 - `tests/install.rs`: two tests run without a VM: another architecture is `Unavailable`, and an install that cannot start (no runner, on a home of the test's own) leaves no workspace. Five tests need the real VM and are `#[ignore]`d: changes come back, a refused host is refused, the time limit applies, a failing exit applies nothing, and an install leaves no workspace whether it passes or fails. Run them with `cargo test -p ampoule-install -- --ignored`.
 
 ## Example
