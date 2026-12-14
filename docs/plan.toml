@@ -56,6 +56,15 @@ design = '''
 cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). The Rust toolchain is potion's Rust pack with the userland's linker, built through the install world and kept as a disk image (ADR cz6e). Measured with ledgerbook.
 '''
 
+[[item]]
+id = "image-release"
+horizon = "next"
+title = "Upload the guest image's archive as the release the lock names"
+adr = ["m8p3", "cz6e"]
+design = '''
+The owner's: publishing. The lock pins the image ba14752efb19 (ADR m8p3's agent) and its archive `rootfs-aarch64.tar.gz` (SHA-256 ef9881f7...), as the asset of the release `image-ba14752efb19`, which does not exist yet. `image/build` writes the archive beside the image, the same bytes on every build. Until it is uploaded, a machine without the image builds it with `image/build`; the fetch from the release URL is not verified.
+'''
+
 # --------------------------------------------------------------- later
 
 [[item]]
@@ -131,15 +140,6 @@ These are reviewed as files now. A changeset as a branch is where they may find 
 '''
 
 [[item]]
-id = "grants-as-carboy-images"
-horizon = "later"
-title = "Read-only grants and packs as carboy images, in place of erofs disks"
-adr = ["cz6e"]
-design = '''
-Waits for the owner's answer to the project's Q8, after carboy's spike of a layout a Linux kernel mounts. ampoule deletes `ampoule-erofs` once no tier mounts an erofs disk; otherwise erofs stays for the VM sandbox only. The grant tests pass. Delivers row 6 for the project item `carboy-grants-as-images`.
-'''
-
-[[item]]
 id = "turn-refresh"
 horizon = "later"
 title = "Each turn refreshes the read zone from the host, with carboy"
@@ -201,7 +201,7 @@ horizon = "later"
 title = "Let a session choose the belljar tier"
 adr = ["nbn5", "cz6e"]
 design = '''
-ADR nbn5's tier is an adapter of the machine port, and no command or session of ampoule chooses it yet: the VM sandbox's composition boots the microVM. A choice needs a decision on how a request names its tier (or how ampoule picks one from what the world asks for, since a world with a relay, host ports, disks, an overlay or a terminal must stay on the microVM), how a pack reaches the tier (potion's tree as a read-only grant in place of its erofs disk), and where the signed runner is found beside `ampoule`.
+ADR nbn5's tier is an adapter of the machine port, and no command or session of ampoule chooses it yet: the VM sandbox's composition boots the microVM. A choice needs a decision on how a request names its tier (or how ampoule picks one from what the world asks for, since a world with a relay, host ports, disks, an overlay or a terminal must stay on the microVM), how a pack reaches the tier (its carboy image, which the tier can pack in place of the pack's tree, or potion's tree as a read-only grant), and where the signed runner is found beside `ampoule`.
 '''
 
 [[item]]
