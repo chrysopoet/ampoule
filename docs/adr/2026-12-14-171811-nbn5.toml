@@ -92,3 +92,29 @@ bound = { min_gain_percent = 30 }
 id = "c17"
 text = "The gap: a microVM guest of the 1.1 GB build root boots sooner than a belljar guest, which packs the root first"
 check = "measurement ampoule-tiers boot_ms microvm-build belljar-build"
+
+[[claim]]
+id = "c18"
+text = "A command sees the host's edits to a read-only and a read-write grant made before it started, in an image carboy refreshed"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_turn_sees_the_hosts_edits_refreshed_by_carboy"
+
+[[claim]]
+id = "c19"
+text = "The runner refreshes the image before each command: when nothing changed the image stays, and a host's edit, addition or removal in the root or a grant is in the next command's image"
+check = "test crates/ampoule-belljar/tests/runner.rs::each_command_sees_the_folders_as_the_host_has_them_when_it_starts"
+
+[[claim]]
+id = "c20"
+text = "On a world with a read-only grant of 100,000 files, a command when nothing changed costs at least 80 % less than one after a host's edit, which packs the world again"
+check = "measurement ampoule-turns turn_ms after-still after-edit"
+bound = { min_gain_percent = 80 }
+
+[[claim]]
+id = "c21"
+text = "The gap: each command pays carboy's walk of the root and the grants, so a command when nothing changed is slower than with the image packed again only after a write"
+check = "measurement ampoule-turns turn_ms before-still after-still"
+
+[[claim]]
+id = "c22"
+text = "The gap: the walk's tables raise the runner's peak footprint, so a guest that refreshes before each command holds more memory than one that packed again only after a write"
+check = "measurement ampoule-turns tree_peak_footprint before-still after-still"

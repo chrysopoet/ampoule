@@ -108,8 +108,23 @@ fn the_runner_refuses_another_protocol_and_a_wrong_line_by_its_exit_code() {
 }
 
 /// A platform that runs nothing: it answers each world with the status and output it is given, or
-/// waits for the world's cancel.
+/// waits for the world's cancel. `cat PATH` answers with the file's bytes in the world's image, and
+/// `image` with the image's file name.
 struct FakePlatform;
+
+fn outcome(status: i32, output: Vec<u8>) -> belljar::Outcome {
+    belljar::Outcome {
+        status,
+        output,
+        exits: 0,
+        reads: belljar::ReadSummary::default(),
+        elapsed_ticks: 0,
+        frequency_hz: 1,
+        spills: 0,
+        spilled_bytes: 0,
+        counts: None,
+    }
+}
 
 impl belljar::Platform for FakePlatform {
     fn run(&mut self, world: &belljar::World) -> Result<belljar::Outcome, belljar::Error> {
@@ -123,17 +138,23 @@ impl belljar::Platform for FakePlatform {
             }
             return Err(belljar::Error::Cancelled);
         }
-        Ok(belljar::Outcome {
-            status: 7,
-            output: words.concat(),
-            exits: 0,
-            reads: belljar::ReadSummary::default(),
-            elapsed_ticks: 0,
-            frequency_hz: 1,
-            spills: 0,
-            spilled_bytes: 0,
-            counts: None,
-        })
+        let image = world.image.as_ref().expect("a world has its image");
+        match words.first().map(Vec::as_slice) {
+            Some(b"cat") => {
+                let mapped = carboy_fs::MappedImage::open(image).unwrap();
+                let image = mapped.image();
+                let path = words[1].strip_prefix(b"/").unwrap_or(&words[1]);
+                Ok(match image.find(path).unwrap() {
+                    Some(entry) => outcome(0, image.content(&entry).unwrap().to_vec()),
+                    None => outcome(1, vec![]),
+                })
+            }
+            Some(b"image") => Ok(outcome(
+                0,
+                image.file_name().unwrap().as_encoded_bytes().to_vec(),
+            )),
+            _ => Ok(outcome(7, words.concat())),
+        }
     }
 }
 
@@ -245,11 +266,83 @@ fn the_runner_answers_each_request_of_the_host() {
     );
     request.dir = None;
     fs::remove_file(root.join("bin/sh")).unwrap();
-    // The shell went from the root, but the image is packed again only after a run that wrote.
-    assert!(matches!(
-        ask(&socket, &Request::Run(request)),
+    // The shell went from the root, and the next command's image is refreshed from it.
+    assert_eq!(ask(&socket, &Request::Run(request)), ran(End::NoShell));
+}
+
+/// Starts the runner over the fake platform on `root` with `grants`, and waits for its socket.
+fn serve(dir: &Path, root: &Path, grants: Vec<GrantArg>) -> PathBuf {
+    let scratch = dir.join("s");
+    fs::create_dir_all(&scratch).unwrap();
+    let socket = dir.join("a.sock");
+    let args = RunnerArgs {
+        socket: socket.clone(),
+        scratch,
+        root: root.to_path_buf(),
+        grants,
+    };
+    std::thread::spawn(move || ampoule_belljar::runner::serve(args, &mut FakePlatform));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while UnixStream::connect(&socket).is_err() {
+        assert!(
+            Instant::now() < deadline,
+            "the runner never opened its socket"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    socket
+}
+
+fn stdout_of(answer: Option<Answer>) -> Vec<u8> {
+    match answer {
         Some(Answer::Ran {
-            end: End::Code(7),
+            end: End::Code(0),
+            stdout,
+            ..
+        }) => stdout,
+        other => panic!("the command did not run: {other:?}"),
+    }
+}
+
+#[test]
+fn each_command_sees_the_folders_as_the_host_has_them_when_it_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, docs) = (dir.path().join("root"), dir.path().join("docs"));
+    executable(&root.join("bin/sh"));
+    executable(&root.join("bin/cat"));
+    executable(&root.join("bin/image"));
+    fs::create_dir_all(&docs).unwrap();
+    fs::write(docs.join("notes.txt"), "first").unwrap();
+    fs::write(root.join("etc.txt"), "root").unwrap();
+    let socket = serve(
+        dir.path(),
+        &root,
+        vec![GrantArg {
+            host: docs.clone(),
+            guest: "/docs".into(),
+            read_only: true,
+        }],
+    );
+    let image = || stdout_of(ask(&socket, &run(&["image"])));
+    let cat = |path: &str| stdout_of(ask(&socket, &run(&["cat", path])));
+    assert_eq!(cat("/docs/notes.txt"), b"first");
+    let packed = image();
+
+    // Nothing changed between two commands: the image stays, not packed again.
+    assert_eq!(image(), packed);
+
+    // The host edits a grant and the root between two commands: the next command sees both, in an
+    // image refreshed from them. The edit keeps the file's size, so only its times show it.
+    fs::write(docs.join("notes.txt"), "again").unwrap();
+    fs::write(docs.join("new.txt"), "added").unwrap();
+    fs::remove_file(root.join("etc.txt")).unwrap();
+    assert_eq!(cat("/docs/notes.txt"), b"again");
+    assert_ne!(image(), packed);
+    assert_eq!(cat("/docs/new.txt"), b"added");
+    assert!(matches!(
+        ask(&socket, &run(&["cat", "/etc.txt"])),
+        Some(Answer::Ran {
+            end: End::Code(1),
             ..
         })
     ));

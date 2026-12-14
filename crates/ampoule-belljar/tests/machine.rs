@@ -216,6 +216,50 @@ fn a_later_command_sees_what_an_earlier_one_wrote() {
 
 #[test]
 #[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_turn_sees_the_hosts_edits_refreshed_by_carboy() {
+    let (_dir, rw, ro, grants) = grants();
+    fs::write(ro.join("notes.txt"), "first").unwrap();
+    fs::write(rw.join("main.c"), "int main;").unwrap();
+    let world = Real.world(grants);
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let read = |guest: &mut Box<dyn ampoule_sandbox::Guest>, path: &str| {
+        let outcome = guest.exec(&command(&["cat", path])).unwrap();
+        (
+            outcome.exit,
+            String::from_utf8_lossy(&outcome.stdout).into_owned(),
+        )
+    };
+    assert_eq!(
+        read(&mut guest, "/vendor/notes.txt"),
+        (GuestExit::Code(0), "first".into())
+    );
+    // Between two commands that write nothing, the host edits a read-only grant (in place, the same
+    // size), adds a file to it, and edits a file of a read-write grant.
+    fs::write(ro.join("notes.txt"), "again").unwrap();
+    fs::write(ro.join("added.txt"), "new").unwrap();
+    fs::write(rw.join("main.c"), "int main(void) { return 0; }").unwrap();
+    assert_eq!(
+        read(&mut guest, "/vendor/notes.txt"),
+        (GuestExit::Code(0), "again".into())
+    );
+    assert_eq!(
+        read(&mut guest, "/vendor/added.txt"),
+        (GuestExit::Code(0), "new".into())
+    );
+    assert_eq!(
+        read(&mut guest, "/work/main.c"),
+        (GuestExit::Code(0), "int main(void) { return 0; }".into())
+    );
+    fs::remove_file(ro.join("added.txt")).unwrap();
+    let gone = guest
+        .exec(&shell::sh("test -e /vendor/added.txt", &[]))
+        .unwrap();
+    assert_eq!(gone.exit, GuestExit::Code(1));
+    guest.stop().unwrap();
+}
+
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
 fn a_terminal_is_refused_and_the_guest_goes_on() {
     let world = Real.world(vec![]);
     let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();

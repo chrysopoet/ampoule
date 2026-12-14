@@ -140,22 +140,12 @@ These are reviewed as files now. A changeset as a branch is where they may find 
 '''
 
 [[item]]
-id = "turn-refresh"
-horizon = "later"
-title = "Each turn refreshes the read zone from the host, with carboy"
-adr = ["cz6e"]
-design = '''
-ADR 0055 (no sync, no forks) is rewritten first and approved by the owner. A turn sees the host's edits. Delivers row 12 for the project item `turn-refresh`.
-'''
-
-[[item]]
 id = "swarm-clones"
 horizon = "later"
 title = "A swarm starts from clones of a running world, on the belljar tier"
-after = ["turn-refresh"]
 adr = ["cz6e", "nbn5"]
 design = '''
-After belljar's items `clone` and `deterministic-replay`, and ADR 0055 rewritten. The clone time and the memory of 1, 10 and 50 clones are recorded with ledgerbook. Serves the project item `swarms-and-default`.
+After belljar's items `clone` and `deterministic-replay`. ADR cz6e's rule that a kept copy has no forks is rewritten first. The clone time and the memory of 1, 10 and 50 clones are recorded with ledgerbook. Serves the project item `swarms-and-default`.
 '''
 
 [[item]]
@@ -207,10 +197,19 @@ ADR nbn5's tier is an adapter of the machine port, and no command or session of 
 [[item]]
 id = "belljar-tier-repack"
 horizon = "later"
-title = "Pack the belljar tier's image again in proportion to what changed, and see the host's changes"
+title = "Pack the belljar tier's image again in proportion to what changed"
 adr = ["nbn5"]
 design = '''
-The tier packs the whole root and grants at boot, and again after every run that wrote: 1.5 s for the 1.1 GB build root on the developer's Mac. carboy's refresh against the image before it (with the paths the layer changed as its hint) would pack only what changed, and could also take in a change a host program made to a grant between commands, which the tier does not see now (ADR nbn5's consequences). Measure a session of many writing commands with ledgerbook before and after.
+Before each command the tier refreshes its image with carboy, and after any change, a host's edit or a run's write, packs the root and the grants again whole (ADR nbn5, claims c20 to c22; measurement `ampoule-turns`). carboy's refreshed image keeps its unchanged bytes in a base, which belljar does not map. Needs belljar to map an image over a base (gap (9) of item `belljar-tier-needs`), or carboy to refresh into a whole image whose unchanged bytes are copied, not read and hashed again (an item for carboy's plan that does not exist yet). The walk at each command, and the memory its tables take, could shrink with a hint from carboy's change journal, with a token for the root and for each grant. Measured with ledgerbook (`examples/turns.toml`, and a session of many writing commands) before and after.
+'''
+
+[[item]]
+id = "microvm-turn-refresh"
+horizon = "later"
+title = "A turn on the microVM sees the host's edits"
+adr = ["cz6e"]
+design = '''
+On the microVM a command reads the workspace and the shares through the file server, which may show a host's edit only once the guest's cache of it expires, and its disks stay as the session started (ADR cz6e). Whether a command sees a host's edit made just before it is not tested. A refresh at each turn there needs the guest to forget its cache of the changed paths before each command (a step ampoule removed earlier, about 0.1 s on the first command after a change), and a disk changed while the machine runs, which libkrun does not do: a new disk means a new guest. Only if the owner keeps the microVM tier (the project's Q6).
 '''
 
 [[item]]

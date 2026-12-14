@@ -13,7 +13,7 @@ belljar, another product, runs a Linux program in a process VM with no guest ker
 - **A `Cancel` ends a run from outside;** a cancelled run leaves no layer file.
 - **One VM for each process,** which needs the hypervisor entitlement. It runs on macOS on Apple silicon; elsewhere the platform is `NoPlatform`.
 
-carboy's `Source` port builds an image from any tree, and `LayerView::changes` reads a layer's changes against its image. potion keeps a pack as a carboy image. The project's ADR db9u puts belljar behind the runner port as a tier, in a new crate `ampoule-belljar`, with the microVM kept beside it.
+carboy's `Source` port builds an image from any tree, `LayerView::changes` reads a layer's changes against its image, and its refresh makes the next image of a folder from the one before it, reading no file whose size and times are unchanged, and says when nothing changed. A refreshed image keeps its unchanged bytes in a base, the image before it. potion keeps a pack as a carboy image. The project's ADR db9u puts belljar behind the runner port as a tier, in a new crate `ampoule-belljar`, with the microVM kept beside it, and has each turn see the host's edits, refreshed by carboy ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md) says what a turn is).
 
 ## Decision
 
@@ -30,6 +30,7 @@ carboy's `Source` port builds an image from any tree, and `LayerView::changes` r
 - **The root folder and each grant's folder are packed into one carboy image** at `boot`: the grant's folder at its guest path, over what the root has there, and any folder on the way made. The image is kept in the guest's own scratch folder and deleted with it.
 - **`check` is answered by the runner:** its build, `ampoule-belljar <version>`, and each grant it packed as a mount with its access. It reports no network interface, since belljar gives a world no device. A runner of another build fails the start checks, as a stale agent does on the microVM.
 - **A pack is a read-only grant of potion's tree,** packed into the image with the rest. A world's disks (erofs images) are refused.
+- **The image is refreshed before each command, a turn.** carboy's refresh against the image walks the root and the grants and reads no file whose size, times and inode are unchanged; a file modified within carboy's two seconds before the image was last checked is read again. When nothing differs, the image stays and its check moves to the refresh's start. When anything differs, the root and the grants are packed again whole, since a belljar world maps one image and a refreshed image needs its base. After a run that wrote, the walk is skipped and the world packed. So a command sees the root and the grants as the host has them when it starts, and its image does not change while it runs.
 
 ### A command
 
@@ -42,7 +43,14 @@ carboy's `Source` port builds an image from any tree, and `LayerView::changes` r
 ### Writes
 
 - **Each run's changes are written to the folders they belong to** when it ends, in the order the layer gives them: under a read-write grant into the grant's folder, and elsewhere into the root folder, which is the caller's clone, as the microVM writes its root. A change under a read-only grant, or to a grant's own folder, is dropped.
-- **The next run sees them:** the image is packed again before a run when the one before it changed anything.
+- **The next run sees them,** in the image packed again before it.
+
+### What a turn costs
+
+Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`) on a world of the guest image with a read-only grant of 100,000 files of 64 bytes, five commands of one guest each, against the runner that packed the world again only after a write:
+
+- **A command when nothing changed costs a walk,** at least 80 % less than a command after a host's edit, which packs the world again (claim c20).
+- **The gap:** the walk is paid at every command, so such a command is slower than before the refresh, which did nothing between commands (claim c21), and the walk's tables raise the runner's peak footprint (claim c22).
 
 ### What the tier refuses
 
@@ -78,14 +86,15 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 - A command runs with no guest kernel and no file server, through the same port, start checks and session as on the microVM.
 - The tier's writes are carboy's changes, read from the layer's index, not from a file server.
 - What belljar cannot give is named by one code and a value, never a silent difference.
+- A command sees the host's edits to the root and the grants made before it started, and nothing changes under it while it runs.
 
 **Negative**
 
-- Packing costs time at `boot`, and again before a run that follows one that wrote, in proportion to the bytes of the root and the grants: for a root of a toolchain, its boot is slower than the microVM's.
+- Packing costs time at `boot`, and again before a command that follows any change, a run's write or a host's edit, in proportion to the bytes of the root and the grants, not to what changed: for a root of a toolchain, its boot is slower than the microVM's. A pack in proportion to the change needs belljar to map an image over its base, or carboy to refresh into a whole image.
+- Each command pays carboy's walk of the root and the grants, in time and in the runner's memory, in proportion to their entries (claims c21 and c22).
 - A session's writes are written to the host folders after every run, and the root is a folder the caller clones, as for the microVM.
 - Inside a run, a read-only grant is writable; only the host is protected.
 - Standard error and standard output are not ordered against each other, and neither is seen while the program runs.
-- A change that a program of the host makes to the root or a grant's folder while a guest runs is seen by its commands only after a run of the guest writes, when the image is packed again. The microVM's shares are live.
 - A world asks for memory and processors that the tier does not limit.
 - The build of ampoule needs belljar's: the sentry's target (`aarch64-unknown-none-softfloat`) and `ld.lld` on macOS.
 - No command or session of ampoule chooses the tier yet: the VM sandbox's composition boots the microVM.
@@ -100,3 +109,6 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 - **The command's environment and folder through `env` alone.** busybox's `env` cannot change the folder, and standard error would stay mixed with the output. Rejected for the shell.
 - **A layer folded into the next image** (an image of the old image and its layer) **instead of the writes reaching the folders.** The root and the read-write grants would differ from what the command wrote until the session ends, unlike the microVM, and it packs the same bytes. Rejected.
 - **The packs as disks, as for the microVM.** belljar reads no erofs image. Rejected for potion's trees in the world's image.
+- **The image packed again only after a run that wrote,** the solution before the refresh. A command cost no walk, but a host's edit to the root or a grant between two commands was not seen until a run of the guest wrote. Rejected for the refresh at each turn.
+- **carboy's refreshed image, over its base, as the world's image.** It would write only what changed, but belljar maps one image with no base. Not possible until belljar maps a base, or carboy refreshes into a whole image.
+- **The change journal's hint in place of the walk** (carboy's refresh from a journal). It lists only the folders that changed, but needs a journal and its token for the root and for each grant, and a journal is a hint that falls back to the walk. Not taken while the walk costs tens of milliseconds for a world of 100,000 files (claim c21).

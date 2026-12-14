@@ -1,5 +1,6 @@
 //! The runner's work: it packs the world's image, then answers the host on its Unix socket, one
-//! connection at a time, until it is stopped (ADR nbn5). The binary `ampoule-belljar-runner` gives
+//! connection at a time, until it is stopped (ADR nbn5). Before each command, a turn, it refreshes
+//! the image from the folders, so the command sees them as the host has them when it starts. The binary `ampoule-belljar-runner` gives
 //! it belljar's platform; a test gives it a fake one.
 //!
 //! belljar's VM belongs to the thread that made it, so every run happens on the thread that calls
@@ -11,10 +12,12 @@ use std::io::{self, Read};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use ampoule_sandbox::OUTPUT_LIMIT;
 use ampoule_wire::{read_request, write_frame, Request, RunRequest};
 use belljar::{Cancel, Platform};
+use carboy::build::{Previous, Refresh, Sink, SinkError};
 use carboy::layer::LayerView;
 use carboy::Kind;
 use sequester::NotStarted;
@@ -47,7 +50,34 @@ struct WorldState {
     image_path: PathBuf,
     packs: u64,
     mapped: Option<carboy_fs::MappedImage>,
+    /// When the image was last known to hold the folders: the start of the pack that made it, or
+    /// of a later refresh that found nothing changed. carboy reads a file modified just before it
+    /// again, since its time may not show the change.
+    checked: (i64, u32),
+    /// Whether a run wrote to the folders since the image was packed.
     dirty: bool,
+}
+
+/// Now, in seconds and nanoseconds since the Unix epoch.
+fn now() -> (i64, u32) {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| (d.as_secs() as i64, d.subsec_nanos()))
+        .unwrap_or((0, 0))
+}
+
+/// A sink that keeps nothing: a refresh only says whether anything changed, since belljar maps
+/// one image with no base, which carboy's refreshed image is not.
+struct Nowhere;
+
+impl Sink for Nowhere {
+    fn set_len(&self, _: u64) -> Result<(), SinkError> {
+        Ok(())
+    }
+
+    fn write_at(&self, _: u64, _: &[u8]) -> Result<(), SinkError> {
+        Ok(())
+    }
 }
 
 impl WorldState {
@@ -70,22 +100,28 @@ impl WorldState {
             args,
             packs: 0,
             mapped: None,
+            checked: (0, 0),
             dirty: true,
         }
     }
 
-    /// Packs the root and the grants into a new image, and drops the one before it.
-    fn pack(&mut self) -> Result<(), Failure> {
-        self.packs += 1;
-        let path = self.args.scratch.join(format!("world-{}.img", self.packs));
+    /// The root and the grants, as one source.
+    fn composed(&self) -> Composed {
         let places = self
             .args
             .grants
             .iter()
             .map(|grant| Place::new(&grant.guest, &grant.host))
             .collect();
-        let composed = Composed::new(&self.args.root, places);
-        carboy_fs::snapshot(&composed, &path).map_err(|e| failed("packing the world", e))?;
+        Composed::new(&self.args.root, places)
+    }
+
+    /// Packs the root and the grants into a new image, and drops the one before it.
+    fn pack(&mut self) -> Result<(), Failure> {
+        self.packs += 1;
+        let started = now();
+        let path = self.args.scratch.join(format!("world-{}.img", self.packs));
+        carboy_fs::snapshot(&self.composed(), &path).map_err(|e| failed("packing the world", e))?;
         // This process wrote the image, so only its header is checked; every read stays bounded.
         let mapped = carboy_fs::MappedImage::open_unchecked(&path)
             .map_err(|e| failed("mapping the world", e))?;
@@ -94,8 +130,34 @@ impl WorldState {
             let _ = fs::remove_file(&self.image_path);
         }
         self.image_path = path;
+        self.checked = started;
         self.dirty = false;
         Ok(())
+    }
+
+    /// Brings the image up to date before a command: after a run that wrote it is packed again;
+    /// otherwise carboy's refresh against it walks the root and the grants, reading no file whose
+    /// size and times are unchanged, and the world is packed again only when anything differs.
+    fn refresh(&mut self) -> Result<(), Failure> {
+        if self.dirty {
+            return self.pack();
+        }
+        let started = now();
+        let composed = self.composed();
+        let image = self.mapped().image();
+        let previous = Previous {
+            image: &image,
+            written: self.checked,
+        };
+        match carboy::build::refresh(previous, &composed, &Nowhere) {
+            Ok(Refresh::Unchanged) => {
+                self.checked = started;
+                Ok(())
+            }
+            // A change, or a file that changed while it was read: the pack reads it all again,
+            // and fails as a pack does.
+            Ok(Refresh::Made(_)) | Err(_) => self.pack(),
+        }
     }
 
     fn mapped(&self) -> &carboy_fs::MappedImage {
@@ -124,9 +186,7 @@ impl WorldState {
         request: &RunRequest,
         connection: &UnixStream,
     ) -> Result<Option<Answer>, Failure> {
-        if self.dirty {
-            self.pack()?;
-        }
+        self.refresh()?;
         let ran = |end| Answer::Ran {
             end,
             stdout: vec![],

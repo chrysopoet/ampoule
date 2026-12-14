@@ -8,6 +8,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::PackError;
 
@@ -74,10 +75,14 @@ fn tells_case_apart(dir: &Path) -> io::Result<bool> {
 }
 
 fn unique(root: &Path, what: &str) -> PathBuf {
+    // The clock alone does not tell two folders of one process apart: on macOS it moves by the
+    // microsecond, and two packs made at once took the same folder.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos());
-    root.join(format!(".{what}-{}-{nanos}", std::process::id()))
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    root.join(format!(".{what}-{}-{nanos}-{n}", std::process::id()))
 }
 
 impl CaseFolder {
@@ -196,6 +201,26 @@ mod tests {
         fs::write(path.join("x"), b"1").unwrap();
         drop(folder);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn folders_made_at_once_in_one_process_are_each_their_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let folders: Vec<CaseFolder> = std::thread::scope(|scope| {
+            let made: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        (0..50)
+                            .map(|_| CaseFolder::plain(dir.path()).unwrap())
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            made.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        });
+        let paths: std::collections::BTreeSet<_> =
+            folders.iter().map(|f| f.path().to_path_buf()).collect();
+        assert_eq!(paths.len(), folders.len(), "two packs shared a folder");
     }
 
     /// On a volume that ignores case, a failing `hdiutil` is `toolchain_case_unavailable` and
