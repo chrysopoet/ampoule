@@ -1,6 +1,6 @@
 # ampoule-appsandbox
 
-The native sandbox on macOS ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)): `AppSandbox` implements the core's `Confiner` port with a pool of App Sandbox helpers that it makes, signs ad hoc and reuses. It cannot withhold the GPU: the App Sandbox gives a program Metal whatever it is signed with, so `can_withhold_gpu` is false and `gpu` changes no entitlement. Nor a socket in the container: `can_withhold_socket` is false, and a socket needs no entitlement, so a socket-only program gets no `network.server`. On Linux and Windows every start is `sandbox_unsupported`.
+The native sandbox on macOS ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): `AppSandbox` implements the core's `Confiner` port with a pool of App Sandbox helpers that it makes, signs ad hoc and reuses. It cannot withhold the GPU: the App Sandbox gives a program Metal whatever it is signed with, so `can_withhold_gpu` is false and `gpu` changes no entitlement. Nor a socket in the container: `can_withhold_socket` is false, and a socket needs no entitlement, so a socket-only program gets no `network.server`. On Linux and Windows every start is `sandbox_unsupported`.
 
 Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, the supervisor, another product (it starts `codesign`, `cp` and the helper through the `Program` port) and [`ampoule-sandbox`](../ampoule-sandbox/README.md). It must not depend on another adapter.
 

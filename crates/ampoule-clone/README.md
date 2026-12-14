@@ -1,6 +1,6 @@
 # ampoule-clone
 
-The workspace adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on this machine ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)). It depends on `ampoule-sandbox` and must not depend on any other adapter. It holds no rule: what changed and whether it may be applied are decided by the core.
+The workspace adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on this machine ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It depends on `ampoule-sandbox` and must not depend on any other adapter. It holds no rule: what changed and whether it may be applied are decided by the core.
 
 ## Interface
 

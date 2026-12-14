@@ -56,6 +56,15 @@ design = '''
 Exit 2 of vm run --apply with a refused path was checked by hand, with a user's edit made while the guest ran. The real-VM revert test was not run. Both need a VM and an image that the real-VM tests do not yet run here.
 '''
 
+[[item]]
+id = "toolchain-criteria"
+horizon = "next"
+title = "Check the three criteria that need a Rust toolchain in the guest"
+adr = ["cz6e", "p34v"]
+design = '''
+cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). Each needs a Rust toolchain in the guest. Measured with ledgerbook.
+'''
+
 # --------------------------------------------------------------- later
 
 [[item]]

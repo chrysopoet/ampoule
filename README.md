@@ -61,7 +61,7 @@ ampoule: the program could make a socket in its own folder without --socket: thi
 ## Explore further
 
 - **Commands and formats:** `ampoule --help` lists the commands, and `ampoule schema` prints every `--json` output, each input and every error code.
-- **Decisions:** the design is in [`docs/adr/`](docs/adr/), starting with [ADR cz6e](docs/adr/2026-12-04-153039-cz6e-ampoule-product.md).
+- **Decisions:** the design is in [`docs/adr/`](docs/adr/), starting with [ADR cz6e](docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md).
 - **Crates:** each crate in [`crates/`](crates/) has its own README.
 
 ## License

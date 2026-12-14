@@ -2,10 +2,10 @@
 
 ## Context
 
-The machine adapter starts each guest in a runner process, `ampoule-krun-runner`, and tells it what to do on its command line. The runner is a binary of its own, built and signed apart from the library that starts it, so a host can run a runner built from other source than itself. libkrun is pinned to a build with patches of ampoule's own ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-product.md)).
+The machine adapter starts each guest in a runner process, `ampoule-krun-runner`, and tells it what to do on its command line. The runner is a binary of its own, built and signed apart from the library that starts it, so a host can run a runner built from other source than itself. libkrun is pinned to a build with patches of ampoule's own ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)).
 
-- **A stale runner looked like a lost guest.** A runner that does not know a flag the library sends exits with `EXIT_USAGE` (2), and the library reported `guest_lost` with the exit code printed as Rust Debug output. Only exit code 3 (no libkrun) had its own error.
-- **macOS charges guest memory twice.** `phys_footprint` is the figure Activity Monitor and `top` show, and the peak a world reports. macOS charges a page of guest memory once for the guest's mapping, and once more for the VMM's own mapping when the guest touched the page first. libkrun's devices reach guest memory through the VMM's mapping: virtio-fs writes a file with `pwritev` straight from the guest's pages, and reads into them. A build writes its whole `target` folder through the share, so the pages those writes came from, which the guest keeps in its file cache, were charged twice for as long as the guest kept them. A copy through a buffer of the VMM's own would not help, because the copy reads the page through the same mapping. The charge belongs to the VMM's page table entries, not to the pages: replacing the VMM's mapping of a range with the same memory (`mach_vm_remap` of the range onto itself, shared, overwriting) keeps every page, what it holds and the hypervisor's mapping, and ends the charge until the VMM touches the page again.
+- **A stale runner must not look like a lost guest.** A runner that does not know a flag the library sends exits with `EXIT_USAGE` (2). Without an error of its own, that exit is reported as `guest_lost`, with the exit code printed as Rust Debug output; only exit code 3 (no libkrun) has its own error.
+- **macOS charges guest memory twice.** `phys_footprint` is the figure Activity Monitor and `top` show, and the peak a world reports. macOS charges a page of guest memory once for the guest's mapping, and once more for the VMM's own mapping when the guest touched the page first. libkrun's devices reach guest memory through the VMM's mapping: virtio-fs writes a file with `pwritev` straight from the guest's pages, and reads into them. A build writes its whole `target` folder through the share, so the pages those writes came from, which the guest keeps in its file cache, are charged twice for as long as the guest keeps them. A copy through a buffer of the VMM's own would not help, because the copy reads the page through the same mapping. The charge belongs to the VMM's page table entries, not to the pages: replacing the VMM's mapping of a range with the same memory (`mach_vm_remap` of the range onto itself, shared, overwriting) keeps every page, what it holds and the hypervisor's mapping, and ends the charge until the VMM touches the page again.
 - **A large workspace is slow.** The workspace adapter takes three snapshots of the tree (the source and the copy when the copy is made, the copy again for the changes) and removes the copy at the end, each by one thread. On APFS, removing files from one tree from several threads gains nothing.
 
 ## Decision
@@ -26,12 +26,12 @@ The machine adapter starts each guest in a runner process, `ampoule-krun-runner`
 - **It runs on the thread that replaces blocks for free page reports,** under the same lock, so a remap never races a replacement and never maps an old block back. A block that cannot be remapped stays as it was, and the first failure of a sweep is logged.
 - **The firmware and the shared memory regions are left alone,** as replace mode leaves them. Without replace mode nothing changes.
 - **Linux is not changed.** KVM charges guest memory differently, and the patch is in the macOS code of libkrun only.
-- **The runner pins the new build** (`sys::PINNED_BUILD`), so a runner with the old library refuses to start as before.
+- **The runner pins the new build** (`sys::PINNED_BUILD`), so a runner with an older library refuses to start.
 - **Checks:** the machine test `a_page_the_guest_wrote_through_a_share_is_charged_once` fails when a page written through a share is charged twice, and a unit test in the patch checks that a remap keeps the pages, what they hold and the guest's mapping, and ends the charge.
 
 ### A workspace's snapshots are read by several threads
 
-- **A snapshot is read by one thread per processor,** sixteen at most. The threads share a queue of folders: each takes a folder, reads its entries and their metadata, and puts its subfolders back, so a deep tree and a wide one are both shared. The first error stops the walk and is returned. The snapshot it gives is the same as before.
+- **A snapshot is read by one thread per processor,** sixteen at most. The threads share a queue of folders: each takes a folder, reads its entries and their metadata, and puts its subfolders back, so a deep tree and a wide one are both shared. The first error stops the walk and is returned. The snapshot it gives is the same as one thread's.
 - **The removal stays one thread** (the standard library's), since several gained nothing.
 - **`ampoule-clone` has a measurement program,** `examples/workspace.rs`, which prints the phases of one workspace as a ledgerbook run.
 
@@ -53,7 +53,7 @@ The machine adapter starts each guest in a runner process, `ampoule-krun-runner`
 
 - **Only name the exit code, with no protocol number.** A runner that is newer than the host, or that fails for another reason with code 2, is not told apart from a stale one, and no numbers are given.
 - **A separate `--version` call before each start.** One more process on the path of every guest.
-- **One binary: the host runs itself in runner mode.** On macOS the host would need the hypervisor entitlement, so every product that uses ampoule would be signed with it and hold more access than it needs, and a host that forgets the start hook would start itself as a runner. It is better decided with how the product is distributed, in its own ADR.
+- **One binary: the host runs itself in runner mode.** On macOS the host would need the hypervisor entitlement, so every product that uses ampoule would be signed with it and hold more access than it needs, and a host that forgets the start hook would start itself as a runner. It belongs with how the runner is distributed, an open question (Q1).
 - **Look for the stale flag in the runner's text.** A decision is never made on another program's words.
 - **Report the memory the VM objects hold instead of `phys_footprint`.** Activity Monitor and `top` would still show twice the memory, and no public call gives the objects' figure.
 - **Copy through a buffer in virtio-fs.** The copy reads the guest's page through the VMM's mapping, which charges it a second time.
@@ -62,4 +62,4 @@ The machine adapter starts each guest in a runner process, `ampoule-krun-runner`
 - **Drop the guest's file cache more often.** It lowers the extra but does not end it, and every file read again comes from the host.
 - **Remap after each device request.** A Mach call per request; a sweep every 2 s costs the same whatever the load.
 - **Removing the copy from several threads.** No gain.
-- **Skipping the copy's first snapshot,** by taking the time of the copy as every entry's change time. It would change the core's changeset rule, which compares change times for equality. Rejected for now.
+- **Skipping the copy's first snapshot,** by taking the time of the copy as every entry's change time. It would change the core's changeset rule, which compares change times for equality. Rejected.

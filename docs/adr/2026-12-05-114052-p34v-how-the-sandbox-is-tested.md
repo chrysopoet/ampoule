@@ -2,7 +2,7 @@
 
 ## Context
 
-[ADR cz6e](2026-12-04-153039-cz6e-ampoule-product.md) sets criteria for the sandboxes and requires fuzz tests of the two parsers that read untrusted input: the `ampoule-wire` decoder, which reads what a guest sends, and the policy parser, which reads a TOML file. The testing principles add property-based tests for parsers and validators, and require every test to be deterministic and in a group.
+[ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md) sets criteria for the sandboxes and requires fuzz tests of the two parsers that read untrusted input: the `ampoule-wire` decoder, which reads what a guest sends, and the policy parser, which reads a TOML file. The testing principles add property-based tests for parsers and validators, and require every test to be deterministic and in a group.
 
 - A coverage-guided fuzzer (`cargo-fuzz`) needs a nightly toolchain and a runner of its own, and runs until it is stopped. The machine has a stable toolchain only.
 - The VM sandbox is Unix only, and the native sandboxes run on macOS and Linux. Windows is checked under Wine, where a test that needs a sandbox, a shell program or a base image cannot run. The policy's default image is pinned for each architecture, and none is pinned for Windows.
@@ -37,7 +37,7 @@
 - **The cases send plain HTTP to the relay's Unix socket,** as the guest's forwarder does, so they run on Unix. `FakeEgress` listens on a Unix socket of its own, answers each request with the core's decision, records it, and contacts no host. `ampoule-relay` is tested against a stand-in host on the machine.
 - **The costs are measured through the product,** and the criteria are: a boot until the agent answers in 250 ms median at most, a request through the relay in 2 ms median at most, and a clone with its changeset in 100 ms at most.
 - **The relay does not poll.** Its listener blocks in `accept`, and `close` wakes it with a connection of its own, which is not served. A failed accept waits 5 ms before it tries again.
-- **Three criteria wait for an image with a Rust toolchain,** and stay criteria of the command sandbox until the piece that decides which toolchains the image ships is built: `cargo test` of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs.
+- **Three criteria need a Rust toolchain in the guest:** `cargo test` of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs.
 
 ### Tests that need a Unix sandbox are Unix only
 
@@ -50,13 +50,12 @@
 
 **Positive**
 - Both parsers of untrusted input are checked on thousands of inputs on every run, with the same inputs each time, and a key added to the policy's schema and not to the parser (or the reverse) fails a test.
-- All three ports have a contract that their fakes and their adapters pass, and a relay request is no longer held by a poll.
+- All three ports have a contract that their fakes and their adapters pass, and a relay request is not held by a poll.
 
 **Negative**
 - A fixed seed explores the same inputs every run, so it finds less than a fuzzer that keeps running.
 - Two dev-dependencies more for the policy crate (`proptest`, `jsonschema`), and one for the wire crate.
 - The fake relay is a real socket server: more code in the testkit, and Unix only.
-- Three criteria are not checked until the image has a toolchain.
 - Windows behaviour of the sandboxes is not verified: only the refusals run there. A Windows regression in a Unix-only test can pass unnoticed, and Windows test totals drop by the gated tests, so they are not evidence of Windows passing. The schema's agreement with the parser is checked on Unix only.
 
 ## Alternatives considered
@@ -65,7 +64,7 @@
 - **A random seed for each run.** A test could fail on one run and pass on the next. Rejected: tests are deterministic.
 - **A small generator of our own.** It would not shrink a failing input, and it is code to keep. Rejected.
 - **A contract that sends no requests.** It would leave the relay's answers and decisions outside the contract.
-- **Timings in the run's output.** It changes the output's shape for a measurement only. Rejected for now.
+- **Timings in the run's output.** It changes the output's shape for a measurement only. Rejected.
 - **Polling with a shorter sleep.** Still a delay on every request, and a busy thread.
 - **Run the Unix tests under Wine with a Windows shell program, or port the fake VM to Windows.** It would test another program, or only the fake, and prove nothing about ampoule.
 - **Skip the failing tests with a runtime check.** It hides the decision and reads as a pass.
