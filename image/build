@@ -22,13 +22,14 @@ epoch=$(lock_one epoch)
 packages=$(lock_entries package | awk -v a="$arch" '$1 == "base" && $2 == a { print $3, $4 }')
 [ -n "$packages" ] || die "$lock pins no packages for $arch; pin them with image/lock-packages" 2
 root=$(cd "$here/.." && pwd)
-# ampoule depends on other products by path while they are developed side by side (workroom,
-# sequester, spile, touchmark, potion and carboy, whose walk and digest the digest program uses), so
-# cargo needs each one's repository to read the workspace, at the place the manifests name: beside
-# this one. Each is mounted read-only; nothing of them goes into the image.
+# ampoule depends on other products by path while they are developed side by side, so cargo needs
+# each one's repository to read the workspace, at the place the manifests name: beside this one. The
+# list is read from the manifests, so a new path dependency needs no edit here. Each is mounted
+# read-only; nothing of them goes into the image.
 # The mounts are the positional parameters, so a path with a space stays one argument.
+products=$(path_products "$root/../.." "$root/crates")
 set --
-for product in workroom sequester spile touchmark potion carboy; do
+for product in $products; do
     dir=$(cd "$root/../../$product/src" 2>/dev/null && pwd) ||
         die "$product's repository is not at $root/../../$product/src, where ampoule's manifests look for it" 2
     set -- "$@" -v "$dir:/$product/src:ro"

@@ -47,6 +47,17 @@ cp "$here/lock" "$scratch/lock-mini"
 printf 'minirootfs aarch64 https://example.invalid/x 00\n' >> "$scratch/lock-mini"
 check "the old minirootfs kind is refused" sh -c "! AMPOULE_IMAGE_LOCK=$scratch/lock-mini $here/build"
 
+# ---- the products the build mounts, read from the manifests
+
+mkdir -p "$scratch/repos/a/src/crates/a-core" "$scratch/repos/b/src/crates/b-core" "$scratch/repos/c/src/crates/c-core"
+printf '[dependencies]\nb = { path = "../../../../b/src/crates/b-core" }\n' > "$scratch/repos/a/src/crates/a-core/Cargo.toml"
+printf '[dependencies]\nc = { path = "../../../../c/src/crates/c-core" }\n' > "$scratch/repos/b/src/crates/b-core/Cargo.toml"
+printf '[package]\nname = "c-core"\n' > "$scratch/repos/c/src/crates/c-core/Cargo.toml"
+found=$(. "$here/lib.sh"; path_products "$scratch/repos" "$scratch/repos/a/src/crates" | tr '\n' ' ')
+check "the products are those the manifests name, and those they name in turn" same "$found" "b c "
+found=$(. "$here/lib.sh"; path_products "$here/../../.." "$here/../crates" | tr '\n' ' ')
+check "ampoule's own list holds belljar and carboy" sh -c "printf %s '$found' | grep -q belljar && printf %s '$found' | grep -q carboy"
+
 # ---- the build
 
 if [ "${1:-}" = "--build" ]; then

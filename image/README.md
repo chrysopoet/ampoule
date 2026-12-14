@@ -33,7 +33,7 @@ image/lock-packages wolfi-baselayout ca-certificates-bundle glibc ld-linux glibc
 
 ## Where the build looks for the other products
 
-ampoule depends on workroom, sequester, spile, touchmark, potion and carboy by path while they are developed side by side, so the build mounts their repositories, read-only, from beside this one (`../../<product>/src`). Nothing of them goes into the image.
+ampoule depends on other products by path while they are developed side by side, so the build mounts their repositories, read-only, from beside this one (`../../<product>/src`). The list is read from the manifests: the products ampoule's crates name by path, and those they name in turn. Nothing of them goes into the image.
 
 ## Test
 
