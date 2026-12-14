@@ -64,7 +64,7 @@ Three kinds of caller use the VM sandbox of [ADR cz6e](2026-12-04-153039-cz6e-am
 - ampoule does not make a harness easy to start: the user or the harness product prepares the folder, the configuration and the policy. A harness's background requests show up as a denial with a policy line to add, which is right for a host the user wants and wrong for the harness's own update check; ampoule cannot tell them apart.
 - One more crate, and `ampoule-wire` has two more public functions. A guest program in another language implements the frame itself: the format is in the crate's README, and is small.
 - The guest's end of the channel is built for Linux by the product: the real-VM test needs `ampoule-channel`'s example built for `aarch64-unknown-linux-musl`.
-- A pack's first install needs the network and minutes; a cached pack needs neither. On this Mac the userland and Python packs installed in 68 s together, on 2026-12-14.
+- A pack's first install needs the network and minutes; a cached pack needs neither.
 - An install writes a hidden folder beside the caller's folder while it runs, so the folder's parent must be writable. A folder on the main volume of a Mac still ignores case, so a pack that needs case is refused there by potion's check, as before. The install adapter is Unix only, as the VM sandbox is.
 - Recorded gap, not proven: a test helper writes a program's input, and a program that refuses before it reads closes the pipe first. The helper ignores that one broken-pipe error. No test fails without this, because the race does not reproduce on demand.
 - Not verified: Linux and Windows hosts, where the channel is tested in the cross-system container with Unix sockets or built and linted only; x86-64.
