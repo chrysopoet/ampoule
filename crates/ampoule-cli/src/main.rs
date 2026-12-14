@@ -406,7 +406,6 @@ fn parse_tier(text: &str) -> Result<TierChoice, String> {
 }
 
 /// The tier a command runs on: `--tier`, else `AMPOULE_TIER`, else the core's choice.
-#[cfg_attr(not(unix), allow(dead_code))]
 fn tier_of(flag: Option<TierChoice>) -> Result<TierChoice, CliError> {
     if let Some(tier) = flag {
         return Ok(tier);
@@ -590,7 +589,17 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             }
             #[cfg(not(unix))]
             {
-                let _ = (workspace, init, policy, timeout, apply, tier, argv, as_json);
+                // A tier that is not one is a usage error on every system.
+                let _ = (
+                    workspace,
+                    init,
+                    policy,
+                    timeout,
+                    apply,
+                    tier_of(tier)?,
+                    argv,
+                    as_json,
+                );
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR p34v)",
@@ -627,7 +636,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             }
             #[cfg(not(unix))]
             {
-                let _ = (workspace, init, policy, apply, keep, kept, tier);
+                let _ = (workspace, init, policy, apply, keep, kept, tier_of(tier)?);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR p34v)",
