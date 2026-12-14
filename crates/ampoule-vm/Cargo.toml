@@ -1,6 +1,6 @@
 [package]
 name = "ampoule-vm"
-description = "The VM sandbox of ampoule, composed: the policy found, the image and the packs fetched, the adapters put together, for a command and for another product alike."
+description = "The VM sandbox of ampoule, composed: the policy found, the image fetched and the packs made ready, the adapters put together, for a command and for another product alike."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,8 @@ ampoule-policy = { path = "../ampoule-policy" }
 ampoule-data = { path = "../ampoule-data" }
 ampoule-receipt = { path = "../ampoule-receipt" }
 ampoule-secrets = { path = "../ampoule-secrets" }
-ampoule-toolchain = { path = "../ampoule-toolchain" }
+ampoule-potion = { path = "../ampoule-potion" }
+potion = { path = "../../../../potion/src/crates/potion" }
 ampoule-channel = { path = "../ampoule-channel" }
 serde_json.workspace = true
 

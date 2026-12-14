@@ -168,8 +168,8 @@ fn progress(event: Event<'_>) {
 }
 
 /// Checks the policy's packs, finds or makes the workspace of `dir` (asking on a terminal), then lets
-/// `ampoule-vm` prepare the rest. A pack the catalog does not have is refused before a
-/// workspace is made.
+/// `ampoule-vm` prepare the rest. A pack that cannot be named is refused before a workspace is
+/// made.
 fn prepare(
     vm: &Vm,
     dir: &Path,
@@ -177,7 +177,7 @@ fn prepare(
     file: PolicyFile,
     source: &Source,
 ) -> Result<Prepared, CliError> {
-    vm.packs(&file, source)?;
+    vm.packs(&file)?;
     let project = fs::canonicalize(dir)
         .map_err(|error| CliError::Usage(format!("{} cannot be used ({error})", dir.display())))?;
     workspace(vm.locations(), &project, init)?;
@@ -194,9 +194,20 @@ fn passthrough() -> OutputSink {
     })
 }
 
+/// How long the install world gives one pack's installer.
+const INSTALL_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// The VM sandbox as the command composes it: this user's, with `ampoule-install`'s install world
+/// on its own VM sandbox, so a pack the machine does not keep is built by potion's installer.
+pub fn here(interrupted: Arc<AtomicBool>) -> Result<Vm, CliError> {
+    let world =
+        ampoule_install::VmInstallWorld::new(Vm::here(interrupted.clone())?, INSTALL_TIME_LIMIT);
+    Ok(Vm::here(interrupted)?.with_install_world(Box::new(world)))
+}
+
 /// Runs the command. `interrupted` is the flag Ctrl-C sets.
 pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<Answer, CliError> {
-    let vm = Vm::here(interrupted.clone())?;
+    let vm = here(interrupted.clone())?;
     let (source, file) = run_policy(&vm, &args.policy, &args.workspace)?;
     let prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
     let command = GuestCommand {
@@ -328,7 +339,7 @@ const LINE_POLL: Duration = Duration::from_millis(50);
 /// standard output, and the run's document at the end of input. Everything is written as it comes;
 /// the answer is empty.
 pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
-    let vm = Vm::here(interrupted.clone())?;
+    let vm = here(interrupted.clone())?;
     let kept_id = match &args.kept {
         Some(id) => Some(ampoule_sandbox::KeptId::parse(id).ok_or_else(|| {
             CliError::Usage(format!(
@@ -601,7 +612,7 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
                 .to_string(),
         ));
     }
-    let vm = Vm::here(interrupted.clone())?;
+    let vm = here(interrupted.clone())?;
     let (source, file) = session_policy(&vm, &args.policy, &args.workspace)?;
     let prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
     let argv = if args.argv.is_empty() {
@@ -726,7 +737,7 @@ pub(crate) fn project_dir(dir: Option<PathBuf>) -> Result<PathBuf, CliError> {
 }
 
 /// `ampoule policy init`: writes the default policy, with a comment
-/// on each field, the project's toolchains, locked, and its registry and git hosts and a git token
+/// on each field, the project's toolchains (locked on first use), and its registry and git hosts and a git token
 /// proposed but commented out, as the workspace's policy. Refused when one is there.
 pub fn policy_init(dir: Option<PathBuf>, init: bool) -> Result<Answer, CliError> {
     let source = project_dir(dir)?;
@@ -736,13 +747,8 @@ pub fn policy_init(dir: Option<PathBuf>, init: bool) -> Result<Answer, CliError>
     let proposal = ampoule_vm::init_policy(&path, &source)?;
     let text = format!("{}\n", path.display());
     for d in &proposal.toolchains {
-        let pin = d
-            .pin_not_in_catalog
-            .as_deref()
-            .map_or(String::new(), |pin| {
-                format!("; {} pins {pin}, which the catalog has no pack of", d.file)
-            });
-        eprintln!("ampoule: {} (from {}{pin})", d.reference(), d.file);
+        let how = if d.pinned { ", which pins it" } else { "" };
+        eprintln!("ampoule: {} (from {}{how})", d.reference(), d.file);
     }
     let remote = proposal.git_remote.as_ref();
     for h in &proposal.hosts {
@@ -774,7 +780,7 @@ pub fn policy_init(dir: Option<PathBuf>, init: bool) -> Result<Answer, CliError>
             "toolchains": proposal.toolchains.iter().map(|d| json!({
                 "toolchain": d.reference(),
                 "file": d.file,
-                "pin_not_in_catalog": d.pin_not_in_catalog,
+                "pinned": d.pinned,
             })).collect::<Vec<_>>(),
             "hosts": proposal.hosts.iter().map(|h| json!({
                 "host": h.host.as_str(),

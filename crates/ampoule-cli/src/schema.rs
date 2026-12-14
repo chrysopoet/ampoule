@@ -130,11 +130,11 @@ pub fn document() -> Json {
         "port_not_carried": {"type": ["integer", "null"], "minimum": 1, "maximum": 65535, "description": "An https port other than 443, or http other than 80, which the relay does not carry."}
     }});
     init["properties"]["toolchains"] = json!({"type": "array", "items": {
-    "type": "object", "required": ["toolchain", "file", "pin_not_in_catalog"], "additionalProperties": false,
+    "type": "object", "required": ["toolchain", "file", "pinned"], "additionalProperties": false,
     "properties": {
-        "toolchain": {"type": "string", "description": "The pack, TOOL@VERSION."},
+        "toolchain": {"type": "string", "description": "The pack, KIND@VERSION."},
         "file": {"type": "string", "description": "The marker file that showed it, relative to the project."},
-        "pin_not_in_catalog": {"type": ["string", "null"], "description": "The project's pinned version when the catalog has no pack of it; the policy names the catalog's version instead."}
+        "pinned": {"type": "boolean", "description": "True when the version is the project's own exact pin; false when the project pins none and the policy names the kind's default version."}
     }}});
     document["outputs"]["policy_init"] = init;
     document["outputs"]["policy_path"] = path;
@@ -187,12 +187,11 @@ fn vm_run_output() -> Json {
                     "path": {"type": "string"},
                     "port": {"type": "integer", "minimum": 1, "maximum": 65535}
                 }}},
-                "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted, each as a read-only disk.", "items": {"type": "object", "required": ["tool", "version", "digest", "image_digest", "resolved"], "additionalProperties": false, "properties": {
-                    "tool": {"type": "string"},
+                "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted, each as a read-only disk.", "items": {"type": "object", "required": ["tool", "version", "digest", "image_digest"], "additionalProperties": false, "properties": {
+                    "tool": {"type": "string", "description": "The kind of the pack, as potion names it."},
                     "version": {"type": "string"},
-                    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The digest of the pack's tree, which the catalog names."},
-                    "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the pack's disk image, which the guest ran."},
-                    "resolved": {"type": "boolean", "description": "True when the pack's rows were resolved on this machine and pinned in the lock, and not reviewed and shipped with the build: its trust is the vendor's checksum, taken once."}
+                    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "potion's digest of the pack, which the lock names."},
+                    "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the pack's disk image, which the guest ran."}
                 }}},
                 "ignored": {"type": "object", "required": ["added", "changed", "deleted"], "additionalProperties": false,
                     "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them.",
@@ -233,24 +232,15 @@ fn lock_schema() -> Json {
             "lock": {"type": "string", "description": "The lock file's path: the policy file's, with the extension `lock`."},
             "packs": {"type": "array", "items": {
                 "type": "object",
-                "required": ["tool", "version", "arch", "tree", "source", "parts"],
+                "required": ["kind", "version", "arch", "digest", "image_digest", "source"],
                 "additionalProperties": false,
                 "properties": {
-                    "tool": {"type": "string"},
+                    "kind": {"enum": ["rust", "node", "go", "python", "userland"]},
                     "version": {"type": "string"},
                     "arch": {"enum": ["aarch64", "x86_64"]},
-                    "tree": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The digest of the pack's tree."},
-                    "source": {"enum": ["resolved", "reviewed"], "description": "resolved: found on this machine and written to the lock; reviewed: the shipped catalog has it, so nothing was locked."},
-                    "parts": {"type": "array", "items": {
-                        "type": "object",
-                        "required": ["layout", "url", "sha256"],
-                        "additionalProperties": false,
-                        "properties": {
-                            "layout": {"enum": ["top", "rust", "root", "apk"]},
-                            "url": {"type": "string"},
-                            "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
-                        }
-                    }}
+                    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "potion's digest of the pack, which the lock names."},
+                    "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the pack's disk image on this machine."},
+                    "source": {"enum": ["locked", "kept"], "description": "locked: built on this machine and written to the lock now; kept: the lock named it and this machine kept it, so nothing was built."}
                 }
             }}
         }
@@ -261,7 +251,7 @@ fn lock_schema() -> Json {
 fn lock_file_schema() -> Json {
     json!({
         "type": "string",
-        "description": "The lock file beside a policy file (its path with the extension `lock`), written by `toolchain lock` and never by hand. Lines `part TOOL VERSION ARCH LAYOUT URL SHA256`, `script TOOL VERSION ARCH PATH SCRIPT` and `tree TOOL VERSION ARCH DIGEST`, as the shipped catalog has them, and `#` comments. A run reads the policy's exact versions and takes each pack's rows from this file or from the shipped catalog; it resolves and downloads nothing for that.",
+        "description": "The lock file beside a policy file (its path with the extension `lock`), written by a run or by `toolchain lock` and never by hand: potion's lock, TOML with `lock = 1` and one `[[pack]]` table for each kind and architecture, with `kind`, `version`, `arch` and `digest` (potion's digest of the pack, 64 lowercase hex digits). A run builds a pack the lock names only when this machine does not keep it, and refuses one that builds with another digest.",
     })
 }
 

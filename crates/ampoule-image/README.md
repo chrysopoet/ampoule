@@ -1,8 +1,8 @@
 # ampoule-image
 
-The adapters of the core's `Images` port ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): the digest of a guest image folder. A run asks for it before and after it clones the image, and boots nothing when it is not the digest its request names. The [image build](../../image/README.md) runs the same code, so the digest it pins is the one a run checks.
+The adapters of the core's `Images` port ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): the digest of a guest image folder, and the fetch of the guest image this build pins. A run asks for the digest before and after it clones the image, and boots nothing when it is not the digest its request names. The [image build](../../image/README.md) runs the same code, so the digest it pins is the one a run checks.
 
-Depends on [`ampoule-sandbox`](../ampoule-sandbox/README.md) and `sha2`. It must not depend on any other adapter.
+Depends on [`ampoule-sandbox`](../ampoule-sandbox/README.md), `sha2`, and `flate2`, `tar` and `tempfile` for the fetch. It must not depend on any other adapter: a download goes through its `Download` port, which [`ampoule-download`](../ampoule-download/README.md) implements.
 
 ## Interface
 
@@ -12,6 +12,9 @@ Depends on [`ampoule-sandbox`](../ampoule-sandbox/README.md) and `sha2`. It must
 | `TreeImages` | `Images` on this machine: `digest` is `tree_digest`, and a folder that cannot be read is `sandbox_unavailable` |
 | `StampedImages` | `Images` with a stamp: the digest from the stamp beside the folder (`rootfs.checked`) while the folder's `fingerprint` is the stamp's, and a full hash, then a new stamp, when it is not. The command uses it |
 | `fingerprint(folder)` | The SHA-256 of every entry's path, mode, size, times (change time too), inode and device. Metadata only |
+| `fetch_image(archive, digest, dest, download, progress)` | The guest image fetched: the `Archive` (its URL and SHA-256) downloaded through `Download` and checked, unpacked as a root beside `dest`, its tree checked against `digest`, and moved into place in one rename. Nothing is kept from a failure |
+| `Download`, `Archive` | The port that fetches a URL into a file, and what is fetched |
+| `FetchError` | `image_fetch_failed`, `image_mismatch`, `image_invalid`, `image_store_failed`, from `code()`; `CODES` lists them |
 | `ampoule-image-digest DIR` | A binary that prints the digest, for `image/build` and `image/digest` |
 
 ```rust
@@ -33,6 +36,10 @@ Version 1 of ampoule's tree digest: the SHA-256 of the line `ampoule-tree-digest
 - Files are hashed by one thread per processor; the digest does not depend on how they are shared.
 - The stamp's fingerprint reads the tree with [`ampoule-walk`](../ampoule-walk/README.md), one thread per processor, so a toolchain pack of tens of thousands of files is checked in milliseconds.
 - Unix only: on Windows, which has no sandbox yet, every digest is refused.
+
+## The fetch
+
+The archive is a gzip tar of a whole root and is untrusted: an entry may only be a file, a folder or a link under plain names, and nothing is written through a link; a link may be absolute, as a root's are, since it is resolved in the guest. A hard link becomes a copy, a path in the archive twice is refused, and modes are kept without set-id bits.
 
 A test pins the digest of a small fixed tree, checked against a separate implementation of this table, so the format cannot change unseen.
 

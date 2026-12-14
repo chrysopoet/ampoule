@@ -1,6 +1,6 @@
 //! The download adapter of ampoule: [`HttpDownload`] fetches a file over HTTPS, with the
 //! web's root certificates, following redirects, and writes it to a file. It decides nothing about
-//! what it fetched: the toolchain store checks every download against the catalog's digest.
+//! what it fetched: the image's fetch checks every download against its pinned digest.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
@@ -9,7 +9,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
-use ampoule_toolchain::Download;
+use ampoule_image::Download;
 
 /// A [`Download`] over HTTP and HTTPS.
 #[derive(Debug, Clone)]

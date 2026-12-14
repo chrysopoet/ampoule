@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use ampoule_toolchain::Download;
+use ampoule_image::Download;
 
 use crate::download::{serve_files, ServedFiles};
 

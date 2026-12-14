@@ -105,7 +105,7 @@ enum Command {
         #[command(subcommand)]
         command: SecretCommand,
     },
-    /// Toolchain packs: pin, on this machine, the versions a policy names.
+    /// Toolchain packs: build and pin, on this machine, the versions a policy names.
     Toolchain {
         #[command(subcommand)]
         command: ToolchainCommand,
@@ -230,20 +230,20 @@ enum SecretCommand {
 
 #[derive(Subcommand)]
 enum ToolchainCommand {
-    /// Resolve each pack on this machine, from its vendor's published checksums: download it, check
-    /// it, assemble it and take the digest of its tree, then pin its rows in the lock beside the
-    /// policy file (its path with the extension `lock`). A run reads only the policy's exact
-    /// versions and the lock, and downloads nothing for them. A pack that the shipped catalog has
-    /// is reviewed already and is not locked. The answer's schema is `toolchain_lock` in `ampoule
-    /// schema`.
+    /// Build each pack on this machine with potion's installer for its kind, in a VM that reaches
+    /// only the installer's hosts, keep it as a disk image, and pin its digest in the lock beside the
+    /// policy file (its path with the extension `lock`, in potion's lock format). A run does the same
+    /// for a pack the lock does not name yet, so locking ahead is optional; a pack the lock names
+    /// and this machine keeps is not built again. The answer's schema is `toolchain_lock` in
+    /// `ampoule schema`.
     Lock {
         /// The policy file whose lock is written. Without it, the policy of the workspace of the
         /// current folder, as `ampoule policy path` shows it.
         #[arg(long, value_name = "FILE")]
         policy: Option<PathBuf>,
-        /// The packs to lock, each TOOL@VERSION with an exact version, such as go@1.27.5. The
-        /// tools it can resolve are node, go and rust.
-        #[arg(required = true, value_name = "TOOL@VERSION")]
+        /// The packs to lock, each KIND@VERSION: rust, node, go or python with an exact version,
+        /// such as go@1.27.5, or the userland at its dated version.
+        #[arg(required = true, value_name = "KIND@VERSION")]
         refs: Vec<String>,
     },
 }
@@ -728,7 +728,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
         } => {
             #[cfg(unix)]
             {
-                toolchain::lock(toolchain::LockArgs { policy, refs })
+                toolchain::lock(toolchain::LockArgs { policy, refs }, interrupt_flag())
             }
             #[cfg(not(unix))]
             {

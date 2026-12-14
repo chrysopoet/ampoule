@@ -85,3 +85,8 @@ check = "test crates/ampoule-install/tests/install.rs::a_folder_whose_neighbour_
 id = "c17"
 text = "potion's userland and Python packs install in the VM with every name"
 check = "test crates/ampoule-install/tests/install.rs::potions_userland_and_python_packs_install_in_the_vm_with_every_name"
+
+[[claim]]
+id = "c18"
+text = "A failed install's standard error reaches the caller as data"
+check = "test crates/ampoule-install/tests/install.rs::a_failing_programs_standard_error_reaches_the_caller"

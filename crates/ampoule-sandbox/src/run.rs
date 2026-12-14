@@ -27,7 +27,7 @@ const LAYER_GUEST_PATH: &str = "/.ampoule/layer";
 pub const DEFAULT_PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
 /// A toolchain pack a run mounts: a read-only disk, mounted at
-/// `/toolchains/<tool>`, with its `bin` folder first on `PATH`. The caller has checked the image
+/// `/toolchains/<tool>`, with its `bins` folders first on `PATH`. The caller has checked the image
 /// against its digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackMount {
@@ -35,15 +35,14 @@ pub struct PackMount {
     pub tool: String,
     /// Its exact version.
     pub version: String,
-    /// The digest of its tree, which the catalog and the lock name.
+    /// The digest of the pack, which the lock names.
     pub digest: String,
     /// The image file on the host.
     pub image: PathBuf,
     /// The SHA-256 of the image file: what the guest runs.
     pub image_digest: String,
-    /// Whether the pack's rows were resolved on this machine and pinned in a lock, and not reviewed
-    /// and shipped with the build. The receipt says which.
-    pub resolved: bool,
+    /// The folders of the pack, relative to where it is mounted, that go on `PATH`, in order.
+    pub bins: Vec<String>,
 }
 
 impl PackMount {
@@ -293,7 +292,7 @@ impl Session {
     }
 
     /// The command as the guest runs it: in `/work` unless it names another folder, with the packs'
-    /// `bin` folders on `PATH`, and the non-interactive defaults when `non_interactive`. The
+    /// `bins` folders on `PATH`, and the non-interactive defaults when `non_interactive`. The
     /// command's own variables come last, so they win.
     fn prepare(&self, mut command: GuestCommand, non_interactive: bool) -> GuestCommand {
         if command.dir.is_none() {
@@ -304,7 +303,10 @@ impl Session {
             .request
             .toolchains
             .iter()
-            .map(|pack| format!("{}/bin", pack.guest_path()))
+            .flat_map(|pack| {
+                let at = pack.guest_path();
+                pack.bins.iter().map(move |bin| format!("{at}/{bin}"))
+            })
             .chain([DEFAULT_PATH.to_string()])
             .collect();
         let defaults: &[(&str, &str)] = if non_interactive {
@@ -404,7 +406,6 @@ impl Session {
                 version: pack.version.clone(),
                 digest: pack.digest.clone(),
                 image_digest: pack.image_digest.clone(),
-                resolved: pack.resolved,
             })
             .collect();
         Ok(Run {

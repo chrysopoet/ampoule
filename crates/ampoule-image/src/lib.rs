@@ -24,8 +24,10 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+mod fetch;
 mod stamp;
 
+pub use fetch::{fetch_image, Archive, Download, FetchError};
 pub use stamp::{fingerprint, stamp_path, StampedImages};
 
 use ampoule_sandbox::{Error, Images};

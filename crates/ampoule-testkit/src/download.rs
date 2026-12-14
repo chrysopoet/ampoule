@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use ampoule_toolchain::Download;
+use ampoule_image::Download;
 
 /// Files by the path of their URL, as a test serves them.
 pub type ServedFiles = Arc<Mutex<HashMap<String, Vec<u8>>>>;

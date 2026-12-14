@@ -1,114 +1,85 @@
-//! The toolchains a project uses, as potion reads them from the project's own files
-//!: `rust`, `node` and `go`, each with the file that showed it and its pin. The version
-//! is the project's pin when the catalog has it, else the catalog's newest for the architecture. A
-//! Rust project also brings `gcc`, the linker Rust calls as `cc` on Linux.
+//! The toolchains a project uses, as potion reads them from the project's own files:
+//! `rust`, `node`, `go` and `python`, each with the file that showed it and its version. The version
+//! is the project's exact pin, which potion's installer builds whatever it is, else ampoule's default
+//! for the kind ([`DEFAULT_VERSIONS`]). A Rust project also brings the `userland`, whose C compiler
+//! Rust calls as `cc` to link on Linux.
 
 #[cfg(test)]
 use std::fs;
 use std::path::Path;
 
-use ampoule_toolchain::Catalog;
+use potion::Kind;
+
+/// The version a policy names for a kind when the project pins none: an exact version potion's
+/// installer builds. They are the versions this build's tests and measurements ran.
+pub const DEFAULT_VERSIONS: &[(Kind, &str)] = &[
+    (Kind::Rust, "1.100.1"),
+    (Kind::Node, "26.14.0"),
+    (Kind::Go, "1.27.4"),
+    (Kind::Python, "3.13.18"),
+    (Kind::Userland, ampoule_potion::USERLAND_VERSION),
+];
+
+/// The default version of `kind`.
+pub fn default_version(kind: Kind) -> &'static str {
+    DEFAULT_VERSIONS
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map(|(_, v)| *v)
+        .expect("every kind has a default version")
+}
 
 /// One toolchain a project uses, as a policy's `toolchains` names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detected {
-    /// The tool, as the catalog names it.
+    /// The kind, as potion names it.
     pub tool: String,
-    /// The version the policy names: the project's pin, or the catalog's newest.
+    /// The version the policy names: the project's exact pin, or the default.
     pub version: String,
     /// The marker file that showed the tool, relative to the project's folder.
     pub file: String,
-    /// The project's pin when the catalog does not have it, so `version` is the catalog's instead.
-    pub pin_not_in_catalog: Option<String>,
+    /// Whether the version is the project's own pin, not the default.
+    pub pinned: bool,
 }
 
 impl Detected {
-    /// The pack as a policy names it: `TOOL@VERSION`.
+    /// The pack as a policy names it: `KIND@VERSION`.
     pub fn reference(&self) -> String {
         format!("{}@{}", self.tool, self.version)
     }
 }
 
-/// The toolchains the project at `folder` uses, for which `catalog` has a pack on `arch`, in the
-/// order rust, node, go. A tool the catalog has no pack of is left out. A pin potion could not read
-/// (a broken or unreadable file) counts as no pin.
-pub fn detect(folder: &Path, catalog: &Catalog, arch: &str) -> Vec<Detected> {
+/// The toolchains the project at `folder` uses, in the order rust (with the userland), node, go,
+/// python. A pin potion could not read (a broken or unreadable file), a range or a channel counts as
+/// no pin.
+pub fn detect(folder: &Path) -> Vec<Detected> {
     let mut found = Vec::new();
     for need in potion::needs(&potion_fs::Folder::new(folder)) {
-        let tool = need.kind.name();
-        let Some(newest) = newest_of(catalog, tool, arch) else {
-            continue;
-        };
-        let has = |version: &str| {
-            catalog
-                .packs()
-                .iter()
-                .any(|p| p.tool == tool && p.arch == arch && p.version == version)
-        };
-        let (version, pin_not_in_catalog) = match need.pin.exact() {
-            Some(pin) if has(pin) => (pin.to_string(), None),
-            Some(pin) => (newest.to_string(), Some(pin.to_string())),
-            None => (newest.to_string(), None),
+        let (version, pinned) = match need.pin.exact() {
+            Some(pin) => (pin.to_string(), true),
+            None => (default_version(need.kind).to_string(), false),
         };
         found.push(Detected {
-            tool: tool.to_string(),
+            tool: need.kind.name().to_string(),
             version,
             file: need.file.clone(),
-            pin_not_in_catalog,
+            pinned,
         });
-        if tool == "rust" {
-            if let Some(linker) = newest_of(catalog, LINKER, arch) {
-                found.push(Detected {
-                    tool: LINKER.to_string(),
-                    version: linker.to_string(),
-                    file: need.file,
-                    pin_not_in_catalog: None,
-                });
-            }
+        if need.kind == Kind::Rust {
+            found.push(Detected {
+                tool: Kind::Userland.name().to_string(),
+                version: default_version(Kind::Userland).to_string(),
+                file: need.file,
+                pinned: false,
+            });
         }
     }
     found
 }
 
-/// The pack a Rust project links with: `gcc`, whose `bin/cc` Rust calls.
-const LINKER: &str = "gcc";
-
-/// The catalog's newest version of `tool` for `arch`.
-fn newest_of<'a>(catalog: &'a Catalog, tool: &str, arch: &str) -> Option<&'a str> {
-    catalog
-        .packs()
-        .iter()
-        .filter(|p| p.tool == tool && p.arch == arch)
-        .map(|p| p.version.as_str())
-        .max_by(|a, b| compare(a, b))
-}
-
-/// Versions compared part by part, as numbers where both parts are numbers.
-fn compare(a: &str, b: &str) -> std::cmp::Ordering {
-    let parts = |v: &str| -> Vec<u64> { v.split('.').map(|p| p.parse().unwrap_or(0)).collect() };
-    parts(a).cmp(&parts(b))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const CATALOG: &str = "\
-part rust 1.100.1 aarch64 rust https://example.org/rust-old.tar.gz 0000000000000000000000000000000000000000000000000000000000000000
-tree rust 1.100.1 aarch64 1111111111111111111111111111111111111111111111111111111111111111
-part rust 1.101.0 aarch64 rust https://example.org/rust.tar.gz 0000000000000000000000000000000000000000000000000000000000000000
-tree rust 1.101.0 aarch64 2222222222222222222222222222222222222222222222222222222222222222
-part node 26.14.0 aarch64 top https://example.org/node.tar.gz 0000000000000000000000000000000000000000000000000000000000000000
-tree node 26.14.0 aarch64 3333333333333333333333333333333333333333333333333333333333333333
-part go 1.27.4 aarch64 top https://example.org/go.tar.gz 0000000000000000000000000000000000000000000000000000000000000000
-tree go 1.27.4 aarch64 4444444444444444444444444444444444444444444444444444444444444444
-part gcc 16.2.0 aarch64 top https://example.org/gcc.tar.gz 0000000000000000000000000000000000000000000000000000000000000000
-tree gcc 16.2.0 aarch64 5555555555555555555555555555555555555555555555555555555555555555
-";
-
-    fn catalog() -> Catalog {
-        Catalog::parse(CATALOG).unwrap()
-    }
 
     fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -122,47 +93,49 @@ tree gcc 16.2.0 aarch64 55555555555555555555555555555555555555555555555555555555
         found.iter().map(Detected::reference).collect()
     }
 
+    fn userland() -> String {
+        format!("userland@{}", ampoule_potion::USERLAND_VERSION)
+    }
+
     #[test]
-    fn each_marker_file_names_its_tool_at_the_catalogs_newest() {
+    fn each_marker_file_names_its_kind_at_the_default_version() {
         let dir = project(&[
             ("Cargo.toml", "[package]\n"),
             ("package.json", "{}"),
             ("go.mod", "module x\n"),
         ]);
-        let found = detect(dir.path(), &catalog(), "aarch64");
+        let found = detect(dir.path());
         assert_eq!(
             refs(&found),
-            ["rust@1.101.0", "gcc@16.2.0", "node@26.14.0", "go@1.27.4"]
+            ["rust@1.100.1", &userland(), "node@26.14.0", "go@1.27.4"]
         );
         assert_eq!(found[0].file, "Cargo.toml");
         assert_eq!(
             found[1].file, "Cargo.toml",
-            "the linker is shown by rust's file"
+            "the userland is shown by rust's file"
         );
-        assert!(found.iter().all(|d| d.pin_not_in_catalog.is_none()));
+        assert!(found.iter().all(|d| !d.pinned));
     }
 
     #[test]
-    fn nothing_is_detected_without_a_marker_or_without_a_pack_for_the_architecture() {
+    fn nothing_is_detected_without_a_marker() {
         let dir = project(&[("README.md", "")]);
-        assert!(detect(dir.path(), &catalog(), "aarch64").is_empty());
-        let dir = project(&[("Cargo.toml", "")]);
-        assert!(detect(dir.path(), &catalog(), "x86_64").is_empty());
+        assert!(detect(dir.path()).is_empty());
     }
 
     #[test]
-    fn a_pin_the_catalog_has_is_used_and_one_it_lacks_is_reported() {
+    fn any_exact_pin_is_the_version() {
         let dir = project(&[(
             "rust-toolchain.toml",
-            "[toolchain]\nchannel = \"1.100.1\"\n",
+            "[toolchain]\nchannel = \"1.101.0\"\n",
         )]);
-        let found = detect(dir.path(), &catalog(), "aarch64");
-        assert_eq!(refs(&found), ["rust@1.100.1", "gcc@16.2.0"]);
-        assert_eq!(found[0].file, "rust-toolchain.toml");
+        let found = detect(dir.path());
+        assert_eq!(refs(&found), ["rust@1.101.0", &userland()]);
+        assert!(found[0].pinned);
         let dir = project(&[("go.mod", "module x\n\ngo 1.26.0\ntoolchain go1.99.0\n")]);
-        let found = detect(dir.path(), &catalog(), "aarch64");
-        assert_eq!(refs(&found), ["go@1.27.4"]);
-        assert_eq!(found[0].pin_not_in_catalog.as_deref(), Some("1.99.0"));
+        assert_eq!(refs(&detect(dir.path())), ["go@1.99.0"]);
+        let dir = project(&[(".python-version", "3.12.4\n")]);
+        assert_eq!(refs(&detect(dir.path())), ["python@3.12.4"]);
     }
 
     #[test]
@@ -172,51 +145,40 @@ tree gcc 16.2.0 aarch64 55555555555555555555555555555555555555555555555555555555
             ("package.json", r#"{"engines": {"node": ">=20"}}"#),
             ("go.mod", "module x\ngo 1.27\n"),
         ]);
-        let found = detect(dir.path(), &catalog(), "aarch64");
+        let found = detect(dir.path());
         assert_eq!(
             refs(&found),
-            ["rust@1.101.0", "gcc@16.2.0", "node@26.14.0", "go@1.27.4"]
+            ["rust@1.100.1", &userland(), "node@26.14.0", "go@1.27.4"]
         );
-        assert!(found.iter().all(|d| d.pin_not_in_catalog.is_none()));
+        assert!(found.iter().all(|d| !d.pinned));
         let dir = project(&[("package.json", r#"{"engines": {"node": "v26.14.0"}}"#)]);
-        assert_eq!(
-            refs(&detect(dir.path(), &catalog(), "aarch64")),
-            ["node@26.14.0"]
-        );
+        assert_eq!(refs(&detect(dir.path())), ["node@26.14.0"]);
     }
 
     #[test]
-    fn a_broken_marker_file_still_names_its_tool() {
+    fn a_broken_marker_file_still_names_its_kind() {
         let dir = project(&[
             ("package.json", "{not json"),
             ("rust-toolchain.toml", "= broken"),
         ]);
         assert_eq!(
-            refs(&detect(dir.path(), &catalog(), "aarch64")),
-            ["rust@1.101.0", "gcc@16.2.0", "node@26.14.0"]
+            refs(&detect(dir.path())),
+            ["rust@1.100.1", &userland(), "node@26.14.0"]
         );
     }
 
-    /// gcc comes only with rust: a C project shows no file, and without a gcc pack rust is alone.
+    /// The userland comes only with rust: a C project shows no file.
     #[test]
-    fn gcc_comes_with_rust_only_and_only_when_the_catalog_has_it() {
+    fn the_userland_comes_with_rust_only() {
         let dir = project(&[("package.json", "{}"), ("Makefile", "all:\n")]);
-        assert_eq!(
-            refs(&detect(dir.path(), &catalog(), "aarch64")),
-            ["node@26.14.0"]
-        );
-        let without = Catalog::parse(
-            &CATALOG
-                .lines()
-                .filter(|l| !l.contains(" gcc "))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        )
-        .unwrap();
-        let dir = project(&[("Cargo.toml", "")]);
-        assert_eq!(
-            refs(&detect(dir.path(), &without, "aarch64")),
-            ["rust@1.101.0"]
-        );
+        assert_eq!(refs(&detect(dir.path())), ["node@26.14.0"]);
+    }
+
+    #[test]
+    fn every_default_is_a_reference_ampoule_takes() {
+        for (kind, version) in DEFAULT_VERSIONS {
+            let text = format!("{}@{version}", kind.name());
+            ampoule_potion::PackRef::parse(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
+        }
     }
 }

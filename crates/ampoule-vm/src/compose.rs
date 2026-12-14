@@ -10,12 +10,13 @@ use ampoule_clone::{DiskCloner, LayerCloner, LayerKept};
 use ampoule_data::{Hold, Locations, Workspace};
 use ampoule_krun::KrunMachine;
 use ampoule_policy::{Context, Policy, PolicyFile, Source};
+use ampoule_potion::{PackCheck, PackRef, Packs, ReadyPack};
 use ampoule_relay::RelayEgress;
 use ampoule_sandbox::{
     Access, Changes, Error as SandboxError, Grant, HostSocket, KeptId, Request, Run, Sandbox,
     Session,
 };
-use ampoule_toolchain::{Pack, PackCheck};
+use potion::InstallWorld;
 use sequester_process::System;
 use serde_json::Value as Json;
 
@@ -26,16 +27,18 @@ use crate::{Secrets, VmError};
 pub enum Event<'a> {
     /// The base image is being fetched.
     Image(&'a str),
-    /// A toolchain pack is being fetched.
+    /// A toolchain pack is being installed, or its disk image written.
     Pack(&'a str),
 }
 
 /// The VM sandbox on this machine: where ampoule keeps its data and its secrets, the runner that
-/// boots a guest, and the flag that interrupts a command.
+/// boots a guest, the flag that interrupts a command, and the install world that builds a pack this
+/// machine does not keep yet.
 pub struct Vm {
     secrets: Secrets,
     runner: PathBuf,
     interrupted: Arc<AtomicBool>,
+    install_world: Option<Box<dyn InstallWorld + Send + Sync>>,
 }
 
 /// What [`Vm::prepare`] gives: the request a sandbox session opens with, the workspace it holds,
@@ -64,7 +67,16 @@ impl Vm {
             secrets,
             runner: runner.into(),
             interrupted,
+            install_world: None,
         }
+    }
+
+    /// This VM sandbox, with `world` to build a pack the policy names that this machine does not
+    /// keep: potion's install world, such as `ampoule-install`'s. Without one, such a pack is
+    /// refused with `toolchain_no_install_world`; a pack already kept needs none.
+    pub fn with_install_world(mut self, world: Box<dyn InstallWorld + Send + Sync>) -> Vm {
+        self.install_world = Some(world);
+        self
     }
 
     /// The VM sandbox as the command finds it: this user's locations, this system's secret store,
@@ -102,31 +114,47 @@ impl Vm {
         self.locations().policy_file(&workspace).ok()
     }
 
-    /// The catalog's packs for the policy's `toolchains`, with the lock beside a policy that is a
-    /// file. Nothing is fetched, so a pack the catalog does not have is refused before
-    /// anything is made.
-    pub fn packs(&self, file: &PolicyFile, source: &Source) -> Result<Vec<Pack>, VmError> {
-        let refs = ampoule_policy::toolchains_of(&file.toolchains)?;
-        if refs.is_empty() {
-            return Ok(vec![]);
-        }
-        let shipped = ampoule_toolchain::Catalog::builtin()?;
-        let catalog = match source.lock() {
-            Some(path) => shipped.with_lock(&ampoule_toolchain::read_lock(&path)?)?,
-            None => shipped,
-        };
-        let arch = std::env::consts::ARCH;
+    /// The packs of the policy's `toolchains`, as references. Nothing is installed, so a pack that
+    /// cannot be named is refused before anything is made.
+    pub fn packs(&self, file: &PolicyFile) -> Result<Vec<PackRef>, VmError> {
+        Ok(ampoule_policy::toolchains_of(&file.toolchains)?)
+    }
+
+    /// Makes each pack ready on this machine: kept already, or installed by the install world and
+    /// locked beside a policy that is a file ([`Packs::ensure`]).
+    pub fn ensure_packs(
+        &self,
+        refs: &[PackRef],
+        source: &Source,
+        progress: &dyn Fn(Event<'_>),
+    ) -> Result<Vec<ReadyPack>, VmError> {
+        let packs =
+            Packs::new(self.locations().toolchains_dir()).with_interrupt(self.interrupted.clone());
+        let lock = source.lock();
+        let world = self
+            .install_world
+            .as_deref()
+            .map(|world| world as &dyn InstallWorld);
+        let say = |line: &str| progress(Event::Pack(line));
         Ok(refs
             .iter()
-            .map(|reference| catalog.find(reference, arch).cloned())
+            .map(|reference| {
+                packs.ensure(
+                    reference,
+                    lock.as_deref(),
+                    world,
+                    &ampoule_erofs::ErofsWriter,
+                    &say,
+                )
+            })
             .collect::<Result<_, _>>()?)
     }
 
     /// Everything a sandbox session over the project in `dir` needs before it opens: the
     /// workspace of `dir` (which must exist: making one, and asking about it, is the caller's), the
     /// policy `file` checked against the sandbox's rules with the workspace's secrets, the base
-    /// image fetched when the machine has none, the runner, the receipt key, and the packs fetched.
-    /// Packs are fetched last, so a request that fails for another reason downloads nothing.
+    /// image fetched when the machine has none, the runner, the receipt key, and the packs made
+    /// ready. Packs are installed last, so a request that fails for another reason installs nothing.
     pub fn prepare(
         &self,
         dir: &Path,
@@ -134,7 +162,7 @@ impl Vm {
         source: &Source,
         progress: &dyn Fn(Event<'_>),
     ) -> Result<Prepared, VmError> {
-        let packs = self.packs(&file, source)?;
+        let packs = self.packs(&file)?;
         let project = std::fs::canonicalize(dir).map_err(ampoule_data::DataError::Io)?;
         let workspace = self.locations().workspace_of(&project)?;
         // A store that refuses is reported as itself, not as a policy that is not valid.
@@ -177,8 +205,9 @@ impl Vm {
         }
         // The key is read, or made, now, so a key that cannot be used costs no run.
         self.secrets.receipt_key()?;
-        let (toolchains, check) =
-            ensure_packs(self.locations(), &packs, progress, self.interrupted.clone())?;
+        let ready = self.ensure_packs(&packs, source, progress)?;
+        let check = Packs::new(self.locations().toolchains_dir()).check_in_background(&ready);
+        let toolchains = ready.iter().map(ReadyPack::mount).collect();
         Ok(Prepared {
             request: Request {
                 source: project,
@@ -342,40 +371,6 @@ impl VmSession {
     }
 }
 
-/// Each pack fetched, if this machine does not have it yet; the check of the packs runs beside the
-/// boot, and is waited for before the first command.
-fn ensure_packs(
-    locations: &Locations,
-    packs: &[Pack],
-    progress: &dyn Fn(Event<'_>),
-    interrupted: Arc<AtomicBool>,
-) -> Result<(Vec<ampoule_sandbox::PackMount>, PackCheck), VmError> {
-    let store =
-        ampoule_toolchain::Store::new(locations.toolchains_dir()).with_interrupt(interrupted);
-    let download = ampoule_download::HttpDownload::new();
-    let say = |line: &str| progress(Event::Pack(line));
-    let mounts = packs
-        .iter()
-        .map(|pack| {
-            let image = store.fetch_missing(pack, &download, &ampoule_erofs::ErofsWriter, &say)?;
-            Ok(ampoule_sandbox::PackMount {
-                tool: pack.tool.clone(),
-                version: pack.version.clone(),
-                digest: pack.tree.clone(),
-                image: image.path,
-                image_digest: image.digest,
-                resolved: pack.resolved,
-            })
-        })
-        .collect::<Result<Vec<_>, VmError>>()?;
-    let check = store.check_in_background(packs);
-    Ok((mounts, check))
-}
-
-/// Fetches the base image this build pins, when the policy names it and this machine does not have
-/// it: its archive from the lock's URL, checked against the lock's SHA-256, unpacked,
-/// and its tree checked against its digest, through the same mechanism as a toolchain pack. Another
-/// image is not fetched: the caller then finds it missing.
 /// What is missing when the machine has no image `digest` at `image`: said with the image this
 /// build pins when the policy names another, which no first use fetches.
 fn missing_image(image: &Path, digest: &str) -> String {
@@ -388,6 +383,10 @@ fn missing_image(image: &Path, digest: &str) -> String {
     }
 }
 
+/// Fetches the base image this build pins, when the policy names it and this machine does not have
+/// it: its archive from the lock's URL, checked against the lock's SHA-256, unpacked, and its tree
+/// checked against its digest ([`ampoule_image::fetch_image`]). Another image is not fetched: the
+/// caller then finds it missing.
 fn fetch_image(image: &Path, digest: &str, progress: &dyn Fn(Event<'_>)) -> Result<(), VmError> {
     let Some(asset) = ampoule_policy::base_image_asset(std::env::consts::ARCH) else {
         return Ok(());
@@ -396,22 +395,19 @@ fn fetch_image(image: &Path, digest: &str, progress: &dyn Fn(Event<'_>)) -> Resu
         return Ok(());
     }
     let say = |line: &str| progress(Event::Image(line));
-    let part = ampoule_toolchain::Part {
-        layout: ampoule_toolchain::Layout::Root,
+    let archive = ampoule_image::Archive {
         url: asset.url.clone(),
         sha256: asset.sha256.clone(),
     };
-    ampoule_toolchain::fetch_into(
-        &[part],
-        &[],
+    ampoule_image::fetch_image(
+        &archive,
         digest,
         image,
         &ampoule_download::HttpDownload::new(),
-        &|_| Ok(()),
         &say,
     )
     .map_err(|error| match error {
-        ampoule_toolchain::ToolchainError::Mismatch {
+        ampoule_image::FetchError::Mismatch {
             expected, found, ..
         } => VmError::Sandbox(SandboxError::ImageMismatch { expected, found }),
         other => VmError::Sandbox(SandboxError::SandboxUnavailable {

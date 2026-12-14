@@ -60,13 +60,10 @@ pub struct ToolchainRecord {
     pub tool: String,
     /// Its version.
     pub version: String,
-    /// The digest of its tree.
+    /// The digest of the pack, as its lock names it.
     pub digest: String,
     /// The SHA-256 of its disk image: what the guest ran.
     pub image_digest: String,
-    /// Whether its rows were resolved on this machine and pinned in a lock, and not reviewed and
-    /// shipped with the build: the trust in it is the vendor's checksum, taken once.
-    pub resolved: bool,
 }
 
 /// How many changes a run left out of its review.

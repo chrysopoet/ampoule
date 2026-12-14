@@ -19,7 +19,7 @@ members = [
     "crates/ampoule-appsandbox",
     "crates/ampoule-landlock",
     "crates/ampoule-receipt",
-    "crates/ampoule-toolchain",
+    "crates/ampoule-potion",
     "crates/ampoule-download",
     "crates/ampoule-walk",
     "crates/ampoule-erofs",

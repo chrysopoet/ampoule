@@ -102,11 +102,42 @@ fn a_failing_program_gives_its_exit_code_and_applies_nothing() {
             dir.path(),
         )
         .unwrap_err();
-    assert_eq!(err, InstallError::Failed { exit: 3 });
+    assert!(
+        matches!(err, InstallError::Failed { exit: 3, .. }),
+        "{err:?}"
+    );
     assert!(
         !dir.path().join("half.txt").exists(),
         "a failed install applies nothing"
     );
+}
+
+/// A failed install's standard error reaches the caller as data, so potion can say why an
+/// installer stopped; its standard output does not.
+#[test]
+#[ignore = "needs the VM sandbox on this machine"]
+fn a_failing_programs_standard_error_reaches_the_caller() {
+    let dir = folder();
+    let err = world(Duration::from_secs(120))
+        .install(
+            &plan(
+                &[
+                    "sh",
+                    "-c",
+                    "echo to-stdout; echo checksum mismatch >&2; exit 5",
+                ],
+                &[],
+            ),
+            dir.path(),
+        )
+        .unwrap_err();
+    match err {
+        InstallError::Failed { exit, stderr } => {
+            assert_eq!(exit, 5);
+            assert_eq!(stderr, "checksum mismatch\n");
+        }
+        other => panic!("expected Failed, got {other:?}"),
+    }
 }
 
 #[test]
@@ -139,7 +170,10 @@ fn an_install_leaves_no_workspace_behind_whether_it_passes_or_fails() {
     let err = world
         .install(&plan(&["sh", "-c", "exit 3"], &[]), failed.path())
         .unwrap_err();
-    assert_eq!(err, InstallError::Failed { exit: 3 });
+    assert!(
+        matches!(err, InstallError::Failed { exit: 3, .. }),
+        "{err:?}"
+    );
     assert!(
         !in_a_workspace(failed.path()),
         "a failed install left its workspace"

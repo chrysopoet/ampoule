@@ -15,7 +15,10 @@ ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-relay = { path = "../ampoule-relay" }
 ampoule-image = { path = "../ampoule-image" }
-ampoule-toolchain = { path = "../ampoule-toolchain" }
+ampoule-potion = { path = "../ampoule-potion" }
+ampoule-erofs = { path = "../ampoule-erofs" }
+potion = { path = "../../../../potion/src/crates/potion" }
+potion-testkit = { path = "../../../../potion/src/crates/potion-testkit" }
 ampoule-vm = { path = "../ampoule-vm" }
 ampoule-policy = { path = "../ampoule-policy" }
 ampoule-data = { path = "../ampoule-data" }

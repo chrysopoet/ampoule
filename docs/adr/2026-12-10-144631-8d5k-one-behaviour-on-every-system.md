@@ -21,8 +21,8 @@ The compatibility principles require one behaviour on every system, so a policy 
 ### A symbolic link is made by one function
 
 - **`ampoule_sandbox::make_symlink(target, link)` is the one place a link is made.** On Unix it is `symlink`. On Windows it is `symlink_dir` when the target, read beside the link, is a folder, and `symlink_file` otherwise, which Windows requires.
-- **The unpacker (`ampoule-toolchain`) and the copy (`ampoule-clone`) both call it.** Neither keeps its own copy, and neither skips a link: a system that cannot do a thing says so.
-- **A system that refuses the link returns its error.** An account without the right to make a link on Windows gets the operating system's error (`PermissionDenied`), reported as the store's or the copy's failure with its own code. The product does not guess a cause from the text.
+- **The guest image's fetch (`ampoule-image`) and the copy (`ampoule-clone`) both call it.** Neither keeps its own copy, and neither skips a link: a system that cannot do a thing says so.
+- **A system that refuses the link returns its error.** An account without the right to make a link on Windows gets the operating system's error (`PermissionDenied`), reported as the fetch's or the copy's failure with its own code. The product does not guess a cause from the text.
 - **The test** `a_file_link_and_a_folder_link_are_made_and_read_back` makes both kinds of link and reads them back with the target as written.
 
 ### A file being applied is opened for replacement
@@ -43,7 +43,7 @@ A workspace's apply reads a changed file from the copy and writes it into the pr
 ## Consequences
 
 - On macOS and Linux the rules match what the system does: their separator is `/`, a rename over an open file succeeds, and an open file can be unlinked.
-- On Windows a policy that parses on macOS parses with the same meaning, a receipt names a file as macOS does, a pack's links are made where the account may make them (an account that may not gets a clear error), a save during an apply succeeds and apply reports the change as moved if it changed after it was listed, and a kept copy with no session is deleted.
+- On Windows a policy that parses on macOS parses with the same meaning, a receipt names a file as macOS does, an image's links are made where the account may make them (an account that may not gets a clear error), a save during an apply succeeds and apply reports the change as moved if it changed after it was listed, and a kept copy with no session is deleted.
 - A Windows drive path is accepted by the policy. No sandbox on Windows enforces it.
 - Not verified on real Windows: any of the above. The path, slash, link and lock rules have tests that run under Wine; the file-sharing rule has none that can show it, because Wine refuses a rename over a file that any handle holds open, even one opened with delete sharing. It follows the documented Windows behaviour. Whether an ordinary Windows account may make a link depends on developer mode or privilege, which Wine does not model.
 
@@ -52,7 +52,7 @@ A workspace's apply reads a changed file from the copy and writes it into the pr
 - **Keep `is_absolute()` and skip the tests on Windows.** It hides a real difference the principles forbid.
 - **Accept only `/`-rooted paths on every system.** A Windows user could not name a drive folder, which the policy format is for.
 - **Convert separators only in the tests.** The receipt would still differ between systems.
-- **Copy the target's contents instead of a link.** A pack's links are part of its content, and the copy would change the digest of the pack.
+- **Copy the target's contents instead of a link.** An image's links are part of its content, and the copy would change the digest of the image.
 - **Keep the skipped link, and say so in the output.** A silent difference between systems.
 - **Retry the rename with a bounded wait.** It hides a race behind a delay, and the retry count becomes a timing setting.
 - **Copy the file to a temporary file before reading it.** A second copy of every changed file, for a race that the sharing mode removes.

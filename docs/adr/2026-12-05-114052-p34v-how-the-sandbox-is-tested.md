@@ -37,7 +37,7 @@
 - **The cases send plain HTTP to the relay's Unix socket,** as the guest's forwarder does, so they run on Unix. `FakeEgress` listens on a Unix socket of its own, answers each request with the core's decision, records it, and contacts no host. `ampoule-relay` is tested against a stand-in host on the machine.
 - **The costs are measured through the product,** and the criteria are: a boot until the agent answers in 250 ms median at most, a request through the relay in 2 ms median at most, and a clone with its changeset in 100 ms at most.
 - **The relay does not poll.** Its listener blocks in `accept`, and `close` wakes it with a connection of its own, which is not served. A failed accept waits 5 ms before it tries again.
-- **Three criteria need a Rust toolchain in the guest:** `cargo test` of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs.
+- **Three criteria need a Rust toolchain in the guest,** potion's Rust pack with the userland's linker ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): `cargo test` of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs.
 
 ### Tests that need a Unix sandbox are Unix only
 

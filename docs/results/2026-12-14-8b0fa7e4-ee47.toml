@@ -1,0 +1,22 @@
+commit = "8b0fa7e48ed9e20d154533784a57d75de6c7d113"
+date = 2026-12-14
+
+[[result]]
+check = "test crates/ampoule-wire/tests/properties.rs::every_request_decodes_to_itself"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-wire/tests/properties.rs::random_bytes_as_frames_never_make_the_decoder_panic"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-wire/tests/properties.rs::a_frame_longer_than_the_limit_is_refused_whatever_follows"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-policy/tests/properties.rs::random_text_never_makes_the_parser_panic"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-policy/tests/properties.rs::the_schema_accepts_exactly_the_files_the_product_accepts"
+verdict = "pass"

@@ -23,13 +23,21 @@ ampoule confines what a program may touch: its files, its network and its hardwa
 
 ### Shared parts
 
-- **One base image,** pinned in `image/lock` for each architecture, built reproducibly, and checked for its digest before any boot. Languages and tools come as **packs**: read-only disks or mounts from a catalog pinned by version and checksum.
+- **One base image,** pinned in `image/lock` for each architecture, built reproducibly, and checked for its digest before any boot. `ampoule-image` fetches it when the machine has none: its archive checked against its SHA-256, unpacked as a root, and its tree checked against its digest. Languages and tools come as **packs** (below).
 - **Workspaces** are found and created through workroom. A run holds its workspace while it runs.
 - **Network rules** are spile's: a host allow list, suffix patterns, tunnels for HTTPS, inspection of HTTPS only where a secret must reach the host, and refusal of private addresses.
 - **The policy's network section is spile's, passed on unchanged.** Its two keys, `hosts` and `[[secrets]]`, have spile's format, parser and schema (`spile-toml`). `ampoule-policy` parses the file once, lets spile's parser take the two keys from it, and reads the rest itself; its schema's `hosts` and `secrets` are spile's. So there is one parser of the section and one matcher of hosts.
   - **The secrets' values stay with ampoule.** For each secret the section binds, ampoule asks its store, keeps its own refusals (`secret_missing`, a value that cannot be read or is empty), and gives the values to the section, which makes the rules.
   - **The section is checked before any value is asked for,** so the store is never asked about a name that is not valid, or about a secret bound to a host that is not allowed. With two faults in one file, a fault of ampoule's own keys' shape is reported first, then the section's, then the rest of ampoule's rules. A fault of the section's shape names its key, not its line.
 - **Secrets** are never in the policy or the receipt. A secret is a placeholder in the guest, substituted only in the `Authorization` header to the hosts it is bound to.
+
+### Toolchain packs
+
+- **A pack is potion's.** A policy names it as `KIND@VERSION`: `rust`, `node`, `go` or `python` at an exact version, or the `userland` (the C compiler and linker, Wolfi's packages) at the dated version potion pins. ampoule keeps no catalog of packs: potion's installer for the kind builds the pack in ampoule's install world ([ADR 34ff](2026-12-06-003623-34ff-how-other-products-use-the-vm-sandbox.md)), which reaches only the installer's hosts.
+- **The lock beside the policy pins each pack by potion's digest,** in potion's lock format. A pack the lock does not name is built the first time a run or `ampoule toolchain lock` needs it, and locked with the digest it came out with. A locked pack that builds with another digest is refused, and nothing of it is kept.
+- **A pack is kept as a read-only disk image,** `~/.chrysopoet/ampoule/toolchains/<potion digest>/pack.img`, written from the tree potion's store gives back, checked against its digest, with the image's SHA-256 stamped beside it. potion's store is used only while a pack is made, in a work folder in the system's temporary folder, since the install world makes that folder a workspace. A run checks each image against its stamp while the guest boots, mounts it at `/toolchains/<kind>`, and puts the pack's bin folders on `PATH`. The receipt names each pack's digest and its image's.
+- **The userland gets ampoule's scripts** for its compiler (`cc`, `c++`, `ar` and the like), which give it the pack's sysroot and libraries where it is mounted. A Rust project's first policy names it, since Rust links with `cc` on Linux.
+- **On macOS a pack whose names differ only in case** (the userland's Linux headers, Python's terminfo) is made on a sparse case-sensitive APFS disk image that ampoule makes once in its packs' folder and attaches while the pack is made.
 
 ### Interface
 
@@ -47,12 +55,13 @@ Each library crate is its own build unit, and its README says what it owns and w
 
 | Crate | Is | Depends on |
 |---|---|---|
-| `ampoule-sandbox` | The core: policy rules, grants, changeset rules, receipts, the ports `Workspace`, `Machine`, `Egress`, `Images`, `Confiner`, `Download` | `sequester`, `spile` |
-| `ampoule-policy` | The policy file: parsing, its schema, defaults, the workspace's policy source | `ampoule-sandbox`, `potion`, `spile-toml` |
+| `ampoule-sandbox` | The core: policy rules, grants, changeset rules, receipts, the ports `Workspace`, `Machine`, `Egress`, `Images`, `Confiner`, `DiskWriter` | `sequester`, `spile` |
+| `ampoule-policy` | The policy file: parsing, its schema, defaults, the workspace's policy source | `ampoule-sandbox`, `ampoule-potion`, `potion`, `spile-toml` |
+| `ampoule-potion` | Toolchain packs from potion: references, the lock, the packs kept as disk images | `ampoule-sandbox`, potion's crates |
 | `ampoule-vm` | The composition of the VM sandbox from the adapters | the adapters, `ampoule-data` |
 | `ampoule-data` | Where things are kept: copies, images, runner, workspace folders | `workroom`, `workroom-fs` |
 | `ampoule-cli` | The `ampoule` command, an adapter | the libraries |
-| `ampoule-krun`, `ampoule-clone`, `ampoule-relay`, `ampoule-image`, `ampoule-toolchain`, `ampoule-download`, `ampoule-receipt`, `ampoule-secrets`, `ampoule-keychain`, `ampoule-channel`, `ampoule-install`, `ampoule-appsandbox`, `ampoule-landlock`, `ampoule-agent`, `ampoule-wire` | Adapters and guest pieces, each named by its technology | the core and the ports |
+| `ampoule-krun`, `ampoule-clone`, `ampoule-relay`, `ampoule-image`, `ampoule-download`, `ampoule-receipt`, `ampoule-secrets`, `ampoule-keychain`, `ampoule-channel`, `ampoule-install`, `ampoule-appsandbox`, `ampoule-landlock`, `ampoule-agent`, `ampoule-wire` | Adapters and guest pieces, each named by its technology | the core and the ports |
 | `ampoule-testkit`, `ampoule-consumer` | Fakes and contracts; tests that use only the libraries | |
 
 No crate other than the platform adapters holds `unsafe`. The platform adapters are `ampoule-clone`, `ampoule-krun`, `ampoule-appsandbox`, `ampoule-landlock` and `ampoule-agent`, and each keeps its `unsafe` in one module with a comment on every block.
@@ -87,6 +96,8 @@ libkrun is pinned to a build with eight patches of ampoule's own, for read-only 
 
 **Negative**
 - It depends on a pinned fork of libkrun, which must be kept current with each libkrun release.
+- A pack's first use builds it in a VM, which takes longer than a download of reviewed archives did (ledgerbook measurement `ampoule-catalog-vs-potion`, 2026-12-14), and needs the network and the installer's hosts. A kept pack costs the same check of its image as before.
+- The command ships potion's installers and its store, and carboy under the store, in place of the catalog's unpacker; with them a second version of `sha2`, carboy's, until the two products take one.
 - Verified on one system. Linux and Windows are not verified for behaviour, so a claim about them is not made.
 - Every product that uses ampoule depends on five products first, which must be public before it.
 
@@ -97,6 +108,8 @@ libkrun is pinned to a build with eight patches of ampoule's own, for read-only 
 - **Copies of the project per run.** Their cost grows with the workspace. Rejected for a layer over the workspace, whose start does not grow.
 - **ampoule's own parser and schema of the network section,** over spile's matcher. Two readers of one format drift apart: ampoule's schema took host names of 254 and 255 characters that the parser refused, and the store was asked for a secret's value before its name was checked. Rejected for spile's parser.
 - **The boundary log as a plain list,** covered only by the receipt's signature. A changed decision then fails the signature alone, which cannot say which decision changed. Rejected for the chain.
+- **A catalog of packs in ampoule:** each pack's downloads, URLs and SHA-256 reviewed and shipped with the build, unpacked by ampoule, with a resolver that wrote a lock for a version the catalog lacked. Faster at a pack's first use, since it downloads and builds nothing in a VM. Rejected: it was a second way to get a toolchain beside potion's installers, a list kept current by hand, and an unpacker of vendors' archives that ampoule had to keep safe; potion now serves every project file the catalog served.
+- **Packs kept in potion's store, their tree written and imaged at every run.** potion's store keeps a pack as a carboy image, which the guest does not mount. Writing the tree and the disk at every run cost seconds where the check of a stamped image costs a fraction of one (same measurement). Rejected for the image kept beside its stamp.
 - **Secrets as environment variables.** They appear in the process list and in shell history. Rejected for the store and placeholders.
 - **Debian as the base image.** Much larger than Wolfi's, and a second package installer. Rejected.
 - **Ollama as an engine.** Its inference is llama.cpp's, and the runtime list of the chrysopoet principles does not name it. Rejected.

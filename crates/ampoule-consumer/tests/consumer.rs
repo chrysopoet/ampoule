@@ -1388,123 +1388,71 @@ mod grant_disks {
     }
 }
 
-/// What a product does to give a guest a toolchain: find the pack in a catalog, have the
-/// store fetch it through a download, and mount it. The download is the fake, serving an archive
-/// built here; the real one is `ampoule-download`.
+/// What a product does to give a guest a toolchain: name the pack, let potion's installer build it
+/// in an install world (potion's fake world here; `ampoule-install`'s for real), keep it as a disk
+/// image, lock it beside the policy, and mount it. And how it fetches a guest image.
 #[cfg(unix)]
 mod toolchains {
     use std::fs;
     use std::path::Path;
-    use std::sync::atomic::Ordering;
 
+    use ampoule_potion::{lock_path, read_lock, PackRef, Packs};
     use ampoule_testkit::{FakeDiskWriter, FakeDownload};
-    use ampoule_toolchain::{Catalog, Store, ToolchainRef};
+    use potion_testkit::{Behaviour, FakeWorld};
 
-    /// A gzip tar with one top folder holding `bin/tool`, and its SHA-256.
-    fn archive() -> (Vec<u8>, String) {
-        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
-            Vec::new(),
-            flate2::Compression::fast(),
-        ));
-        let body = b"#!/bin/sh\necho tool\n";
-        let mut header = tar::Header::new_gnu();
-        header.set_mode(0o755);
-        header.set_size(body.len() as u64);
-        header.set_entry_type(tar::EntryType::Regular);
-        builder
-            .append_data(&mut header, "tool-1.0/bin/tool", &body[..])
-            .unwrap();
-        let bytes = builder.into_inner().unwrap().finish().unwrap();
-        let sha = {
-            use sha2::Digest;
-            sha2::Sha256::digest(&bytes)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-        };
-        (bytes, sha)
-    }
-
-    /// A catalog of the one pack, with the tree digest the archive gives.
-    fn catalog(sha: &str, tree: &str) -> Catalog {
-        Catalog::parse(&format!(
-            "part tool 1.0 {arch} top https://example.test/tool.tar.gz {sha}\ntree tool 1.0 {arch} {tree}\n",
-            arch = std::env::consts::ARCH
-        ))
-        .unwrap()
-    }
-
-    /// The tree digest of the archive, as the catalog's maintainer learns it.
-    fn tree_of(download: &FakeDownload, sha: &str) -> String {
-        let zero = "0".repeat(64);
-        let pack = catalog(sha, &zero)
-            .find(
-                &ToolchainRef::parse("tool@1.0").unwrap(),
-                std::env::consts::ARCH,
-            )
-            .unwrap()
-            .clone();
-        let dir = tempfile::tempdir().unwrap();
-        Store::assemble(&pack, download, &dir.path().join("pack"), &|_| {}).unwrap()
-    }
-
-    fn entries(dir: &Path) -> usize {
-        fs::read_dir(dir).map(|d| d.count()).unwrap_or(0)
+    fn node_files() -> Vec<(String, Vec<u8>)> {
+        vec![("bin/node".to_string(), b"#!/bin/sh\necho v26\n".to_vec())]
     }
 
     #[test]
     fn an_interrupt_while_a_pack_image_is_written_keeps_nothing() {
-        let (bytes, sha) = archive();
-        let download = FakeDownload::default();
-        download.serve("/tool.tar.gz", bytes);
-        let tree = tree_of(&download, &sha);
-        let catalog = catalog(&sha, &tree);
-        let pack = catalog
-            .find(
-                &ToolchainRef::parse("tool@1.0").unwrap(),
-                std::env::consts::ARCH,
-            )
-            .unwrap();
         let home = tempfile::tempdir().unwrap();
         let interrupted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let store = Store::new(home.path().join("toolchains")).with_interrupt(interrupted);
-        let error = store
-            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
+        let packs = Packs::new(home.path().join("toolchains")).with_interrupt(interrupted);
+        let lock = lock_path(&home.path().join("ampoule.toml"));
+        let error = packs
+            .ensure(
+                &PackRef::parse("node@26.14.0").unwrap(),
+                Some(&lock),
+                Some(&FakeWorld::new(Behaviour::Writes(node_files()))),
+                &ampoule_erofs::ErofsWriter,
+                &|_| {},
+            )
             .expect_err("an error");
-        assert_eq!(error.code(), "toolchain_interrupted");
-        assert!(!store.image(pack).exists(), "no image was kept");
+        assert_eq!(error.code(), "interrupted");
+        let left: Vec<_> = fs::read_dir(home.path().join("toolchains"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert!(left.is_empty(), "no image was kept: {left:?}");
+        assert!(!lock.exists(), "nothing was locked");
     }
 
     #[test]
-    fn a_pack_is_fetched_once_checked_and_given_to_a_run() {
-        use ampoule_sandbox::{EgressRules, GuestCommand, PackMount, Request, Sandbox};
-        let (bytes, sha) = archive();
-        let download = FakeDownload::default();
-        download.serve("/tool.tar.gz", bytes);
-        let tree = tree_of(&download, &sha);
-        let catalog = catalog(&sha, &tree);
-        let pack = catalog
-            .find(
-                &ToolchainRef::parse("tool@1.0").unwrap(),
-                std::env::consts::ARCH,
-            )
-            .unwrap();
+    fn a_pack_is_installed_once_locked_checked_and_given_to_a_run() {
+        use ampoule_sandbox::{EgressRules, GuestCommand, Request, Sandbox};
         let home = tempfile::tempdir().unwrap();
-        let store = Store::new(home.path().join("toolchains"));
-        let before = download.fetches.load(Ordering::SeqCst);
-        let packed = store
-            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
+        let packs = Packs::new(home.path().join("toolchains"));
+        let lock = lock_path(&home.path().join("ampoule.toml"));
+        let node = PackRef::parse("node@26.14.0").unwrap();
+        let world = FakeWorld::new(Behaviour::Writes(node_files()));
+        let writer = FakeDiskWriter::default();
+        let ready = packs
+            .ensure(&node, Some(&lock), Some(&world), &writer, &|_| {})
             .unwrap();
-        assert!(packed.path.is_file());
-        assert_eq!(packed.digest.len(), 64);
-        store
-            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
+        let again = packs
+            .ensure(&node, Some(&lock), Some(&world), &writer, &|_| {})
             .unwrap();
-        assert_eq!(
-            download.fetches.load(Ordering::SeqCst) - before,
-            1,
-            "fetched once"
-        );
+        assert_eq!(again, ready);
+        assert_eq!(world.plans().len(), 1, "installed once");
+        assert!(read_lock(&lock)
+            .unwrap()
+            .find(potion::Kind::Node, std::env::consts::ARCH)
+            .is_some());
+        packs
+            .check_in_background(std::slice::from_ref(&ready))
+            .wait()
+            .unwrap();
 
         // A run mounts it read-only, with its bin first on PATH, and its receipt names it.
         let project = home.path().join("project");
@@ -1533,184 +1481,32 @@ mod toolchains {
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
-            toolchains: vec![PackMount {
-                tool: "tool".into(),
-                version: "1.0".into(),
-                digest: tree.clone(),
-                image: packed.path.clone(),
-                image_digest: packed.digest.clone(),
-                resolved: false,
-            }],
+            toolchains: vec![ready.mount()],
         };
         let (outcome, run) = sandbox.run(request, GuestCommand::new(["env"])).unwrap();
         let env = String::from_utf8(outcome.stdout).unwrap();
         assert!(
             env.lines()
-                .any(|l| l.starts_with("PATH=/toolchains/tool/bin:")),
+                .any(|l| l.starts_with("PATH=/toolchains/node/bin:")),
             "{env}"
         );
         // The pack is a disk: the guest reports it as a read-only mount, and the receipt names both
-        // digests, the tree's and the image's.
+        // digests, potion's and the image's.
         assert!(run
             .receipt
             .checks
             .mounts
             .iter()
-            .any(|(path, read_only)| path == "/toolchains/tool" && *read_only));
-        assert_eq!(run.receipt.toolchains[0].digest, tree);
-        assert_eq!(run.receipt.toolchains[0].image_digest, packed.digest);
-        assert!(!run.receipt.toolchains[0].resolved);
+            .any(|(path, read_only)| path == "/toolchains/node" && *read_only));
+        assert_eq!(run.receipt.toolchains[0].digest, ready.digest);
+        assert_eq!(run.receipt.toolchains[0].image_digest, ready.image_digest);
     }
 
-    /// What a download serves for `node@1.0.0` on aarch64: the vendor's checksum list, and the archive.
-    fn node_vendor(download: &FakeDownload) -> String {
-        let (bytes, sha) = archive();
-        download.serve(
-            "/dist/v1.0.0/SHASUMS256.txt",
-            format!("{sha}  node-v1.0.0-linux-arm64.tar.gz\n").into_bytes(),
-        );
-        download.serve("/dist/v1.0.0/node-v1.0.0-linux-arm64.tar.gz", bytes);
-        sha
-    }
-
-    /// A product resolves a pack on its user's machine, pins it in a lock beside the
-    /// policy, and finds it again through a catalog made of the shipped one and the lock.
+    /// A product fetches a guest image: a root archive, its absolute links kept, checked against
+    /// its digest; a wrong archive keeps nothing.
     #[test]
-    fn a_pack_is_resolved_pinned_in_a_lock_and_found_through_the_catalog() {
-        use ampoule_toolchain::{add_to_lock, lock_path, read_lock, resolve};
-        let download = FakeDownload::default();
-        let sha = node_vendor(&download);
-        let reference = ToolchainRef::parse("node@1.0.0").unwrap();
-        let pack = resolve(&download, &reference, "aarch64", &|_| {}).unwrap();
-        assert!(pack.resolved);
-        assert_eq!(pack.parts.len(), 1);
-        assert_eq!(pack.parts[0].sha256, sha);
-        assert_eq!(
-            pack.parts[0].url,
-            "https://nodejs.org/dist/v1.0.0/node-v1.0.0-linux-arm64.tar.gz"
-        );
-        assert_eq!(pack.tree.len(), 64);
-
-        // The lock is beside the policy file, named from it, and made on first use.
-        let dir = tempfile::tempdir().unwrap();
-        let policy = dir.path().join("ampoule.toml");
-        let lock = lock_path(&policy);
-        assert_eq!(lock, dir.path().join("ampoule.lock"));
-        assert!(
-            read_lock(&lock).unwrap().packs().is_empty(),
-            "no lock, no packs"
-        );
-        add_to_lock(&lock, &pack).unwrap();
-        let first = fs::read_to_string(&lock).unwrap();
-        add_to_lock(&lock, &pack).unwrap();
-        assert_eq!(
-            fs::read_to_string(&lock).unwrap(),
-            first,
-            "the same pack, the same file"
-        );
-
-        // A run's catalog: the shipped rows, and the lock's, which are resolved here.
-        let catalog = Catalog::builtin()
-            .unwrap()
-            .with_lock(&read_lock(&lock).unwrap())
-            .unwrap();
-        let found = catalog.find(&reference, "aarch64").unwrap();
-        assert!(found.resolved);
-        assert_eq!(found.tree, pack.tree);
-        let shipped = ToolchainRef::parse("node@26.14.0").unwrap();
-        assert!(!catalog.find(&shipped, "aarch64").unwrap().resolved);
-    }
-
-    #[test]
-    fn a_lock_keeps_its_other_packs_and_orders_them() {
-        use ampoule_toolchain::{add_to_lock, read_lock, resolve};
-        let download = FakeDownload::default();
-        node_vendor(&download);
-        let pack = resolve(
-            &download,
-            &ToolchainRef::parse("node@1.0.0").unwrap(),
-            "aarch64",
-            &|_| {},
-        )
-        .unwrap();
-        let other = ampoule_toolchain::Pack {
-            tool: "go".into(),
-            version: "1.0".into(),
-            ..pack.clone()
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let lock = dir.path().join("p.lock");
-        add_to_lock(&lock, &pack).unwrap();
-        add_to_lock(&lock, &other).unwrap();
-        let tools: Vec<String> = read_lock(&lock)
-            .unwrap()
-            .packs()
-            .iter()
-            .map(|p| p.tool.clone())
-            .collect();
-        assert_eq!(tools, ["go", "node"], "ordered, and both kept");
-    }
-
-    #[test]
-    fn a_lock_row_that_differs_from_a_reviewed_one_is_a_conflict_and_the_same_row_is_reviewed() {
-        let (_, sha) = archive();
-        let one = catalog(&sha, &"1".repeat(64));
-        let same = catalog(&sha, &"1".repeat(64));
-        let other = catalog(&sha, &"2".repeat(64));
-        let reference = ToolchainRef::parse("tool@1.0").unwrap();
-        let arch = std::env::consts::ARCH;
-        let merged = one.with_lock(&same).unwrap();
-        assert!(!merged.find(&reference, arch).unwrap().resolved);
-        let error = one.with_lock(&other).unwrap_err();
-        assert_eq!(error.code(), "toolchain_lock_conflict");
-    }
-
-    #[test]
-    fn a_tool_or_version_that_cannot_be_resolved_is_unknown_and_a_dead_host_is_a_fetch_failure() {
-        use ampoule_toolchain::resolve;
-        let download = FakeDownload::default();
-        node_vendor(&download);
-        let ask = |text: &str, download: &FakeDownload| {
-            resolve(
-                download,
-                &ToolchainRef::parse(text).unwrap(),
-                "aarch64",
-                &|_| {},
-            )
-            .unwrap_err()
-        };
-        // A tool with no way to resolve it.
-        assert_eq!(ask("nothing@1.0", &download).code(), "toolchain_unknown");
-        // A version the vendor's list does not have.
-        download.serve(
-            "/dist/v9.9.9/SHASUMS256.txt",
-            b"abc  something-else.tar.gz\n".to_vec(),
-        );
-        assert_eq!(ask("node@9.9.9", &download).code(), "toolchain_unknown");
-        // A vendor that cannot be reached.
-        let dead = FakeDownload {
-            unreachable: true,
-            ..FakeDownload::default()
-        };
-        assert_eq!(ask("node@1.0.0", &dead).code(), "toolchain_fetch_failed");
-    }
-
-    #[test]
-    fn a_lock_row_that_cannot_be_read_is_refused_with_its_line() {
-        use ampoule_toolchain::read_lock;
-        let dir = tempfile::tempdir().unwrap();
-        let lock = dir.path().join("p.lock");
-        fs::write(&lock, "# a comment\nnot a row\n").unwrap();
-        let error = read_lock(&lock).unwrap_err();
-        assert_eq!(error.code(), "toolchain_catalog_invalid");
-        assert!(error.to_string().contains("line 2"), "{error}");
-    }
-
-    /// A product fetches a guest image as a pack is fetched: a root archive, its absolute
-    /// links kept, checked against its digest; a wrong archive keeps nothing.
-    #[test]
-    fn an_image_is_fetched_by_the_same_mechanism_and_checked() {
-        use ampoule_toolchain::{fetch_into, Layout, Part};
+    fn an_image_is_fetched_and_checked() {
+        use ampoule_image::{fetch_image, Archive, FetchError};
         let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
             Vec::new(),
             flate2::Compression::fast(),
@@ -1739,125 +1535,29 @@ mod toolchains {
         let download = FakeDownload::default();
         download.serve("/rootfs.tar.gz", bytes);
         let home = tempfile::tempdir().unwrap();
-        let part = |sha: &str| Part {
-            layout: Layout::Root,
+        let archive = |sha: &str| Archive {
             url: "https://example.test/rootfs.tar.gz".into(),
             sha256: sha.into(),
         };
         // The digest of the tree, as image/build pins it.
         let probe = home.path().join("probe/rootfs");
         let zero = "0".repeat(64);
-        let error = fetch_into(
-            &[part(&sha)],
-            &[],
-            &zero,
-            &probe,
-            &download,
-            &|_| Ok(()),
-            &|_| {},
-        )
-        .unwrap_err();
+        let error = fetch_image(&archive(&sha), &zero, &probe, &download, &|_| {}).unwrap_err();
         let digest = match error {
-            ampoule_toolchain::ToolchainError::Mismatch { found, .. } => found,
+            FetchError::Mismatch { found, .. } => found,
             other => panic!("{other:?}"),
         };
         assert!(!probe.exists(), "a tree of another digest is not kept");
         let image = home.path().join("images").join(&digest).join("rootfs");
-        fetch_into(
-            &[part(&sha)],
-            &[],
-            &digest,
-            &image,
-            &download,
-            &|_| Ok(()),
-            &|_| {},
-        )
-        .unwrap();
+        fetch_image(&archive(&sha), &digest, &image, &download, &|_| {}).unwrap();
         assert_eq!(
             fs::read_link(image.join("usr/bin/sh")).unwrap(),
             Path::new("/usr/bin/busybox")
         );
         assert_eq!(ampoule_image::tree_digest(&image).unwrap(), digest);
         let other = home.path().join("other/rootfs");
-        let error = fetch_into(
-            &[part(&zero)],
-            &[],
-            &digest,
-            &other,
-            &download,
-            &|_| Ok(()),
-            &|_| {},
-        )
-        .unwrap_err();
-        assert_eq!(error.code(), "toolchain_mismatch");
+        let error = fetch_image(&archive(&zero), &digest, &other, &download, &|_| {}).unwrap_err();
+        assert_eq!(error.code(), "image_mismatch");
         assert!(!other.exists());
-    }
-
-    #[test]
-    fn a_download_or_a_pack_that_is_not_the_catalogs_is_refused_and_nothing_is_kept() {
-        let (bytes, sha) = archive();
-        let download = FakeDownload::default();
-        download.serve("/tool.tar.gz", bytes);
-        let tree = tree_of(&download, &sha);
-        let home = tempfile::tempdir().unwrap();
-        let root = home.path().join("toolchains");
-        let store = Store::new(&root);
-        let arch = std::env::consts::ARCH;
-        let reference = ToolchainRef::parse("tool@1.0").unwrap();
-
-        // The download is not the catalog's.
-        let wrong = catalog(&"1".repeat(64), &tree);
-        let error = store
-            .ensure(
-                wrong.find(&reference, arch).unwrap(),
-                &download,
-                &FakeDiskWriter::default(),
-                &|_| {},
-            )
-            .unwrap_err();
-        assert_eq!(error.code(), "toolchain_mismatch");
-        assert_eq!(entries(&root), 0, "nothing is kept");
-
-        // The tree is not the catalog's.
-        let wrong = catalog(&sha, &"2".repeat(64));
-        let error = store
-            .ensure(
-                wrong.find(&reference, arch).unwrap(),
-                &download,
-                &FakeDiskWriter::default(),
-                &|_| {},
-            )
-            .unwrap_err();
-        assert_eq!(error.code(), "toolchain_mismatch");
-        assert_eq!(entries(&root), 0);
-
-        // A pack changed on this machine after it was fetched is refused.
-        let right = catalog(&sha, &tree);
-        let pack = right.find(&reference, arch).unwrap();
-        let image = store
-            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
-            .unwrap();
-        fs::write(&image.path, "changed").unwrap();
-        let error = store
-            .ensure(pack, &download, &FakeDiskWriter::default(), &|_| {})
-            .unwrap_err();
-        assert_eq!(error.code(), "toolchain_mismatch");
-        // The same in the background, as a run checks packs while its guest boots.
-        let error = store
-            .check_in_background(std::slice::from_ref(pack))
-            .wait()
-            .unwrap_err();
-        assert_eq!(error.code(), "toolchain_mismatch");
-
-        // A host that cannot be reached.
-        let unreachable = FakeDownload {
-            unreachable: true,
-            ..FakeDownload::default()
-        };
-        let other = tempfile::tempdir().unwrap();
-        let error = Store::new(other.path())
-            .ensure(pack, &unreachable, &FakeDiskWriter::default(), &|_| {})
-            .unwrap_err();
-        assert_eq!(error.code(), "toolchain_fetch_failed");
     }
 }

@@ -11,6 +11,6 @@ sequester = { path = "../../../../sequester/src/crates/sequester" }
 sequester-testkit = { path = "../../../../sequester/src/crates/sequester-testkit" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-secrets = { path = "../ampoule-secrets" }
-ampoule-toolchain = { path = "../ampoule-toolchain" }
+ampoule-image = { path = "../ampoule-image" }
 sha2 = { version = "0.11", default-features = false }
 tempfile = "3"

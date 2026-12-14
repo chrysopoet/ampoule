@@ -2,7 +2,7 @@
 
 The sandbox policy file, in TOML ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It reads the file, checks it against the sandbox's rules, and says what a run is given. Any product that reads the same file uses this crate, so the rules live in one place.
 
-It depends on the core [`ampoule-sandbox`](../ampoule-sandbox/README.md), `ampoule-toolchain`, potion, and [spile](https://github.com/chrysopoet/spile)'s `spile-toml`, which reads the network section.
+It depends on the core [`ampoule-sandbox`](../ampoule-sandbox/README.md), [`ampoule-potion`](../ampoule-potion/README.md) (a pack's reference and its lock), potion, and [spile](https://github.com/chrysopoet/spile)'s `spile-toml`, which reads the network section.
 
 ## The file
 
@@ -11,7 +11,7 @@ memory_mib = 512
 cpus = 2
 hosts = ["crates.io", "static.crates.io", "*.github.com"]   # top-level keys come before the tables; `*.` allows every host under a name
 review = ["dist/"]      # reviewed and applied even though .gitignore covers it
-toolchains = ["node@26.14.0", "go@1.27.4"]   # packs from the catalog, mounted read-only
+toolchains = ["node@26.14.0", "go@1.27.4"]   # packs potion builds, mounted read-only; locked beside this file
 ports = ["127.0.0.1:11434"]   # a host loopback port the guest reaches at its own 127.0.0.1
 # proxy_port = 3128          # the guest's proxy port, 27631 when absent; no entry of ports may be it
 # image_digest = "<64 hex digits>"   # a fixed image; absent, the base image this build pins
@@ -45,9 +45,9 @@ The network section, `hosts` and `[[secrets]]`, is spile's: its format, its pars
 | `Source::find(given, standard_input, workspace_file)` | Which policy a run reads: a file given, then standard input when it carries one, then the workspace's file when it is there, then the default. `lock` gives the lock beside a file, `name` the word the receipt says |
 | `default_text(arch, processors)` | The default policy as a file for a person to edit, every other field a comment; `parse` reads it as `default_file` |
 | `proposed_text(arch, processors, proposal)` | The same text with `toolchains` naming the proposal's packs, each with the file that showed it, and its hosts and git token written commented out, each with what showed it, so none is allowed until the user removes its `#` |
-| `propose(folder, catalog, arch)`, `Proposal`, `ProposedHost`, `HostReason`, `ProposedSecret`, `GIT_TOKEN` | What a first policy proposes: the detected toolchains, the registry hosts of each (`rust`: `index.crates.io`, `static.crates.io`; `node`: `registry.npmjs.org`; `go`: `proxy.golang.org`, `sum.golang.org`), the host of the git remote, and `GIT_TOKEN` bound to it |
+| `propose(folder)`, `Proposal`, `ProposedHost`, `HostReason`, `ProposedSecret`, `GIT_TOKEN` | What a first policy proposes: the detected toolchains, the registry hosts of each (`rust`: `index.crates.io`, `static.crates.io`; `node`: `registry.npmjs.org`; `go`: `proxy.golang.org`, `sum.golang.org`; `python`: `pypi.org`, `files.pythonhosted.org`), the host of the git remote, and `GIT_TOKEN` bound to it |
 | `git_remote(folder)`, `remote_of_config(text)`, `GitRemote::parse(url)`, `Transport` | The project's git remote: `origin`, else the first, from `.git/config`, a `.git` file's `gitdir:` or a worktree's `commondir`; any URL form git takes, with its host checked by the core's rule, the HTTPS form of an SSH or `git://` remote, and a port the relay does not carry. A user name or password is never kept, and nothing outside a safe set of characters is |
-| `detect(folder, catalog, arch)`, `Detected` | The toolchains a project uses, as potion's `needs` reads them from the project's files: the project's pin when the catalog has it, else the catalog's newest, and a pin the catalog lacks; a Rust project also brings `gcc`, its linker |
+| `detect(folder)`, `Detected`, `DEFAULT_VERSIONS` | The toolchains a project uses, as potion's `needs` reads them from the project's files: the project's exact pin, else the kind's default version; a Rust project also brings the `userland`, whose C compiler it links with |
 | `base_image_digest(arch)` | The digest of the `base` image the lock pins for `arch` |
 | `resolve_image_digest(pinned, arch)` | The digest a policy runs: the one it names, else the lock's for `arch`, else `sandbox_unsupported`. `Policy::from_file` uses it, so `Policy::image_digest` is always the full digest |
 | `base_image_asset(arch)` | The archive of that image the lock pins (URL and SHA-256), which a run fetches when the machine has no image |

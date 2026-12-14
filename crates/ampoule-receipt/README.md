@@ -12,7 +12,7 @@ Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, [`ampo
 | `boundary_log(&[Decision], &ReceiptKey)` | The receipt's `decisions`: a touchmark chain record (`touchmark-chain-1`), one event for each network decision in order, each event the decision's fields, sealed with the key under the receipt's domain line |
 | `changes`, `changeset_json` | A list of changes, and a changeset, as JSON: each change `{"path", "kind"}` |
 | `canonical(&Json)` | touchmark's canonical bytes: no spaces, every object's keys in byte order, strings escaped as JSON does, integers only |
-| `signed_bytes(&Json)` | `ampoule-receipt-17`, a newline, then the canonical bytes: what a signature is over. The log's seal is made under the same line followed by touchmark's own, so it is never valid as a receipt's signature |
+| `signed_bytes(&Json)` | `ampoule-receipt-18`, a newline, then the canonical bytes: what a signature is over. The log's seal is made under the same line followed by touchmark's own, so it is never valid as a receipt's signature |
 | `ReceiptKey::load_or_create(store, account)` | The user's key: an Ed25519 seed and an ML-DSA-65 seed, 64 bytes in hex, kept in the secret store under `account`, made from the system's random source and added the first time. When another process adds one meanwhile, that one is used. A kept key of the Ed25519-only form (32 bytes) is refused and left as it is |
 | `ReceiptKey::load(store, account)` | The kept key, or `None`; nothing is made |
 | `ReceiptKey::sign(&receipt)` | `{"algorithm": "ed25519+ml-dsa-65", "public_key": HEX, "value": HEX}`: the key and the value are the Ed25519 part, then the ML-DSA-65 part |

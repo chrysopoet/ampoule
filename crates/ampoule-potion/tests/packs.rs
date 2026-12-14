@@ -1,0 +1,264 @@
+//! Packs from potion, with potion's fake install world and its real store: what is installed,
+//! locked, kept, refused and checked. No network and no VM.
+
+use std::fs;
+use std::path::Path;
+
+use ampoule_potion::{lock_path, read_lock, PackRef, Packs};
+use potion::{InstallError, Kind};
+use potion_testkit::{Behaviour, FakeWorld};
+
+fn files() -> Vec<(String, Vec<u8>)> {
+    vec![
+        ("bin/node".to_string(), b"#!/bin/sh\necho v26\n".to_vec()),
+        ("lib/x.js".to_string(), b"js".to_vec()),
+    ]
+}
+
+/// The packs under `dir/toolchains`, made in `dir/work`, so a test sees what is left in both.
+fn packs_in(dir: &Path) -> Packs {
+    Packs::new(dir.join("toolchains")).with_work_folder(dir.join("work"))
+}
+
+/// What is left in a folder, by name; none when it is not there.
+fn left(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(folder)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+fn node() -> PackRef {
+    PackRef::parse("node@26.14.0").unwrap()
+}
+
+fn ensure(
+    packs: &Packs,
+    reference: &PackRef,
+    lock: &Path,
+    world: &FakeWorld,
+) -> Result<ampoule_potion::ReadyPack, ampoule_potion::PackError> {
+    packs.ensure(
+        reference,
+        Some(lock),
+        Some(world),
+        &ampoule_erofs::ErofsWriter,
+        &|_| {},
+    )
+}
+
+#[test]
+fn an_unlocked_pack_is_installed_kept_as_an_image_and_locked() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = packs_in(dir.path());
+    let lock = lock_path(&dir.path().join("ampoule.toml"));
+    let world = FakeWorld::new(Behaviour::Writes(files()));
+    let ready = ensure(&packs, &node(), &lock, &world).unwrap();
+    assert_eq!(world.plans().len(), 1, "installed once");
+    assert!(ready.image.is_file());
+    assert_eq!(ready.bins, ["bin"]);
+    packs.check(&ready).unwrap();
+    let locked = read_lock(&lock).unwrap();
+    let row = locked
+        .find(Kind::Node, std::env::consts::ARCH)
+        .expect("the pack is locked");
+    assert_eq!(row.version, "26.14.0");
+    assert_eq!(potion::hex(&row.digest), ready.digest);
+    let mount = ready.mount();
+    assert_eq!(mount.guest_path(), "/toolchains/node");
+    // Only the image and its stamp are kept: no work folder, no tree, no store.
+    assert_eq!(
+        left(&dir.path().join("toolchains")),
+        std::slice::from_ref(&ready.digest)
+    );
+    assert_eq!(
+        left(&dir.path().join(format!("toolchains/{}", ready.digest))),
+        ["pack.img", "pack.img.sha256"]
+    );
+    assert!(left(&dir.path().join("work")).is_empty());
+}
+
+#[test]
+fn a_locked_and_kept_pack_installs_nothing_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = Packs::new(dir.path().join("toolchains"));
+    let lock = lock_path(&dir.path().join("ampoule.toml"));
+    let first = ensure(
+        &packs,
+        &node(),
+        &lock,
+        &FakeWorld::new(Behaviour::Writes(files())),
+    )
+    .unwrap();
+    let world = FakeWorld::new(Behaviour::Unavailable);
+    let again = ensure(&packs, &node(), &lock, &world).unwrap();
+    assert!(world.plans().is_empty(), "nothing installed");
+    assert_eq!(again, first);
+    // Without any world, a kept pack is still ready.
+    let none = packs
+        .ensure(
+            &node(),
+            Some(&lock),
+            None,
+            &ampoule_erofs::ErofsWriter,
+            &|_| {},
+        )
+        .unwrap();
+    assert_eq!(none, first);
+}
+
+#[test]
+fn a_locked_pack_that_installs_with_another_digest_is_a_mismatch_and_nothing_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let toolchains = dir.path().join("toolchains");
+    let lock = lock_path(&dir.path().join("ampoule.toml"));
+    ensure(
+        &Packs::new(dir.path().join("elsewhere")),
+        &node(),
+        &lock,
+        &FakeWorld::new(Behaviour::Writes(files())),
+    )
+    .unwrap();
+    // The same version installs other bytes on this machine: the lock is not met.
+    let other = vec![("bin/node".to_string(), b"changed".to_vec())];
+    let error = ensure(
+        &packs_in(dir.path()),
+        &node(),
+        &lock,
+        &FakeWorld::new(Behaviour::Writes(other)),
+    )
+    .unwrap_err();
+    assert_eq!(error.code(), "toolchain_mismatch");
+    assert!(left(&toolchains).is_empty());
+    assert!(left(&dir.path().join("work")).is_empty());
+}
+
+#[test]
+fn a_failed_install_keeps_its_cause_and_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let toolchains = dir.path().join("toolchains");
+    let lock = lock_path(&dir.path().join("ampoule.toml"));
+    for (behaviour, cause) in [
+        (Behaviour::Refuses, "refused"),
+        (Behaviour::ExitsWith(3), "failed"),
+        (Behaviour::Unavailable, "unavailable"),
+    ] {
+        let error = ensure(
+            &packs_in(dir.path()),
+            &node(),
+            &lock,
+            &FakeWorld::new(behaviour),
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), "toolchain_install_failed", "{cause}");
+        let ampoule_potion::PackError::InstallFailed { cause: got, .. } = &error else {
+            panic!("{error:?}");
+        };
+        let name = match got {
+            InstallError::Refused => "refused",
+            InstallError::TimedOut => "timed_out",
+            InstallError::Failed { .. } => "failed",
+            InstallError::Unavailable { .. } => "unavailable",
+        };
+        assert_eq!(name, cause);
+        assert!(!lock.exists(), "a failed install locks nothing");
+        assert!(left(&toolchains).is_empty(), "{cause}");
+        assert!(left(&dir.path().join("work")).is_empty(), "{cause}");
+    }
+}
+
+#[test]
+fn a_pack_that_is_not_kept_without_a_world_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let error = Packs::new(dir.path().join("toolchains"))
+        .ensure(&node(), None, None, &ampoule_erofs::ErofsWriter, &|_| {})
+        .unwrap_err();
+    assert_eq!(error.code(), "toolchain_no_install_world");
+}
+
+#[test]
+fn a_changed_image_fails_its_check_and_is_left_to_look_at() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = Packs::new(dir.path().join("toolchains"));
+    let lock = lock_path(&dir.path().join("ampoule.toml"));
+    let ready = ensure(
+        &packs,
+        &node(),
+        &lock,
+        &FakeWorld::new(Behaviour::Writes(files())),
+    )
+    .unwrap();
+    let mut bytes = fs::read(&ready.image).unwrap();
+    bytes[0] ^= 1;
+    fs::write(&ready.image, bytes).unwrap();
+    let error = packs
+        .check_in_background(std::slice::from_ref(&ready))
+        .wait()
+        .unwrap_err();
+    assert_eq!(error.code(), "toolchain_mismatch");
+    assert!(ready.image.is_file());
+}
+
+#[test]
+fn a_newer_version_than_the_lock_names_is_installed_and_replaces_its_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = Packs::new(dir.path().join("toolchains"));
+    let lock = lock_path(&dir.path().join("ampoule.toml"));
+    ensure(
+        &packs,
+        &node(),
+        &lock,
+        &FakeWorld::new(Behaviour::Writes(files())),
+    )
+    .unwrap();
+    let newer = PackRef::parse("node@26.15.0").unwrap();
+    let world = FakeWorld::new(Behaviour::Writes(files()));
+    ensure(&packs, &newer, &lock, &world).unwrap();
+    assert_eq!(world.plans().len(), 1);
+    let locked = read_lock(&lock).unwrap();
+    assert_eq!(locked.packs().len(), 1);
+    assert_eq!(locked.packs()[0].version, "26.15.0");
+}
+
+/// The install world makes the folder it installs into a workspace, and a workspace is never inside
+/// the products' data folder, where the packs are kept. So a pack is installed in a work folder
+/// outside the packs' folder: by default the system's temporary folder.
+#[test]
+fn a_pack_is_installed_outside_the_folder_of_the_packs() {
+    struct Where(std::cell::RefCell<Vec<std::path::PathBuf>>, FakeWorld);
+    impl potion::InstallWorld for Where {
+        fn install(&self, plan: &potion::Plan, into: &Path) -> Result<(), InstallError> {
+            self.0.borrow_mut().push(into.to_path_buf());
+            self.1.install(plan, into)
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let toolchains = dir.path().join("data/toolchains");
+    let world = Where(
+        std::cell::RefCell::default(),
+        FakeWorld::new(Behaviour::Writes(files())),
+    );
+    Packs::new(&toolchains)
+        .ensure(
+            &node(),
+            None,
+            Some(&world),
+            &ampoule_erofs::ErofsWriter,
+            &|_| {},
+        )
+        .unwrap();
+    let into = world.0.borrow()[0].clone();
+    assert!(
+        !into.starts_with(dir.path().join("data")),
+        "{}",
+        into.display()
+    );
+    assert!(into.starts_with(std::env::temp_dir()), "{}", into.display());
+    assert!(!into.exists(), "the work folder is removed");
+}

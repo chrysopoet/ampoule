@@ -82,18 +82,19 @@ dependencies = [
  "ampoule-appsandbox",
  "ampoule-clone",
  "ampoule-data",
- "ampoule-download",
+ "ampoule-install",
  "ampoule-landlock",
  "ampoule-policy",
+ "ampoule-potion",
  "ampoule-receipt",
  "ampoule-sandbox",
  "ampoule-secrets",
  "ampoule-testkit",
- "ampoule-toolchain",
  "ampoule-vm",
  "clap",
  "ctrlc",
  "jsonschema",
+ "potion",
  "rustix",
  "sequester",
  "sequester-process",
@@ -121,15 +122,18 @@ version = "0.1.0"
 dependencies = [
  "ampoule-clone",
  "ampoule-data",
+ "ampoule-erofs",
  "ampoule-image",
  "ampoule-policy",
+ "ampoule-potion",
  "ampoule-receipt",
  "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-testkit",
- "ampoule-toolchain",
  "ampoule-vm",
  "flate2",
+ "potion",
+ "potion-testkit",
  "sequester",
  "sequester-process",
  "serde_json",
@@ -152,8 +156,8 @@ dependencies = [
 name = "ampoule-download"
 version = "0.1.0"
 dependencies = [
+ "ampoule-image",
  "ampoule-testkit",
- "ampoule-toolchain",
  "rcgen",
  "rustls",
  "tempfile",
@@ -179,7 +183,9 @@ dependencies = [
  "ampoule-sandbox",
  "ampoule-testkit",
  "ampoule-walk",
+ "flate2",
  "sha2 0.11.3",
+ "tar",
  "tempfile",
 ]
 
@@ -188,6 +194,7 @@ name = "ampoule-install"
 version = "0.1.0"
 dependencies = [
  "ampoule-data",
+ "ampoule-erofs",
  "ampoule-policy",
  "ampoule-sandbox",
  "ampoule-testkit",
@@ -252,10 +259,11 @@ dependencies = [
 name = "ampoule-policy"
 version = "0.1.0"
 dependencies = [
+ "ampoule-potion",
  "ampoule-sandbox",
- "ampoule-toolchain",
  "jsonschema",
  "potion",
+ "potion-apk",
  "potion-fs",
  "proptest",
  "serde",
@@ -263,6 +271,25 @@ dependencies = [
  "spile-toml",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "ampoule-potion"
+version = "0.1.0"
+dependencies = [
+ "ampoule-erofs",
+ "ampoule-sandbox",
+ "ampoule-testkit",
+ "potion",
+ "potion-apk",
+ "potion-go",
+ "potion-node",
+ "potion-python",
+ "potion-rust",
+ "potion-store",
+ "potion-testkit",
+ "sha2 0.11.3",
+ "tempfile",
 ]
 
 [[package]]
@@ -307,27 +334,12 @@ version = "0.1.0"
 name = "ampoule-testkit"
 version = "0.1.0"
 dependencies = [
+ "ampoule-image",
  "ampoule-sandbox",
  "ampoule-secrets",
- "ampoule-toolchain",
  "sequester",
  "sequester-testkit",
  "sha2 0.11.3",
- "tempfile",
-]
-
-[[package]]
-name = "ampoule-toolchain"
-version = "0.1.0"
-dependencies = [
- "ampoule-image",
- "ampoule-sandbox",
- "ampoule-testkit",
- "flate2",
- "lzma-rs",
- "serde_json",
- "sha2 0.11.3",
- "tar",
  "tempfile",
 ]
 
@@ -345,12 +357,13 @@ dependencies = [
  "ampoule-keychain",
  "ampoule-krun",
  "ampoule-policy",
+ "ampoule-potion",
  "ampoule-receipt",
  "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-secrets",
  "ampoule-testkit",
- "ampoule-toolchain",
+ "potion",
  "sequester-process",
  "serde_json",
  "tempfile",
@@ -1883,6 +1896,13 @@ dependencies = [
  "carboy",
  "carboy-fs",
  "carboy-walk",
+ "potion",
+]
+
+[[package]]
+name = "potion-testkit"
+version = "0.1.0"
+dependencies = [
  "potion",
 ]
 

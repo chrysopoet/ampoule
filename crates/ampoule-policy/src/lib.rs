@@ -12,18 +12,18 @@
 
 mod detect;
 mod propose;
-pub use detect::{detect, Detected};
+pub use detect::{default_version, detect, Detected, DEFAULT_VERSIONS};
 pub use propose::{
     git_remote, propose, remote_of_config, GitRemote, HostReason, Proposal, ProposedHost,
     ProposedSecret, Transport, GIT_TOKEN,
 };
 use std::path::{Path, PathBuf};
 
+use ampoule_potion::PackRef;
 use ampoule_sandbox::GUEST_PATH_PATTERN as GUEST_PATH;
 use ampoule_sandbox::{
     Access, EgressRules, Error, Grant, NetworkSection, PolicyProblem, Secret, DEFAULT_PROXY_PORT,
 };
-use ampoule_toolchain::ToolchainRef;
 use serde::Deserialize;
 
 /// The file as it is written, read by [`parse`]. Every key is required or defaulted as the schema
@@ -135,7 +135,7 @@ pub struct Policy {
     /// Paths reviewed even when ignored.
     pub review: Vec<String>,
     /// The toolchain packs, one for each tool.
-    pub toolchains: Vec<ToolchainRef>,
+    pub toolchains: Vec<PackRef>,
     /// The host ports the guest may reach.
     pub ports: Vec<u16>,
     /// The guest's proxy port.
@@ -257,14 +257,15 @@ impl Policy {
     }
 }
 
-/// The packs of a policy's `toolchains` list: each `TOOL@VERSION`, and one for each tool, since each
-/// is mounted at `/toolchains/<tool>`. Whether the catalog has them is checked when they are fetched.
-pub fn toolchains_of(list: &[String]) -> Result<Vec<ToolchainRef>, Error> {
-    let mut refs: Vec<ToolchainRef> = vec![];
+/// The packs of a policy's `toolchains` list: each `KIND@VERSION`, a kind potion serves at an exact
+/// version, and one for each kind, since each is mounted at `/toolchains/<kind>`. Whether its
+/// installer builds that version is known when it is installed.
+pub fn toolchains_of(list: &[String]) -> Result<Vec<PackRef>, Error> {
+    let mut refs: Vec<PackRef> = vec![];
     for text in list {
-        let reference = ToolchainRef::parse(text)
+        let reference = PackRef::parse(text)
             .map_err(|_| Error::PolicyInvalid(PolicyProblem::BadToolchain(text.clone())))?;
-        if refs.iter().any(|r| r.tool == reference.tool) {
+        if refs.iter().any(|r| r.kind == reference.kind) {
             return Err(Error::PolicyInvalid(PolicyProblem::BadToolchain(
                 text.clone(),
             )));
@@ -377,9 +378,7 @@ impl Source {
     /// a policy that is a file.
     pub fn lock(&self) -> Option<PathBuf> {
         match self {
-            Source::File(path) | Source::Workspace(path) => {
-                Some(ampoule_toolchain::lock_path(path))
-            }
+            Source::File(path) | Source::Workspace(path) => Some(ampoule_potion::lock_path(path)),
             Source::StandardInput | Source::Default => None,
         }
     }
@@ -518,18 +517,18 @@ fn secrets_lines(secrets: &[ProposedSecret]) -> String {
 /// detected, else the detected packs, one a line, with the file that showed each.
 fn toolchains_lines(detected: &[Detected]) -> String {
     if detected.is_empty() {
-        return "# toolchains = [\"rust@1.100.1\"]           # packs from the catalog; another version: `ampoule toolchain lock`\n".to_string();
+        return "# toolchains = [\"rust@1.100.1\"]           # packs potion builds, KIND@VERSION; locked beside this file on first use\n".to_string();
     }
     let mut text = String::from(
-        "toolchains = [                           # packs from the catalog, found in the project\n",
+        "toolchains = [                           # packs potion builds, found in the project; locked beside this file on first use\n",
     );
     for d in detected {
-        let note = match &d.pin_not_in_catalog {
-            Some(pin) => format!(
-                "from {}, which pins {pin}; the catalog has no such pack",
-                d.file
-            ),
-            None => format!("from {}", d.file),
+        let note = if d.pinned {
+            format!("from {}, which pins it", d.file)
+        } else if d.tool == "userland" {
+            format!("from {}: the C compiler and linker rust calls", d.file)
+        } else {
+            format!("from {}, which pins no exact version", d.file)
         };
         text.push_str(&format!("    \"{}\",   # {note}\n", d.reference()));
     }
@@ -648,8 +647,8 @@ pub fn schema() -> serde_json::Value {
             "toolchains": {
                 "type": "array",
                 "default": [],
-                "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool. The host fetches a pack the first time.",
-                "items": {"type": "string", "pattern": ampoule_toolchain::REFERENCE_PATTERN}
+                "description": "Toolchain packs the guest mounts read-only at /toolchains/<kind>, with their bin folders on PATH, each KIND@VERSION: rust, node, go or python at an exact version, or the userland (a C compiler and linker) at its dated version, and one for each kind. potion's installer builds a pack the first time, in a VM that reaches only the installer's hosts, and the lock beside the policy pins it by its digest.",
+                "items": {"type": "string", "pattern": ampoule_potion::REFERENCE_PATTERN}
             },
             "review": {
                 "type": "array",

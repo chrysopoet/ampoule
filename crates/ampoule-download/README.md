@@ -1,8 +1,6 @@
 # ampoule-download
 
-The download adapter ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): `HttpDownload` implements `ampoule_toolchain::Download` over HTTP and HTTPS, with ureq, rustls (its `aws-lc-rs` provider, whose key exchange offers the post-quantum hybrid X25519MLKEM768 first) and the web's root certificates, following redirects and with no limit on the size of a body. It decides nothing about what it fetched: the toolchain store checks each download against the catalog's digest or the vendor's. It depends on `ampoule-toolchain` and on no other ampoule crate.
-
-Resolving a pack on this machine, which this crate's maintainer tool did before, is `ampoule toolchain lock` ([`ampoule-cli`](../ampoule-cli/README.md)), over the library of [`ampoule-toolchain`](../ampoule-toolchain/README.md).
+The download adapter ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): `HttpDownload` implements `ampoule_image::Download` over HTTP and HTTPS, with ureq, rustls (its `aws-lc-rs` provider, whose key exchange offers the post-quantum hybrid X25519MLKEM768 first) and the web's root certificates, following redirects and with no limit on the size of a body. It decides nothing about what it fetched: the image's fetch ([`ampoule-image`](../ampoule-image/README.md)) checks each download against its pinned SHA-256. It depends on `ampoule-image` and on no other ampoule crate. It fetches the guest image only: a toolchain pack comes from potion's installers, which run in the install world.
 
 ## Tests
 
