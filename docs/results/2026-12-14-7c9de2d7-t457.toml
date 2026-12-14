@@ -1,0 +1,18 @@
+commit = "7c9de2d78069dfab3c4f5cc09965eb27f288c64c"
+date = 2026-12-14
+
+[[result]]
+check = "test crates/ampoule-clone/src/snapshot.rs::every_file_and_folder_of_a_deep_and_wide_tree_is_found_once"
+verdict = "pass"
+
+[[result]]
+check = "command ledgerbook compare --measurement ampoule-changeset --observation changes_ms --a copy-head --b copy-work --require-not-worse copy-work"
+verdict = "pass"
+
+[[result]]
+check = "command ledgerbook compare --measurement ampoule-changeset --observation changes_ms --a layer-work --b line-diff-work --require-better layer-work"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-clone/tests/contract.rs::a_copy_read_with_carboys_walk_matches_the_model_of_generated_edits"
+verdict = "pass"
