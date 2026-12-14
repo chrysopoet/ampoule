@@ -237,3 +237,12 @@ adr = ["kk9u"]
 design = '''
 The core gives the belljar tier every world that lacks nothing, so a runner beside `ampoule` that is not signed with the hypervisor entitlement fails each such run, where the microVM would have run it (ADR kk9u). The runner could say at its start that the system refused the hypervisor, with its own exit code, so `boot` gives `sandbox_unavailable` naming the signature; or the composition could offer the tier only to a signed runner. Needs a test with an unsigned copy of the runner.
 '''
+
+[[item]]
+id = "belljar-pack-run-test"
+horizon = "later"
+title = "A real test that runs a toolchain pack's program through `vm run` on the belljar tier"
+adr = ["kk9u", "nbn5"]
+design = '''
+A pack reaches the belljar tier as its carboy image, packed into the world's image at its guest path (ADR kk9u). That is covered by the machine-level disk test and by composition tests with fake machines, but no real run builds a project with a pack's toolchain on the belljar tier. A real test (ignored, Local 5 min group, `AMPOULE_TEST_IMAGE`) runs `ampoule vm run --tier belljar` with a toolchain pack, such as Rust's, and checks the build's exit and changeset, as `the_c_compiler_pack_builds_c_rust_with_c_and_cgo` does on the microVM.
+'''
