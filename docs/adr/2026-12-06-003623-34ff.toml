@@ -70,3 +70,18 @@ check = "test crates/ampoule-install/tests/network.rs::each_potion_plan_reaches_
 id = "c14"
 text = "A plan that names a pattern or no host name is unavailable"
 check = "test crates/ampoule-install/tests/network.rs::a_plan_that_names_a_pattern_or_no_host_name_is_unavailable"
+
+[[claim]]
+id = "c15"
+text = "Names that differ only in case come back when the folder tells them apart"
+check = "test crates/ampoule-install/tests/install.rs::names_that_differ_only_in_case_come_back_when_the_folder_tells_them_apart"
+
+[[claim]]
+id = "c16"
+text = "A folder whose neighbour ignores case while it does not is unavailable"
+check = "test crates/ampoule-install/tests/install.rs::a_folder_whose_neighbour_ignores_case_while_it_does_not_is_unavailable"
+
+[[claim]]
+id = "c17"
+text = "potion's userland and Python packs install in the VM with every name"
+check = "test crates/ampoule-install/tests/install.rs::potions_userland_and_python_packs_install_in_the_vm_with_every_name"

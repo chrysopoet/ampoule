@@ -14,12 +14,14 @@ The install world of potion on ampoule's VM sandbox (ADR 34ff). It implements po
 
 The folder is made a workspace for the run when it is in none, and that workspace is deleted as the install ends, failed or not, so an install leaves none behind. A folder already in a workspace keeps it.
 
+What the program writes is kept beside the folder, on its file system, in a hidden folder for the owner only that is removed as the install ends, so the world tells apart names that differ only in case exactly when the folder does. On macOS, give a folder on a case-sensitive volume (a sparse disk image of one costs no space until written) for a pack whose names differ only in case, such as potion's userland and Python packs. The folder's parent must be writable.
+
 Errors map from data, never from text: a refused request is `Refused`, a time limit is `TimedOut`, an exit code or a signal is `Failed`, and anything else is `Unavailable`. Unix only, as the VM sandbox is.
 
 ## Tests
 
 - `tests/network.rs`, no VM: the policy of each of potion's plans (userland, Rust, Node, Go, Python) allows that plan's hosts, and refuses the other plans' hosts, a host under one of its own and any other; a pattern or a name that is not a host is `Unavailable`.
-- `tests/install.rs`: two tests run without a VM: another architecture is `Unavailable`, and an install that cannot start (no runner, on a home of the test's own) leaves no workspace. Five tests need the real VM and are `#[ignore]`d: changes come back, a refused host is refused, the time limit applies, a failing exit applies nothing, and an install leaves no workspace whether it passes or fails. Run them with `cargo test -p ampoule-install -- --ignored`.
+- `tests/install.rs`: two tests run without a VM: another architecture is `Unavailable`, and an install that cannot start (no runner, on a home of the test's own) leaves no workspace. Six tests need the real VM and no network, and are `#[ignore]`d, in the local 5-minute group: changes come back, a refused host is refused, the time limit applies, a failing exit applies nothing, an install leaves no workspace whether it passes or fails, and on macOS names that differ only in case come back from a folder on a case-sensitive volume. One more mounts a disk image and needs no VM: the root of a case-sensitive volume, whose neighbour ignores case, is `Unavailable`. Run them with `cargo test -p ampoule-install -- --ignored --skip potions_userland`. On macOS, potion's userland and Python packs install with every name in the VM, in the 1-hour group, since they need the network: `cargo test -p ampoule-install potions_userland -- --ignored`.
 
 ## Example
 

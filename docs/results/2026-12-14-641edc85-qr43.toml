@@ -1,0 +1,58 @@
+commit = "641edc85c8a3c699e442433899ec174b98fb6adf"
+date = 2026-12-14
+
+[[result]]
+check = "test crates/ampoule-cli/tests/cli.rs::a_program_from_a_read_only_grant_runs_in_the_guest_and_writes_only_to_the_workspace"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-channel/tests/channel.rs::messages_arrive_whole_and_in_order_both_ways"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-channel/tests/channel.rs::a_message_over_the_limit_is_refused_on_send_and_the_channel_goes_on"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-channel/tests/channel.rs::a_cancel_wakes_a_waiting_receive_and_the_peer_is_told"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-channel/tests/channel.rs::senders_on_many_threads_never_interleave_and_each_keeps_its_order"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-channel/tests/channel.rs::each_message_is_one_write_of_its_whole_frame"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-install/tests/install.rs::a_plan_for_another_architecture_is_unavailable_and_nothing_runs"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-install/tests/install.rs::a_program_that_writes_a_file_gives_it_back_to_the_folder"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-install/tests/install.rs::a_host_the_plan_does_not_allow_is_refused"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-install/tests/install.rs::a_failing_program_gives_its_exit_code_and_applies_nothing"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-install/tests/install.rs::an_install_leaves_no_workspace_behind_whether_it_passes_or_fails"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-install/tests/install.rs::an_install_that_cannot_start_leaves_no_workspace_behind"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-install/tests/network.rs::each_potion_plan_reaches_its_own_hosts_and_no_other"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-install/tests/network.rs::a_plan_that_names_a_pattern_or_no_host_name_is_unavailable"
+verdict = "pass"

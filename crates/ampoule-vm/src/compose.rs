@@ -45,6 +45,7 @@ pub struct Prepared {
     workspace: Workspace,
     check: PackCheck,
     source: &'static str,
+    layers: Option<PathBuf>,
 }
 
 /// A sandbox session of the VM sandbox, open: the core's [`Session`], and the hold on the workspace,
@@ -196,6 +197,7 @@ impl Vm {
             workspace,
             check,
             source: source.name(),
+            layers: None,
         })
     }
 
@@ -216,13 +218,15 @@ impl Vm {
             workspace,
             check,
             source,
+            layers,
         } = prepared;
         let locations = self.locations();
         let hold = locations.hold(&workspace)?;
         // The project is not copied: the guest reads it through a layer. Only the guest's
         // image, which is small, is cloned for each run.
         let copies = locations.copies_dir(&workspace)?;
-        let cloner = LayerCloner::new(&copies).with_kept(locations.kept_dir());
+        let cloner =
+            LayerCloner::new(layers.as_ref().unwrap_or(&copies)).with_kept(locations.kept_dir());
         let image_cloner = DiskCloner::new(&copies);
         let store = self.kept();
         let folder = std::env::temp_dir();
@@ -281,6 +285,14 @@ impl Prepared {
             guest: guest.into(),
             access: Access::ReadOnly,
         });
+    }
+
+    /// Makes the session's layer, the folder that holds what the command writes, in `dir` in place
+    /// of the workspace's copies folder. `dir` must exist. What the command writes lands on `dir`'s
+    /// file system, so it tells apart names that differ only in case exactly when that file system
+    /// does: a caller whose folder is on a case-sensitive volume puts `dir` on that volume too.
+    pub fn place_layer_in(&mut self, dir: impl Into<PathBuf>) {
+        self.layers = Some(dir.into());
     }
 
     /// Adds a host socket the guest reaches at its port, checked by the same rules as

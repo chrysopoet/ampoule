@@ -48,19 +48,9 @@ Exit 2 of vm run --apply with a refused path was checked by hand, with a user's 
 '''
 
 [[item]]
-id = "install-world-case-check"
-horizon = "next"
-title = "The case check is a property of the install world on macOS"
-adr = ["cz6e"]
-design = '''
-The userland and Python packs hold names that differ only in case. The install world says whether its file system tells them apart, so those packs install in the VM, and a test installs both.
-'''
-
-[[item]]
 id = "delete-toolchain-catalog"
 horizon = "next"
 title = "Serve every project file through potion's packs, and delete the toolchain catalog"
-after = ["install-world-case-check"]
 adr = ["cz6e"]
 design = '''
 An ampoule ADR first, rewriting ADRs 0019, 0027, 0036, 0037 and 0039. Every project file the catalog serves today is served by potion; ampoule deletes `ampoule-toolchain`, `toolchains/catalog`, and `ampoule-download` if nothing else uses it, in the same change. Delivers row 5 for the project item `potion-install-world`.

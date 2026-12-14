@@ -5,7 +5,8 @@
 #![cfg(unix)]
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
@@ -65,6 +66,81 @@ pub fn policy_for(plan: &Plan) -> Result<PolicyFile, InstallError> {
     Ok(file)
 }
 
+/// The folder of the session's layer, what the program writes: beside the install's folder, on its
+/// file system, so the program's writes tell names apart exactly when that folder does. On macOS a
+/// folder on a case-sensitive volume then holds a pack whose names differ only in case, as Linux's
+/// headers and Python's terminfo do. Made for the owner only, and removed when dropped.
+struct LayerFolder {
+    path: PathBuf,
+}
+
+impl LayerFolder {
+    /// The folder beside `into`. When it is on another file system than `into` (`into` is the root
+    /// of its volume) and only `into` tells names apart, it is `Unavailable`, before anything runs:
+    /// the program's writes would lose names that `into` could hold.
+    fn beside(into: &Path) -> Result<LayerFolder, InstallError> {
+        let unavailable = |what: &str, e: std::io::Error| InstallError::Unavailable {
+            detail: format!("{what}: {e}"),
+        };
+        let into = std::fs::canonicalize(into).map_err(|e| unavailable("the folder", e))?;
+        let (Some(parent), Some(name)) = (into.parent(), into.file_name()) else {
+            return Err(InstallError::Unavailable {
+                detail: "the folder is the root of the file system".to_string(),
+            });
+        };
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let path = parent.join(format!(
+            ".{}.ampoule-layer-{}-{stamp}",
+            name.to_string_lossy(),
+            std::process::id()
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .map_err(|e| unavailable("the folder beside it for the install's writes", e))?;
+        let folder = LayerFolder { path };
+        let device = |dir: &Path| std::fs::metadata(dir).map(|m| m.dev());
+        let same = device(&into).map_err(|e| unavailable("the folder", e))?
+            == device(&folder.path).map_err(|e| unavailable("the layer's folder", e))?;
+        if !same
+            && tells_case_apart(&into).map_err(|e| unavailable("the folder", e))?
+            && !tells_case_apart(&folder.path).map_err(|e| unavailable("the layer's folder", e))?
+        {
+            return Err(InstallError::Unavailable {
+                detail: format!(
+                    "{} tells apart names that differ only in case, and the folder beside it, \
+                     where the install's writes go, does not",
+                    into.display()
+                ),
+            });
+        }
+        Ok(folder)
+    }
+}
+
+impl Drop for LayerFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// Whether `dir`'s file system tells apart two names that differ only in case: a file is made, and
+/// looked for under its name in upper case, then removed.
+fn tells_case_apart(dir: &Path) -> std::io::Result<bool> {
+    let name = format!(".ampoule-case-{}", std::process::id());
+    let path = dir.join(&name);
+    std::fs::write(&path, b"")?;
+    let other = std::fs::symlink_metadata(dir.join(name.to_uppercase()));
+    std::fs::remove_file(&path)?;
+    match other {
+        Ok(_) => Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e),
+    }
+}
+
 /// A workspace the install made for its folder, deleted when the install ends, whatever its outcome.
 /// Dropped without [`MadeWorkspace::delete`], as when a run panics, it deletes the workspace all the
 /// same and ignores a failure, which nobody is left to hear.
@@ -98,7 +174,9 @@ impl Drop for MadeWorkspace<'_> {
 }
 
 impl InstallWorld for VmInstallWorld {
-    /// Runs the plan in one VM session over `into`, under [`policy_for`] the plan. The folder is made a workspace for the run when
+    /// Runs the plan in one VM session over `into`, under [`policy_for`] the plan. What the program
+    /// writes is kept beside `into`, on its file system, until it is applied, so it tells apart
+    /// names that differ only in case exactly when `into` does. The folder is made a workspace for the run when
     /// it is in none, and that workspace is deleted as the install ends, failed or not, so an
     /// install leaves none behind. When the install failed, its own error is returned; when it
     /// passed and the workspace cannot be deleted, that is `Unavailable`.
@@ -113,6 +191,7 @@ impl InstallWorld for VmInstallWorld {
             });
         }
         let file = policy_for(plan)?;
+        let layer = LayerFolder::beside(into)?;
         let locations = self.vm.locations();
         let (workspace, created) =
             locations
@@ -124,8 +203,9 @@ impl InstallWorld for VmInstallWorld {
             locations,
             workspace: created.then_some(workspace),
         };
-        let outcome = self.run(plan, into, file);
+        let outcome = self.run(plan, into, file, &layer.path);
         let deleted = made.delete();
+        drop(layer);
         outcome.and(deleted)
     }
 }
@@ -134,12 +214,19 @@ impl VmInstallWorld {
     /// The plan's program in one VM session over `into`, which is in a workspace; the changes of a
     /// run that exits 0 applied to it. The session and its run are over when this returns, so the
     /// workspace is no longer held.
-    fn run(&self, plan: &Plan, into: &Path, file: PolicyFile) -> Result<(), InstallError> {
+    fn run(
+        &self,
+        plan: &Plan,
+        into: &Path,
+        file: PolicyFile,
+        layer: &Path,
+    ) -> Result<(), InstallError> {
         let source = ampoule_policy::Source::Default;
-        let prepared = self
+        let mut prepared = self
             .vm
             .prepare(into, file, &source, &|_| {})
             .map_err(unavailable)?;
+        prepared.place_layer_in(layer);
         let mut session = self.vm.open(prepared).map_err(unavailable)?;
         let mut command = GuestCommand::new(plan.program.iter().map(OsString::from));
         command.timeout = Some(self.timeout);
