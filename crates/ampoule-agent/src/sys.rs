@@ -209,15 +209,22 @@ pub fn set_read_ahead(target: &str, kib: u32) -> std::io::Result<()> {
 }
 
 /// Mounts the file system `fstype` from `source` at `target`, made if it is not there, with the
-/// options `data`, read-write.
+/// options `data`, read-only when `read_only` is set.
 #[cfg(target_os = "linux")]
-pub fn mount_data(fstype: &str, source: &str, target: &str, data: &str) -> std::io::Result<()> {
+pub fn mount_data(
+    fstype: &str,
+    source: &str,
+    target: &str,
+    data: &str,
+    read_only: bool,
+) -> std::io::Result<()> {
     use std::ffi::CString;
     std::fs::create_dir_all(target)?;
     let c = |text: &str| {
         CString::new(text).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))
     };
     let (fstype, source, target, data) = (c(fstype)?, c(source)?, c(target)?, c(data)?);
+    let flags = if read_only { libc::MS_RDONLY } else { 0 };
     // SAFETY: the four strings are valid, nul-terminated and live through the call; `mount` reads
     // the data argument as a string of options.
     let result = unsafe {
@@ -225,7 +232,7 @@ pub fn mount_data(fstype: &str, source: &str, target: &str, data: &str) -> std::
             source.as_ptr(),
             target.as_ptr(),
             fstype.as_ptr(),
-            0,
+            flags,
             data.as_ptr().cast(),
         )
     };

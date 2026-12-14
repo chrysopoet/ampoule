@@ -1,13 +1,14 @@
 //! The contract of the [`DiskWriter`] port: the cases every adapter passes. They
-//! check what any image writer promises and need no reader of the image: the same folder gives the
-//! same bytes, the digest is the SHA-256 of the file, symlinks are kept, special files are skipped
-//! and counted, a name that is not UTF-8 is refused, and a failure leaves nothing.
+//! check what any disk writer promises and need no reader of the image: the same folder gives the
+//! same bytes, image and sidecar, the digests are the SHA-256 of the files, the times of the folder
+//! do not count, symlinks are kept, special files are skipped and counted, a name that is not UTF-8
+//! is refused, and a failure leaves nothing.
 
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
-use ampoule_sandbox::{DiskWriter, Error};
+use ampoule_sandbox::{sidecar_path, DiskWriter, Error};
 use sha2::{Digest, Sha256};
 
 /// How to make, for one adapter, the writer under test.
@@ -31,6 +32,11 @@ macro_rules! disk_contract {
             #[test]
             fn the_same_folder_gives_the_same_bytes() {
                 $crate::disk_contract::the_same_folder_gives_the_same_bytes(&subject());
+            }
+
+            #[test]
+            fn the_times_of_the_folder_do_not_change_the_bytes() {
+                $crate::disk_contract::the_times_of_the_folder_do_not_change_the_bytes(&subject());
             }
 
             #[test]
@@ -133,10 +139,39 @@ pub fn the_same_folder_gives_the_same_bytes(subject: &dyn Subject) {
         )
         .expect("a second image");
     assert_eq!(first, second);
-    assert_eq!(
-        fs::read(out.path().join("1.img")).expect("read"),
-        fs::read(out.path().join("2.img")).expect("read")
-    );
+    for path in ["1.img", "1.img.sidecar"] {
+        let other = path.replace('1', "2");
+        assert_eq!(
+            fs::read(out.path().join(path)).expect("read"),
+            fs::read(out.path().join(other)).expect("read"),
+            "{path}"
+        );
+    }
+}
+
+/// A folder whose files were written at other times gives the same bytes: the disk holds no
+/// times, so its digest names what the folder holds.
+pub fn the_times_of_the_folder_do_not_change_the_bytes(subject: &dyn Subject) {
+    let writer = subject.writer();
+    let one = folder(&[("a.txt", "one"), ("sub/b.txt", "two")]);
+    let two = folder(&[("a.txt", "one"), ("sub/b.txt", "two")]);
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    for path in ["a.txt", "sub/b.txt"] {
+        fs::File::options()
+            .write(true)
+            .open(two.path().join(path))
+            .and_then(|file| file.set_modified(old))
+            .expect("a time set");
+    }
+    let out = tempfile::tempdir().expect("a folder");
+    let never = AtomicBool::new(false);
+    let a = writer
+        .write(one.path(), &out.path().join("1.img"), &never)
+        .expect("image");
+    let b = writer
+        .write(two.path(), &out.path().join("2.img"), &never)
+        .expect("image");
+    assert_eq!(a, b);
 }
 
 /// A folder that differs in one byte of one file gives another digest.
@@ -174,6 +209,9 @@ pub fn the_digest_is_the_sha256_of_the_file_and_the_size_is_its_length(subject: 
     assert_eq!(made.digest, sha256_hex(&bytes));
     assert_eq!(made.bytes, bytes.len() as u64);
     assert_eq!(made.digest.len(), 64);
+    let sidecar = fs::read(sidecar_path(&image)).expect("the sidecar is beside the image");
+    assert_eq!(made.sidecar_digest, sha256_hex(&sidecar));
+    assert_eq!(made.sidecar_bytes, sidecar.len() as u64);
 }
 
 /// A symlink (also a dangling one) and nested folders are accepted and nothing is skipped.
@@ -235,6 +273,7 @@ pub fn a_name_that_is_not_utf8_is_refused(subject: &dyn Subject) {
         other => panic!("expected GrantEntryUnsupported, got {other:?}"),
     }
     assert!(!image.exists());
+    assert!(!sidecar_path(&image).exists());
 }
 
 /// A folder that cannot be read and an image path that cannot be made are
@@ -283,17 +322,22 @@ pub fn a_set_cancel_stops_the_write_and_leaves_no_image(subject: &dyn Subject) {
     );
 }
 
-/// An image file that is there is replaced.
+/// An image file and a sidecar that are there are replaced.
 pub fn an_image_that_is_there_is_replaced(subject: &dyn Subject) {
     let writer = subject.writer();
     let source = folder(&[("a.txt", "one")]);
     let out = tempfile::tempdir().expect("a folder");
     let image: &Path = &out.path().join("1.img");
     fs::write(image, "old").expect("an old file");
+    fs::write(sidecar_path(image), "old").expect("an old sidecar");
     let made = writer
         .write(source.path(), image, &AtomicBool::new(false))
         .expect("an image");
     assert_eq!(made.digest, sha256_hex(&fs::read(image).expect("read")));
+    assert_eq!(
+        made.sidecar_digest,
+        sha256_hex(&fs::read(sidecar_path(image)).expect("read"))
+    );
 }
 
 /// `measure` counts the regular files at any depth and adds their sizes; links, folders and pipes
@@ -331,6 +375,13 @@ pub fn an_image_is_readable_by_its_owner_only(subject: &dyn Subject) {
     writer
         .write(source.path(), &image, &AtomicBool::new(false))
         .expect("an image");
-    let mode = fs::metadata(&image).expect("meta").permissions().mode() & 0o777;
-    assert_eq!(mode & 0o077, 0, "the image's mode is {mode:o}");
+    for path in [image.clone(), sidecar_path(&image)] {
+        let mode = fs::metadata(&path).expect("meta").permissions().mode() & 0o777;
+        assert_eq!(
+            mode & 0o077,
+            0,
+            "the mode of {} is {mode:o}",
+            path.display()
+        );
+    }
 }

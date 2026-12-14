@@ -16,7 +16,7 @@ ampoule-vm = { path = "../ampoule-vm" }
 
 [dev-dependencies]
 ampoule-data = { path = "../ampoule-data" }
-ampoule-erofs = { path = "../ampoule-erofs" }
+ampoule-carboy = { path = "../ampoule-carboy" }
 ampoule-testkit = { path = "../ampoule-testkit" }
 potion-apk = { path = "../../../../potion/src/crates/potion-apk" }
 potion-go = { path = "../../../../potion/src/crates/potion-go" }

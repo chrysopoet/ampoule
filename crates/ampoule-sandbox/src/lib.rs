@@ -26,7 +26,9 @@ mod run;
 mod workspace;
 
 pub use changeset::{relative_text, Change, Changeset, Entry, Kind, Snapshot, Stamp};
-pub use disk::{DiskImage, DiskWriter, FolderStats, DISK_MAX_AVERAGE_FILE_BYTES, DISK_MIN_FILES};
+pub use disk::{
+    sidecar_path, DiskImage, DiskWriter, FolderStats, DISK_MAX_AVERAGE_FILE_BYTES, DISK_MIN_FILES,
+};
 pub use egress::{
     egress_failed, is_public, placeholder_for, Decision, Egress, EgressRules, Host, HostRule,
     HostSocket, NetworkSection, PortLink, Relay, Secret, SecretBinding, Tunnel, DEFAULT_PROXY_PORT,

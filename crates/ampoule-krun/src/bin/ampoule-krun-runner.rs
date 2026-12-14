@@ -57,12 +57,16 @@ fn main() {
             krun.add_virtiofs(ctx, &share.tag, &share.host, share.read_only),
         );
     }
-    // The read-only disks, in the order the guest names them (`vda`, `vdb`, ...): attached read-only, and
-    // raw only.
+    // The read-only disks, in the order the guest names them: each disk's sidecar, then its image
+    // (`vda`, `vdb`, `vdc`, ...), attached read-only, and raw only.
     for (n, disk) in args.disks.iter().enumerate() {
         check(
             "add_disk",
-            krun.add_disk(ctx, &format!("disk{n}"), &disk.image, true),
+            krun.add_disk(ctx, &format!("disk{n}s"), &disk.sidecar, true),
+        );
+        check(
+            "add_disk",
+            krun.add_disk(ctx, &format!("disk{n}i"), &disk.image, true),
         );
     }
     // No network device: the implicit vsock device passes the guest's sockets to the host.

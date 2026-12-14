@@ -1,17 +1,18 @@
-//! A fake disk writer: it writes a listing of the folder, the same bytes for the same folder, or
-//! fails on demand.
+//! A fake disk writer: it writes a listing of the folder and a sidecar naming the listing's digest,
+//! the same bytes for the same folder, or fails on demand.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ampoule_sandbox::{DiskImage, DiskWriter, Error, FolderStats};
+use ampoule_sandbox::{sidecar_path, DiskImage, DiskWriter, Error, FolderStats};
 use sha2::{Digest, Sha256};
 
 /// A [`DiskWriter`] whose "image" is a text listing of the folder: each entry's path, kind, mode and,
-/// for a file, its size and SHA-256. The listing is the same for the same folder, so it passes the
-/// contract; it is not a file system and no guest can mount it.
+/// for a file, its size and SHA-256. Its sidecar is one line naming the listing's SHA-256, so it is a
+/// function of the image as a real sidecar is. Both are the same for the same folder, so it passes
+/// the contract; they are not a file system and no guest can mount them.
 #[derive(Debug, Clone, Default)]
 pub struct FakeDiskWriter {
     /// Writing fails as a full disk does, with [`Error::GrantImageFailed`].
@@ -113,8 +114,11 @@ impl DiskWriter for FakeDiskWriter {
         let mut skipped = 0;
         list(source, source, &mut lines, &mut skipped, cancel)?;
         let text = lines.join("\n") + "\n";
+        let digest = sha256_hex(text.as_bytes());
+        let side = format!("sidecar of {digest}\n");
         let temp: PathBuf = image.with_extension("part");
-        {
+        let side_temp: PathBuf = image.with_extension("sidecar-part");
+        let private = |path: &Path, bytes: &[u8]| {
             use std::io::Write;
             let mut options = fs::OpenOptions::new();
             options.write(true).create(true).truncate(true);
@@ -124,21 +128,38 @@ impl DiskWriter for FakeDiskWriter {
                 options.mode(0o600);
             }
             options
-                .open(&temp)
-                .and_then(|mut file| file.write_all(text.as_bytes()))
-                .map_err(Error::GrantImageFailed)?;
+                .open(path)
+                .and_then(|mut file| file.write_all(bytes))
+        };
+        let clean = || {
+            let _ = fs::remove_file(&temp);
+            let _ = fs::remove_file(&side_temp);
+        };
+        if let Err(error) =
+            private(&temp, text.as_bytes()).and_then(|()| private(&side_temp, side.as_bytes()))
+        {
+            clean();
+            return Err(Error::GrantImageFailed(error));
         }
         if cancel.load(Ordering::SeqCst) {
-            let _ = fs::remove_file(&temp);
+            clean();
             return Err(Error::Interrupted);
         }
-        fs::rename(&temp, image).map_err(|source| {
-            let _ = fs::remove_file(&temp);
+        let sidecar = sidecar_path(image);
+        let placed = fs::rename(&temp, image).and_then(|()| {
+            fs::rename(&side_temp, &sidecar).inspect_err(|_| {
+                let _ = fs::remove_file(image);
+            })
+        });
+        placed.map_err(|source| {
+            clean();
             Error::GrantImageFailed(source)
         })?;
         Ok(DiskImage {
             bytes: text.len() as u64,
-            digest: sha256_hex(text.as_bytes()),
+            digest,
+            sidecar_bytes: side.len() as u64,
+            sidecar_digest: sha256_hex(side.as_bytes()),
             skipped,
         })
     }

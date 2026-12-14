@@ -8,10 +8,10 @@
 //!
 //! The pack is built through ampoule's install world, kept by its digest in potion's store, its tree
 //! written back with `Store::write_tree` into a folder on the case-sensitive volume `--volume`, and
-//! that tree written as a read-only disk image; when kept, the store's check, the tree and the
-//! image. `first` uses a store of its own, removed after; `cached` uses `--store`, filled by the
-//! first run. Prints one JSON object: `wall_ms`, `fetch_ms` (the install and the keep), `tree_ms`,
-//! `image_ms`, `store_bytes`, `image_bytes`, `digest` and `passed`.
+//! that tree written as a read-only disk (a carboy image and its sidecar); when kept, the store's
+//! check, the tree and the disk. `first` uses a store of its own, removed after; `cached` uses
+//! `--store`, filled by the first run. Prints one JSON object: `wall_ms`, `fetch_ms` (the install and the keep), `tree_ms`,
+//! `image_ms`, `store_bytes`, `image_bytes` (the image and its sidecar), `digest` and `passed`.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {
@@ -130,11 +130,12 @@ mod mac {
         let image_path = scratch(volume, "image").with_extension("img");
         let at = Instant::now();
         let never = AtomicBool::new(false);
-        let image = ampoule_erofs::ErofsWriter.write(&tree, &image_path, &never);
+        let image = ampoule_carboy::CarboyWriter.write(&tree, &image_path, &never);
         let image_ms = ms(at);
         let wall_ms = ms(started);
         remove(&tree);
         remove(&image_path);
+        remove(&ampoule_sandbox::sidecar_path(&image_path));
         let image = image.map_err(|e| e.to_string())?;
         let store_bytes = std::fs::metadata(store.image_path(&digest)).map_or(0, |m| m.len());
         Ok(Out {
@@ -143,7 +144,7 @@ mod mac {
             tree_ms,
             image_ms,
             store_bytes,
-            image_bytes: image.bytes,
+            image_bytes: image.bytes + image.sidecar_bytes,
             digest: hex(&digest),
         })
     }

@@ -13,8 +13,8 @@ use std::path::PathBuf;
 /// the network rules and the relay, another product: its core is a port every crate may use,
 /// as sequester's is, its relay is taken only by `ampoule-relay`, and its parser of the policy's
 /// network section only by `ampoule-policy`. carboy reads folders, another product: its walk lists
-/// the workspace's folders and its digest checks the guest image (ADRs 494k and cz6e), so only
-/// those two adapters take it. belljar runs a program in a process VM, another product: only the
+/// the workspace's folders, its digest checks the guest image (ADRs 494k and cz6e), and its image
+/// and sidecar are the disks (ADR m8p3), so only those three adapters take it. belljar runs a program in a process VM, another product: only the
 /// belljar tier takes it, with carboy's image and layer (ADR nbn5).
 fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
@@ -74,8 +74,14 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-potion" => &["ampoule-sandbox"],
         // The adapter of the image's `Download` port.
         "ampoule-download" => &["ampoule-image"],
-        // The adapter of the core's `DiskWriter` port, on the library of an erofs writer.
-        "ampoule-erofs" => &["ampoule-sandbox"],
+        // The adapter of the core's `DiskWriter` port: a carboy image and its EROFS sidecar.
+        "ampoule-carboy" => &[
+            "ampoule-sandbox",
+            "carboy",
+            "carboy-walk",
+            "carboy-fs",
+            "carboy-erofs",
+        ],
         // The VM sandbox's composition is a library, and the command calls it; the command
         // uses no adapter of the VM sandbox itself.
         "ampoule-vm" => &[
@@ -93,7 +99,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-relay",
             "ampoule-image",
             "ampoule-download",
-            "ampoule-erofs",
+            "ampoule-carboy",
             "ampoule-channel",
         ],
         // ADR 34ff: potion's install world on the VM sandbox; an adapter of the composition, and no
@@ -259,4 +265,25 @@ fn no_walk_or_tree_digest_of_ampoules_own_is_left() {
         .expect("read the image adapter");
     assert!(!image.contains("ampoule-tree-digest-1"));
     assert!(image.contains("carboy::build::snapshot"));
+}
+
+/// ADR m8p3: a read-only grant or a pack is a carboy image and its sidecar, so ampoule has no erofs
+/// writer of its own: no crate of one is left, no manifest names one, and the lock holds no erofs
+/// library.
+#[test]
+fn no_erofs_writer_is_left() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(!root.join("crates/ampoule-erofs").exists());
+    let workspace = fs::read_to_string(root.join("Cargo.toml")).expect("read the workspace");
+    assert!(!workspace.contains("ampoule-erofs"));
+    for entry in fs::read_dir(root.join("crates")).expect("read crates/") {
+        let dir = entry.expect("crate directory").path();
+        if let Ok(text) = fs::read_to_string(dir.join("Cargo.toml")) {
+            for name in ["ampoule-erofs", "rust-fs-erofs"] {
+                assert!(!text.contains(name), "{} names {name}", dir.display());
+            }
+        }
+    }
+    let lock = fs::read_to_string(root.join("Cargo.lock")).expect("read the lock");
+    assert!(!lock.contains("name = \"rust-fs-erofs\""));
 }

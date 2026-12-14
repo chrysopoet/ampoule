@@ -1,6 +1,6 @@
 # ampoule-potion
 
-Toolchain packs from potion ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): a policy names a pack as `KIND@VERSION`, potion's installer for that kind builds it in an install world the caller gives, the lock beside the policy pins it by potion's digest, and the pack is kept on this machine as a read-only disk image that a guest mounts at `/toolchains/<kind>`. It depends on `ampoule-sandbox` (the `PackMount` of a request and the `DiskWriter` port) and on potion's crates (its core, its installers and its folder store), and on no other ampoule crate: the install world ([`ampoule-install`](../ampoule-install/README.md)) and the disk writer ([`ampoule-erofs`](../ampoule-erofs/README.md)) are given by the caller.
+Toolchain packs from potion ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): a policy names a pack as `KIND@VERSION`, potion's installer for that kind builds it in an install world the caller gives, the lock beside the policy pins it by potion's digest, and the pack is kept on this machine as a read-only disk image that a guest mounts at `/toolchains/<kind>`. It depends on `ampoule-sandbox` (the `PackMount` of a request and the `DiskWriter` port) and on potion's crates (its core, its installers and its folder store), and on no other ampoule crate: the install world ([`ampoule-install`](../ampoule-install/README.md)) and the disk writer ([`ampoule-carboy`](../ampoule-carboy/README.md)) are given by the caller.
 
 ## Interface
 
@@ -8,7 +8,7 @@ Toolchain packs from potion ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-am
 |---|---|
 | `PackRef`, `REFERENCE_PATTERN`, `KINDS`, `kind_of` | A pack as a policy names it: `rust`, `node`, `go` or `python` at an exact version, or `userland` at its dated version (`USERLAND_VERSION`, the day potion pinned its set of packages); the pattern of one for a schema |
 | `installer(kind)`, `bins(kind, version, arch)` | potion's installer of a kind, and the folders of its pack that go on `PATH` |
-| `Packs` | The packs on this machine, `<root>/<potion digest>/pack.img` with its stamp `pack.img.sha256`. `ensure` gives a pack ready to mount: kept and locked, nothing is built; otherwise potion's installer builds it in the world, and an unlocked pack is put in the lock (`with_interrupt` stops the image when the flag is set). `check` reads an image once against its stamp; `check_in_background` does it on threads while the caller boots a guest |
+| `Packs` | The packs on this machine, `<root>/<potion digest>/pack.img` with its sidecar `pack.img.sidecar` and its stamp `pack.img.sha256`. `ensure` gives a pack ready to mount: kept and locked, nothing is built; otherwise potion's installer builds it in the world, and an unlocked pack is put in the lock (`with_interrupt` stops the image when the flag is set). `check` reads an image and its sidecar once against the stamp; `check_in_background` does it on threads while the caller boots a guest |
 | `ReadyPack` | A pack ready to mount: its reference, potion's digest, its image and the image's SHA-256, its `bins`; `mount()` is the core's `PackMount` |
 | `lock_path`, `read_lock`, `add_to_lock` | The lock of a policy file, the same path with the extension `lock`: potion's own lock format (no file is an empty lock), written whole and renamed into place |
 | `CaseFolder`, `Hdiutil` | A work folder that tells apart names differing only in case (below) |
@@ -17,14 +17,14 @@ Toolchain packs from potion ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-am
 ```rust
 let packs = ampoule_potion::Packs::new(toolchains_dir);
 let node = ampoule_potion::PackRef::parse("node@26.14.0")?;
-let ready = packs.ensure(&node, Some(&lock), Some(&world), &ampoule_erofs::ErofsWriter, &|line| eprintln!("{line}"))?;
+let ready = packs.ensure(&node, Some(&lock), Some(&world), &ampoule_carboy::CarboyWriter, &|line| eprintln!("{line}"))?;
 ```
 
 ## How a pack is made
 
 1. The installer's plan runs in the install world, which reaches only the installer's hosts. potion's folder store, in a work folder of its own (in the system's temporary folder, or the folder `with_work_folder` names; never in the products' data folder, since the install world makes it a workspace), keeps the result by its digest and writes its tree back, checked against that digest. A locked pack must come out with its locked digest (`toolchain_mismatch`).
 2. For the userland, ampoule writes its scripts at `.ampoule/bin` (below).
-3. The tree is written as a disk image through the `DiskWriter`, its SHA-256 is stamped beside it, and the work folder is removed. Nothing is kept from a failure or an interruption.
+3. The tree is written as a disk through the `DiskWriter`: `pack.img` and its sidecar `pack.img.sidecar`. The SHA-256 of each is stamped beside them, in `pack.img.sha256`, one line each, and the work folder is removed. Nothing is kept from a failure or an interruption. A pack whose sidecar is gone, or whose stamp is of another form, is not kept, and is built again.
 
 | Kind | Its `bins` |
 |---|---|

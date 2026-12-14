@@ -1,0 +1,38 @@
+# ampoule-carboy
+
+The disk adapter ([ADR m8p3](../../docs/adr/2026-12-14-202442-m8p3-read-only-disks-are-carboy-images-with-an-erofs-sidecar.md)): `CarboyWriter` implements the `DiskWriter` port of [`ampoule-sandbox`](../ampoule-sandbox/README.md). It writes a folder as a carboy image and the image's EROFS sidecar, the same bytes for the same folder. The guest attaches both as block devices and mounts the sidecar read-only, with the image as its extra device.
+
+It depends on `ampoule-sandbox` and on carboy, another product: `carboy-walk` lists the folder, `carboy-fs` writes the image, and `carboy-erofs` writes the sidecar from it. It depends on no other ampoule crate.
+
+## What it holds
+
+| Entry of the folder | On the disk |
+|---|---|
+| File | Kept, with its permission bits |
+| Folder | Kept, with its permission bits |
+| Symlink | Kept, with its target as written |
+| Hard-linked file | A file under each of its names |
+| Socket, device, pipe | Left out, and counted in `DiskImage::skipped` |
+| A name or a symlink's target that is not UTF-8 | Refused: `Error::GrantEntryUnsupported`, naming the entry. Windows cannot name it, so the rule is the same on every system |
+
+No entry has an owner, a time or a host inode, so the same contents give the same bytes. The sidecar is beside the image at `sidecar_path(image)` (the image's name with `.sidecar` added). It is a function of the image: `DiskImage::digest` (the image's SHA-256) names the disk, and `DiskImage::sidecar_digest` lets a kept disk's sidecar be checked. Both files are written in a folder of their own beside the image, readable by its owner only (mode 0600, since they hold a copy of a granted folder), and renamed into place. A failure (`Error::GrantImageFailed`) or a set interruption flag (`Error::Interrupted`) leaves nothing at either path. `measure` counts the regular files of a folder and their sizes, which the core's rule for a read-only grant needs.
+
+## Example
+
+```rust
+use ampoule_carboy::CarboyWriter;
+use ampoule_sandbox::DiskWriter;
+
+let never = std::sync::atomic::AtomicBool::new(false);
+let disk = CarboyWriter.write(std::path::Path::new("/pack"), std::path::Path::new("/store/pack.img"), &never)?;
+println!("{} bytes, sha256 {}; sidecar {} bytes", disk.bytes, disk.digest, disk.sidecar_bytes);
+# Ok::<(), ampoule_sandbox::Error>(())
+```
+
+## Tests
+
+`tests/carboy.rs`: the contract of the port from [`ampoule-testkit`](../ampoule-testkit/README.md), which every writer passes, and cases of its own that read the image back with carboy's reader (contents, modes, a symlink, no time, a hard link) and check that the sidecar is the one `carboy-erofs` makes from the image. A name that is not UTF-8 cannot be made on APFS, so that case is checked on Linux only. A real guest mounting the disks is tested in [`ampoule-krun`](../ampoule-krun/README.md).
+
+## Measurements
+
+`ampoule-krun`'s example `disks` writes a folder as a disk, boots a guest with it and reads it whole; its ledgerbook spec is beside it (measurement `ampoule-grant-disks`). The figures are the evidence of ADR m8p3.

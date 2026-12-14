@@ -1,0 +1,57 @@
+# A read-only grant given as a disk (examples/disks.rs): the folder written as a disk on the host
+# (`write_ms`), a guest booted with it (`boot_ms`), and every file of it read in the guest, cold
+# (`read_ms`). Each run boots one guest. The cells run shuffled, round after round. The cells `erofs`
+# and `carboy` of batch 20261214T201437-ad59 were the erofs disks before this adapter, and the carboy
+# disk mounted by a command in the guest; their program was this one with ampoule-erofs.
+#
+# Run from ampoule's root, after
+#   cargo build --release -p ampoule-krun --example disks --bin ampoule-krun-runner
+#   codesign -s - -f --entitlements crates/ampoule-krun/hypervisor.entitlements target/release/ampoule-krun-runner
+# with these set:
+#   DISKS_IMAGE    the guest image's rootfs folder
+#   DISKS_CRATES   a folder of vendored crates
+#   DISKS_FILES    a folder of 100,000 files of 64 bytes in 1,000 folders
+#   DISKS_SCRATCH  a folder for the disks and the root's clone
+#   ledgerbook spec run crates/ampoule-krun/examples/disks.toml
+spec = 1
+measurement = "ampoule-grant-disks"
+command = ["sh", "-c", '''
+case $2 in crates) tree=$DISKS_CRATES ;; files) tree=$DISKS_FILES ;; esac
+exec target/release/examples/disks "$1" target/release/ampoule-krun-runner "$DISKS_IMAGE" "$tree" "$DISKS_SCRATCH"
+''', "sh", "{cell}", "{tree}"]
+group = "{cell}-{tree}"
+timeout = "5m"
+repeat = 10
+warmup = 1
+order = "shuffled"
+seed = 20261214
+observe = [
+  { name = "write_ms", pointer = "/write_ms", unit = "ms", better = "lower" },
+  { name = "boot_ms", pointer = "/boot_ms", unit = "ms", better = "lower" },
+  { name = "read_ms", pointer = "/read_ms", unit = "ms", better = "lower" },
+  { name = "host_bytes", pointer = "/host_bytes", unit = "bytes", better = "lower" },
+  { name = "guest_bytes", pointer = "/guest_bytes", unit = "bytes", better = "none" },
+  { name = "ok", pointer = "/ok", kind = "flag", equals = true },
+]
+conditions_from = { ampoule = ["git", "rev-parse", "--short", "HEAD"], uptime = ["uptime"] }
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "A read-only grant as a disk: written on the host, then read whole in a cold guest"
+world = "a clone of the guest image, 2048 MiB and 4 processors, no shares"
+crates = "vendored crates: 14,138 files, 314 MB"
+files = "100,000 files of 64 bytes in 1,000 folders"
+read = "find /data -type f -print0 | xargs -0 cat | wc -c"
+
+[grid]
+tree = ["crates", "files"]
+
+[[cell]]
+name = "disk"
+[cell.conditions]
+disk = "a carboy image (carboy-fs snapshot) and its EROFS sidecar (carboy-erofs), written by ampoule-carboy and mounted by the agent with device="
+
+[[cell]]
+name = "share"
+[cell.conditions]
+disk = "none: the folder as a read-only virtio-fs share"

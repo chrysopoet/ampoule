@@ -48,7 +48,7 @@ fn ensure(
         reference,
         Some(lock),
         Some(world),
-        &ampoule_erofs::ErofsWriter,
+        &ampoule_carboy::CarboyWriter,
         &|_| {},
     )
 }
@@ -79,7 +79,7 @@ fn an_unlocked_pack_is_installed_kept_as_an_image_and_locked() {
     );
     assert_eq!(
         left(&dir.path().join(format!("toolchains/{}", ready.digest))),
-        ["pack.img", "pack.img.sha256"]
+        ["pack.img", "pack.img.sha256", "pack.img.sidecar"]
     );
     assert!(left(&dir.path().join("work")).is_empty());
 }
@@ -106,7 +106,7 @@ fn a_locked_and_kept_pack_installs_nothing_again() {
             &node(),
             Some(&lock),
             None,
-            &ampoule_erofs::ErofsWriter,
+            &ampoule_carboy::CarboyWriter,
             &|_| {},
         )
         .unwrap();
@@ -177,7 +177,7 @@ fn a_failed_install_keeps_its_cause_and_leaves_nothing() {
 fn a_pack_that_is_not_kept_without_a_world_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let error = Packs::new(dir.path().join("toolchains"))
-        .ensure(&node(), None, None, &ampoule_erofs::ErofsWriter, &|_| {})
+        .ensure(&node(), None, None, &ampoule_carboy::CarboyWriter, &|_| {})
         .unwrap_err();
     assert_eq!(error.code(), "toolchain_no_install_world");
 }
@@ -203,6 +203,32 @@ fn a_changed_image_fails_its_check_and_is_left_to_look_at() {
         .unwrap_err();
     assert_eq!(error.code(), "toolchain_mismatch");
     assert!(ready.image.is_file());
+}
+
+#[test]
+fn a_changed_sidecar_fails_its_check_and_a_missing_one_is_built_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = Packs::new(dir.path().join("toolchains"));
+    let lock = lock_path(&dir.path().join("ampoule.toml"));
+    let ready = ensure(
+        &packs,
+        &node(),
+        &lock,
+        &FakeWorld::new(Behaviour::Writes(files())),
+    )
+    .unwrap();
+    let sidecar = ampoule_sandbox::sidecar_path(&ready.image);
+    let mut bytes = fs::read(&sidecar).unwrap();
+    bytes[2000] ^= 1;
+    fs::write(&sidecar, bytes).unwrap();
+    let error = packs.check(&ready).unwrap_err();
+    assert_eq!(error.code(), "toolchain_mismatch");
+    // A pack whose sidecar is gone is not kept: it is installed again.
+    fs::remove_file(&sidecar).unwrap();
+    let world = FakeWorld::new(Behaviour::Writes(files()));
+    let again = ensure(&packs, &node(), &lock, &world).unwrap();
+    assert_eq!(world.plans().len(), 1, "installed again");
+    packs.check(&again).unwrap();
 }
 
 #[test]
@@ -249,7 +275,7 @@ fn a_pack_is_installed_outside_the_folder_of_the_packs() {
             &node(),
             None,
             Some(&world),
-            &ampoule_erofs::ErofsWriter,
+            &ampoule_carboy::CarboyWriter,
             &|_| {},
         )
         .unwrap();

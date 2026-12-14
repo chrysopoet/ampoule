@@ -584,11 +584,12 @@ fn a_command_runs_in_the_directory_it_is_given() {
 }
 
 /// A disk is attached read-only and mounted at the path the world names, in the order the
-/// disks are given, and a write into it fails. The images are written by the erofs adapter.
+/// disks are given, and a write into it fails. The disks are written by the carboy adapter: each a
+/// carboy image and its sidecar, which the guest mounts with the image as its extra device.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn disks_are_mounted_read_only_at_their_paths_in_the_order_given() {
-    use ampoule_erofs::ErofsWriter;
+    use ampoule_carboy::CarboyWriter;
     use ampoule_sandbox::{Disk, DiskWriter};
 
     let dir = tempfile::tempdir().unwrap();
@@ -599,13 +600,10 @@ fn disks_are_mounted_read_only_at_their_paths_in_the_order_given() {
         std::fs::write(folder.join("bin/word"), text).unwrap();
         std::os::unix::fs::symlink("word", folder.join("bin/link")).unwrap();
         let image = dir.path().join(format!("{name}.img"));
-        ErofsWriter
+        CarboyWriter
             .write(&folder, &image, &AtomicBool::new(false))
             .unwrap();
-        disks.push(Disk {
-            image,
-            guest: format!("/disks/{name}"),
-        });
+        disks.push(Disk::of(image, format!("/disks/{name}")));
     }
     let machine = Real.machine();
     let world = World {
@@ -634,14 +632,14 @@ fn disks_are_mounted_read_only_at_their_paths_in_the_order_given() {
 }
 
 /// A read-only grant of many small files, on a real machine and through the whole sandbox, is
-/// written as an image by the erofs adapter, mounted read-only in the guest at the grant's path, read
+/// written as a disk by the carboy adapter, mounted read-only in the guest at the grant's path, read
 /// there, refused a write, named in the receipt as a disk with its image's digest, and its image is
 /// gone when the run ends. A grant of a few files stays a share.
 #[test]
 #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
 fn a_read_only_grant_of_many_small_files_is_a_disk_in_the_guest_and_its_image_is_removed() {
+    use ampoule_carboy::CarboyWriter;
     use ampoule_clone::DiskCloner;
-    use ampoule_erofs::ErofsWriter;
     use ampoule_relay::RelayEgress;
     use ampoule_sandbox::{EgressRules, GrantTransport, Request, Sandbox};
 
@@ -664,7 +662,7 @@ fn a_read_only_grant_of_many_small_files_is_a_disk_in_the_guest_and_its_image_is
     let cloner = DiskCloner::new(scratch.path().join("copies"));
     let egress = RelayEgress::new(scratch.path().join("relays"));
     let machine = KrunMachine::new(Box::<System>::default(), runner());
-    let writer = ErofsWriter;
+    let writer = CarboyWriter;
     let sandbox = Sandbox::new(
         &cloner,
         &machine,
@@ -730,7 +728,7 @@ fn a_read_only_grant_of_many_small_files_is_a_disk_in_the_guest_and_its_image_is
     assert_eq!(
         std::fs::read_dir(&disks).unwrap().count(),
         0,
-        "the image is gone when the run ends"
+        "the image and its sidecar are gone when the run ends"
     );
 }
 

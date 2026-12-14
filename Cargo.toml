@@ -22,7 +22,7 @@ members = [
     "crates/ampoule-receipt",
     "crates/ampoule-potion",
     "crates/ampoule-download",
-    "crates/ampoule-erofs",
+    "crates/ampoule-carboy",
     "crates/ampoule-secrets",
     "crates/ampoule-keychain",
 ]

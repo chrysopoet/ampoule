@@ -13,7 +13,7 @@
 //!     &reference,
 //!     Some(lock),
 //!     Some(&*world()),
-//!     &ampoule_erofs::ErofsWriter,
+//!     &ampoule_carboy::CarboyWriter,
 //!     &|line| eprintln!("{line}"),
 //! )?;
 //! println!("{} at {}", ready.image.display(), ready.mount().guest_path());
