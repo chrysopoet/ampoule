@@ -5,20 +5,22 @@ use std::net::Shutdown;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use ampoule_sandbox::{
-    CommandWatch, Error, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount,
-    Stream, TerminalEvent, TierFeature, Usage, World,
+    CloneCommand, CloneRun, CloneSource, CommandWatch, Error, Guest, GuestCommand, GuestExit,
+    GuestOutcome, GuestReport, KeepOutcome, Machine, Mount, Stream, TerminalEvent, TierFeature,
+    Usage, World,
 };
 use ampoule_wire::{read_frame, write_request, Request, RunRequest, WireError};
 use sequester::{Program, Service, ServiceState, Start, Stderr};
 use tempfile::TempDir;
 
 use crate::protocol::{
-    protocol_of_runner, Answer, End, RunnerArgs, ANSWER_LIMIT, EXIT_NO_PLATFORM, EXIT_PROTOCOL,
-    EXIT_USAGE, PROTOCOL,
+    kept_files, protocol_of_runner, write_asked, Answer, Asked, CloneArgs, End, RunnerArgs,
+    ANSWER_LIMIT, EXIT_NO_PLATFORM, EXIT_PROTOCOL, EXIT_USAGE, PROTOCOL,
 };
 use crate::{refused, unsupported};
 
@@ -34,6 +36,12 @@ const PING_WAIT: Duration = Duration::from_millis(500);
 
 /// A [`Machine`] whose guests each run their commands in belljar's process VM, in a runner process.
 pub struct BelljarMachine {
+    starter: Rc<Starter>,
+}
+
+/// What starts a runner: the caller's program, the runner, and where each runner's folder goes.
+/// A guest keeps it too, to start the runners of its clones.
+struct Starter {
     program: Box<dyn Program>,
     runner: PathBuf,
     sockets: PathBuf,
@@ -45,49 +53,52 @@ impl BelljarMachine {
     /// hypervisor entitlement on macOS) with `program`, which stops it when the guest ends.
     pub fn new(program: Box<dyn Program>, runner: impl Into<PathBuf>) -> BelljarMachine {
         BelljarMachine {
-            program,
-            runner: runner.into(),
-            sockets: std::env::temp_dir(),
-            boot_timeout: BOOT_TIMEOUT,
+            starter: Rc::new(Starter {
+                program,
+                runner: runner.into(),
+                sockets: std::env::temp_dir(),
+                boot_timeout: BOOT_TIMEOUT,
+            }),
         }
+    }
+
+    fn starter(&mut self) -> &mut Starter {
+        Rc::get_mut(&mut self.starter).expect("set before any guest boots")
     }
 
     /// Puts each guest's socket and scratch folder under `folder`. A socket path is short on every
     /// system (104 bytes on macOS), so keep it short.
     pub fn with_socket_folder(mut self, folder: impl Into<PathBuf>) -> BelljarMachine {
-        self.sockets = folder.into();
+        self.starter().sockets = folder.into();
         self
     }
 
     /// Changes how long a runner has to pack the world and answer.
     pub fn with_boot_timeout(mut self, timeout: Duration) -> BelljarMachine {
-        self.boot_timeout = timeout;
+        self.starter().boot_timeout = timeout;
         self
     }
 }
 
-impl Machine for BelljarMachine {
-    fn boot(&self, world: &World) -> Result<Box<dyn Guest>, Error> {
-        if let Some(feature) = unsupported(world) {
-            return Err(refused(feature));
-        }
-        let folder = tempfile::Builder::new()
+impl Starter {
+    /// A folder of a runner's own, for its socket and anything it keeps.
+    fn folder(&self) -> Result<TempDir, Error> {
+        tempfile::Builder::new()
             .prefix("ab")
             .tempdir_in(&self.sockets)
             .map_err(|source| Error::SandboxUnavailable {
                 missing: format!("a folder for the guest in {}", self.sockets.display()),
                 source,
-            })?;
-        let socket = folder.path().join("a.sock");
-        let scratch = folder.path().join("s");
-        std::fs::create_dir(&scratch).map_err(|source| Error::SandboxUnavailable {
-            missing: format!("a scratch folder in {}", folder.path().display()),
-            source,
-        })?;
-        let args = RunnerArgs::for_world(world, socket.clone(), scratch);
-        let start = Start::new(&self.runner)
-            .args(args.to_command_line())
-            .stderr(Stderr::Tail);
+            })
+    }
+
+    /// Starts the runner with `args`, and waits until it answers on `socket`.
+    fn start(
+        &self,
+        args: Vec<std::ffi::OsString>,
+        socket: &Path,
+    ) -> Result<Box<dyn Service>, Error> {
+        let start = Start::new(&self.runner).args(args).stderr(Stderr::Tail);
         let mut service = self.program.start(&start).map_err(|error| match error {
             sequester::Error::NotStarted { source, .. } => Error::SandboxUnavailable {
                 missing: format!("the runner {}", self.runner.display()),
@@ -98,10 +109,30 @@ impl Machine for BelljarMachine {
                 source: io::Error::other(other.to_string()),
             },
         })?;
-        wait_for_runner(&mut *service, &socket, self.boot_timeout)?;
+        wait_for_runner(&mut *service, socket, self.boot_timeout)?;
+        Ok(service)
+    }
+}
+
+impl Machine for BelljarMachine {
+    fn boot(&self, world: &World) -> Result<Box<dyn Guest>, Error> {
+        if let Some(feature) = unsupported(world) {
+            return Err(refused(feature));
+        }
+        let folder = self.starter.folder()?;
+        let socket = folder.path().join("a.sock");
+        let scratch = folder.path().join("s");
+        std::fs::create_dir(&scratch).map_err(|source| Error::SandboxUnavailable {
+            missing: format!("a scratch folder in {}", folder.path().display()),
+            source,
+        })?;
+        let args = RunnerArgs::for_world(world, socket.clone(), scratch.clone());
+        let service = self.starter.start(args.to_command_line(), &socket)?;
         Ok(Box::new(BelljarGuest {
             service,
             socket,
+            scratch,
+            starter: self.starter.clone(),
             _folder: folder,
         }))
     }
@@ -203,6 +234,9 @@ fn tail(service: &mut dyn Service) -> String {
 struct BelljarGuest {
     service: Box<dyn Service>,
     socket: PathBuf,
+    /// The runner's scratch folder, where it keeps worlds for clones.
+    scratch: PathBuf,
+    starter: Rc<Starter>,
     _folder: TempDir,
 }
 
@@ -220,9 +254,113 @@ impl BelljarGuest {
     }
 
     fn ask(&mut self, request: &Request) -> Result<UnixStream, Error> {
+        self.ask_runner(&Asked::Wire(request.clone()))
+    }
+
+    fn ask_runner(&mut self, asked: &Asked) -> Result<UnixStream, Error> {
         let mut stream = self.connect()?;
-        write_request(&mut stream, request).map_err(|e| self.lost(e))?;
+        write_asked(&mut stream, asked).map_err(|e| self.lost(e))?;
         Ok(stream)
+    }
+}
+
+/// Reads the answer to a command on `stream`, ending the connection when the command's limit or
+/// interruption passes first: `Ok(Err(exit))` says how the watch stopped it.
+fn answer_or_stop(
+    stream: &mut UnixStream,
+    command: &GuestCommand,
+) -> Result<Result<Option<Answer>, GuestExit>, io::Error> {
+    let connection = stream.try_clone()?;
+    let watch = CommandWatch::start(command, move || {
+        let _ = connection.shutdown(Shutdown::Both);
+    });
+    let answer = read_answer(stream);
+    let fired = watch.finish();
+    match (answer, fired) {
+        // The run's own answer came first, so it is the outcome.
+        (Ok(Some(answer)), _) => Ok(Ok(Some(answer))),
+        (_, Some(stopped)) => Ok(Err(stopped)),
+        (Ok(None), None) => Ok(Ok(None)),
+        (Err(error), None) => Err(io::Error::other(error.to_string())),
+    }
+}
+
+/// An outcome with no output.
+fn bare(exit: GuestExit) -> GuestOutcome {
+    GuestOutcome {
+        exit,
+        stdout: vec![],
+        stderr: vec![],
+        truncated: false,
+    }
+}
+
+/// The exit of a run that ended as `end`, or the error of one that could not run.
+fn exit_of(end: End, lost: impl FnOnce(String) -> Error) -> Result<GuestExit, Error> {
+    match end {
+        End::Code(code) => Ok(GuestExit::Code(code)),
+        End::NotStarted(reason) => Ok(GuestExit::NotStarted(reason)),
+        End::UnknownCall(nr) => Err(refused(TierFeature::SystemCall(nr))),
+        End::NoShell => Err(refused(TierFeature::Shell)),
+        End::KeepRefused => Err(refused(TierFeature::Clones)),
+        End::Failed(detail) => Err(lost(format!("the run failed: {detail}"))),
+    }
+}
+
+/// A clone that runs in a runner of its own.
+struct BelljarClone {
+    service: Box<dyn Service>,
+    stream: UnixStream,
+    watch: CommandWatch,
+    _folder: TempDir,
+}
+
+impl CloneRun for BelljarClone {
+    fn wait(mut self: Box<Self>) -> Result<(GuestOutcome, Usage), Error> {
+        let answer = read_answer(&mut self.stream);
+        let fired = self.watch.finish();
+        let lost = |service: &mut Box<dyn Service>, detail: String| {
+            Error::GuestLost(io::Error::other(format!(
+                "{detail}{}",
+                tail(&mut **service)
+            )))
+        };
+        let outcome = match (answer, fired) {
+            (
+                Ok(Some(Answer::Ran {
+                    end,
+                    stdout,
+                    stderr,
+                    truncated,
+                })),
+                _,
+            ) => match exit_of(end, |detail| lost(&mut self.service, detail)) {
+                Ok(exit) => Ok(GuestOutcome {
+                    exit,
+                    stdout,
+                    stderr,
+                    truncated,
+                }),
+                Err(error) => Err(error),
+            },
+            (_, Some(stopped)) => Ok(bare(stopped)),
+            (Ok(None), None) => Err(lost(
+                &mut self.service,
+                "the clone's runner ended before the clone did".to_string(),
+            )),
+            (Ok(Some(other)), None) => Err(lost(
+                &mut self.service,
+                format!("the clone's runner answered with {other:?}"),
+            )),
+            (Err(error), None) => Err(lost(&mut self.service, error.to_string())),
+        };
+        let stopped = self
+            .service
+            .stop()
+            .map(Usage::from)
+            .map_err(|error| Error::GuestLost(io::Error::other(error.to_string())));
+        let outcome = outcome?;
+        Ok((outcome, stopped?))
     }
 }
 
@@ -293,13 +431,7 @@ impl Guest for BelljarGuest {
             }
             (Err(error), None) => return Err(self.lost(error)),
         };
-        let exit = match end {
-            End::Code(code) => GuestExit::Code(code),
-            End::NotStarted(reason) => GuestExit::NotStarted(reason),
-            End::UnknownCall(nr) => return Err(refused(TierFeature::SystemCall(nr))),
-            End::NoShell => return Err(refused(TierFeature::Shell)),
-            End::Failed(detail) => return Err(self.lost(format!("the run failed: {detail}"))),
-        };
+        let exit = exit_of(end, |detail| self.lost(detail))?;
         // belljar gives the output when the run ends, so the sink gets it then, standard output
         // first.
         if let Some(sink) = &command.output {
@@ -326,6 +458,82 @@ impl Guest for BelljarGuest {
         _events: std::sync::mpsc::Receiver<TerminalEvent>,
     ) -> Result<GuestOutcome, Error> {
         Err(refused(TierFeature::Terminal))
+    }
+
+    fn keep(&mut self, command: &GuestCommand) -> Result<KeepOutcome, Error> {
+        let mut stream = self.ask_runner(&Asked::Keep(run_request(command)))?;
+        let answer = match answer_or_stop(&mut stream, command) {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(stopped)) => return Ok(KeepOutcome::Ended(bare(stopped))),
+            Err(error) => return Err(self.lost(error)),
+        };
+        match answer {
+            Some(Answer::Kept {
+                number,
+                digest,
+                memory,
+                output,
+            }) => {
+                let (state, image) = kept_files(&self.scratch, number);
+                Ok(KeepOutcome::Kept(CloneSource {
+                    digest: digest.iter().map(|b| format!("{b:02x}")).collect(),
+                    memory,
+                    output,
+                    command: vec![],
+                    state,
+                    image,
+                }))
+            }
+            Some(Answer::Ran { end, .. }) => {
+                let exit = exit_of(end, |detail| self.lost(detail))?;
+                Ok(KeepOutcome::Ended(bare(exit)))
+            }
+            None => Err(self.lost("the runner ended before the command waited")),
+            Some(other) => Err(self.lost(format!("the runner answered a keep with {other:?}"))),
+        }
+    }
+
+    fn start_clone(
+        &mut self,
+        source: &CloneSource,
+        command: &CloneCommand,
+    ) -> Result<Box<dyn CloneRun>, Error> {
+        let folder = self.starter.folder()?;
+        let socket = folder.path().join("a.sock");
+        let args = CloneArgs {
+            socket: socket.clone(),
+            state: source.state.clone(),
+            image: source.image.clone(),
+        };
+        let mut service = self.starter.start(args.to_command_line(), &socket)?;
+        let sent = UnixStream::connect(&socket).and_then(|mut stream| {
+            write_asked(&mut stream, &Asked::Clone(command.input.clone()))
+                .map_err(|e| io::Error::other(e.to_string()))?;
+            Ok(stream)
+        });
+        let stream = match sent {
+            Ok(stream) => stream,
+            Err(error) => {
+                let error = Error::GuestLost(io::Error::other(format!(
+                    "the clone's runner: {error}{}",
+                    tail(&mut *service)
+                )));
+                let _ = service.stop();
+                return Err(error);
+            }
+        };
+        // The watch runs from the clone's start, so a clone's limit does not wait for the clones
+        // waited for before it.
+        let connection = stream.try_clone().map_err(|e| self.lost(e))?;
+        let watch = CommandWatch::start(&command.limits(), move || {
+            let _ = connection.shutdown(Shutdown::Both);
+        });
+        Ok(Box::new(BelljarClone {
+            service,
+            stream,
+            watch,
+            _folder: folder,
+        }))
     }
 
     fn stop(mut self: Box<Self>) -> Result<Usage, Error> {

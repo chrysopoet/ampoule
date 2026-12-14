@@ -24,7 +24,7 @@ use touchmark::{ChainError, Invalid};
 /// The line the signed bytes start with, which names the version of their form. The boundary log's
 /// seal is made under the same line, which touchmark follows with its chain's own, so a seal is
 /// never valid as a receipt's signature.
-pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-18\n";
+pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-19\n";
 
 /// What went wrong with a receipt or its key. Each case has its own code.
 #[derive(Debug)]
@@ -304,6 +304,7 @@ pub fn receipt_json(receipt: &Receipt, key: &ReceiptKey) -> Result<Json, Error> 
         "policy": receipt.policy,
         "applied": changes(&receipt.applied),
         "discarded": changes(&receipt.discarded),
+        "clone_of": receipt.clone_of,
     }))
 }
 

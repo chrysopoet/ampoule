@@ -4,8 +4,9 @@ use std::fs;
 use std::io;
 
 use ampoule_sandbox::{
-    Access, Error, Grant, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine,
-    Mount, Stream, Usage, World, OUTPUT_LIMIT,
+    Access, CloneCommand, CloneRun, CloneSource, Error, Grant, Guest, GuestCommand, GuestExit,
+    GuestOutcome, GuestReport, KeepOutcome, Machine, Mount, Stream, TierFeature, Usage, World,
+    OUTPUT_LIMIT,
 };
 use sequester::NotStarted;
 
@@ -25,7 +26,11 @@ pub const FAKE_BUILD: &str = "fake-agent 1";
 /// | `terminal-echo` (on a terminal) | | reads a line, then writes `got:LINE` and the terminal's rows and columns |
 /// | `speak` | | writes `first` and a newline to the sink, then runs as `hang` |
 /// | `late` | path, milliseconds | runs as `hang` for that long, then writes `late` to the file |
+/// | `wait-input` (kept) | | writes `ready` and waits for its standard input: [`Guest::keep`] keeps it |
 /// | anything else | | is not found |
+///
+/// A clone of a kept `wait-input` writes `got:` and its input, and exits 0; with the input
+/// `exit N` it exits N, and with `lose` it is lost.
 #[derive(Debug, Clone, Default)]
 pub struct FakeMachine {
     /// A network interface that the guest claims to have.
@@ -40,7 +45,12 @@ pub struct FakeMachine {
     pub loses_guest: bool,
     /// What the guest reports, when it stops, of the memory its world held.
     pub usage: Usage,
+    /// The guest keeps no world for clones, as a tier without them refuses.
+    pub no_clones: bool,
 }
+
+/// The tier a fake guest names when it refuses.
+pub const FAKE_TIER: &str = "fake";
 
 impl Machine for FakeMachine {
     fn boot(&self, world: &World) -> Result<Box<dyn Guest>, Error> {
@@ -289,8 +299,71 @@ impl Guest for FakeGuest {
         })
     }
 
+    fn keep(&mut self, command: &GuestCommand) -> Result<KeepOutcome, Error> {
+        if self.machine.no_clones {
+            return Err(Error::TierUnsupported {
+                tier: FAKE_TIER,
+                feature: TierFeature::Clones,
+            });
+        }
+        if arg(command, 0) != "wait-input" {
+            return self.exec(command).map(KeepOutcome::Ended);
+        }
+        Ok(KeepOutcome::Kept(CloneSource {
+            digest: "c".repeat(64),
+            memory: 1 << 20,
+            output: b"ready\n".to_vec(),
+            command: vec![],
+            state: std::env::temp_dir().join("fake.state"),
+            image: std::env::temp_dir().join("fake.img"),
+        }))
+    }
+
+    fn start_clone(
+        &mut self,
+        _source: &CloneSource,
+        command: &CloneCommand,
+    ) -> Result<Box<dyn CloneRun>, Error> {
+        if self.machine.no_clones {
+            return Err(Error::TierUnsupported {
+                tier: FAKE_TIER,
+                feature: TierFeature::Clones,
+            });
+        }
+        Ok(Box::new(FakeClone {
+            input: command.input.clone(),
+            usage: self.machine.usage,
+        }))
+    }
+
     fn stop(self: Box<Self>) -> Result<Usage, Error> {
         Ok(self.machine.usage)
+    }
+}
+
+/// A clone of a fake guest's kept `wait-input`.
+struct FakeClone {
+    input: Vec<u8>,
+    usage: Usage,
+}
+
+impl CloneRun for FakeClone {
+    fn wait(self: Box<Self>) -> Result<(GuestOutcome, Usage), Error> {
+        let text = String::from_utf8_lossy(&self.input).into_owned();
+        if text == "lose" {
+            return Err(Error::GuestLost(io::Error::other("the clone ended")));
+        }
+        let exit = match text.strip_prefix("exit ") {
+            Some(code) => GuestExit::Code(code.trim().parse().unwrap_or(1)),
+            None => GuestExit::Code(0),
+        };
+        let outcome = GuestOutcome {
+            exit,
+            stdout: format!("got:{text}").into_bytes(),
+            stderr: vec![],
+            truncated: false,
+        };
+        Ok((outcome, self.usage))
     }
 }
 

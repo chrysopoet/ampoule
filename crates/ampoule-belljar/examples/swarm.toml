@@ -1,0 +1,60 @@
+# The clone ADR: a swarm through the machine port (examples/swarm.rs). A belljar guest keeps
+# `pause 64` (64 MiB filled, waiting for its standard input), then 1, 10 or 50 clones of it start at
+# once, each in a runner of its own, each writing 1 MiB and ending (`clones`); or as many guests each
+# boot and run the same program from its start, one after another (`fresh`). Each run gives the
+# times and every runner's peak footprint, with the machine's load when it started.
+#
+# Run from ampoule's root, after
+#   cargo build --release -p ampoule-belljar --example swarm --bin ampoule-belljar-runner
+# with the runner copied to a folder and signed with crates/ampoule-belljar/hypervisor.entitlements,
+# and these set:
+#   SWARM_IMAGE    the guest image's rootfs folder
+#   SWARM_RUNNER   the signed runner
+#   SWARM_SCRATCH  a folder for the root's clone
+#   ledgerbook spec run crates/ampoule-belljar/examples/swarm.toml
+spec = 1
+measurement = "ampoule-clone-swarm"
+command = ["sh", "-c", '''
+case $1 in fresh) fresh=--fresh ;; *) fresh= ;; esac
+exec target/release/examples/swarm --image "$SWARM_IMAGE" --scratch "$SWARM_SCRATCH" \
+  --runner "$SWARM_RUNNER" --count "$2" --mib 64 --write 1 $fresh
+''', "sh", "{cell}", "{count}"]
+group = "{cell}-{count}"
+timeout = "5m"
+repeat = 5
+warmup = 1
+order = "shuffled"
+seed = 20261215
+observe = [
+  { name = "keep_ms", pointer = "/keep_ms", unit = "ms", better = "lower" },
+  { name = "start_ms", pointer = "/start_ms", unit = "ms", better = "lower" },
+  { name = "first_clone_ms", pointer = "/first_clone_ms", unit = "ms", better = "lower" },
+  { name = "swarm_ms", pointer = "/swarm_ms", unit = "ms", better = "lower" },
+  { name = "per_clone_ms", pointer = "/per_clone_ms", unit = "ms", better = "lower" },
+  { name = "total_mib", pointer = "/total_mib", unit = "MiB", better = "lower" },
+  { name = "per_clone_mib", pointer = "/per_clone_mib", unit = "MiB", better = "lower" },
+  { name = "kept_mib", pointer = "/kept_mib", unit = "MiB", better = "none" },
+  { name = "source_mib", pointer = "/source_mib", unit = "MiB", better = "none" },
+  { name = "load_1m", pointer = "/load_1m", unit = "count", better = "none" },
+  { name = "ok", pointer = "/ok", kind = "flag", equals = true },
+]
+conditions_from = { ampoule = ["git", "rev-parse", "--short", "HEAD"], uptime = ["uptime"] }
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "the clone ADR: a swarm of clones of a kept command against as many worlds run from their start, through the machine port"
+world = "a clone of the guest image with belljar's test program pause at /usr/local/bin/pause; pause 64 fills 64 MiB and waits; each clone's input is `w 1` (writes 1 MiB, ends)"
+memory = "each runner's lifetime peak footprint from sequester at its stop, summed (total_mib) and averaged (per_clone_mib)"
+
+[grid]
+count = ["1", "10", "50"]
+
+[[cell]]
+name = "clones"
+[cell.conditions]
+tier = "ampoule-belljar, belljar b710b70"
+
+[[cell]]
+name = "fresh"
+[cell.conditions]
+tier = "ampoule-belljar, belljar b710b70"

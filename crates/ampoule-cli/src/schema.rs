@@ -206,7 +206,8 @@ fn vm_run_output() -> Json {
                 }}},
                 "policy": {"enum": ["file", "standard_input", "workspace", "default", null], "description": "Where the policy was read from: a file given with --policy, standard input, the workspace's policy, or the default."},
                 "applied": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order."},
-                "discarded": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths discarded in the copy during the session, in order."}
+                "discarded": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths discarded in the copy during the session, in order."},
+                "clone_of": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "For a clone of a swarm, the SHA-256 of the kept state it went on from; null for a run or a sandbox session."}
             }},
             "signature": {"type": "object", "required": ["algorithm", "public_key", "value"], "additionalProperties": false,
                 "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together; `receipt verify` checks it, and both parts must verify.",

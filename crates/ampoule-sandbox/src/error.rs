@@ -79,6 +79,9 @@ pub enum TierFeature {
     Shell,
     /// A system call the tier does not answer, by its Linux number.
     SystemCall(u64),
+    /// Keeping a running world for clones: no clone on the microVM, and on the belljar tier none
+    /// of a command with more than one thread when it waits.
+    Clones,
 }
 
 impl TierFeature {
@@ -93,6 +96,7 @@ impl TierFeature {
             TierFeature::Terminal => "terminal",
             TierFeature::Shell => "shell",
             TierFeature::SystemCall(_) => "system_call",
+            TierFeature::Clones => "clones",
         }
     }
 }

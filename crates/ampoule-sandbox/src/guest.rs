@@ -421,6 +421,75 @@ pub struct GuestReport {
     pub mounts: Vec<Mount>,
 }
 
+/// A running world kept where its command waits for its standard input: what clones start from
+/// ([`Guest::keep`], [`Guest::start_clone`]). The tier that kept it holds its files while the guest
+/// that kept it runs, and removes them when it stops.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloneSource {
+    /// The SHA-256 of the kept state, in lowercase hex: what a clone's receipt names.
+    pub digest: String,
+    /// The bytes of the world's memory it keeps.
+    pub memory: u64,
+    /// What the command wrote before it waited, both streams together.
+    pub output: Vec<u8>,
+    /// The command that was kept, as a receipt records it. The sandbox session sets it.
+    pub command: Vec<String>,
+    /// The tier's file of the world's state.
+    pub state: PathBuf,
+    /// The tier's image of the world's files, as the command saw them when it was kept: what
+    /// every clone sees.
+    pub image: PathBuf,
+}
+
+/// How [`Guest::keep`] ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeepOutcome {
+    /// The command waited for its standard input, and the world is kept there.
+    Kept(CloneSource),
+    /// The command ended, or was not started, before it waited: nothing is kept.
+    Ended(GuestOutcome),
+}
+
+/// A clone to start from a [`CloneSource`]: its own standard input, and a command's limits.
+#[derive(Debug, Clone, Default)]
+pub struct CloneCommand {
+    /// What the kept command reads on its standard input, then the end of it.
+    pub input: Vec<u8>,
+    /// How long the clone may run, from its start. At the limit it is stopped, and
+    /// [`CloneRun::wait`] gives [`GuestExit::TimedOut`].
+    pub timeout: Option<Duration>,
+    /// Set by the caller when it is interrupted. A set flag stops the clone, and
+    /// [`CloneRun::wait`] gives [`GuestExit::Interrupted`].
+    pub interrupted: Option<Arc<AtomicBool>>,
+}
+
+impl CloneCommand {
+    /// A clone that reads `input`, with no limit.
+    pub fn new(input: impl Into<Vec<u8>>) -> CloneCommand {
+        CloneCommand {
+            input: input.into(),
+            ..CloneCommand::default()
+        }
+    }
+
+    /// The limits of this clone as a command's, for a [`CommandWatch`].
+    pub fn limits(&self) -> GuestCommand {
+        GuestCommand {
+            timeout: self.timeout,
+            interrupted: self.interrupted.clone(),
+            ..GuestCommand::default()
+        }
+    }
+}
+
+/// A clone that runs, in a process of its own, beside the guest that kept its source and the other
+/// clones.
+pub trait CloneRun {
+    /// Waits until the clone's command ends, ends the clone, and gives how the command ended and the
+    /// memory the clone held. Its output is both of its streams together, as standard output.
+    fn wait(self: Box<Self>) -> Result<(GuestOutcome, Usage), Error>;
+}
+
 /// Boots guests. An adapter drives a virtual machine monitor; it decides nothing about access.
 pub trait Machine {
     /// Boots a guest that is made of `world` and answers its agent. The guest is not checked yet:
@@ -447,6 +516,22 @@ pub trait Guest {
         cols: u16,
         events: std::sync::mpsc::Receiver<TerminalEvent>,
     ) -> Result<GuestOutcome, Error>;
+
+    /// Runs `command` until it reads its standard input with none given, and keeps the world
+    /// there, so clones go on from that point ([`Guest::start_clone`]). The command's writes fail,
+    /// so it changes nothing. A command that ends first is [`KeepOutcome::Ended`]. A tier that
+    /// cannot keep this world is [`Error::TierUnsupported`] with [`crate::TierFeature::Clones`].
+    fn keep(&mut self, command: &GuestCommand) -> Result<KeepOutcome, Error>;
+
+    /// Starts a clone of `source`, which this guest kept, in a process of its own: the kept
+    /// command goes on from where it waited, reading `command`'s input, until it ends. It returns
+    /// once the clone runs, so many clones run at once. A clone's writes fail, as the kept
+    /// command's do.
+    fn start_clone(
+        &mut self,
+        source: &CloneSource,
+        command: &CloneCommand,
+    ) -> Result<Box<dyn CloneRun>, Error>;
 
     /// Ends the guest, and with it everything that runs in it, and returns the memory it held
     ///.

@@ -8,9 +8,10 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use crate::{
-    boot_checked, Applied, Changes, Changeset, Cloner, CommandRecord, Decision, DiskWriter, Egress,
-    EgressRules, Error, Grant, GrantRecord, GrantTransport, Guest, GuestCommand, GuestOutcome,
-    GuestReport, IgnoreRules, Images, Machine, Receipt, Relay, Usage, Workspace, World,
+    boot_checked, Applied, Changes, Changeset, CloneCommand, CloneSource, Cloner, CommandRecord,
+    Decision, DiskWriter, Egress, EgressRules, Error, Grant, GrantRecord, GrantTransport, Guest,
+    GuestCommand, GuestOutcome, GuestReport, IgnoreRules, Images, KeepOutcome, Machine, Receipt,
+    Relay, Usage, Workspace, World,
 };
 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
@@ -173,6 +174,18 @@ impl Run {
     }
 }
 
+/// One clone of a swarm, ended ([`Session::swarm`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloneEnd {
+    /// How the clone's command ended, with both of its streams as standard output.
+    pub outcome: GuestOutcome,
+    /// The memory the clone held.
+    pub usage: Usage,
+    /// The clone's own record: the session's grants, rules and start checks, the kept command
+    /// with the clone's exit, the source it went on from, and its own changeset.
+    pub receipt: Receipt,
+}
+
 /// A sandbox session: one guest over one copy, that runs commands one after another until
 /// it is finished. Each command sees what the ones before it wrote. Dropping it deletes it: the
 /// guest is stopped, the relay closed, and both copies removed.
@@ -247,6 +260,15 @@ impl Open {
             let _ = workspace.delete();
         }
     }
+}
+
+/// A command's arguments as a receipt records them: UTF-8, with invalid bytes replaced.
+fn argv_text(command: &GuestCommand) -> Vec<String> {
+    command
+        .argv
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// The error of a sandbox session that has ended on a failure: nothing of it is left to use.
@@ -335,11 +357,7 @@ impl Session {
         match run(&mut *open.guest, &command) {
             Ok(outcome) => {
                 self.commands.push(CommandRecord {
-                    argv: command
-                        .argv
-                        .iter()
-                        .map(|arg| arg.to_string_lossy().into_owned())
-                        .collect(),
+                    argv: argv_text(&command),
                     exit: outcome.exit,
                 });
                 Ok(outcome)
@@ -351,6 +369,102 @@ impl Session {
                 Err(error)
             }
         }
+    }
+
+    /// Runs `command` as [`Session::exec`] would prepare it, until it waits for its standard
+    /// input, and keeps the world there: the source of a swarm's clones ([`Session::swarm`]).
+    /// The command's writes fail, so it changes nothing in the copy. A command that ends first is
+    /// [`KeepOutcome::Ended`], and the session goes on; so it does when the tier cannot keep the
+    /// world ([`Error::TierUnsupported`]). Any other error ends the session.
+    pub fn keep(&mut self, command: GuestCommand) -> Result<KeepOutcome, Error> {
+        let command = self.prepare(command, true);
+        let open = self.open.as_mut().ok_or_else(ended)?;
+        match open.guest.keep(&command) {
+            Ok(KeepOutcome::Kept(mut source)) => {
+                source.command = argv_text(&command);
+                Ok(KeepOutcome::Kept(source))
+            }
+            Ok(ended) => Ok(ended),
+            Err(error @ Error::TierUnsupported { .. }) => Err(error),
+            Err(error) => {
+                if let Some(open) = self.open.take() {
+                    open.delete();
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// A swarm: starts a clone of `source`, which this session kept, for each of `clones`, all at
+    /// once, then waits for each, and gives each its outcome, its memory and its own receipt, in
+    /// the order given. Each clone is its own world with the session's grants, rules and start
+    /// checks; what it wrote would be its own changeset, never the session's, and is empty while
+    /// a clone's writes fail. A clone that fails is its own error, and the others and the session
+    /// go on.
+    pub fn swarm(
+        &mut self,
+        source: &CloneSource,
+        clones: Vec<CloneCommand>,
+    ) -> Result<Vec<Result<CloneEnd, Error>>, Error> {
+        let open = self.open.as_mut().ok_or_else(ended)?;
+        let started: Vec<_> = clones
+            .iter()
+            .map(|clone| open.guest.start_clone(source, clone))
+            .collect();
+        let ended: Vec<Result<CloneEnd, Error>> = started
+            .into_iter()
+            .map(|run| {
+                let (outcome, usage) = run?.wait()?;
+                let mut receipt = self.receipt(
+                    vec![],
+                    Changeset::default(),
+                    vec![CommandRecord {
+                        argv: source.command.clone(),
+                        exit: outcome.exit,
+                    }],
+                );
+                receipt.clone_of = Some(source.digest.clone());
+                Ok(CloneEnd {
+                    outcome,
+                    usage,
+                    receipt,
+                })
+            })
+            .collect();
+        Ok(ended)
+    }
+
+    /// A receipt of this session's request, grants and start checks, with these decisions,
+    /// changes and commands.
+    fn receipt(
+        &self,
+        decisions: Vec<Decision>,
+        changeset: Changeset,
+        commands: Vec<CommandRecord>,
+    ) -> Receipt {
+        let request = &self.request;
+        let mut receipt = Receipt::new(
+            request.image_digest.clone(),
+            self.grants.clone(),
+            &request.rules,
+            decisions,
+            changeset,
+            &self.report,
+            commands,
+        );
+        receipt.ports = request.ports.clone();
+        receipt.sockets = request.sockets.clone();
+        receipt.toolchains = request
+            .toolchains
+            .iter()
+            .map(|pack| crate::ToolchainRecord {
+                tool: pack.tool.clone(),
+                version: pack.version.clone(),
+                digest: pack.digest.clone(),
+                image_digest: pack.image_digest.clone(),
+            })
+            .collect();
+        receipt
     }
 
     /// The relay's decisions so far, in order.
@@ -384,31 +498,12 @@ impl Session {
         // The rules are the project's as the copy was made, so a command cannot hide its changes.
         let rules = IgnoreRules::new(&ignore_files, &request.review);
         let (changeset, ignored) = rules.split(changes);
-        let mut receipt = Receipt::new(
-            request.image_digest.clone(),
-            self.grants.clone(),
-            &request.rules,
-            decisions,
-            changeset,
-            &self.report,
-            std::mem::take(&mut self.commands),
-        );
+        let commands = std::mem::take(&mut self.commands);
+        let mut receipt = self.receipt(decisions, changeset, commands);
         receipt.ignored = crate::IgnoredCount::of(&ignored);
         let log = workspace.log();
         receipt.applied = log.applied;
         receipt.discarded = log.discarded;
-        receipt.ports = request.ports.clone();
-        receipt.sockets = request.sockets.clone();
-        receipt.toolchains = request
-            .toolchains
-            .iter()
-            .map(|pack| crate::ToolchainRecord {
-                tool: pack.tool.clone(),
-                version: pack.version.clone(),
-                digest: pack.digest.clone(),
-                image_digest: pack.image_digest.clone(),
-            })
-            .collect();
         Ok(Run {
             receipt,
             ignored,

@@ -318,3 +318,56 @@ fn a_system_call_belljar_does_not_answer_is_named_by_its_number() {
         "the runner's peak is the guest's"
     );
 }
+
+/// db9u's phase 5 on this tier: a command that reads a file of a grant, then waits for its
+/// standard input, is kept; a swarm of clones starts from it at once, each in a runner of its own,
+/// each going on from the wait with its own input, seeing what the command read and nothing of the
+/// host's edit made after the keep. A clone cannot write, and its peak is its own.
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_swarm_starts_from_clones_of_a_running_world() {
+    use ampoule_sandbox::{CloneCommand, KeepOutcome};
+    let (_dir, rw, _ro, grants) = grants();
+    fs::write(rw.join("task.txt"), "warm").unwrap();
+    let world = Real.world(grants);
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let warm = shell::sh(
+        r#"seen=$(cat /work/task.txt); echo "ready $seen"; read line; if { printf x > /work/clone.txt; } 2>/dev/null; then w=wrote; else w=refused; fi; echo "got $line $seen $w $(cat /work/task.txt)"; exit 3"#,
+        &[],
+    );
+    let source = match guest.keep(&warm).unwrap() {
+        KeepOutcome::Kept(source) => source,
+        KeepOutcome::Ended(outcome) => panic!("the command was not kept: {outcome:?}"),
+    };
+    assert_eq!(source.output, b"ready warm\n");
+    assert_eq!(source.digest.len(), 64);
+    assert!(source.memory > 0);
+    // The host edits the grant after the keep: the clones go on from the world as it was kept.
+    fs::write(rw.join("task.txt"), "later").unwrap();
+    let runs: Vec<_> = (0..3)
+        .map(|n| {
+            guest
+                .start_clone(&source, &CloneCommand::new(format!("task-{n}\n")))
+                .unwrap()
+        })
+        .collect();
+    for (n, run) in runs.into_iter().enumerate() {
+        let (outcome, usage) = run.wait().unwrap();
+        assert_eq!(outcome.exit, GuestExit::Code(3));
+        assert_eq!(
+            String::from_utf8_lossy(&outcome.stdout),
+            format!("got task-{n} warm refused warm\n")
+        );
+        assert!(
+            usage.peak_footprint.is_some(),
+            "a clone's runner has its own peak"
+        );
+    }
+    assert!(!rw.join("clone.txt").exists());
+    // A command that ends before it waits is not kept, and the guest goes on.
+    let ended = guest.keep(&shell::exits(4, "", "")).unwrap();
+    assert!(matches!(ended, KeepOutcome::Ended(o) if o.exit == GuestExit::Code(4)));
+    let outcome = guest.exec(&shell::exits(0, "still here", "")).unwrap();
+    assert_eq!(outcome.stdout, b"still here");
+    guest.stop().unwrap();
+}

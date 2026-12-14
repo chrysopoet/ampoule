@@ -135,14 +135,32 @@ fn quoted(value: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The shell line a command runs through: its standard error to [`STDERR_FILE`], its environment
-/// set on top of `HOME` and `PATH`, its folder, then the program in the shell's place with the
-/// arguments that follow the line. A variable whose name a shell cannot set is
-/// [`NotStarted::Other`].
-pub fn shell_line(env: &[(Vec<u8>, Vec<u8>)], dir: &[u8]) -> Result<Vec<u8>, NotStarted> {
-    let mut line = b"exec 2>/".to_vec();
-    line.extend_from_slice(STDERR_FILE);
-    line.extend_from_slice(b" || exit 126; export HOME=");
+/// Where a command's standard error goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorStream {
+    /// To [`STDERR_FILE`] in the run's layer, so it comes back apart from the output.
+    Apart,
+    /// With the output, as belljar gives descriptors 1 and 2: for a command kept for clones, whose
+    /// world has no layer.
+    WithOutput,
+}
+
+/// The shell line a command runs through: its standard error to [`STDERR_FILE`] when `stderr` is
+/// [`ErrorStream::Apart`], its environment set on top of `HOME` and `PATH`, its folder, then the
+/// program in the shell's place with the arguments that follow the line. A variable whose name a
+/// shell cannot set is [`NotStarted::Other`].
+pub fn shell_line(
+    env: &[(Vec<u8>, Vec<u8>)],
+    dir: &[u8],
+    stderr: ErrorStream,
+) -> Result<Vec<u8>, NotStarted> {
+    let mut line = vec![];
+    if stderr == ErrorStream::Apart {
+        line.extend_from_slice(b"exec 2>/");
+        line.extend_from_slice(STDERR_FILE);
+        line.extend_from_slice(b" || exit 126; ");
+    }
+    line.extend_from_slice(b"export HOME=");
     line.extend_from_slice(&quoted(DEFAULT_HOME.as_bytes()));
     line.extend_from_slice(b" PATH=");
     line.extend_from_slice(&quoted(DEFAULT_PATH.as_bytes()));
@@ -242,14 +260,26 @@ mod tests {
 
     #[test]
     fn the_shell_line_quotes_every_value_and_refuses_a_name_a_shell_cannot_set() {
-        let line = shell_line(&[(b"A".to_vec(), b"it's $HOME".to_vec())], b"/work dir").unwrap();
+        let env = [(b"A".to_vec(), b"it's $HOME".to_vec())];
+        let line = shell_line(&env, b"/work dir", ErrorStream::Apart).unwrap();
         let text = String::from_utf8(line).unwrap();
         assert!(text.starts_with("exec 2>/.ampoule-belljar-stderr"));
+        let kept = shell_line(&env, b"/work dir", ErrorStream::WithOutput).unwrap();
+        let kept = String::from_utf8(kept).unwrap();
+        assert!(kept.starts_with("export HOME="), "{kept}");
+        assert_eq!(
+            text.split_once("export HOME=").unwrap().1,
+            kept.split_once("export HOME=").unwrap().1
+        );
         assert!(text.contains("export A='it'\\''s $HOME'"), "{text}");
         assert!(text.contains("cd '/work dir'"), "{text}");
         assert!(text.ends_with("exec \"$@\""));
         assert_eq!(
-            shell_line(&[(b"A-B".to_vec(), b"x".to_vec())], b"/"),
+            shell_line(
+                &[(b"A-B".to_vec(), b"x".to_vec())],
+                b"/",
+                ErrorStream::Apart
+            ),
             Err(NotStarted::Other)
         );
         assert_eq!(

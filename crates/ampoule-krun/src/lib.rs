@@ -17,6 +17,9 @@ pub mod runner;
 #[cfg(unix)]
 pub mod sys;
 
+/// The tier's name, as `tier_unsupported` carries it.
+pub const TIER: &str = "microvm";
+
 #[cfg(unix)]
 mod machine;
 

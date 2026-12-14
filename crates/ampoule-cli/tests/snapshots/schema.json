@@ -1081,6 +1081,14 @@
             "checks": {
               "type": "object"
             },
+            "clone_of": {
+              "description": "For a clone of a swarm, the SHA-256 of the kept state it went on from; null for a run or a sandbox session.",
+              "pattern": "^[0-9a-f]{64}$",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "commands": {
               "description": "Every command, in order.",
               "items": {
@@ -1610,6 +1618,14 @@
                 },
                 "checks": {
                   "type": "object"
+                },
+                "clone_of": {
+                  "description": "For a clone of a swarm, the SHA-256 of the kept state it went on from; null for a run or a sandbox session.",
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "commands": {
                   "description": "Every command, in order.",

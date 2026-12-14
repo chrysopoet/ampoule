@@ -774,6 +774,97 @@ mod vm_run {
         );
     }
 
+    /// A product keeps a command of a sandbox session where it waits for its input, and starts a
+    /// swarm of clones of it: each clone reads its own input, ends on its own, and has its own
+    /// receipt, which names the kept state, the session's grants and the kept command, and no
+    /// change; the session's own receipt holds none of the clones.
+    #[test]
+    fn a_swarm_of_clones_of_a_kept_command_gives_each_clone_its_own_receipt() {
+        use ampoule_sandbox::{CloneCommand, KeepOutcome};
+        let place = place();
+        let run = with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let KeepOutcome::Kept(source) =
+                session.keep(GuestCommand::new(["wait-input"])).unwrap()
+            else {
+                panic!("the command was not kept");
+            };
+            assert_eq!(source.output, b"ready\n");
+            assert_eq!(source.command, ["wait-input"]);
+            let inputs = ["one", "exit 3", "lose", "two"];
+            let ended = session
+                .swarm(
+                    &source,
+                    inputs.iter().map(|i| CloneCommand::new(*i)).collect(),
+                )
+                .unwrap();
+            assert_eq!(ended.len(), 4);
+            let first = ended[0].as_ref().unwrap();
+            assert_eq!(first.outcome.stdout, b"got:one");
+            assert_eq!(
+                first.receipt.clone_of.as_deref(),
+                Some(source.digest.as_str())
+            );
+            assert_eq!(first.receipt.commands.len(), 1);
+            assert_eq!(first.receipt.commands[0].argv, ["wait-input"]);
+            assert_eq!(first.receipt.changeset, Changeset::default());
+            assert!(first.receipt.grants.iter().any(|g| g.guest == "/work"));
+            assert_eq!(
+                ended[1].as_ref().unwrap().receipt.commands[0].exit,
+                GuestExit::Code(3)
+            );
+            assert_eq!(
+                ended[2].as_ref().unwrap_err().code(),
+                ErrorCode::GuestLost,
+                "a lost clone is its own error"
+            );
+            assert_eq!(ended[3].as_ref().unwrap().outcome.stdout, b"got:two");
+            // The session goes on after its swarm.
+            assert_eq!(
+                session.exec(GuestCommand::new(["exit", "0"])).unwrap().exit,
+                GuestExit::Code(0)
+            );
+            session.finish().unwrap()
+        });
+        assert_eq!(run.receipt.clone_of, None);
+        assert_eq!(
+            run.receipt.commands.len(),
+            1,
+            "only the session's own command"
+        );
+        run.workspace.delete().unwrap();
+    }
+
+    /// A command that ends before it waits is not kept, and a tier with no clones refuses with
+    /// `tier_unsupported`; neither ends the sandbox session.
+    #[test]
+    fn a_command_not_kept_or_a_tier_without_clones_leaves_the_session_open() {
+        use ampoule_sandbox::{KeepOutcome, TierFeature};
+        let place = place();
+        with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let ended = session.keep(GuestCommand::new(["exit", "4"])).unwrap();
+            assert!(matches!(ended, KeepOutcome::Ended(o) if o.exit == GuestExit::Code(4)));
+            assert!(session.exec(GuestCommand::new(["exit", "0"])).is_ok());
+            session.finish().unwrap().workspace.delete().unwrap();
+        });
+        let no_clones = FakeMachine {
+            no_clones: true,
+            ..FakeMachine::default()
+        };
+        with_sandbox(&place, no_clones, |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            match session.keep(GuestCommand::new(["wait-input"])) {
+                Err(Error::TierUnsupported { feature, .. }) => {
+                    assert_eq!(feature, TierFeature::Clones)
+                }
+                other => panic!("{other:?}"),
+            }
+            assert!(session.exec(GuestCommand::new(["exit", "0"])).is_ok());
+            session.finish().unwrap().workspace.delete().unwrap();
+        });
+    }
+
     /// A command's time limit is its outcome: the sandbox session goes on, and its receipt says how
     /// each command ended.
     #[test]

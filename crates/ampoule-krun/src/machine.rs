@@ -12,8 +12,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ampoule_sandbox::{
-    CommandWatch, Error, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount,
-    OutputSink, Usage, World, OUTPUT_LIMIT,
+    CloneCommand, CloneRun, CloneSource, CommandWatch, Error, Guest, GuestCommand, GuestExit,
+    GuestOutcome, GuestReport, KeepOutcome, Machine, Mount, OutputSink, TierFeature, Usage, World,
+    OUTPUT_LIMIT,
 };
 use ampoule_wire::{
     read_response, write_request, Exit, Refusal, Request, Response, RunRequest, Stream, WireError,
@@ -24,6 +25,15 @@ use tempfile::TempDir;
 use crate::runner::{
     protocol_of_runner, RunnerArgs, EXIT_NO_LIBKRUN, EXIT_PROTOCOL, EXIT_USAGE, PROTOCOL,
 };
+
+/// The error for a clone: libkrun has no save or restore of a running guest, so the microVM keeps
+/// no world for clones.
+fn no_clones() -> Error {
+    Error::TierUnsupported {
+        tier: crate::TIER,
+        feature: TierFeature::Clones,
+    }
+}
 
 /// How long a guest has to answer its agent after the runner starts.
 const BOOT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -357,6 +367,18 @@ impl Guest for KrunGuest {
         let _ = stream.shutdown(Shutdown::Both);
         let _ = forwarder.join();
         outcome
+    }
+
+    fn keep(&mut self, _command: &GuestCommand) -> Result<KeepOutcome, Error> {
+        Err(no_clones())
+    }
+
+    fn start_clone(
+        &mut self,
+        _source: &CloneSource,
+        _command: &CloneCommand,
+    ) -> Result<Box<dyn CloneRun>, Error> {
+        Err(no_clones())
     }
 
     fn stop(mut self: Box<Self>) -> Result<Usage, Error> {
