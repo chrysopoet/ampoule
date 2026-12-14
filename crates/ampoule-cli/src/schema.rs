@@ -74,7 +74,7 @@ pub fn document() -> Json {
                 "description": "How a program run by `native run` ended.",
                 "properties": {
                     "exit_code": { "type": ["integer", "null"], "description": "The program's exit code; null when a signal ended it." },
-                    "peak_memory_bytes": { "type": "integer", "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes: the helper becomes the program." },
+                    "peak_memory_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes: the helper becomes the program. Null when the system no longer gives it once the program has ended." },
                     "peak_footprint_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "macOS: the lifetime peak physical footprint of the program's own process, which counts the GPU memory it held. Null elsewhere." },
                     "group_peak_footprint_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "macOS: the sum of the lifetime peak physical footprints of the processes of the program's group at its stop. Null elsewhere." },
                     "group_peak_memory_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "Linux and Windows: the sum of the lifetime peak resident memory of the group's processes at its stop. Null on macOS." },
@@ -162,7 +162,7 @@ fn vm_run_output() -> Json {
             "usage": {"type": "object", "required": ["peak_memory_bytes", "peak_footprint_bytes", "group_peak_memory_bytes", "group_peak_footprint_bytes"], "additionalProperties": false,
                 "description": "The memory the world held, from its boot until it was stopped, read from the process that holds it. Not in the receipt.",
                 "properties": {
-                    "peak_memory_bytes": {"type": "integer", "minimum": 0, "description": "The largest resident memory of the process that holds the world."},
+                    "peak_memory_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "The largest resident memory of the process that holds the world. Null when the system no longer gives it once that process has ended."},
                     "peak_footprint_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "macOS: its lifetime peak physical footprint, which counts the guest's memory that resident memory leaves out. Null elsewhere."},
                     "group_peak_memory_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "Linux and Windows: the sum of the peak resident memory of its group's processes at the stop. Null on macOS."},
                     "group_peak_footprint_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "macOS: the sum of the lifetime peak footprints of its group's processes at the stop. Null elsewhere."}
