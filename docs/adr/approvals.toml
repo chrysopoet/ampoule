@@ -1,19 +1,19 @@
 [[approval]]
-id = "p34v"
-date = 2026-12-14
-digest = "656210b6e0b0dd1df71a050fdeeb4c7504ccf01e8951d2fa819ef41f1f8701a6"
-
-[[approval]]
 id = "494k"
 date = 2026-12-14
 digest = "59c8daf83c449838f84fefb96a75abdd56be041851f22d32f628f33ff74bbd14"
 
 [[approval]]
-id = "8d5k"
-date = 2026-12-14
-digest = "2dc962995f09998e19f1d678bbd6a2cc2cdc6d41a501159a785d9891ab469021"
-
-[[approval]]
 id = "34ff"
 date = 2026-12-14
-digest = "5c798e4c72d60837c7cb236c5c1a9c910886ba054fb91fcb1b0b409e380112f0"
+digest = "1f35f22034f39da875f32cdcbde5fe67e59c29893d7169ce139ea873e0f5a414"
+
+[[approval]]
+id = "p34v"
+date = 2026-12-14
+digest = "dbd5a880735554a9e18a94521e34a1472edad937af33fea923ba2dacac4ee719"
+
+[[approval]]
+id = "8d5k"
+date = 2026-12-14
+digest = "71899349b8c2393e77c7665d48b5f75a6cc8124cde3c1f2b831c9b22439de61a"
