@@ -1,5 +1,5 @@
-//! The tree digest: what changes it, what does not, and what it refuses. Unix only: a
-//! guest image is a Linux tree, and Windows has no digest of one.
+//! The tree digest, carboy's root digest of the folder: what changes it, what does not, and what it
+//! refuses. Unix only: a guest image is a Linux tree, and Windows has no digest of one.
 #![cfg(unix)]
 
 use std::fs;
@@ -26,16 +26,35 @@ fn tree(root: &Path) {
     }
 }
 
-/// The value was checked against a separate implementation of the format, written from the crate's
-/// documentation, on 2026-12-05.
+/// The value is carboy's root digest of the tree, checked against the image carboy writes of it
+/// (the next test), so a change of carboy's format shows here.
 #[test]
 fn the_digest_of_a_fixed_tree_is_pinned_so_the_format_cannot_change_unseen() {
     let dir = tempfile::tempdir().unwrap();
     tree(dir.path());
     assert_eq!(
         tree_digest(dir.path()).unwrap(),
-        "2e12e93a92d846306a98008c4df8c98300b2828b5dbb1e5b3c6e9e96bab2d967"
+        "8e823f8f111b250e861683057b5aeced1a1123d0285f4c3cb4d887769b33aba0"
     );
+}
+
+/// ADR cz6e: the digest a run checks is the root digest of the image carboy writes of the folder.
+#[test]
+fn the_digest_is_the_root_digest_of_carboys_image_of_the_folder() {
+    let (dir, images) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let root = dir.path().join("root");
+    tree(&root);
+    write(&root.join("dir/deeper/three"), "three", 0o600);
+    let image = images.path().join("root.img");
+    carboy_fs::snapshot(&carboy_walk::DirSource::new(&root), &image).unwrap();
+    let mapped = carboy_fs::MappedImage::open(&image).unwrap();
+    let hex: String = mapped
+        .image()
+        .digest()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(tree_digest(&root).unwrap(), hex);
 }
 
 #[test]

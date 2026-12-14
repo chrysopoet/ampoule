@@ -28,7 +28,7 @@ You need the Rust toolchain (1.89 or later). The VM sandbox is verified in behav
 
 ```sh
 mkdir chrysopoet && cd chrysopoet
-for p in ampoule workroom sequester spile touchmark potion; do git clone https://github.com/chrysopoet/$p $p/src; done
+for p in ampoule workroom sequester spile touchmark potion carboy; do git clone https://github.com/chrysopoet/$p $p/src; done
 cd ampoule/src
 
 brew install lld dtc                     # macOS: libkrun's build tools

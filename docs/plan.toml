@@ -57,26 +57,12 @@ cargo test of a Rust project in the guest at most 25% slower than on the host, t
 '''
 
 [[item]]
-id = "changeset-and-digest-from-carboy"
-horizon = "next"
-title = "The workspace's view and changeset from carboy's layers and diff, and the image check from carboy's digest"
-adr = ["cz6e", "494k"]
-design = '''
-An ampoule ADR first, rewriting the decisions the plan named as ADRs 0003, 0013, 0022, 0056, 0009 and 0012, which now live in ADR cz6e (the workspace's layer, the changeset with ignored paths left out, the base image checked by digest) and ADR 494k (the workspace's snapshots read by several threads). ampoule deletes `ampoule-walk`, the changeset reading in `ampoule-clone`, and the tree digest in `ampoule-image`, in the same change. The core's changeset tests and the image check tests pass unchanged against carboy. Delivers rows 7 and 8 for the project item `carboy-changeset-and-digest`.
-
-What carboy gives, read from carboy's main on 2026-12-14 (its loop merged in carboy PR #38):
-- **The changeset (row 7).** carboy's `diff(before, after, f)` gives the changeset between any two images, in the form a layer's changes take, without entry numbers and without reading a file's bytes (carboy ADR 3tun). ampoule keeps a line of the layer folder (`ampoule-clone`'s layer, which the guest writes through virtio-fs), maps the current image before a run, refreshes the line after it and diffs the two. carboy's ADR says the refresh by walk is most of the cost and costs more than a walk that compares stats only (carboy's measurement `carboy-diff`), so ampoule measures it with ledgerbook against today's changeset reading on the 100,000-file workspace before it decides. Ignored paths stay ampoule's, left out of carboy's answer. The other ways stay open: the guest writing into a carboy layer (item `belljar-tier`), or a kernel that mounts carboy's layout (the project's Q8).
-- **The image check (row 8).** carboy gives the digest of a folder without writing an image (carboy ADR k7qa). carboy's root digest is not ampoule's tree digest (`ampoule-tree-digest-1`): taking it re-pins the `image-sha256` lines of `image/lock` through `image/build`, with a digest program over carboy in place of `ampoule-image-digest`, and changes the check of a fetched image. A stamp, or carboy's `Line`, keeps the check from hashing the image at every run, as `StampedImages` does now. Toolchain packs no longer use the tree digest (they are checked by potion's digest and their image's SHA-256, ADR cz6e), so only the guest image does. `ampoule-image` also holds the guest image's fetch now, with its `Download` port, which stays (or moves to an image crate of its own) when the tree digest goes. Dropped if the guest image is removed first (item `remove-guest-image`).
-'''
-
-[[item]]
 id = "belljar-tier"
 horizon = "next"
 title = "belljar as a tier behind the runner port, in a new crate `ampoule-belljar`"
-after = ["changeset-and-digest-from-carboy"]
 adr = ["cz6e"]
 design = '''
-An ampoule ADR first. Over a carboy image, with the toolchain and userland from potion's packs. The runner port's contract tests pass for the belljar tier; ampoule's benchmarks (start, RAM, the 100,000-file read, `cargo build`) are recorded with ledgerbook for both tiers. The microVM stays alongside. Delivers row 11 for the project item `belljar-tier`.
+An ampoule ADR first. ampoule's runner port is `Machine` and `Guest` (`ampoule-sandbox`'s `guest.rs`): a booted guest whose agent answers `check`, runs many `exec`s and a `terminal`, over the shared folders a `World` names, and gives its memory at `stop`. belljar's port is `Platform::run(&World) -> Outcome`: one program a machine, its files a carboy image, its writes a carboy layer file, with no guest kernel and no agent. So the ADR decides where the tier sits: an adapter of `Machine` whose `Guest` runs each `exec` as one belljar run over the session's image and layer and answers `check` from the host, or a tier beside the VM sandbox at the sandbox's level. Either way the workspace is a carboy image of the project (carboy's line), the writes come back as the layer's changeset (`LayerView::changes`), which the workspace lists in ampoule's form, and the toolchain and userland are potion's packs as the carboy images potion's store keeps, not disk images. What belljar does not give (the relay's network, a terminal, more than the processes belljar runs) is refused with an error code of its own. Checks: the machine contract's cases that apply to the tier pass (`ampoule-testkit`'s `machine_contract.rs`; the ADR names those that do not apply and why), and ampoule's benchmarks (start, RAM, the 100,000-file read, `cargo build`) are recorded with ledgerbook for both tiers. The microVM stays alongside. Delivers row 11 for the project item `belljar-tier`.
 '''
 
 # --------------------------------------------------------------- later
@@ -96,7 +82,7 @@ horizon = "later"
 title = "Linux steps of the plan"
 adr = ["cz6e", "494k"]
 design = '''
-Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 requires. Not verified: whether the file-sharing server there writes the same attribute or a real character device, whether it needs a privilege, how a Linux host charges a world, and whether it gives memory back with the default mode.
+Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 requires. Not verified: whether the file-sharing server there writes the same attribute or a real character device, whether it needs a privilege, how a Linux host charges a world, whether it gives memory back with the default mode, and what a copy's snapshot costs with carboy's walk there, which reads each entry with a call of its own on one thread (ADR 494k; measured with ledgerbook's `ampoule-changeset` spec).
 '''
 
 [[item]]
@@ -157,7 +143,6 @@ These are reviewed as files now. A changeset as a branch is where they may find 
 id = "grants-as-carboy-images"
 horizon = "later"
 title = "Read-only grants and packs as carboy images, in place of erofs disks"
-after = ["changeset-and-digest-from-carboy"]
 adr = ["cz6e"]
 design = '''
 Waits for the owner's answer to the project's Q8, after carboy's spike of a layout a Linux kernel mounts. ampoule deletes `ampoule-erofs` once no tier mounts an erofs disk; otherwise erofs stays for the VM sandbox only. The grant tests pass. Delivers row 6 for the project item `carboy-grants-as-images`.
@@ -167,7 +152,6 @@ Waits for the owner's answer to the project's Q8, after carboy's spike of a layo
 id = "turn-refresh"
 horizon = "later"
 title = "Each turn refreshes the read zone from the host, with carboy"
-after = ["changeset-and-digest-from-carboy"]
 adr = ["cz6e"]
 design = '''
 ADR 0055 (no sync, no forks) is rewritten first and approved by the owner. A turn sees the host's edits. Delivers row 12 for the project item `turn-refresh`.

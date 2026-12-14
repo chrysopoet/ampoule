@@ -110,7 +110,9 @@ version = "0.1.0"
 dependencies = [
  "ampoule-sandbox",
  "ampoule-testkit",
- "ampoule-walk",
+ "carboy",
+ "carboy-fs",
+ "carboy-walk",
  "libc",
  "serde_json",
  "tempfile",
@@ -182,7 +184,9 @@ version = "0.1.0"
 dependencies = [
  "ampoule-sandbox",
  "ampoule-testkit",
- "ampoule-walk",
+ "carboy",
+ "carboy-fs",
+ "carboy-walk",
  "flate2",
  "sha2 0.11.3",
  "tar",
@@ -366,13 +370,6 @@ dependencies = [
  "potion",
  "sequester-process",
  "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "ampoule-walk"
-version = "0.1.0"
-dependencies = [
  "tempfile",
 ]
 

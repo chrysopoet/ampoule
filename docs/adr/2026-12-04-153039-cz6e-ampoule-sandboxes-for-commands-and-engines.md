@@ -19,11 +19,14 @@ ampoule confines what a program may touch: its files, its network and its hardwa
 - **Each sandbox writes a signed receipt.** It holds the policy as applied, every network decision, the changeset, and the start checks. It is signed with a per-user key through touchmark, and the key lives in the system's secret store.
   - **Its boundary log, the network decisions, is a touchmark chain:** one event for each decision, in order, each linked to the one before, sealed with the receipt's key under the receipt's own domain line. The receipt's content stays: each event holds the decision's fields as before.
   - **A receipt is checked log first:** the chain, then the signature, then that the seal and the signature are made with one key. So a changed, removed or added decision is refused at the index of the first that differs (`receipt_log_broken`), also when the receipt was signed again. A seal that does not verify or is another key's, a last link that is not the one sealed, and a log that is not a chain each have their own code.
-- **Tier 0.** Depends on sequester, spile, potion, workroom and touchmark by path. It is public after them.
+- **Tier 0.** Depends on sequester, spile, potion, workroom, touchmark and carboy by path. It is public after them.
 
 ### Shared parts
 
-- **One base image,** pinned in `image/lock` for each architecture, built reproducibly, and checked for its digest before any boot. `ampoule-image` fetches it when the machine has none: its archive checked against its SHA-256, unpacked as a root, and its tree checked against its digest. Languages and tools come as **packs** (below).
+- **One base image,** pinned in `image/lock` for each architecture by its digest, built reproducibly, and checked for its digest before any boot. Languages and tools come as **packs** (below).
+  - **The digest is carboy's root digest of the image folder,** worked out without writing an image. The build pins it with a digest program over carboy, and a run checks it, so the two cannot disagree. A device, a socket or a pipe in the folder is refused, since an image holds none.
+  - **A stamp keeps a run from hashing the image each time:** beside the folder, it holds the digest and a fingerprint of the folder's metadata, and is believed while the fingerprint holds. A stamp of an earlier form of the digest is not believed.
+  - **`ampoule-image` fetches the image when the machine has none:** its archive checked against its SHA-256, unpacked as a root with its modes less set-id bits (a folder keeps its sticky bit, as `/tmp` has it), and its tree checked against its digest.
 - **Workspaces** are found and created through workroom. A run holds its workspace while it runs.
 - **Network rules** are spile's: a host allow list, suffix patterns, tunnels for HTTPS, inspection of HTTPS only where a secret must reach the host, and refusal of private addresses.
 - **The policy's network section is spile's, passed on unchanged.** Its two keys, `hosts` and `[[secrets]]`, have spile's format, parser and schema (`spile-toml`). `ampoule-policy` parses the file once, lets spile's parser take the two keys from it, and reads the rest itself; its schema's `hosts` and `secrets` are spile's. So there is one parser of the section and one matcher of hosts.
@@ -99,7 +102,8 @@ libkrun is pinned to a build with eight patches of ampoule's own, for read-only 
 - A pack's first use builds it in a VM, which takes longer than a download of reviewed archives did (ledgerbook measurement `ampoule-catalog-vs-potion`, 2026-12-14), and needs the network and the installer's hosts. A kept pack costs the same check of its image as before.
 - The command ships potion's installers and its store, and carboy under the store, in place of the catalog's unpacker; with them a second version of `sha2`, carboy's, until the two products take one.
 - Verified on one system. Linux and Windows are not verified for behaviour, so a claim about them is not made.
-- Every product that uses ampoule depends on five products first, which must be public before it.
+- Every product that uses ampoule depends on six products first, which must be public before it.
+- carboy's full digest of the guest image takes longer than ampoule's own tree digest did, within the bound of claim c20. A run pays it only when the image's stamp does not hold; the stamped check costs what it did (claim c19).
 
 ## Alternatives considered
 
@@ -110,6 +114,8 @@ libkrun is pinned to a build with eight patches of ampoule's own, for read-only 
 - **The boundary log as a plain list,** covered only by the receipt's signature. A changed decision then fails the signature alone, which cannot say which decision changed. Rejected for the chain.
 - **A catalog of packs in ampoule:** each pack's downloads, URLs and SHA-256 reviewed and shipped with the build, unpacked by ampoule, with a resolver that wrote a lock for a version the catalog lacked. Faster at a pack's first use, since it downloads and builds nothing in a VM. Rejected: it was a second way to get a toolchain beside potion's installers, a list kept current by hand, and an unpacker of vendors' archives that ampoule had to keep safe; potion now serves every project file the catalog served.
 - **Packs kept in potion's store, their tree written and imaged at every run.** potion's store keeps a pack as a carboy image, which the guest does not mount. Writing the tree and the disk at every run cost seconds where the check of a stamped image costs a fraction of one (same measurement). Rejected for the image kept beside its stamp.
+- **ampoule's own tree digest** (`ampoule-tree-digest-1`): one record for each entry, hashed by ampoule's own threads, with a parallel walk of ampoule's own for the stamp's fingerprint. A second format of a folder's digest beside carboy's, kept by ampoule. Rejected for carboy's root digest; the change of form re-pinned the digest only, as the build of the same image bytes and archive shows. It also showed that the fetch dropped the sticky bit of `/tmp`, which the digest counts, so a fetched image failed its own check.
+- **carboy's line for the guest image,** which keeps an image of the folder current by walk. It writes a copy of the guest's tree beside it, where the stamp costs a fingerprint of a few hundred entries (measurement `ampoule-image-check`). Not taken.
 - **Secrets as environment variables.** They appear in the process list and in shell history. Rejected for the store and placeholders.
 - **Debian as the base image.** Much larger than Wolfi's, and a second package installer. Rejected.
 - **Ollama as an engine.** Its inference is llama.cpp's, and the runtime list of the chrysopoet principles does not name it. Rejected.

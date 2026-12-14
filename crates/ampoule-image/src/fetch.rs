@@ -262,14 +262,24 @@ fn no_link_above(root: &Path, names: &[String]) -> Result<(), FetchError> {
     Ok(())
 }
 
-#[cfg(unix)]
+/// Sets a file's permission bits, without set-id bits or the sticky bit.
 fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+    set_bits(path, mode & 0o777)
+}
+
+/// Sets a folder's permission bits and its sticky bit, as `/tmp` has it, without set-id bits.
+fn set_folder_mode(path: &Path, mode: u32) -> io::Result<()> {
+    set_bits(path, mode & 0o1777)
+}
+
+#[cfg(unix)]
+fn set_bits(path: &Path, mode: u32) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(mode & 0o777))
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
 }
 
 #[cfg(not(unix))]
-fn set_mode(_path: &Path, _mode: u32) -> io::Result<()> {
+fn set_bits(_path: &Path, _mode: u32) -> io::Result<()> {
     Ok(())
 }
 
@@ -309,7 +319,7 @@ fn write_entry<R: Read>(
     let kind = entry.header().entry_type();
     if kind.is_dir() {
         fs::create_dir_all(&dest).map_err(store)?;
-        return set_mode(&dest, mode | 0o700).map_err(store);
+        return set_folder_mode(&dest, mode | 0o700).map_err(store);
     }
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(store)?;
@@ -517,6 +527,44 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o755);
+    }
+
+    /// The pinned image's `/tmp` and `/var/tmp` are sticky (1777), and its digest counts the bit,
+    /// so a fetch that dropped it fetched an image that failed its own check.
+    #[cfg(unix)]
+    #[test]
+    fn a_folders_sticky_bit_is_kept_and_set_id_bits_are_not() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        for (name, kind, mode, body) in [
+            ("./tmp", tar::EntryType::Directory, 0o1777, ""),
+            ("./var/tmp", tar::EntryType::Directory, 0o3777, ""),
+            ("./usr/bin/su", tar::EntryType::Regular, 0o4755, "su"),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(kind);
+            header.set_mode(mode);
+            header.set_size(body.len() as u64);
+            builder
+                .append_data(&mut header, name, body.as_bytes())
+                .unwrap();
+        }
+        let bytes = builder.into_inner().unwrap().finish().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let image = fetch(dir.path(), bytes, None).unwrap();
+        let mode = |path: &str| {
+            fs::symlink_metadata(image.join(path))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777
+        };
+        assert_eq!(mode("tmp"), 0o1777);
+        assert_eq!(mode("var/tmp"), 0o1777);
+        assert_eq!(mode("usr/bin/su"), 0o755);
     }
 
     #[cfg(unix)]
