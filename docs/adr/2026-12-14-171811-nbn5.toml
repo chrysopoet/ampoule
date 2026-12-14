@@ -50,3 +50,45 @@ check = "test crates/ampoule-belljar/tests/runner.rs::each_way_a_runner_ends_bef
 id = "c10"
 text = "Every answer of the runner decodes to itself, and random bytes never make its decoder panic"
 check = "test crates/ampoule-belljar/tests/properties.rs::every_answer_decodes_to_itself_and_random_bytes_never_panic"
+
+
+[[claim]]
+id = "c11"
+text = "A belljar guest boots, passes the start checks, runs true and stops at least 40 % sooner than a microVM guest"
+check = "measurement ampoule-tiers total_ms belljar-start microvm-start"
+bound = { min_gain_percent = 40 }
+
+[[claim]]
+id = "c12"
+text = "A belljar guest that runs true holds a peak footprint at least 50 % below a microVM guest's"
+check = "measurement ampoule-tiers peak_footprint_mib belljar-start microvm-start"
+bound = { min_gain_percent = 50 }
+
+[[claim]]
+id = "c13"
+text = "A belljar guest reads 100,000 files of a read-only grant, boot and stop included, at least 50 % sooner than a microVM guest"
+check = "measurement ampoule-tiers total_ms belljar-read microvm-read"
+bound = { min_gain_percent = 50 }
+
+[[claim]]
+id = "c14"
+text = "A belljar guest that reads 100,000 files holds a peak footprint at least 50 % below a microVM guest's"
+check = "measurement ampoule-tiers peak_footprint_mib belljar-read microvm-read"
+bound = { min_gain_percent = 50 }
+
+[[claim]]
+id = "c15"
+text = "A cold cargo build runs at least 25 % sooner in a belljar guest than in a microVM guest, the boot not included"
+check = "measurement ampoule-tiers exec_ms belljar-build microvm-build"
+bound = { min_gain_percent = 25 }
+
+[[claim]]
+id = "c16"
+text = "A belljar guest that runs a cold cargo build holds a peak footprint at least 30 % below a microVM guest's"
+check = "measurement ampoule-tiers peak_footprint_mib belljar-build microvm-build"
+bound = { min_gain_percent = 30 }
+
+[[claim]]
+id = "c17"
+text = "The gap: a microVM guest of the 1.1 GB build root boots sooner than a belljar guest, which packs the root first"
+check = "measurement ampoule-tiers boot_ms microvm-build belljar-build"

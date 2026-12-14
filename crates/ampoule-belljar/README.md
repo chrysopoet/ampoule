@@ -50,3 +50,5 @@ AMPOULE_TEST_IMAGE=PATH/rootfs cargo test -p ampoule-belljar --test machine -- -
 ```
 
 The refusals, the runner's exit codes, its loop over a fake platform, and the decoder of its answers run always.
+
+`examples/tiers.rs` measures one guest's life on either tier through the machine port (the boot until the start checks pass, one workload, the stop and the runner's peak footprint), and `examples/tiers.toml` runs it with ledgerbook for the start, the read of 100,000 files from a read-only grant, and a cold `cargo build`; the spec's comment says how to set it up.

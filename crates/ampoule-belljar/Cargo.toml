@@ -23,6 +23,8 @@ tempfile = "3"
 
 [dev-dependencies]
 ampoule-testkit = { path = "../ampoule-testkit" }
+# The microVM's machine, which the comparison of examples/tiers.rs boots beside the belljar tier.
+ampoule-krun = { path = "../ampoule-krun" }
 sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
 proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"

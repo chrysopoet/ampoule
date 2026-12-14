@@ -59,6 +59,13 @@ Twelve of the fifteen cases of `ampoule-testkit`'s `machine_contract` run for th
 | `output_reaches_the_sink_before_the_command_ends` | belljar gives the output when the run ends | The sink gets it all at the end |
 | `a_command_on_a_terminal_gets_its_input_and_its_size` | belljar has no terminal | `tier_unsupported` with `terminal` |
 
+### Against the microVM
+
+ampoule's benchmarks run for both tiers through the machine port, with ledgerbook (`examples/tiers.rs`, `examples/tiers.toml`): a guest's start, the read of 100,000 files of 64 bytes from a read-only grant, and a cold `cargo build` of a project in a root of potion's packs, each from the boot to the stop, with the runner's peak footprint.
+
+- **The belljar tier is the faster and the smaller** on the start (at least 40 % sooner, a peak at least 50 % lower), the read (at least 50 % sooner with its boot, a peak at least 50 % lower) and the build's run (at least 25 % sooner, a peak at least 30 % lower).
+- **The gap is its boot of a large root,** which it packs first: the microVM boots the build root sooner, and the build's whole guest life, boot included, is within the noise of the microVM's. The packing is in proportion to the root's bytes, so a root of a few megabytes, as the guest image, boots sooner on belljar.
+
 ### Systems
 
 - **On a system without a belljar platform** the runner exits 3 before it opens its socket, and `boot` is `sandbox_unsupported`. Windows has no Unix socket in the library, so there `boot` says so without starting the runner.
@@ -74,7 +81,7 @@ Twelve of the fifteen cases of `ampoule-testkit`'s `machine_contract` run for th
 
 **Negative**
 
-- Packing costs time at `boot`, and again before a run that follows one that wrote, in proportion to the bytes of the root and the grants.
+- Packing costs time at `boot`, and again before a run that follows one that wrote, in proportion to the bytes of the root and the grants: for a root of a toolchain, its boot is slower than the microVM's.
 - A session's writes are written to the host folders after every run, and the root is a folder the caller clones, as for the microVM.
 - Inside a run, a read-only grant is writable; only the host is protected.
 - Standard error and standard output are not ordered against each other, and neither is seen while the program runs.
