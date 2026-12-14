@@ -1,6 +1,6 @@
 # ampoule-landlock
 
-The native sandbox on Linux ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)): `Landlock` implements the core's `Confiner` port with the helper `ampoule-confine`, which confines itself with Landlock and seccomp and then becomes the program. It withholds the GPU unless the request grants it, and a socket unless the request names one. The program works in its run's folder, which is owner-only, as is the folder of runs. On other systems every start is `sandbox_unsupported`.
+The native sandbox on Linux ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): `Landlock` implements the core's `Confiner` port with the helper `ampoule-confine`, which confines itself with Landlock and seccomp and then becomes the program. It withholds the GPU unless the request grants it, and a socket unless the request names one. The program works in its run's folder, which is owner-only, as is the folder of runs. On other systems every start is `sandbox_unsupported`.
 
 Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, the supervisor, another product (the helper starts through the `Program` port) and [`ampoule-sandbox`](../ampoule-sandbox/README.md); on Linux also on `landlock`, `seccompiler` and `libc`. It must not depend on another adapter.
 

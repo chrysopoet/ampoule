@@ -6,7 +6,7 @@ ampoule confines what a program may touch: its files, its network and its hardwa
 
 ## Decision
 
-**Stage:** incubating, from the day this ADR is approved. Until then the product has not started.
+**Stage:** incubating.
 
 ### What it is
 
@@ -65,8 +65,8 @@ Set before the work.
 
 - **macOS** is the verified system: the VM sandbox on libkrun and the native sandbox on the App Sandbox.
 - **Linux:** the native sandbox on Landlock is tested in the container of the cross-system check, and the VM sandbox needs KVM, which that container does not give, so it is built, not verified.
-- **Windows:** the VM sandbox is refused with `sandbox_unsupported` until libkrun releases its Windows backend. Commands are never run unconfined there.
-- **Architecture:** x86-64 has no pinned base image yet, so the default policy is refused there.
+- **Windows:** the VM sandbox is refused with `sandbox_unsupported`, because libkrun has no released Windows backend. Commands are never run unconfined there.
+- **Architecture:** x86-64 has no pinned base image, so the default policy is refused there.
 - Tests that need the machine's hypervisor or the App Sandbox are opt-in, in the local 5-minute and 30-minute groups.
 
 ### Pinned forks
@@ -92,4 +92,4 @@ libkrun is pinned to a build with eight patches of ampoule's own, for read-only 
 - **Copies of the project per run.** Their cost grows with the workspace. Rejected for a layer over the workspace, whose start does not grow.
 - **Secrets as environment variables.** They appear in the process list and in shell history. Rejected for the store and placeholders.
 - **Debian as the base image.** Much larger than Wolfi's, and a second package installer. Rejected.
-- **Ollama as an engine.** The runtime list of the chrysopoet principles no longer names it.
+- **Ollama as an engine.** Its inference is llama.cpp's, and the runtime list of the chrysopoet principles does not name it. Rejected.

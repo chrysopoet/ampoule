@@ -1,6 +1,6 @@
 # ampoule-channel
 
-A typed channel between a program on the host and a program in a guest, over a host socket the session grants ([ADR 34ff](../../docs/adr/2026-12-06-003623-34ff-how-other-products-use-the-vm-sandbox.md), [ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)): framed, ordered and cancellable. It carries messages of bytes and holds no protocol above them. It depends only on [`ampoule-wire`](../ampoule-wire/README.md), whose frame it uses, so a program in a guest links it alone. [`ampoule-vm`](../ampoule-vm/README.md) re-exports it as `ampoule_vm::channel`.
+A typed channel between a program on the host and a program in a guest, over a host socket the session grants ([ADR 34ff](../../docs/adr/2026-12-06-003623-34ff-how-other-products-use-the-vm-sandbox.md), [ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): framed, ordered and cancellable. It carries messages of bytes and holds no protocol above them. It depends only on [`ampoule-wire`](../ampoule-wire/README.md), whose frame it uses, so a program in a guest links it alone. [`ampoule-vm`](../ampoule-vm/README.md) re-exports it as `ampoule_vm::channel`.
 
 ## Interface
 

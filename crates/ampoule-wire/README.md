@@ -1,6 +1,6 @@
 # ampoule-wire
 
-The messages between the host and the agent in a guest, and their encoding ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)). It depends on nothing, so the agent that links it stays small, and the host reads what a guest sends with decoders that are strict and bounded.
+The messages between the host and the agent in a guest, and their encoding ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It depends on nothing, so the agent that links it stays small, and the host reads what a guest sends with decoders that are strict and bounded.
 
 ## Messages
 

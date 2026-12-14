@@ -2,11 +2,11 @@
 
 ## Context
 
-Three kinds of caller use the VM sandbox of [ADR cz6e](2026-12-04-153039-cz6e-ampoule-product.md) as a component, and each needs something of it without ampoule becoming their product:
+Three kinds of caller use the VM sandbox of [ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md) as a component, and each needs something of it without ampoule becoming their product:
 
 - **An agent harness** is a program that talks to a model and acts on files and commands, such as Crush, opencode or Codex CLI. A harness is a product of its own: ampoule's job is to be the best sandbox for a harness in general, not to contain one. On a host, a harness asks its user before each write, command or request, or is routed to the sandbox tool by tool, and what it forgets to route it does on the real project. In the guest every tool of the harness runs inside the boundary, whatever tools it has or gains, so a question per action adds friction and no safety.
-- **A product that runs its own program in a guest,** such as an agent loop, talks to it over a host socket the session grants: the host listens on a Unix socket and the guest's program connects at `127.0.0.1:PORT`. ampoule carries the bytes and nothing more. Written by each caller, framing is a place for the same bugs: one caller paid a delay for each small message after the first because Nagle's algorithm was on at the guest's TCP end, which is the program's own and which no ampoule test shows.
-- **potion** builds packs from their installers. The installer runs in an install world: a confined world whose network reaches only the installer's hosts, and whose changes are given back to the caller. potion defines that as a port, `InstallWorld`, and depends on no sandbox. The first install world is this sandbox's VM sandbox, which already runs a command in a VM over a folder, with its network limited to a policy's `hosts`, and gives back the changes (`Run::apply`).
+- **A product that runs its own program in a guest,** such as an agent loop, talks to it over a host socket the session grants: the host listens on a Unix socket and the guest's program connects at `127.0.0.1:PORT`. ampoule carries the bytes and nothing more. Written by each caller, framing is a place for the same bugs: with Nagle's algorithm on at the guest's TCP end, which is the program's own and which no ampoule test shows, each small message after the first waits.
+- **potion** builds packs from their installers. The installer runs in an install world: a confined world whose network reaches only the installer's hosts, and whose changes are given back to the caller. potion defines that as a port, `InstallWorld`, and depends on no sandbox. ampoule's install world is its VM sandbox, which runs a command in a VM over a folder, with its network limited to a policy's `hosts`, and gives back the changes (`Run::apply`).
 
 ## Decision
 
@@ -14,7 +14,7 @@ Three kinds of caller use the VM sandbox of [ADR cz6e](2026-12-04-153039-cz6e-am
 
 - **ampoule has no harness.** No harness is in its catalog, scripts, documents or tests. Which harness to use, how it is obtained, configured and started, and what it needs from a model server are decisions of the harness product.
 - **The whole harness runs in the guest,** as any other program does. The harness's own approvals are not ampoule's concern: what leaves the world is decided by the policy before and by the changeset after.
-- **ampoule provides, for any harness,** all of it already built:
+- **ampoule provides, for any harness:**
   - to be in the guest: a read-only grant of the folder that holds it, at a guest path of the policy's choice, with no pack and no catalog entry, and a toolchain pack for a harness that needs a runtime such as Node;
   - a local model: a granted host port, reached at the guest's own `127.0.0.1`, which no proxy port clashes with;
   - a remote model: the relay to named hosts, with the key replaced by a placeholder, so the key is never in the guest;
@@ -47,7 +47,8 @@ Three kinds of caller use the VM sandbox of [ADR cz6e](2026-12-04-153039-cz6e-am
    - a request the policy refused (a receipt decision with `allowed` false) is `Refused`;
    - a run stopped at its time limit is `TimedOut`;
    - an exit code is `Failed { exit }`, and a signal is `Failed` with `128 + signal`;
-   - a run that could not start, the interrupt, or a failure of the VM is `Unavailable`, with the sandbox's own message as detail.
+   - a run that could not start, the interrupt, or a failure of the VM is `Unavailable`, with the sandbox's own message as detail;
+   - the measurement example `examples/install.rs` prints a failed install's identity in its JSON `error` field (`refused`, `timed_out`, `failed` with `exit`, `unavailable`, `plan`, `store`), and the detail on standard error only.
 4. **The architecture of a plan must be the host's.** A plan for another is `Unavailable`; there is no cross-architecture run.
 5. **The adapter holds no pack logic.** Which hosts, which program and which version are potion's. The adapter decides only how the sandbox runs it.
 
@@ -64,7 +65,6 @@ Three kinds of caller use the VM sandbox of [ADR cz6e](2026-12-04-153039-cz6e-am
 - The guest's end of the channel is built for Linux by the product: the real-VM test needs `ampoule-channel`'s example built for `aarch64-unknown-linux-musl`.
 - A pack's first install needs the network and minutes; a cached pack needs neither. The install adapter is Unix only, as the VM sandbox is.
 - Recorded gap, not proven: a test helper writes a program's input, and a program that refuses before it reads closes the pipe first. The helper ignores that one broken-pipe error. No test fails without this, because the race does not reproduce on demand.
-- The potion install example's `error` field is not built here; potion defers it to this adapter.
 - Not verified: Linux and Windows hosts, where the channel is tested in the cross-system container with Unix sockets or built and linted only; x86-64.
 
 ## Alternatives considered

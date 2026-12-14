@@ -1,6 +1,6 @@
 # ampoule-policy
 
-The sandbox policy file, in TOML ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)). It reads the file, checks it against the sandbox's rules, and says what a run is given. Any product that reads the same file uses this crate, so the rules live in one place.
+The sandbox policy file, in TOML ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It reads the file, checks it against the sandbox's rules, and says what a run is given. Any product that reads the same file uses this crate, so the rules live in one place.
 
 ## The file
 

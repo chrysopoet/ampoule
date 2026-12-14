@@ -1,6 +1,6 @@
 # ampoule-krun
 
-The machine adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on libkrun ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-product.md)). It depends on `ampoule`, `ampoule-sandbox` and `ampoule-wire`, and must not depend on any other adapter: the program that starts the runner is given by the caller.
+The machine adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on libkrun ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It depends on `ampoule`, `ampoule-sandbox` and `ampoule-wire`, and must not depend on any other adapter: the program that starts the runner is given by the caller.
 
 ## What it does
 
