@@ -533,8 +533,10 @@ fn usage_json(usage: &ampoule_sandbox::Usage) -> Json {
 /// The world's peak memory for the report on standard error: its footprint where the
 /// system gives one, which counts what resident memory leaves out.
 fn usage_text(usage: &ampoule_sandbox::Usage) -> String {
-    let bytes = usage.peak_footprint.unwrap_or(usage.peak_memory);
-    format!("world peak memory {:.1} MiB", bytes as f64 / 1048576.0)
+    match usage.peak_footprint.or(usage.peak_memory) {
+        Some(bytes) => format!("world peak memory {:.1} MiB", bytes as f64 / 1048576.0),
+        None => "world peak memory unknown".to_string(),
+    }
 }
 
 /// What `vm shell` was given.
@@ -822,6 +824,18 @@ pub fn policy_path(dir: Option<PathBuf>) -> Result<Answer, CliError> {
 #[cfg(test)]
 mod apply_tests {
     use super::*;
+
+    #[test]
+    fn a_world_peak_the_system_did_not_give_is_unknown_and_null() {
+        let usage = ampoule_sandbox::Usage::default();
+        assert_eq!(usage_text(&usage), "world peak memory unknown");
+        assert!(usage_json(&usage)["peak_memory_bytes"].is_null());
+        let given = ampoule_sandbox::Usage {
+            peak_memory: Some(3 << 20),
+            ..usage
+        };
+        assert_eq!(usage_text(&given), "world peak memory 3.0 MiB");
+    }
 
     #[test]
     fn a_refused_path_makes_the_command_exit_two_and_is_named() {

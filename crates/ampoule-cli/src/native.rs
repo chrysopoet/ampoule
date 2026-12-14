@@ -102,7 +102,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
     let stopped = service.stop()?;
     let tail = String::from_utf8_lossy(&service.tail()?).into_owned();
     // The helper becomes the program, so the service's own process is the program.
-    let own = stopped.peak_footprint.unwrap_or(stopped.peak_memory);
+    let own = stopped.peak_footprint.or(stopped.peak_memory);
     let mib = |bytes: u64| format!("{:.1} MiB", bytes as f64 / 1048576.0);
     let group = stopped
         .group_peak_footprint
@@ -119,7 +119,7 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError>
         text: String::new(),
         report: Some(format!(
             "{tail}ampoule: the program ended: {ended}, peak memory {}{group}\n{}{}",
-            mib(own),
+            own.map_or_else(|| "unknown".to_string(), mib),
             gpu_report(gpu),
             socket_report(socket)
         )),

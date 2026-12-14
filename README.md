@@ -4,7 +4,7 @@ ampoule runs a command in a sandbox, so it reaches only the files, hosts and sec
 
 Part of the [chrysopoet](https://github.com/chrysopoet) family.
 
-Stage: incubating (the interface may still change).
+Stage: incubating.
 
 ## Why ampoule
 

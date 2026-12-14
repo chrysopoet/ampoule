@@ -258,7 +258,7 @@ mod vm_run {
     fn a_run_and_a_sandbox_session_report_the_memory_their_world_held() {
         let place = place();
         let usage = ampoule_sandbox::Usage {
-            peak_memory: 300 << 20,
+            peak_memory: Some(300 << 20),
             peak_footprint: Some(520 << 20),
             group_peak_memory: None,
             group_peak_footprint: Some(530 << 20),
@@ -989,7 +989,7 @@ mod native {
             .service;
         assert_eq!(service.state().unwrap(), ServiceState::Running);
         let stopped = service.stop().unwrap();
-        assert!(stopped.peak_memory > 0);
+        assert!(stopped.peak_memory.is_some_and(|bytes| bytes > 0));
     }
 
     /// A product asks for the GPU, and learns whether the sandbox could withhold it had it not.

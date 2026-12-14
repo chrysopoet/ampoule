@@ -375,8 +375,8 @@ pub trait Guest {
 /// and is `None` where the system gives none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Usage {
-    /// The largest resident memory of the process that holds the world.
-    pub peak_memory: u64,
+    /// The largest resident memory of the process that holds the world, when the system gives it.
+    pub peak_memory: Option<u64>,
     /// On macOS, its lifetime peak physical footprint.
     pub peak_footprint: Option<u64>,
     /// On Linux and Windows, the sum of the peak resident memory of its group's processes.

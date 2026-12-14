@@ -380,7 +380,10 @@ fn a_stopped_guest_reports_the_memory_its_world_held() {
         .unwrap();
     assert_eq!(outcome.exit, ampoule_sandbox::GuestExit::Code(0));
     let usage = guest.stop().unwrap();
-    let held = usage.peak_footprint.unwrap_or(usage.peak_memory);
+    let held = usage
+        .peak_footprint
+        .or(usage.peak_memory)
+        .expect("macOS gives the world's memory");
     assert!(
         held >= 64 << 20,
         "the world's memory counts the guest's: {usage:?}"

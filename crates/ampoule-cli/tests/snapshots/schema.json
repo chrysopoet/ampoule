@@ -614,9 +614,12 @@
           ]
         },
         "peak_memory_bytes": {
-          "description": "The largest resident memory of the program's own process, in bytes: the helper becomes the program.",
+          "description": "The largest resident memory of the program's own process, in bytes: the helper becomes the program. Null when the system no longer gives it once the program has ended.",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "socket": {
           "additionalProperties": false,
@@ -1327,9 +1330,12 @@
               ]
             },
             "peak_memory_bytes": {
-              "description": "The largest resident memory of the process that holds the world.",
+              "description": "The largest resident memory of the process that holds the world. Null when the system no longer gives it once that process has ended.",
               "minimum": 0,
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ]
             }
           },
           "required": [
@@ -1749,9 +1755,12 @@
                   ]
                 },
                 "peak_memory_bytes": {
-                  "description": "The largest resident memory of the process that holds the world.",
+                  "description": "The largest resident memory of the process that holds the world. Null when the system no longer gives it once that process has ended.",
                   "minimum": 0,
-                  "type": "integer"
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 }
               },
               "required": [
