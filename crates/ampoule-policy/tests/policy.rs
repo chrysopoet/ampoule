@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use ampoule_policy::{parse, schema, Context, Policy, SecretSource};
-use ampoule_sandbox::{Access, Error, ErrorCode, NetworkSection, PolicyProblem};
+use ampoule_sandbox::{Access, Error, ErrorCode, PolicyProblem};
 
 const DIGEST: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 
@@ -258,7 +258,7 @@ fn the_default_policy_is_the_locks_base_image_and_nothing_else() {
         pinned
     );
     assert_eq!(file.cpus, 8);
-    assert!(file.grants.is_empty() && file.network == NetworkSection::default());
+    assert!(file.grants.is_empty() && file.network == ampoule_sandbox::NetworkSection::default());
     assert_eq!(ampoule_policy::default_file("aarch64", 1).unwrap().cpus, 1);
     assert_eq!(ampoule_policy::default_file("aarch64", 6).unwrap().cpus, 3);
     let home = std::env::temp_dir();
@@ -799,7 +799,10 @@ fn the_proposed_hosts_are_written_out_but_not_allowed() {
         "{text}"
     );
     let written = ampoule_policy::parse(&text).unwrap();
-    assert!(written.network == NetworkSection::default(), "{text}");
+    assert!(
+        written.network == ampoule_sandbox::NetworkSection::default(),
+        "{text}"
+    );
     assert_eq!(written.toolchains.len(), 4);
 
     let allowed = ampoule_policy::parse(&uncommented(&text)).unwrap();
