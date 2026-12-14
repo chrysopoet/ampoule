@@ -1,0 +1,42 @@
+area = "design"
+needs = ["cz6e", "494k"]
+
+[[claim]]
+id = "c1"
+text = "Every case of the machine contract except the three this ADR names passes on the belljar tier"
+
+[[claim]]
+id = "c2"
+text = "A write under a read-only grant never reaches the grant's folder"
+
+[[claim]]
+id = "c3"
+text = "A later command of a guest sees what an earlier one wrote, in a grant and in the root"
+
+[[claim]]
+id = "c4"
+text = "A terminal is refused with tier_unsupported, and the guest goes on"
+
+[[claim]]
+id = "c5"
+text = "A system call that belljar does not answer is tier_unsupported with its number"
+
+[[claim]]
+id = "c6"
+text = "A world with a relay, host ports, disks, an overlay or a trust certificate is refused with its feature before a runner starts"
+
+[[claim]]
+id = "c7"
+text = "Each kind of change of a layer reaches the folder it belongs to, and a change under a read-only grant reaches none"
+
+[[claim]]
+id = "c8"
+text = "The root and the grants are packed into one image at their guest paths, a grant over what the root has there"
+
+[[claim]]
+id = "c9"
+text = "A runner that refuses its command line, speaks another protocol, or has no platform each has its own code"
+
+[[claim]]
+id = "c10"
+text = "Every answer of the runner decodes to itself, and random bytes never make its decoder panic"

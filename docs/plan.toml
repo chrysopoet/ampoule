@@ -59,10 +59,11 @@ cargo test of a Rust project in the guest at most 25% slower than on the host, t
 [[item]]
 id = "belljar-tier"
 horizon = "next"
-title = "belljar as a tier behind the runner port, in a new crate `ampoule-belljar`"
+title = "Build the belljar tier of ADR nbn5 in `ampoule-belljar`, and measure both tiers"
 adr = ["cz6e"]
+delivers = ["nbn5/c1", "nbn5/c2", "nbn5/c3", "nbn5/c4", "nbn5/c5", "nbn5/c6", "nbn5/c7", "nbn5/c8", "nbn5/c9", "nbn5/c10"]
 design = '''
-An ampoule ADR first. ampoule's runner port is `Machine` and `Guest` (`ampoule-sandbox`'s `guest.rs`): a booted guest whose agent answers `check`, runs many `exec`s and a `terminal`, over the shared folders a `World` names, and gives its memory at `stop`. belljar's port is `Platform::run(&World) -> Outcome`: one program a machine, its files a carboy image, its writes a carboy layer file, with no guest kernel and no agent. So the ADR decides where the tier sits: an adapter of `Machine` whose `Guest` runs each `exec` as one belljar run over the session's image and layer and answers `check` from the host, or a tier beside the VM sandbox at the sandbox's level. Either way the workspace is a carboy image of the project (carboy's line), the writes come back as the layer's changeset (`LayerView::changes`), which the workspace lists in ampoule's form, and the toolchain and userland are potion's packs as the carboy images potion's store keeps, not disk images. What belljar does not give (the relay's network, a terminal, more than the processes belljar runs) is refused with an error code of its own. Checks: the machine contract's cases that apply to the tier pass (`ampoule-testkit`'s `machine_contract.rs`; the ADR names those that do not apply and why), and ampoule's benchmarks (start, RAM, the 100,000-file read, `cargo build`) are recorded with ledgerbook for both tiers. The microVM stays alongside. Delivers row 11 for the project item `belljar-tier`.
+ADR nbn5 decides the tier: an adapter of `Machine` in a new crate `ampoule-belljar`, a signed runner process for each guest, the root and the grants packed into one carboy image, each `exec` one belljar run through the image's `/bin/sh`, each run's layer changes written back to the root clone and the read-write grants, and what belljar cannot give refused with `tier_unsupported`. The machine contract's cases run for it except the three the ADR names. Then ampoule's benchmarks (start, RAM, the 100,000-file read, `cargo build`) are recorded with ledgerbook for both tiers, through the machine port, and the bounds go into the ADR as claims. The microVM stays alongside. Delivers row 11 for the project item `belljar-tier`.
 '''
 
 # --------------------------------------------------------------- later
