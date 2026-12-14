@@ -13,14 +13,17 @@ use ampoule_policy::{Context, Policy, PolicyFile, Source};
 use ampoule_potion::{PackCheck, PackRef, Packs, ReadyPack};
 use ampoule_relay::RelayEgress;
 use ampoule_sandbox::{
-    Access, Changes, Error as SandboxError, Grant, HostSocket, KeptId, Request, Run, Sandbox,
-    Session,
+    Access, BelljarPorts, Changes, Error as SandboxError, Grant, HostSocket, KeptId, Request, Run,
+    Sandbox, Session, Tier, TierChoice,
 };
 use potion::InstallWorld;
 use sequester_process::System;
 use serde_json::Value as Json;
 
 use crate::{Secrets, VmError};
+
+/// Whether this system has a belljar platform, so the belljar tier can be offered (ADR kk9u).
+const BELLJAR_PLATFORM: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
 
 /// A step of [`Vm::prepare`] that takes time, for a caller to show: each is one line of progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +40,7 @@ pub enum Event<'a> {
 pub struct Vm {
     secrets: Secrets,
     runner: PathBuf,
+    belljar_runner: Option<PathBuf>,
     interrupted: Arc<AtomicBool>,
     install_world: Option<Box<dyn InstallWorld + Send + Sync>>,
 }
@@ -66,9 +70,19 @@ impl Vm {
         Vm {
             secrets,
             runner: runner.into(),
+            belljar_runner: None,
             interrupted,
             install_world: None,
         }
+    }
+
+    /// This VM sandbox, also able to run a session on the belljar tier with `runner`, the binary
+    /// `ampoule-belljar-runner` signed with the hypervisor entitlement (ADR kk9u). The tier is
+    /// offered to the core's choice only while the file is there; without it every session runs on
+    /// the microVM, and a request that names the belljar tier is `sandbox_unavailable`.
+    pub fn with_belljar_runner(mut self, runner: impl Into<PathBuf>) -> Vm {
+        self.belljar_runner = Some(runner.into());
+        self
     }
 
     /// This VM sandbox, with `world` to build a pack the policy names that this machine does not
@@ -80,15 +94,14 @@ impl Vm {
     }
 
     /// The VM sandbox as the command finds it: this user's locations, this system's secret store,
-    /// and the runner beside the running program.
+    /// and the runners of both tiers beside the running program.
     pub fn here(interrupted: Arc<AtomicBool>) -> Result<Vm, VmError> {
         let secrets = Secrets::here()?;
         let exe = std::env::current_exe().map_err(ampoule_data::DataError::Io)?;
-        Ok(Vm::new(
-            secrets,
-            ampoule_data::runner_beside(&exe),
-            interrupted,
-        ))
+        Ok(
+            Vm::new(secrets, ampoule_data::runner_beside(&exe), interrupted)
+                .with_belljar_runner(ampoule_data::belljar_runner_beside(&exe)),
+        )
     }
 
     /// Where ampoule keeps its data.
@@ -222,6 +235,9 @@ impl Vm {
                 ports: policy.ports,
                 proxy_port: policy.proxy_port,
                 sockets: policy.sockets,
+                tier: TierChoice::Auto,
+                terminal: false,
+                layer: false,
             },
             workspace,
             check,
@@ -250,6 +266,26 @@ impl Vm {
             layers,
         } = prepared;
         let locations = self.locations();
+        // The belljar tier is offered where belljar has a platform and its runner is there; a
+        // request that names it otherwise is told which.
+        let belljar_runner = self
+            .belljar_runner
+            .as_ref()
+            .filter(|runner| BELLJAR_PLATFORM && runner.is_file());
+        if let (TierChoice::Only(Tier::Belljar), None) = (request.tier, belljar_runner) {
+            if !BELLJAR_PLATFORM {
+                return Err(SandboxError::SandboxUnsupported {
+                    reason: "belljar runs on macOS on Apple silicon",
+                }
+                .into());
+            }
+            let path = self.belljar_runner.clone().unwrap_or_default();
+            return Err(SandboxError::SandboxUnavailable {
+                missing: format!("the runner {}", path.display()),
+                source: io::Error::from(io::ErrorKind::NotFound),
+            }
+            .into());
+        }
         let hold = locations.hold(&workspace)?;
         // The project is not copied: the guest reads it through a layer. Only the guest's
         // image, which is small, is cloned for each run.
@@ -257,6 +293,9 @@ impl Vm {
         let cloner =
             LayerCloner::new(layers.as_ref().unwrap_or(&copies)).with_kept(locations.kept_dir());
         let image_cloner = DiskCloner::new(&copies);
+        // The belljar tier mounts no layer, so its session works on a copy of the project of its
+        // own, cloned where the system can, beside the other copies.
+        let copy_cloner = DiskCloner::new(&copies);
         let store = self.kept();
         let folder = std::env::temp_dir();
         let egress = RelayEgress::new(folder.join("ampoule-relays"));
@@ -264,7 +303,14 @@ impl Vm {
             Box::new(System::new(self.interrupted.clone())),
             self.runner.clone(),
         )
-        .with_socket_folder(folder);
+        .with_socket_folder(folder.clone());
+        let belljar = belljar_runner.map(|runner| {
+            ampoule_belljar::BelljarMachine::new(
+                Box::new(System::new(self.interrupted.clone())),
+                runner.clone(),
+            )
+            .with_socket_folder(folder)
+        });
         // A read-only grant of many small files is given as a disk, written in a folder
         // of the workspace that only the user can read, and removed as the run ends.
         let writer = ampoule_carboy::CarboyWriter;
@@ -278,6 +324,14 @@ impl Vm {
         .with_image_cloner(&image_cloner)
         .with_interrupt(self.interrupted.clone())
         .with_disks(&writer, locations.disks_dir(&workspace)?);
+        let sandbox = match &belljar {
+            Some(machine) => sandbox.with_belljar(BelljarPorts {
+                machine,
+                cloner: &copy_cloner,
+                expected_build: ampoule_belljar::build(),
+            }),
+            None => sandbox,
+        };
         let session = match kept {
             None => sandbox.open(request)?,
             Some(id) => sandbox.open_kept(&store, id, request)?,
@@ -323,11 +377,30 @@ impl Prepared {
         });
     }
 
+    /// Names the tier the session runs on, or [`TierChoice::Auto`] (the default) for the core's
+    /// choice: the belljar tier when the world asks for nothing it lacks and its runner is there,
+    /// otherwise the microVM (ADR kk9u).
+    pub fn choose_tier(&mut self, tier: TierChoice) {
+        self.request.tier = tier;
+    }
+
+    /// Says that the session runs a command on a terminal, which only the microVM gives.
+    pub fn use_terminal(&mut self) {
+        self.request.terminal = true;
+    }
+
+    /// Says that the session's copy is kept when it ends, which only the microVM's layer gives.
+    pub fn keep_copy(&mut self) {
+        self.request.layer = true;
+    }
+
     /// Makes the session's layer, the folder that holds what the command writes, in `dir` in place
     /// of the workspace's copies folder. `dir` must exist. What the command writes lands on `dir`'s
     /// file system, so it tells apart names that differ only in case exactly when that file system
     /// does: a caller whose folder is on a case-sensitive volume puts `dir` on that volume too.
+    /// The session runs on the microVM, the tier with a layer.
     pub fn place_layer_in(&mut self, dir: impl Into<PathBuf>) {
+        self.request.layer = true;
         self.layers = Some(dir.into());
     }
 

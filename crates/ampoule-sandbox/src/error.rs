@@ -67,8 +67,6 @@ pub enum TierFeature {
     Network,
     /// Host ports or sockets the guest reaches at its loopback.
     HostPorts,
-    /// Read-only disk images.
-    Disks,
     /// An overlay over a layer's folders.
     Overlay,
     /// A certificate the guest's clients must trust.
@@ -79,6 +77,9 @@ pub enum TierFeature {
     Shell,
     /// A system call the tier does not answer, by its Linux number.
     SystemCall(u64),
+    /// Keeping a running world for clones: no clone on the microVM, and on the belljar tier none
+    /// of a command with more than one thread when it waits.
+    Clones,
 }
 
 impl TierFeature {
@@ -87,12 +88,12 @@ impl TierFeature {
         match self {
             TierFeature::Network => "network",
             TierFeature::HostPorts => "host_ports",
-            TierFeature::Disks => "disks",
             TierFeature::Overlay => "overlay",
             TierFeature::Trust => "trust",
             TierFeature::Terminal => "terminal",
             TierFeature::Shell => "shell",
             TierFeature::SystemCall(_) => "system_call",
+            TierFeature::Clones => "clones",
         }
     }
 }

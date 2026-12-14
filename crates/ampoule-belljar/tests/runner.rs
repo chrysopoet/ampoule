@@ -109,7 +109,9 @@ fn the_runner_refuses_another_protocol_and_a_wrong_line_by_its_exit_code() {
 
 /// A platform that runs nothing: it answers each world with the status and output it is given, or
 /// waits for the world's cancel. `cat PATH` answers with the file's bytes in the world's image, and
-/// `image` with the image's file name.
+/// `image` with the image's file name. It keeps `wait` (which writes `ready`) and refuses to keep
+/// `threads`; any other command ends before it waits, with status 7. A clone writes `got:`, its
+/// input and its image's file name, and ends with status 0.
 struct FakePlatform;
 
 fn outcome(status: i32, output: Vec<u8>) -> belljar::Outcome {
@@ -127,7 +129,42 @@ fn outcome(status: i32, output: Vec<u8>) -> belljar::Outcome {
 }
 
 impl belljar::Platform for FakePlatform {
+    fn snapshot(
+        &mut self,
+        world: &belljar::World,
+        path: &Path,
+    ) -> Result<belljar::Snapshot, belljar::Error> {
+        assert!(world.layer.is_none(), "a kept world has no layer");
+        assert!(
+            !String::from_utf8_lossy(&world.args[2]).contains("2>"),
+            "a kept command's standard error goes with its output"
+        );
+        match world.args[4..].first().map(Vec::as_slice) {
+            Some(b"wait") => {
+                fs::write(path, b"state").unwrap();
+                Ok(belljar::Snapshot {
+                    path: path.to_path_buf(),
+                    digest: [0xab; 32],
+                    memory: 4 << 20,
+                    output: b"ready\n".to_vec(),
+                })
+            }
+            Some(b"threads") => Err(belljar::Error::SnapshotRefused {
+                reason: "more than one thread",
+            }),
+            _ => Err(belljar::Error::NotPaused { status: 7 }),
+        }
+    }
+
     fn run(&mut self, world: &belljar::World) -> Result<belljar::Outcome, belljar::Error> {
+        if let Some(state) = &world.clone_of {
+            assert_eq!(fs::read(state).unwrap(), b"state");
+            let image = world.image.as_ref().expect("a clone has its image");
+            let mut output = b"got:".to_vec();
+            output.extend_from_slice(&world.input);
+            output.extend_from_slice(image.file_name().unwrap().as_encoded_bytes());
+            return Ok(outcome(0, output));
+        }
         // The command's own words follow `sh -c LINE sh`.
         let words = &world.args[4..];
         if words.first().map(Vec::as_slice) == Some(b"sleep") {
@@ -204,6 +241,7 @@ fn the_runner_answers_each_request_of_the_host() {
             guest: "/vendor".into(),
             read_only: true,
         }],
+        disks: vec![],
     };
     std::thread::spawn(move || ampoule_belljar::runner::serve(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -280,6 +318,7 @@ fn serve(dir: &Path, root: &Path, grants: Vec<GrantArg>) -> PathBuf {
         scratch,
         root: root.to_path_buf(),
         grants,
+        disks: vec![],
     };
     std::thread::spawn(move || ampoule_belljar::runner::serve(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -346,4 +385,98 @@ fn each_command_sees_the_folders_as_the_host_has_them_when_it_starts() {
             ..
         })
     ));
+}
+
+/// A command the host asks the runner to keep runs with no layer until it waits; the world is kept
+/// in the scratch folder with a link to the image it saw, which a later pack does not remove. A
+/// runner of a clone runs it with the host's input. A command that ends first, or that belljar
+/// cannot keep, is said so, and leaves no file.
+#[test]
+fn a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_its_input() {
+    use ampoule_belljar::protocol::{kept_files, write_asked, Asked, CloneArgs};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("root");
+    for program in ["sh", "wait", "threads", "echo", "image"] {
+        executable(&root.join("bin").join(program));
+    }
+    let socket = serve(dir.path(), &root, vec![]);
+    let scratch = dir.path().join("s");
+    let keep = |argv: &[&str]| {
+        let mut stream = UnixStream::connect(&socket).unwrap();
+        let request = RunRequest {
+            argv: argv.iter().map(|w| w.as_bytes().to_vec()).collect(),
+            dir: None,
+            env: vec![],
+        };
+        write_asked(&mut stream, &Asked::Keep(request)).unwrap();
+        read_frame(&mut stream, ANSWER_LIMIT)
+            .unwrap()
+            .map(|frame| Answer::decode(&frame).unwrap())
+    };
+    let ended = |end| {
+        Some(Answer::Ran {
+            end,
+            stdout: vec![],
+            stderr: vec![],
+            truncated: false,
+        })
+    };
+    assert_eq!(keep(&["echo"]), ended(End::Code(7)));
+    assert_eq!(keep(&["threads"]), ended(End::KeepRefused));
+    assert_eq!(
+        keep(&["missing"]),
+        ended(End::NotStarted(NotStarted::NotFound))
+    );
+    let Some(Answer::Kept {
+        number,
+        digest,
+        memory,
+        output,
+    }) = keep(&["wait"])
+    else {
+        panic!("the command was not kept");
+    };
+    assert_eq!(
+        (digest, memory, output),
+        ([0xab; 32], 4 << 20, b"ready\n".to_vec())
+    );
+    let (state, image) = kept_files(&scratch, number);
+    assert!(state.is_file() && image.is_file());
+    // Only the kept world's files are left of the attempts.
+    let kept: Vec<String> = fs::read_dir(&scratch)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("kept-"))
+        .collect();
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    // A host's edit packs the world again: the kept image stays.
+    fs::write(root.join("new.txt"), "x").unwrap();
+    let packed = stdout_of(ask(&socket, &run(&["image"])));
+    assert_ne!(packed, image.file_name().unwrap().as_encoded_bytes());
+    assert!(image.is_file());
+
+    let clone_socket = dir.path().join("c.sock");
+    let args = CloneArgs {
+        socket: clone_socket.clone(),
+        state,
+        image: image.clone(),
+    };
+    std::thread::spawn(move || ampoule_belljar::runner::serve_clone(args, &mut FakePlatform));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while UnixStream::connect(&clone_socket).is_err() {
+        assert!(
+            Instant::now() < deadline,
+            "the clone's runner never opened its socket"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(ask(&clone_socket, &Request::Ping), Some(Answer::Pong));
+    let mut stream = UnixStream::connect(&clone_socket).unwrap();
+    write_asked(&mut stream, &Asked::Clone(b"task".to_vec())).unwrap();
+    let answer = read_frame(&mut stream, ANSWER_LIMIT)
+        .unwrap()
+        .map(|frame| Answer::decode(&frame).unwrap());
+    let mut expected = b"got:task".to_vec();
+    expected.extend_from_slice(image.file_name().unwrap().as_encoded_bytes());
+    assert_eq!(stdout_of(answer), expected);
 }

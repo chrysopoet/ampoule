@@ -28,7 +28,7 @@ check = "test crates/ampoule-belljar/tests/machine.rs::a_system_call_belljar_doe
 
 [[claim]]
 id = "c6"
-text = "A world with a relay, host ports, disks, an overlay or a trust certificate is refused with its feature before a runner starts"
+text = "A world with a relay, host ports, an overlay or a trust certificate is refused with its feature before a runner starts"
 check = "test crates/ampoule-belljar/tests/refusals.rs::each_feature_the_tier_cannot_give_is_refused_before_a_runner_starts"
 
 [[claim]]

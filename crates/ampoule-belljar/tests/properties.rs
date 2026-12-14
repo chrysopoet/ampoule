@@ -18,6 +18,7 @@ fn end() -> impl Strategy<Value = End> {
         any::<u64>().prop_map(End::UnknownCall),
         Just(End::NoShell),
         ".{0,40}".prop_map(End::Failed),
+        Just(End::KeepRefused),
     ]
 }
 
@@ -38,6 +39,14 @@ fn answer() -> impl Strategy<Value = Answer> {
                 truncated,
             }
         }),
+        (any::<u32>(), any::<[u8; 32]>(), any::<u64>(), bytes()).prop_map(
+            |(number, digest, memory, output)| Answer::Kept {
+                number,
+                digest,
+                memory,
+                output,
+            }
+        ),
     ]
 }
 

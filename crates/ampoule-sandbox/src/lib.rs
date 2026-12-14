@@ -23,6 +23,7 @@ mod links;
 mod native;
 mod receipt;
 mod run;
+mod tier;
 mod workspace;
 
 pub use changeset::{relative_text, Change, Changeset, Entry, Kind, Snapshot, Stamp};
@@ -36,9 +37,10 @@ pub use egress::{
 };
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure, TierFeature};
 pub use guest::{
-    boot_checked, host_port_allowed, is_guest_path, verify_start, Access, CommandWatch, Disk,
-    Grant, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink,
-    Overlay, Stream, TerminalEvent, Usage, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
+    boot_checked, host_port_allowed, is_guest_path, verify_start, Access, CloneCommand, CloneRun,
+    CloneSource, CommandWatch, Disk, Grant, Guest, GuestCommand, GuestExit, GuestOutcome,
+    GuestReport, KeepOutcome, Machine, Mount, OutputSink, Overlay, Stream, TerminalEvent, Usage,
+    World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
 };
 pub use ignore::{IgnoreFile, IgnoreRules};
 pub use image::Images;
@@ -58,5 +60,7 @@ pub use receipt::{
     ToolchainRecord,
 };
 pub use run::{
-    PackMount, Request, Run, Sandbox, Session, DEFAULT_PATH, NON_INTERACTIVE, WORKSPACE_GUEST_PATH,
+    CloneEnd, PackMount, Request, Run, Sandbox, Session, DEFAULT_PATH, NON_INTERACTIVE,
+    WORKSPACE_GUEST_PATH,
 };
+pub use tier::{belljar_lacks, choose_tier, BelljarPorts, Tier, TierChoice};

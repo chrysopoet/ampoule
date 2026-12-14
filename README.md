@@ -34,8 +34,9 @@ cd ampoule/src
 brew install lld dtc                     # macOS: libkrun's build tools
 rustup target add aarch64-unknown-none-softfloat   # macOS: belljar's sentry, for the belljar tier
 libkrun/build                            # macOS: ampoule's pinned libkrun, into ~/.chrysopoet/ampoule/libkrun
-cargo build --release -p ampoule-cli -p ampoule-krun -p ampoule-appsandbox -p ampoule-landlock
-codesign -s - -f --entitlements crates/ampoule-krun/hypervisor.entitlements target/release/ampoule-krun-runner   # macOS only
+cargo build --release -p ampoule-cli -p ampoule-krun -p ampoule-belljar -p ampoule-appsandbox -p ampoule-landlock
+codesign -s - -f --entitlements crates/ampoule-krun/hypervisor.entitlements target/release/ampoule-krun-runner         # macOS only
+codesign -s - -f --entitlements crates/ampoule-belljar/hypervisor.entitlements target/release/ampoule-belljar-runner   # macOS only
 export PATH="$PWD/target/release:$PATH"  # ampoule and its helpers, side by side
 ```
 

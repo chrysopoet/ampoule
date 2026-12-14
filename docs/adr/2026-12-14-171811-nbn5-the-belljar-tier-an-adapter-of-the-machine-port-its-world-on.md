@@ -29,7 +29,7 @@ carboy's `Source` port builds an image from any tree, `LayerView::changes` reads
 
 - **The root folder and each grant's folder are packed into one carboy image** at `boot`: the grant's folder at its guest path, over what the root has there, and any folder on the way made. The image is kept in the guest's own scratch folder and deleted with it.
 - **`check` is answered by the runner:** its build, `ampoule-belljar <version>`, and each grant it packed as a mount with its access. It reports no network interface, since belljar gives a world no device. A runner of another build fails the start checks, as a stale agent does on the microVM.
-- **A pack is a read-only grant of potion's tree,** packed into the image with the rest. A world's disks (erofs images) are refused.
+- **A disk is its carboy image,** a pack's or a read-only grant's ([ADR m8p3](2026-12-14-202442-m8p3-read-only-disks-are-carboy-images-with-an-erofs-sidecar.md)): the runner maps it and packs its contents into the world's image at its guest path, read from the image with no folder written out, and reports it to `check` as a read-only mount. Its EROFS sidecar is not read. A write under it is dropped, as under a read-only grant. The core gives this tier a read-only grant as a folder, never as a disk ([ADR kk9u](2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)).
 - **The image is refreshed before each command, a turn.** carboy's refresh against the image walks the root and the grants and reads no file whose size, times and inode are unchanged; a file modified within carboy's two seconds before the image was last checked is read again. When nothing differs, the image stays and its check moves to the refresh's start. When anything differs, the root and the grants are packed again whole, since a belljar world maps one image and a refreshed image needs its base. After a run that wrote, the walk is skipped and the world packed. So a command sees the root and the grants as the host has them when it starts, and its image does not change while it runs.
 
 ### A command
@@ -54,7 +54,7 @@ Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`) on a world
 
 ### What the tier refuses
 
-- **`tier_unsupported`, a code of the core,** with what the tier cannot give as data (`TierFeature`): the relay (`network`), host ports, disks, an overlay, a trust certificate, a terminal, a system call belljar does not answer (with its number), and an image with no `/bin/sh`. A world is refused before the runner starts, and a terminal before anything runs.
+- **`tier_unsupported`, a code of the core,** with what the tier cannot give as data (`TierFeature`): the relay (`network`), host ports, an overlay, a trust certificate, a terminal, a system call belljar does not answer (with its number), and an image with no `/bin/sh`. A world is refused before the runner starts, and a terminal before anything runs.
 - **Not refused, and not enforced:** the world's memory and processors. belljar has no ceiling for either, so the tier records neither.
 
 ### The machine contract
@@ -97,7 +97,6 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 - Standard error and standard output are not ordered against each other, and neither is seen while the program runs.
 - A world asks for memory and processors that the tier does not limit.
 - The build of ampoule needs belljar's: the sentry's target (`aarch64-unknown-none-softfloat`) and `ld.lld` on macOS.
-- No command or session of ampoule chooses the tier yet: the VM sandbox's composition boots the microVM.
 - Not verified: Linux and Windows, where only the refusal is built and tested.
 
 ## Alternatives considered
@@ -108,7 +107,7 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 - **`check` answered by the library from the world it was given.** It would check nothing: a runner of another build, or one that packed other grants, would pass. Rejected for the runner's answer.
 - **The command's environment and folder through `env` alone.** busybox's `env` cannot change the folder, and standard error would stay mixed with the output. Rejected for the shell.
 - **A layer folded into the next image** (an image of the old image and its layer) **instead of the writes reaching the folders.** The root and the read-write grants would differ from what the command wrote until the session ends, unlike the microVM, and it packs the same bytes. Rejected.
-- **The packs as disks, as for the microVM.** belljar reads no erofs image. Rejected for potion's trees in the world's image.
+- **A pack as a read-only grant of potion's tree,** packed with the rest. A pack is kept on the machine as its carboy image, not as a tree, and an image read in place needs no tree written out. Rejected for the image's contents in the world's image.
 - **The image packed again only after a run that wrote,** the solution before the refresh. A command cost no walk, but a host's edit to the root or a grant between two commands was not seen until a run of the guest wrote. Rejected for the refresh at each turn.
 - **carboy's refreshed image, over its base, as the world's image.** It would write only what changed, but belljar maps one image with no base. Not possible until belljar maps a base, or carboy refreshes into a whole image.
 - **The change journal's hint in place of the walk** (carboy's refresh from a journal). It lists only the folders that changed, but needs a journal and its token for the root and for each grant, and a journal is a hint that falls back to the walk. Not taken while the walk costs tens of milliseconds for a world of 100,000 files (claim c21).

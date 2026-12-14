@@ -330,6 +330,12 @@ pub fn runner_beside(exe: &Path) -> PathBuf {
     exe.with_file_name("ampoule-krun-runner")
 }
 
+/// The runner of the belljar tier: the program `ampoule-belljar-runner` that is installed beside
+/// the `ampoule` binary `exe` (ADR kk9u). It is never looked for on the `PATH`.
+pub fn belljar_runner_beside(exe: &Path) -> PathBuf {
+    exe.with_file_name("ampoule-belljar-runner")
+}
+
 /// The length of a folder's id in the secret store, in hex digits: 128 bits.
 const STORE_ID_DIGITS: usize = 32;
 

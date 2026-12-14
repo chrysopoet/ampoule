@@ -1,0 +1,71 @@
+# ADR nm3g: A swarm: clones of a kept command on the belljar tier, each its own world with the session's grants
+
+## Context
+
+A swarm is many attempts at one task, each starting from the same warm state: a toolchain with its modules loaded, a harness at its first turn. Booting each from nothing pays the whole start for each one, and each holds its own copy of the same memory. The project's ADR db9u asks that a swarm start from clones of a running world, with the clone time and the memory of 1, 10 and 50 clones recorded.
+
+belljar, another product, keeps a running world, read at its commit `b710b70` on 2026-12-14:
+
+- **`Platform::snapshot(world, path)`** runs a world until its program reads standard input with none left, and writes the world there to a carboy file of extents; it gives the file's digest, the memory kept and the output so far. A program that ends first is `NotPaused`; a world with more than one running thread, or with a layer, is `SnapshotRefused`.
+- **`World::clone_of(path)`** with the same image and its own input goes on from that point, in any process. The file's pages are in the system's cache once for every clone on the machine; a clone is charged only the pages it writes.
+- **A clone keeps no layer:** its writes fail, as in a world with none. Threads and a layer in clones are belljar's later items (`clone-threads`, `clone-layer`).
+- **The platform checks the file's digest** once for each file it has not seen, so a clone in a new process reads the whole file first.
+- **One VM for each process,** so clones that run at once are in processes of their own.
+
+ampoule's belljar tier runs each command of a guest in a runner process, over one carboy image of the root and the grants, packed again when anything changed ([ADR nbn5](2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md)). A kept copy of a session's workspace has no forks ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)).
+
+## Decision
+
+### The machine port
+
+- **`Guest::keep(command)`** runs a command until it waits for its standard input with none given, and keeps the world there. It gives `KeepOutcome::Kept` with a `CloneSource` (the kept state's digest, the memory kept, the output so far, and the tier's files), or `KeepOutcome::Ended` with the outcome of a command that ended or was not started first. The command's writes fail, so it changes nothing.
+- **`Guest::start_clone(source, CloneCommand)`** starts a clone of a source that guest kept, in a process of its own, with its own standard input and a command's time limit and interruption, and returns once it runs. **`CloneRun::wait`** gives how it ended and the memory it held. So many clones run at once, and each is charged on its own.
+- **A clone's output is both of its streams together,** as standard output: belljar gives descriptors 1 and 2 as one, and a clone has no layer to put standard error in.
+- **A tier that cannot keep a world refuses with `tier_unsupported` and the feature `clones`:** the microVM always, since libkrun has no save or restore of a running guest, and the belljar tier for a command with more than one thread when it waits. The guest goes on.
+
+### What a clone is
+
+- **Each clone is its own world with the session's grants:** the same root and grants as the command saw when it was kept, the same rules, no network on this tier, and nothing of another clone's.
+- **Its changeset is its own,** never the session's or another clone's. While a clone's writes fail, it is empty.
+- **Its receipt is its own** (`Session::swarm`): the session's image, grants, rules, packs and start checks, the kept command with the clone's exit, no boundary decision, its changeset, and `clone_of`, the kept state's digest. The receipt's signed form gains `clone_of` (`ampoule-receipt-19`); a run's or a session's is `null`.
+- **A swarm is decided in the core:** `Session::keep` prepares the command as `exec` does (its folder, `PATH`, the non-interactive defaults) and records it in the source; `Session::swarm(source, clones)` starts every clone, then waits for each, and gives each its outcome, its memory and its receipt. A clone that fails is its own error; the others and the session go on. A command not kept, or a tier's refusal, leaves the session open; another error ends it, as for `exec`.
+
+### On the belljar tier
+
+- **The runner keeps the command** with no layer, through the image's `/bin/sh` with its standard error left with its output, in its scratch folder as `kept-N.state`, with a link `kept-N.img` to the image the command saw, so the image stays when the world is packed again after a host's edit or a write. Both go with the guest's folder when it stops, so clones start while the guest that kept them runs.
+- **A clone is a runner of its own,** started as `--clone STATE --image IMAGE`, which answers a ping, then runs the clone when the host sends its input. Its peak footprint is the clone's memory.
+- **The host asks with two requests of the runner's own,** keep and clone, beside the wire's, each one frame whose first byte is past the wire's tags. The runner's protocol is 2.
+
+### What a swarm costs
+
+Measured with ledgerbook (`examples/swarm.rs`, `examples/swarm.toml`, measurement `ampoule-clone-swarm`) on a guest that keeps belljar's test program `pause 64`, which fills 64 MiB and waits, with 1, 10 and 50 clones that each write 1 MiB, against as many guests each booted to run the program from its start:
+
+- **The clone time and the memory of 1, 10 and 50 clones are recorded** (claim c5).
+- **A clone holds a small part of a world's memory:** 50 clones each hold a peak at least 80 % below a world run from its start (claim c6), since the kept pages are the file's.
+- **A swarm ends sooner than as many worlds:** 10 clones started at once end at least 50 % sooner than 10 worlds run one after another (claim c7).
+- **The gap:** a lone clone takes longer than a world started fresh, because each clone's runner is a new process whose platform reads the whole kept state for its digest, in proportion to the memory kept.
+
+## Consequences
+
+**Positive**
+
+- N attempts start from one warm state, with the memory of that state paid once for all of them.
+- A clone's record says where it came from and what it was allowed, as a run's does.
+- The microVM and the belljar tier say through one code what they cannot keep.
+
+**Negative**
+
+- A clone cannot write: no changeset, and no output to a file, until belljar's `clone-layer`.
+- A command with threads, as most toolchains and harnesses have, cannot be kept until belljar's `clone-threads`.
+- Each clone pays a new process and the check of the kept state; a clone runner that runs many clones, or a check that a new process need not repeat, would remove most of it.
+- The kept state lives while its guest runs, so a swarm is inside a session; nothing of it is kept on disk after.
+- No command of ampoule starts a swarm yet; another product uses the libraries.
+- Not verified: Linux and Windows, where belljar has no platform.
+
+## Alternatives considered
+
+- **A clone as a guest of its own** (`Machine::boot_clone`), whose `exec` would take the input. A clone runs one command once, from a point inside it, so `exec`, `check` and `terminal` would have nothing to do. Rejected for one call that starts it and one that waits.
+- **Clones run one after another in the runner that kept them.** One platform checks the kept state once, so each clone after the first is fast, but the clones do not run at once and share one process's footprint. Rejected for a swarm; kept in the plan as a runner of many clones.
+- **The swarm's clones in the session's receipt.** One record for a session and every attempt would mix the session's changeset with clones that are each judged on their own. Rejected for a receipt for each clone.
+- **The keep and the clone as requests of the wire,** which the microVM's agent shares. The agent would carry requests it never answers, and the guest image would change for them. Rejected for requests of the runner's own.
+- **Clones of a kept copy, the forks ADR cz6e removed.** A fork shares a layer with its parent on disk and is applied to it; a clone shares a running world's memory and writes nothing. Not taken: a kept copy still has no forks.

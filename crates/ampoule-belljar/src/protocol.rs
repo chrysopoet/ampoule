@@ -1,17 +1,23 @@
 //! What the host tells the runner, and how the runner answers. The runner is a program of its own,
 //! so its command line, its exit codes and its answers are its interface (ADR nbn5).
 //!
-//! The host asks with the wire's requests (`Ping`, `Run`) over the guest's Unix socket. The runner
-//! answers each in one frame of the wire's form: a kind byte, then the kind's fields.
+//! The host asks with the wire's requests (`Ping`, `Check`, `Run`) over the guest's Unix socket,
+//! and with two of the runner's own ([`Asked`]): keep a command for clones, and run a clone. The
+//! runner answers each in one frame of the wire's form: a kind byte, then the kind's fields.
+//!
+//! A runner holds a world (`--root`), or one clone of a kept command (`--clone`), as its command
+//! line says ([`RunnerLine`]).
 
 use std::path::PathBuf;
 
 use ampoule_sandbox::{Access, World, OUTPUT_LIMIT};
+#[cfg(unix)]
+use ampoule_wire::{read_frame, read_request, write_frame, write_request, Request, RunRequest};
 use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -23,6 +29,88 @@ pub const EXIT_PROTOCOL: i32 = 5;
 
 /// The most bytes of one answer: both streams at their limit, and room for the rest.
 pub const ANSWER_LIMIT: usize = 2 * OUTPUT_LIMIT + (64 << 10);
+
+/// The most bytes of a clone's standard input.
+pub const INPUT_LIMIT: usize = 16 << 20;
+
+/// The first byte of the runner's own request to keep a command: the wire's tags are below it.
+/// The requests travel over a Unix socket, so only there.
+#[cfg(unix)]
+const ASK_KEEP: u8 = 0x40;
+/// The first byte of the runner's own request to run its clone.
+#[cfg(unix)]
+const ASK_CLONE: u8 = 0x41;
+
+/// A request a runner reads: one of the wire's, or one of its own.
+#[cfg(unix)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    /// A request of the wire's form.
+    Wire(Request),
+    /// Run this command until it waits for its standard input, and keep the world there. Answered
+    /// with [`Answer::Kept`], or with [`Answer::Ran`] when nothing was kept.
+    Keep(RunRequest),
+    /// Run the clone this runner holds, with these bytes as its standard input. Answered with
+    /// [`Answer::Ran`].
+    Clone(Vec<u8>),
+}
+
+/// The payload of a wire request's frame.
+#[cfg(unix)]
+fn wire_payload(request: &Request) -> Result<Vec<u8>, ampoule_wire::WireError> {
+    let mut framed = vec![];
+    write_request(&mut framed, request)?;
+    Ok(framed.split_off(4))
+}
+
+/// Writes one request of the runner's own, as one frame.
+#[cfg(unix)]
+pub fn write_asked(
+    to: &mut impl std::io::Write,
+    asked: &Asked,
+) -> Result<(), ampoule_wire::WireError> {
+    match asked {
+        Asked::Wire(request) => write_request(to, request),
+        Asked::Keep(run) => {
+            let mut payload = vec![ASK_KEEP];
+            payload.extend(wire_payload(&Request::Run(run.clone()))?);
+            write_frame(to, &payload, ampoule_wire::MAX_FRAME)
+        }
+        Asked::Clone(input) => {
+            let mut payload = vec![ASK_CLONE];
+            payload.extend_from_slice(input);
+            write_frame(to, &payload, INPUT_LIMIT + 1)
+        }
+    }
+}
+
+/// Reads one request, or `None` when the connection ended cleanly before one.
+#[cfg(unix)]
+pub fn read_asked(from: &mut impl std::io::Read) -> Result<Option<Asked>, ampoule_wire::WireError> {
+    use ampoule_wire::WireError;
+    let Some(payload) = read_frame(from, INPUT_LIMIT + 1)? else {
+        return Ok(None);
+    };
+    // A wire request read back from its own frame, so its limits and its checks are the wire's.
+    let wire = |payload: &[u8]| -> Result<Request, WireError> {
+        if payload.len() > ampoule_wire::MAX_FRAME {
+            return Err(WireError::TooLarge {
+                length: payload.len(),
+            });
+        }
+        let mut framed = (payload.len() as u32).to_be_bytes().to_vec();
+        framed.extend_from_slice(payload);
+        read_request(&mut framed.as_slice())?.ok_or(WireError::Malformed)
+    };
+    match payload.first() {
+        Some(&ASK_KEEP) => match wire(&payload[1..])? {
+            Request::Run(run) => Ok(Some(Asked::Keep(run))),
+            _ => Err(WireError::Malformed),
+        },
+        Some(&ASK_CLONE) => Ok(Some(Asked::Clone(payload[1..].to_vec()))),
+        _ => Ok(Some(Asked::Wire(wire(&payload)?))),
+    }
+}
 
 /// The protocol number a command line starts with, or `None` when it does not start with one.
 pub fn protocol_of_line(words: &[String]) -> Option<u32> {
@@ -44,10 +132,14 @@ pub fn help() -> String {
         "ampoule-belljar-runner runs the commands of one ampoule guest in belljar's process VM.\n\
          \n\
          Usage: ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --scratch DIR --root DIR\n\
-         \x20                             [--grant HOST GUEST ro|rw]...\n\
+         \x20                             [--grant HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
+         \x20      ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --clone STATE --image IMAGE\n\
          \n\
-         It packs the root folder and each grant at its guest path into one carboy image in DIR,\n\
-         then answers the host on the Unix socket PATH, a command at a time. It must be signed with\n\
+         It packs the root folder, each grant at its guest path, and the contents of each disk's\n\
+         carboy image IMAGE at its guest path, read-only, into one carboy image in DIR,\n\
+         then answers the host on the Unix socket PATH, a command at a time; a command it is asked to\n\
+         keep is kept in DIR. With --clone it runs one clone of the command kept in STATE, over the\n\
+         carboy image IMAGE it was kept with, when the host sends its input. It must be signed with\n\
          the hypervisor entitlement on macOS.\n\
          \n\
          Exit codes: {EXIT_USAGE} the command line was wrong; {EXIT_NO_PLATFORM} this system has no belljar \
@@ -68,6 +160,16 @@ pub struct GrantArg {
     pub read_only: bool,
 }
 
+/// A disk as the runner takes it: a carboy image whose contents the world sees, read-only, at a
+/// guest path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskArg {
+    /// The carboy image on the host.
+    pub image: PathBuf,
+    /// Its guest path.
+    pub guest: String,
+}
+
 /// The runner's command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunnerArgs {
@@ -80,6 +182,8 @@ pub struct RunnerArgs {
     pub root: PathBuf,
     /// The grants.
     pub grants: Vec<GrantArg>,
+    /// The disks.
+    pub disks: Vec<DiskArg>,
 }
 
 impl RunnerArgs {
@@ -96,6 +200,14 @@ impl RunnerArgs {
                     host: grant.host.clone(),
                     guest: grant.guest.clone(),
                     read_only: grant.access == Access::ReadOnly,
+                })
+                .collect(),
+            disks: world
+                .disks
+                .iter()
+                .map(|disk| DiskArg {
+                    image: disk.image.clone(),
+                    guest: disk.guest.clone(),
                 })
                 .collect(),
         }
@@ -119,13 +231,20 @@ impl RunnerArgs {
             words.push(grant.guest.clone().into());
             words.push(if grant.read_only { "ro" } else { "rw" }.into());
         }
+        for disk in &self.disks {
+            words.push("--disk".into());
+            words.push(disk.image.clone().into());
+            words.push(disk.guest.clone().into());
+        }
         words
     }
 
-    /// Reads a command line, `--protocol` already taken off. Every flag but `--grant` once.
+    /// Reads a command line, `--protocol` already taken off. Every flag but `--grant` and `--disk`
+    /// once.
     pub fn parse(words: &[std::ffi::OsString]) -> Result<RunnerArgs, String> {
         let (mut socket, mut scratch, mut root) = (None, None, None);
         let mut grants = vec![];
+        let mut disks = vec![];
         let mut at = 0;
         let value = |at: usize| {
             words
@@ -163,6 +282,16 @@ impl RunnerArgs {
                     });
                     at += 2;
                 }
+                "--disk" => {
+                    let guest = value(at + 2)?
+                        .into_string()
+                        .map_err(|_| "a guest path is text".to_string())?;
+                    disks.push(DiskArg {
+                        image: PathBuf::from(value(at + 1)?),
+                        guest,
+                    });
+                    at += 1;
+                }
                 other => return Err(format!("unknown argument {other}")),
             }
             at += 2;
@@ -172,7 +301,74 @@ impl RunnerArgs {
             scratch: scratch.ok_or("no --scratch")?,
             root: root.ok_or("no --root")?,
             grants,
+            disks,
         })
+    }
+}
+
+/// The command line of a runner that holds one clone of a kept command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloneArgs {
+    /// Where it answers the host.
+    pub socket: PathBuf,
+    /// The file of the kept world's state.
+    pub state: PathBuf,
+    /// The carboy image the world was kept with.
+    pub image: PathBuf,
+}
+
+impl CloneArgs {
+    /// The words of the command line, `--protocol` first.
+    pub fn to_command_line(&self) -> Vec<std::ffi::OsString> {
+        vec![
+            "--protocol".into(),
+            PROTOCOL.to_string().into(),
+            "--socket".into(),
+            self.socket.clone().into(),
+            "--clone".into(),
+            self.state.clone().into(),
+            "--image".into(),
+            self.image.clone().into(),
+        ]
+    }
+}
+
+/// What a runner's command line asks it to hold.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunnerLine {
+    /// A world of a root folder and grants.
+    World(RunnerArgs),
+    /// One clone of a kept command.
+    Clone(CloneArgs),
+}
+
+impl RunnerLine {
+    /// Reads a command line, `--protocol` already taken off: a clone's when it has `--clone`.
+    pub fn parse(words: &[std::ffi::OsString]) -> Result<RunnerLine, String> {
+        if !words.iter().any(|word| word == "--clone") {
+            return RunnerArgs::parse(words).map(RunnerLine::World);
+        }
+        let (mut socket, mut state, mut image) = (None, None, None);
+        let mut pairs = words.chunks(2);
+        for pair in &mut pairs {
+            let [flag, value] = pair else {
+                return Err("a flag without its value".to_string());
+            };
+            let slot = match flag.to_str() {
+                Some("--socket") => &mut socket,
+                Some("--clone") => &mut state,
+                Some("--image") => &mut image,
+                _ => return Err(format!("unknown argument {}", flag.to_string_lossy())),
+            };
+            if slot.replace(PathBuf::from(value)).is_some() {
+                return Err(format!("{} twice", flag.to_string_lossy()));
+            }
+        }
+        Ok(RunnerLine::Clone(CloneArgs {
+            socket: socket.ok_or("no --socket")?,
+            state: state.ok_or("no --clone")?,
+            image: image.ok_or("no --image")?,
+        }))
     }
 }
 
@@ -189,6 +385,8 @@ pub enum End {
     NoShell,
     /// The run failed for a reason of the platform or the host; the detail is for people.
     Failed(String),
+    /// The command waited, but belljar cannot keep its world there, as with more than one thread.
+    KeepRefused,
 }
 
 /// One answer of the runner.
@@ -215,6 +413,28 @@ pub enum Answer {
         /// Whether either was cut at the limit.
         truncated: bool,
     },
+    /// The answer to a keep: the world is kept in the runner's scratch folder, as `kept-N.state`
+    /// with the image it saw as `kept-N.img`.
+    Kept {
+        /// N, the number of the files.
+        number: u32,
+        /// The SHA-256 of the state's file.
+        digest: [u8; 32],
+        /// The bytes of the world's memory it keeps.
+        memory: u64,
+        /// What the command wrote before it waited, both streams together, at most
+        /// `OUTPUT_LIMIT` bytes.
+        output: Vec<u8>,
+    },
+}
+
+/// The files of the world kept as `number` in a runner's scratch folder `scratch`: its state and
+/// its image.
+pub fn kept_files(scratch: &std::path::Path, number: u32) -> (PathBuf, PathBuf) {
+    (
+        scratch.join(format!("kept-{number}.state")),
+        scratch.join(format!("kept-{number}.img")),
+    )
 }
 
 /// Why an answer could not be read.
@@ -227,11 +447,13 @@ pub enum AnswerError {
 const PONG: u8 = 0;
 const RAN: u8 = 1;
 const CHECKED: u8 = 2;
+const KEPT: u8 = 3;
 const END_CODE: u8 = 0;
 const END_NOT_STARTED: u8 = 1;
 const END_UNKNOWN_CALL: u8 = 2;
 const END_NO_SHELL: u8 = 3;
 const END_FAILED: u8 = 4;
+const END_KEEP_REFUSED: u8 = 5;
 
 fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
@@ -286,10 +508,23 @@ impl Answer {
                         out.push(END_FAILED);
                         put_bytes(&mut out, detail.as_bytes());
                     }
+                    End::KeepRefused => out.push(END_KEEP_REFUSED),
                 }
                 out.push(u8::from(*truncated));
                 put_bytes(&mut out, stdout);
                 put_bytes(&mut out, stderr);
+            }
+            Answer::Kept {
+                number,
+                digest,
+                memory,
+                output,
+            } => {
+                out.push(KEPT);
+                out.extend_from_slice(&number.to_be_bytes());
+                out.extend_from_slice(digest);
+                out.extend_from_slice(&memory.to_be_bytes());
+                put_bytes(&mut out, output);
             }
         }
         out
@@ -338,6 +573,7 @@ impl Answer {
                         String::from_utf8(reader.bytes()?.to_vec())
                             .map_err(|_| AnswerError::Malformed)?,
                     ),
+                    END_KEEP_REFUSED => End::KeepRefused,
                     _ => return Err(AnswerError::Malformed),
                 };
                 let truncated = match reader.byte()? {
@@ -355,6 +591,21 @@ impl Answer {
                     stdout,
                     stderr,
                     truncated,
+                }
+            }
+            KEPT => {
+                let number = u32::from_be_bytes(reader.array()?);
+                let digest = reader.array()?;
+                let memory = u64::from_be_bytes(reader.array()?);
+                let output = reader.bytes()?.to_vec();
+                if output.len() > OUTPUT_LIMIT {
+                    return Err(AnswerError::Malformed);
+                }
+                Answer::Kept {
+                    number,
+                    digest,
+                    memory,
+                    output,
                 }
             }
             _ => return Err(AnswerError::Malformed),
@@ -415,6 +666,10 @@ mod tests {
                     read_only: true,
                 },
             ],
+            disks: vec![DiskArg {
+                image: "/packs/rust.img".into(),
+                guest: "/toolchains/rust".into(),
+            }],
         };
         let words = args.to_command_line();
         let text: Vec<String> = words
@@ -441,6 +696,58 @@ mod tests {
             .contains("ro or rw"));
         assert!(parse(&["--other"]).unwrap_err().contains("unknown"));
         assert!(parse(&["--socket"]).unwrap_err().contains("value"));
+    }
+
+    #[test]
+    fn a_clones_command_line_reads_back_and_a_worlds_stays_a_worlds() {
+        let args = CloneArgs {
+            socket: "/tmp/c.sock".into(),
+            state: "/tmp/s/kept-1.state".into(),
+            image: "/tmp/s/kept-1.img".into(),
+        };
+        let words = args.to_command_line();
+        assert_eq!(RunnerLine::parse(&words[2..]), Ok(RunnerLine::Clone(args)));
+        let parse = |words: &[&str]| {
+            RunnerLine::parse(&words.iter().map(OsString::from).collect::<Vec<_>>())
+        };
+        assert!(parse(&["--clone", "s", "--socket", "a"])
+            .unwrap_err()
+            .contains("--image"));
+        assert!(parse(&["--clone", "s", "--clone", "t"])
+            .unwrap_err()
+            .contains("twice"));
+        assert!(parse(&["--clone", "s", "--root", "r"])
+            .unwrap_err()
+            .contains("unknown"));
+        assert!(parse(&["--clone"]).unwrap_err().contains("value"));
+        assert!(matches!(
+            parse(&["--socket", "a", "--scratch", "s", "--root", "r"]),
+            Ok(RunnerLine::World(_))
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_runners_own_requests_and_the_wires_read_back_as_written() {
+        let run = RunRequest {
+            argv: vec![b"cat".to_vec()],
+            dir: Some(b"/work".to_vec()),
+            env: vec![(b"A".to_vec(), b"b".to_vec())],
+        };
+        for asked in [
+            Asked::Wire(Request::Ping),
+            Asked::Wire(Request::Run(run.clone())),
+            Asked::Keep(run),
+            Asked::Clone(b"task 1\n".to_vec()),
+            Asked::Clone(vec![]),
+        ] {
+            let mut bytes = vec![];
+            write_asked(&mut bytes, &asked).unwrap();
+            assert_eq!(read_asked(&mut bytes.as_slice()).unwrap(), Some(asked));
+        }
+        let mut too_much = vec![];
+        let big = Asked::Clone(vec![0; INPUT_LIMIT + 1]);
+        assert!(write_asked(&mut too_much, &big).is_err());
     }
 
     #[test]

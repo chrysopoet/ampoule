@@ -19,16 +19,26 @@ date = 2026-12-14
 digest = "ed2c4f15fbf7f7439b61539990d03ec93e0e049531b39749eb0f86d374eb173c"
 
 [[approval]]
+id = "cz6e"
+date = 2026-12-14
+digest = "0812f4c79a62ad4ff8619bfb0351a78befd2ad1a572d29f8fd64dc16cfad0650"
+
+[[approval]]
+id = "nm3g"
+date = 2026-12-14
+digest = "fabfb774630b4f79fa76d0d4be68106f62083d9221bc483d85fee0fb85fc3918"
+
+[[approval]]
 id = "m8p3"
 date = 2026-12-14
-digest = "9b1f10e94345172281c2d28a5a65bd57452154e4c6cca88a8a8b941b1eb049f6"
+digest = "99403a151cae1977625244f8a9b8268608873a30f8f79b1b38408454b35323bf"
 
 [[approval]]
 id = "nbn5"
 date = 2026-12-14
-digest = "316fcb49844f7dd71ea2b1354f183ac478f7e5e2dfe3b5e14ceae7281586902a"
+digest = "81b37e224c77e56081ff25be1e8c95bbc59213b1fd9cd5189a153305e7fc4f2f"
 
 [[approval]]
-id = "cz6e"
+id = "kk9u"
 date = 2026-12-14
-digest = "3c98d28efb29039021a2be10e70b2419aeaba1295c975b4d2f8e2e3215b90f43"
+digest = "7f5671b6f49121ac5d5c5bc5d76b647b8afb36123738d725f3fcef5b28ce24d8"

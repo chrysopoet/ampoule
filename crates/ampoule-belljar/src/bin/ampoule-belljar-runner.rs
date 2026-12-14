@@ -3,7 +3,7 @@
 #[cfg(unix)]
 fn main() {
     use ampoule_belljar::protocol::{
-        help, protocol_of_line, RunnerArgs, EXIT_FAILED, EXIT_NO_PLATFORM, EXIT_PROTOCOL,
+        help, protocol_of_line, RunnerLine, EXIT_FAILED, EXIT_NO_PLATFORM, EXIT_PROTOCOL,
         EXIT_USAGE, PROTOCOL,
     };
 
@@ -28,7 +28,7 @@ fn main() {
             std::process::exit(EXIT_USAGE)
         }
     }
-    let args = RunnerArgs::parse(&words[2..]).unwrap_or_else(|message| {
+    let line = RunnerLine::parse(&words[2..]).unwrap_or_else(|message| {
         eprintln!("ampoule-belljar-runner: {message}");
         std::process::exit(EXIT_USAGE)
     });
@@ -43,7 +43,11 @@ fn main() {
             std::process::exit(EXIT_FAILED)
         }
     };
-    if let Err(failure) = ampoule_belljar::runner::serve(args, &mut platform) {
+    let served = match line {
+        RunnerLine::World(args) => ampoule_belljar::runner::serve(args, &mut platform),
+        RunnerLine::Clone(args) => ampoule_belljar::runner::serve_clone(args, &mut platform),
+    };
+    if let Err(failure) = served {
         eprintln!("ampoule-belljar-runner: {}", failure.message);
         std::process::exit(failure.code)
     }

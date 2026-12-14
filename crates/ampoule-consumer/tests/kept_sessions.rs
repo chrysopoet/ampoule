@@ -55,6 +55,9 @@ fn request(place: &Place) -> Request {
         ports: vec![],
         proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
         sockets: vec![],
+        tier: ampoule_sandbox::TierChoice::Auto,
+        terminal: false,
+        layer: false,
     }
 }
 

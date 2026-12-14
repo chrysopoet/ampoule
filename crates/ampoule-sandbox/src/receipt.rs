@@ -123,6 +123,9 @@ pub struct Receipt {
     pub applied: Vec<crate::Change>,
     /// The paths discarded in the copy during the session, in order.
     pub discarded: Vec<crate::Change>,
+    /// For a clone of a swarm, the digest of the kept state it went on from
+    /// ([`crate::CloneSource::digest`]); `None` for a run or a sandbox session.
+    pub clone_of: Option<String>,
 }
 
 impl Receipt {
@@ -160,6 +163,7 @@ impl Receipt {
             policy: None,
             applied: vec![],
             discarded: vec![],
+            clone_of: None,
         }
     }
 }

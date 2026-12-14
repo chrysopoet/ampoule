@@ -8,9 +8,10 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use crate::{
-    boot_checked, Applied, Changes, Changeset, Cloner, CommandRecord, Decision, DiskWriter, Egress,
-    EgressRules, Error, Grant, GrantRecord, GrantTransport, Guest, GuestCommand, GuestOutcome,
-    GuestReport, IgnoreRules, Images, Machine, Receipt, Relay, Usage, Workspace, World,
+    boot_checked, Applied, Changes, Changeset, CloneCommand, CloneSource, Cloner, CommandRecord,
+    Decision, DiskWriter, Egress, EgressRules, Error, Grant, GrantRecord, GrantTransport, Guest,
+    GuestCommand, GuestOutcome, GuestReport, IgnoreRules, Images, KeepOutcome, Machine, Receipt,
+    Relay, Tier, TierChoice, Usage, Workspace, World,
 };
 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
@@ -72,6 +73,7 @@ pub struct Sandbox<'a> {
     images: &'a dyn Images,
     expected_build: String,
     disks: Option<(&'a dyn DiskWriter, PathBuf)>,
+    belljar: Option<crate::BelljarPorts<'a>>,
     /// The flag an interruption sets; a disk image being written stops when it is set.
     interrupted: Arc<AtomicBool>,
 }
@@ -118,6 +120,15 @@ pub struct Request {
     pub proxy_port: u16,
     /// The host's Unix sockets the guest may reach, each at a loopback port.
     pub sockets: Vec<crate::HostSocket>,
+    /// The tier the session runs on, or [`TierChoice::Auto`] for the core's choice
+    /// ([`crate::choose_tier`]).
+    pub tier: TierChoice,
+    /// Whether the session runs a command on a terminal ([`Session::terminal`]), which the belljar
+    /// tier cannot give.
+    pub terminal: bool,
+    /// Whether the session's copy must be a layer, as one kept when it ends ([`Run::keep`]) or put
+    /// where the caller says: the belljar tier mounts none.
+    pub layer: bool,
 }
 
 /// Refuses a request's host sockets that it cannot grant: a port that is 0, the proxy
@@ -173,6 +184,18 @@ impl Run {
     }
 }
 
+/// One clone of a swarm, ended ([`Session::swarm`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloneEnd {
+    /// How the clone's command ended, with both of its streams as standard output.
+    pub outcome: GuestOutcome,
+    /// The memory the clone held.
+    pub usage: Usage,
+    /// The clone's own record: the session's grants, rules and start checks, the kept command
+    /// with the clone's exit, the source it went on from, and its own changeset.
+    pub receipt: Receipt,
+}
+
 /// A sandbox session: one guest over one copy, that runs commands one after another until
 /// it is finished. Each command sees what the ones before it wrote. Dropping it deletes it: the
 /// guest is stopped, the relay closed, and both copies removed.
@@ -187,7 +210,8 @@ pub struct Session {
 /// What a sandbox session holds while it is open.
 struct Open {
     guest: Box<dyn Guest>,
-    relay: Box<dyn Relay>,
+    /// The relay, on a tier with a network; the belljar tier has none.
+    relay: Option<Box<dyn Relay>>,
     links: Vec<Box<dyn crate::PortLink>>,
     image: Box<dyn Workspace>,
     workspace: Changes,
@@ -220,7 +244,7 @@ impl Open {
         for link in links {
             link.close();
         }
-        let decisions = relay.close();
+        let decisions = relay.map_or(Ok(vec![]), |relay| relay.close());
         // What a command wrote outside its grants goes with the image's clone, whatever happened.
         let removed = image.delete();
         match (stopped, decisions, removed) {
@@ -247,6 +271,15 @@ impl Open {
             let _ = workspace.delete();
         }
     }
+}
+
+/// A command's arguments as a receipt records them: UTF-8, with invalid bytes replaced.
+fn argv_text(command: &GuestCommand) -> Vec<String> {
+    command
+        .argv
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// The error of a sandbox session that has ended on a failure: nothing of it is left to use.
@@ -335,11 +368,7 @@ impl Session {
         match run(&mut *open.guest, &command) {
             Ok(outcome) => {
                 self.commands.push(CommandRecord {
-                    argv: command
-                        .argv
-                        .iter()
-                        .map(|arg| arg.to_string_lossy().into_owned())
-                        .collect(),
+                    argv: argv_text(&command),
                     exit: outcome.exit,
                 });
                 Ok(outcome)
@@ -353,11 +382,107 @@ impl Session {
         }
     }
 
+    /// Runs `command` as [`Session::exec`] would prepare it, until it waits for its standard
+    /// input, and keeps the world there: the source of a swarm's clones ([`Session::swarm`]).
+    /// The command's writes fail, so it changes nothing in the copy. A command that ends first is
+    /// [`KeepOutcome::Ended`], and the session goes on; so it does when the tier cannot keep the
+    /// world ([`Error::TierUnsupported`]). Any other error ends the session.
+    pub fn keep(&mut self, command: GuestCommand) -> Result<KeepOutcome, Error> {
+        let command = self.prepare(command, true);
+        let open = self.open.as_mut().ok_or_else(ended)?;
+        match open.guest.keep(&command) {
+            Ok(KeepOutcome::Kept(mut source)) => {
+                source.command = argv_text(&command);
+                Ok(KeepOutcome::Kept(source))
+            }
+            Ok(ended) => Ok(ended),
+            Err(error @ Error::TierUnsupported { .. }) => Err(error),
+            Err(error) => {
+                if let Some(open) = self.open.take() {
+                    open.delete();
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// A swarm: starts a clone of `source`, which this session kept, for each of `clones`, all at
+    /// once, then waits for each, and gives each its outcome, its memory and its own receipt, in
+    /// the order given. Each clone is its own world with the session's grants, rules and start
+    /// checks; what it wrote would be its own changeset, never the session's, and is empty while
+    /// a clone's writes fail. A clone that fails is its own error, and the others and the session
+    /// go on.
+    pub fn swarm(
+        &mut self,
+        source: &CloneSource,
+        clones: Vec<CloneCommand>,
+    ) -> Result<Vec<Result<CloneEnd, Error>>, Error> {
+        let open = self.open.as_mut().ok_or_else(ended)?;
+        let started: Vec<_> = clones
+            .iter()
+            .map(|clone| open.guest.start_clone(source, clone))
+            .collect();
+        let ended: Vec<Result<CloneEnd, Error>> = started
+            .into_iter()
+            .map(|run| {
+                let (outcome, usage) = run?.wait()?;
+                let mut receipt = self.receipt(
+                    vec![],
+                    Changeset::default(),
+                    vec![CommandRecord {
+                        argv: source.command.clone(),
+                        exit: outcome.exit,
+                    }],
+                );
+                receipt.clone_of = Some(source.digest.clone());
+                Ok(CloneEnd {
+                    outcome,
+                    usage,
+                    receipt,
+                })
+            })
+            .collect();
+        Ok(ended)
+    }
+
+    /// A receipt of this session's request, grants and start checks, with these decisions,
+    /// changes and commands.
+    fn receipt(
+        &self,
+        decisions: Vec<Decision>,
+        changeset: Changeset,
+        commands: Vec<CommandRecord>,
+    ) -> Receipt {
+        let request = &self.request;
+        let mut receipt = Receipt::new(
+            request.image_digest.clone(),
+            self.grants.clone(),
+            &request.rules,
+            decisions,
+            changeset,
+            &self.report,
+            commands,
+        );
+        receipt.ports = request.ports.clone();
+        receipt.sockets = request.sockets.clone();
+        receipt.toolchains = request
+            .toolchains
+            .iter()
+            .map(|pack| crate::ToolchainRecord {
+                tool: pack.tool.clone(),
+                version: pack.version.clone(),
+                digest: pack.digest.clone(),
+                image_digest: pack.image_digest.clone(),
+            })
+            .collect();
+        receipt
+    }
+
     /// The relay's decisions so far, in order.
     pub fn decisions(&self) -> Vec<Decision> {
         self.open
             .as_ref()
-            .map(|open| open.relay.decisions())
+            .and_then(|open| open.relay.as_ref().map(|relay| relay.decisions()))
             .unwrap_or_default()
     }
 
@@ -384,31 +509,12 @@ impl Session {
         // The rules are the project's as the copy was made, so a command cannot hide its changes.
         let rules = IgnoreRules::new(&ignore_files, &request.review);
         let (changeset, ignored) = rules.split(changes);
-        let mut receipt = Receipt::new(
-            request.image_digest.clone(),
-            self.grants.clone(),
-            &request.rules,
-            decisions,
-            changeset,
-            &self.report,
-            std::mem::take(&mut self.commands),
-        );
+        let commands = std::mem::take(&mut self.commands);
+        let mut receipt = self.receipt(decisions, changeset, commands);
         receipt.ignored = crate::IgnoredCount::of(&ignored);
         let log = workspace.log();
         receipt.applied = log.applied;
         receipt.discarded = log.discarded;
-        receipt.ports = request.ports.clone();
-        receipt.sockets = request.sockets.clone();
-        receipt.toolchains = request
-            .toolchains
-            .iter()
-            .map(|pack| crate::ToolchainRecord {
-                tool: pack.tool.clone(),
-                version: pack.version.clone(),
-                digest: pack.digest.clone(),
-                image_digest: pack.image_digest.clone(),
-            })
-            .collect();
         Ok(Run {
             receipt,
             ignored,
@@ -443,8 +549,16 @@ impl<'a> Sandbox<'a> {
             images,
             expected_build: expected_build.into(),
             disks: None,
+            belljar: None,
             interrupted: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// This sandbox, also able to run a session on the belljar tier (ADR kk9u), with its ports. A
+    /// request's [`TierChoice`] decides which tier a session runs on ([`crate::choose_tier`]).
+    pub fn with_belljar(mut self, ports: crate::BelljarPorts<'a>) -> Sandbox<'a> {
+        self.belljar = Some(ports);
+        self
     }
 
     /// This sandbox, cloning the guest's image with `image_cloner` and the caller's folder with the
@@ -481,7 +595,14 @@ impl<'a> Sandbox<'a> {
     fn give_grants(
         &self,
         request: &Request,
+        tier: Tier,
     ) -> Result<(Vec<Grant>, Vec<crate::Disk>, Vec<GrantRecord>, TempImages), Error> {
+        // The belljar tier packs a grant's folder into its world's image itself, so a disk
+        // written first would only be read again.
+        let writer = match tier {
+            Tier::MicroVm => self.disks.as_ref(),
+            Tier::Belljar => None,
+        };
         let mut shares = vec![];
         let mut disks = vec![];
         let mut records = vec![];
@@ -495,8 +616,7 @@ impl<'a> Sandbox<'a> {
             skipped,
         };
         for (n, grant) in request.grants.iter().enumerate() {
-            if let (crate::Access::ReadOnly, Some((writer, scratch))) = (grant.access, &self.disks)
-            {
+            if let (crate::Access::ReadOnly, Some((writer, scratch))) = (grant.access, writer) {
                 if writer.measure(&grant.host)?.prefers_disk() {
                     let image = scratch.join(format!("grant-{}-{n}.img", std::process::id()));
                     // The image is the guest's from here on: it is removed whatever happens next.
@@ -568,8 +688,8 @@ impl<'a> Sandbox<'a> {
     /// Opens a sandbox session: clones the request's folder, checks and clones the image,
     /// opens a relay, and boots and checks a guest. On any failure nothing is left behind.
     pub fn open(&self, request: Request) -> Result<Session, Error> {
-        self.open_with(request, |request| {
-            self.cloner.clone_workspace(&request.source)
+        self.open_with(request, false, |request, cloner| {
+            cloner.clone_workspace(&request.source)
         })
     }
 
@@ -590,13 +710,16 @@ impl<'a> Sandbox<'a> {
                 crate::PolicyProblem::KeptSourceDiffers(request.source.clone()),
             ));
         }
-        self.open_with(request, |_| kept.open_for_session(id))
+        self.open_with(request, true, |_, _| kept.open_for_session(id))
     }
 
+    /// Opens a session of `request` on the tier the core chooses, `kept` when it opens on a kept
+    /// copy, with the workspace that `workspace` makes with the tier's cloner.
     fn open_with(
         &self,
         request: Request,
-        workspace: impl FnOnce(&Request) -> Result<Box<dyn Workspace>, Error>,
+        kept: bool,
+        workspace: impl FnOnce(&Request, &dyn Cloner) -> Result<Box<dyn Workspace>, Error>,
     ) -> Result<Session, Error> {
         if let Some(grant) = request.grants.iter().find(|grant| {
             grant.guest == WORKSPACE_GUEST_PATH
@@ -608,10 +731,18 @@ impl<'a> Sandbox<'a> {
             ));
         }
         check_sockets(&request)?;
+        // The tier is chosen before anything is copied or started, so a refusal leaves nothing.
+        let tier = crate::choose_tier(&request, kept, self.belljar.is_some())?;
+        let (machine, cloner, expected_build) = match (tier, &self.belljar) {
+            (Tier::Belljar, Some(belljar)) => {
+                (belljar.machine, belljar.cloner, &belljar.expected_build)
+            }
+            _ => (self.machine, self.cloner, &self.expected_build),
+        };
         // The grants come first: an image that cannot be written stops the request before anything is
         // copied or started, and the images are removed on every way out of this function.
-        let (shares, grant_disks, mut records, grant_images) = self.give_grants(&request)?;
-        let workspace = workspace(&request)?;
+        let (shares, grant_disks, mut records, grant_images) = self.give_grants(&request, tier)?;
+        let workspace = workspace(&request, cloner)?;
         let image = match self.clone_image(&request) {
             Ok(image) => image,
             Err(error) => {
@@ -619,12 +750,22 @@ impl<'a> Sandbox<'a> {
                 return Err(error);
             }
         };
-        let relay = match self.egress.open(&request.rules) {
-            Ok(relay) => relay,
-            Err(error) => {
-                let _ = image.delete();
-                let _ = workspace.delete();
-                return Err(error);
+        // The belljar tier has no network: its world gets no relay, which the choice made sure it
+        // needs none of.
+        let relay = match tier {
+            Tier::Belljar => None,
+            Tier::MicroVm => match self.egress.open(&request.rules) {
+                Ok(relay) => Some(relay),
+                Err(error) => {
+                    let _ = image.delete();
+                    let _ = workspace.delete();
+                    return Err(error);
+                }
+            },
+        };
+        let close_relay = |relay: Option<Box<dyn Relay>>| {
+            if let Some(relay) = relay {
+                let _ = relay.close();
             }
         };
         let mut links: Vec<Box<dyn crate::PortLink>> = vec![];
@@ -645,7 +786,7 @@ impl<'a> Sandbox<'a> {
                     for link in links {
                         link.close();
                     }
-                    let _ = relay.close();
+                    close_relay(relay);
                     let _ = image.delete();
                     let _ = workspace.delete();
                     return Err(error);
@@ -713,8 +854,8 @@ impl<'a> Sandbox<'a> {
             disks,
             memory_mib: request.memory_mib,
             cpus: request.cpus,
-            relay: Some(relay.address().to_path_buf()),
-            trust: relay.trust_anchor(),
+            relay: relay.as_ref().map(|relay| relay.address().to_path_buf()),
+            trust: relay.as_ref().and_then(|relay| relay.trust_anchor()),
             ports: request
                 .ports
                 .iter()
@@ -726,7 +867,7 @@ impl<'a> Sandbox<'a> {
             proxy_port: request.proxy_port,
             overlay,
         };
-        match boot_checked(self.machine, &world, &self.expected_build) {
+        match boot_checked(machine, &world, expected_build) {
             Ok((guest, report)) => Ok(Session {
                 open: Some(Open {
                     guest,
@@ -745,7 +886,7 @@ impl<'a> Sandbox<'a> {
                 for link in links {
                     link.close();
                 }
-                let _ = relay.close();
+                close_relay(relay);
                 let _ = image.delete();
                 let _ = workspace.delete();
                 Err(error)

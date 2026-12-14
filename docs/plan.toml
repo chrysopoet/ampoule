@@ -140,22 +140,12 @@ These are reviewed as files now. A changeset as a branch is where they may find 
 '''
 
 [[item]]
-id = "swarm-clones"
-horizon = "later"
-title = "A swarm starts from clones of a running world, on the belljar tier"
-adr = ["cz6e", "nbn5"]
-design = '''
-After belljar's items `clone` and `deterministic-replay`. ADR cz6e's rule that a kept copy has no forks is rewritten first. The clone time and the memory of 1, 10 and 50 clones are recorded with ledgerbook. Serves the project item `swarms-and-default`.
-'''
-
-[[item]]
 id = "remove-guest-image"
 horizon = "later"
 title = "Delete the guest base image `image/` once no tier boots it"
-after = ["swarm-clones"]
-adr = ["cz6e"]
+adr = ["cz6e", "kk9u"]
 design = '''
-A world runs `sh`, `git` and a toolchain with no guest image. Only if the owner drops the microVM tier (the project's Q6). Delivers row 10 for the project item `base-image-removal`.
+A world runs `sh`, `git` and a toolchain with no guest image. Only if the owner drops the microVM tier (the project's Q6); until then the core chooses the microVM for every world the belljar tier cannot give (ADR kk9u). Delivers row 10 for the project item `base-image-removal`.
 '''
 
 [[item]]
@@ -186,15 +176,6 @@ On macOS a pack whose names differ only in case (the userland, Python) is made o
 '''
 
 [[item]]
-id = "belljar-tier-choice"
-horizon = "later"
-title = "Let a session choose the belljar tier"
-adr = ["nbn5", "cz6e"]
-design = '''
-ADR nbn5's tier is an adapter of the machine port, and no command or session of ampoule chooses it yet: the VM sandbox's composition boots the microVM. A choice needs a decision on how a request names its tier (or how ampoule picks one from what the world asks for, since a world with a relay, host ports, disks, an overlay or a terminal must stay on the microVM), how a pack reaches the tier (its carboy image, which the tier can pack in place of the pack's tree, or potion's tree as a read-only grant), and where the signed runner is found beside `ampoule`.
-'''
-
-[[item]]
 id = "belljar-tier-repack"
 horizon = "later"
 title = "Pack the belljar tier's image again in proportion to what changed"
@@ -216,7 +197,43 @@ On the microVM a command reads the workspace and the shares through the file ser
 id = "belljar-tier-needs"
 horizon = "later"
 title = "Close the belljar tier's gaps as belljar adds what they need"
-adr = ["nbn5"]
+adr = ["nbn5", "kk9u"]
 design = '''
-Each gap of ADR nbn5's tier waits for belljar, and each closes in `ampoule-belljar` once belljar has it: (1) a run that starts from an earlier run's layer, so a session's writes need not be written to the host and packed again before the next command; (2) a world of several images, or a sealed read-only path under the layer, so a write under a read-only grant fails in the run (the contract case `a_read_only_grant_cannot_be_written`); (3) an environment and a working folder for the first program, so no `/bin/sh` is needed (`tier_unsupported` with `shell` now); (4) standard error apart from standard output, now sent to a file in the layer by the shell; (5) output streamed while the program runs (the contract case `output_reaches_the_sink_before_the_command_ends`), and the output so far of a cancelled run; (6) a terminal (the contract case on a terminal); (7) a boundary for the network and host ports, for the relay and the world's ports; (8) a ceiling on memory and a number of processors, for the world's `memory_mib` and `cpus`; (9) an image with a base, so a pack's image is shared between worlds rather than packed into each; (10) a footprint of one world, where the runner's peak is the guest's now; (11) every system call the workloads make, each now `tier_unsupported` with its number.
+Each gap of ADR nbn5's tier waits for belljar, and each closes in `ampoule-belljar` once belljar has it: (1) a run that starts from an earlier run's layer, so a session's writes need not be written to the host and packed again before the next command; (2) a world of several images, or a sealed read-only path under the layer, so a write under a read-only grant fails in the run (the contract case `a_read_only_grant_cannot_be_written`); (3) an environment and a working folder for the first program, so no `/bin/sh` is needed (`tier_unsupported` with `shell` now); (4) standard error apart from standard output, now sent to a file in the layer by the shell; (5) output streamed while the program runs (the contract case `output_reaches_the_sink_before_the_command_ends`), and the output so far of a cancelled run; (6) a terminal (the contract case on a terminal); (7) a boundary for the network and host ports, for the relay and the world's ports; (8) a ceiling on memory and a number of processors, for the world's `memory_mib` and `cpus`, which a world the core gives the tier states and the tier does not enforce (ADR kk9u); (9) an image with a base, so a pack's image is shared between worlds rather than packed into each, as ADR kk9u packs it now; (10) a footprint of one world, where the runner's peak is the guest's now; (11) every system call the workloads make, each now `tier_unsupported` with its number. Each gap closed widens what the core's choice gives the tier (`belljar_lacks` in `ampoule-sandbox`).
+'''
+
+[[item]]
+id = "swarm-clone-start"
+horizon = "later"
+title = "A clone that starts sooner than a world booted fresh"
+adr = ["nm3g"]
+design = '''
+Each clone of a swarm is a runner of its own whose belljar platform reads the whole kept state for its digest, so a lone clone takes longer than a world booted fresh, in proportion to the memory kept (ADR nm3g; measurement `ampoule-clone-swarm`). Two ways: a check of the kept state that a new process need not repeat, which needs an item for belljar's plan that does not exist yet (its `clone` item checks the digest once per file per platform); or a runner that runs many clones of one kept state, one platform for all of them, which runs them one after another. Measured with ledgerbook (`examples/swarm.toml`) before and after.
+'''
+
+[[item]]
+id = "swarm-clone-writes-and-threads"
+horizon = "later"
+title = "Clones that write, and clones of a command with threads"
+adr = ["nm3g"]
+design = '''
+A clone's writes fail and a command with more than one thread when it waits cannot be kept (ADR nm3g). Each closes in `ampoule-belljar` once belljar has it: its items `clone-layer` (a clone with a layer, whose changes become the clone's own changeset in its receipt) and `clone-threads` (a kept world of several threads, as toolchains and harnesses have).
+'''
+
+[[item]]
+id = "swarm-command"
+horizon = "later"
+title = "A command of ampoule that starts a swarm"
+adr = ["nm3g"]
+design = '''
+A swarm is reached only through the libraries (`Session::keep`, `Session::swarm`). A command would need a form for the kept command and each clone's input, likely lines of `vm session` with an event per clone and its receipt, described by `ampoule schema`. Only when a person or a script needs it.
+'''
+
+[[item]]
+id = "belljar-runner-signature"
+horizon = "later"
+title = "Say when the belljar tier's runner is there but not signed"
+adr = ["kk9u"]
+design = '''
+The core gives the belljar tier every world that lacks nothing, so a runner beside `ampoule` that is not signed with the hypervisor entitlement fails each such run, where the microVM would have run it (ADR kk9u). The runner could say at its start that the system refused the hypervisor, with its own exit code, so `boot` gives `sandbox_unavailable` naming the signature; or the composition could offer the tier only to a signed runner. Needs a test with an unsigned copy of the runner.
 '''

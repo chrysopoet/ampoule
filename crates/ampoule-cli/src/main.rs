@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ampoule_sandbox::TierChoice;
 use clap::{Parser, Subcommand};
 
 use error::CliError;
@@ -325,6 +326,11 @@ enum VmCommand {
         /// in the project meanwhile is left out and named (exit code 2); the others are applied.
         #[arg(long)]
         apply: bool,
+        /// The tier the command runs on: auto, microvm or belljar. auto, the default, takes belljar
+        /// when the policy allows no host, port or socket and ampoule-belljar-runner is beside
+        /// ampoule, and microvm otherwise. Without it, AMPOULE_TIER, then auto.
+        #[arg(long, value_name = "TIER", value_parser = parse_tier)]
+        tier: Option<TierChoice>,
         /// The command, then its arguments, after --. It runs with no shell.
         #[arg(required = true, last = true, value_name = "PROGRAM")]
         argv: Vec<OsString>,
@@ -381,7 +387,35 @@ enum VmCommand {
         /// project the copy was made from.
         #[arg(long, value_name = "ID")]
         kept: Option<String>,
+        /// The tier the sandbox session runs on: auto, microvm or belljar. auto, the default, takes belljar
+        /// when the policy allows no host, port or socket and ampoule-belljar-runner is beside
+        /// ampoule, and microvm otherwise. Without it, AMPOULE_TIER, then auto.
+        #[arg(long, value_name = "TIER", value_parser = parse_tier)]
+        tier: Option<TierChoice>,
     },
+}
+
+/// A tier as `--tier` and `AMPOULE_TIER` name it: `auto`, or a tier's name (ADR kk9u).
+fn parse_tier(text: &str) -> Result<TierChoice, String> {
+    match text {
+        "auto" => Ok(TierChoice::Auto),
+        name => ampoule_sandbox::Tier::parse(name)
+            .map(TierChoice::Only)
+            .ok_or_else(|| format!("'{text}' is not a tier; use auto, microvm or belljar")),
+    }
+}
+
+/// The tier a command runs on: `--tier`, else `AMPOULE_TIER`, else the core's choice.
+fn tier_of(flag: Option<TierChoice>) -> Result<TierChoice, CliError> {
+    if let Some(tier) = flag {
+        return Ok(tier);
+    }
+    match std::env::var("AMPOULE_TIER") {
+        Ok(text) => {
+            parse_tier(&text).map_err(|reason| CliError::Usage(format!("AMPOULE_TIER: {reason}")))
+        }
+        Err(_) => Ok(TierChoice::Auto),
+    }
 }
 
 /// A duration as `--timeout` takes it: a whole number and a unit, `ms`, `s`, `m` or `h`.
@@ -533,6 +567,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     policy,
                     timeout,
                     apply,
+                    tier,
                     argv,
                 },
         } => {
@@ -545,6 +580,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                         policy,
                         timeout,
                         apply,
+                        tier: tier_of(tier)?,
                         argv,
                     },
                     interrupt_flag(),
@@ -553,7 +589,17 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             }
             #[cfg(not(unix))]
             {
-                let _ = (workspace, init, policy, timeout, apply, argv, as_json);
+                // A tier that is not one is a usage error on every system.
+                let _ = (
+                    workspace,
+                    init,
+                    policy,
+                    timeout,
+                    apply,
+                    tier_of(tier)?,
+                    argv,
+                    as_json,
+                );
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR p34v)",
@@ -570,6 +616,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     apply,
                     keep,
                     kept,
+                    tier,
                 },
         } => {
             #[cfg(unix)]
@@ -582,13 +629,14 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                         apply,
                         keep,
                         kept,
+                        tier: tier_of(tier)?,
                     },
                     interrupt_flag(),
                 )
             }
             #[cfg(not(unix))]
             {
-                let _ = (workspace, init, policy, apply, keep, kept);
+                let _ = (workspace, init, policy, apply, keep, kept, tier_of(tier)?);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR p34v)",

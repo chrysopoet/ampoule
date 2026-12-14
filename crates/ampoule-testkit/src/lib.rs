@@ -25,7 +25,7 @@ pub use disk::FakeDiskWriter;
 pub use download::{FakeDownload, ServedFiles};
 pub use egress::FakeEgress;
 pub use images::FakeImages;
-pub use machine::{FakeMachine, FAKE_BUILD};
+pub use machine::{FakeMachine, FAKE_BUILD, FAKE_TIER};
 pub use native::FakeConfiner;
 pub use scripts::write_executable;
 pub use secrets::FakeSecretStore;

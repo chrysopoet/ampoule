@@ -26,6 +26,8 @@ sequester-process = { path = "../../../../sequester/src/crates/sequester-process
 ampoule-agent = { path = "../ampoule-agent" }
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-krun = { path = "../ampoule-krun" }
+# The belljar tier, which a session runs on when the core chooses it (ADR kk9u).
+ampoule-belljar = { path = "../ampoule-belljar" }
 ampoule-relay = { path = "../ampoule-relay" }
 ampoule-image = { path = "../ampoule-image" }
 ampoule-download = { path = "../ampoule-download" }

@@ -318,3 +318,120 @@ fn a_system_call_belljar_does_not_answer_is_named_by_its_number() {
         "the runner's peak is the guest's"
     );
 }
+
+/// db9u's phase 5 on this tier: a command that reads a file of a grant, then waits for its
+/// standard input, is kept; a swarm of clones starts from it at once, each in a runner of its own,
+/// each going on from the wait with its own input, seeing what the command read and nothing of the
+/// host's edit made after the keep. A clone cannot write, and its peak is its own.
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_swarm_starts_from_clones_of_a_running_world() {
+    use ampoule_sandbox::{CloneCommand, KeepOutcome};
+    let (_dir, rw, _ro, grants) = grants();
+    fs::write(rw.join("task.txt"), "warm").unwrap();
+    let world = Real.world(grants);
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let warm = shell::sh(
+        r#"seen=$(cat /work/task.txt); echo "ready $seen"; read line; if { printf x > /work/clone.txt; } 2>/dev/null; then w=wrote; else w=refused; fi; echo "got $line $seen $w $(cat /work/task.txt)"; exit 3"#,
+        &[],
+    );
+    let source = match guest.keep(&warm).unwrap() {
+        KeepOutcome::Kept(source) => source,
+        KeepOutcome::Ended(outcome) => panic!("the command was not kept: {outcome:?}"),
+    };
+    assert_eq!(source.output, b"ready warm\n");
+    assert_eq!(source.digest.len(), 64);
+    assert!(source.memory > 0);
+    // The host edits the grant after the keep: the clones go on from the world as it was kept.
+    fs::write(rw.join("task.txt"), "later").unwrap();
+    let runs: Vec<_> = (0..3)
+        .map(|n| {
+            guest
+                .start_clone(&source, &CloneCommand::new(format!("task-{n}\n")))
+                .unwrap()
+        })
+        .collect();
+    for (n, run) in runs.into_iter().enumerate() {
+        let (outcome, usage) = run.wait().unwrap();
+        assert_eq!(outcome.exit, GuestExit::Code(3));
+        assert_eq!(
+            String::from_utf8_lossy(&outcome.stdout),
+            format!("got task-{n} warm refused warm\n")
+        );
+        assert!(
+            usage.peak_footprint.is_some(),
+            "a clone's runner has its own peak"
+        );
+    }
+    assert!(!rw.join("clone.txt").exists());
+    // A command that ends before it waits is not kept, and the guest goes on.
+    let ended = guest.keep(&shell::exits(4, "", "")).unwrap();
+    assert!(matches!(ended, KeepOutcome::Ended(o) if o.exit == GuestExit::Code(4)));
+    let outcome = guest.exec(&shell::exits(0, "still here", "")).unwrap();
+    assert_eq!(outcome.stdout, b"still here");
+    guest.stop().unwrap();
+}
+
+/// A disk, such as a toolchain pack, is its carboy image: the world sees its contents at its guest
+/// path, read-only, packed into the world's image with no folder written out (ADR kk9u). A write
+/// under it never reaches the image, and the next command sees the disk as it was.
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_disk_is_seen_at_its_guest_path_and_takes_no_write() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let pack = dir.path().join("pack");
+    fs::create_dir_all(pack.join("bin")).unwrap();
+    let hello = pack.join("bin/hello");
+    fs::write(&hello, "#!/bin/sh\necho hi from the pack\n").unwrap();
+    fs::set_permissions(&hello, fs::Permissions::from_mode(0o755)).unwrap();
+    let image = dir.path().join("pack.img");
+    carboy_fs::snapshot(&carboy_walk::DirSource::new(&pack), &image).unwrap();
+    let before = fs::read(&image).unwrap();
+    // A disk has its EROFS sidecar beside it, for the microVM; this tier never reads it.
+    fs::write(ampoule_sandbox::sidecar_path(&image), b"").unwrap();
+    let world = World {
+        disks: vec![ampoule_sandbox::Disk::of(
+            image.clone(),
+            "/toolchains/tool".into(),
+        )],
+        ..Real.world(vec![])
+    };
+    // The start checks pass only when the guest reports the disk's path as a read-only mount.
+    let (mut guest, report) =
+        boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    assert!(report
+        .mounts
+        .iter()
+        .any(|m| m.path == "/toolchains/tool" && m.read_only));
+    let mut run = command(&["hello"]);
+    run.env = vec![("PATH".into(), "/toolchains/tool/bin:/usr/bin:/bin".into())];
+    let ran = guest.exec(&run).unwrap();
+    assert_eq!(
+        ran.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(ran.stdout, b"hi from the pack\n");
+    let write = guest
+        .exec(&shell::sh(
+            "printf x > /toolchains/tool/new.txt; rm -f /toolchains/tool/bin/hello",
+            &[],
+        ))
+        .unwrap();
+    assert_eq!(write.exit, GuestExit::Code(0));
+    let after = guest
+        .exec(&shell::sh("ls /toolchains/tool /toolchains/tool/bin", &[]))
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&after.stdout),
+        "/toolchains/tool:\nbin\n\n/toolchains/tool/bin:\nhello\n"
+    );
+    guest.stop().unwrap();
+    assert_eq!(
+        fs::read(&image).unwrap(),
+        before,
+        "the disk's image changed"
+    );
+}

@@ -1,7 +1,9 @@
-//! The world's image: its root folder with each grant's folder at its guest path, as one carboy
-//! [`Source`], which carboy packs into the one image a belljar world maps (ADR nbn5).
+//! The world's image: its root folder with each grant's folder at its guest path, and each disk's
+//! carboy image at its own (ADR kk9u), as one carboy [`Source`], which carboy packs into the one
+//! image a belljar world maps (ADR nbn5).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use carboy::build::{Source, SourceEntry, SourceError, SourceErrorKind, SourceFile};
 use carboy::Kind;
@@ -29,7 +31,108 @@ impl Place {
 /// The root folder, and the places over it: what a world's programs see.
 pub struct Composed {
     root: DirSource,
-    places: Vec<(Place, DirSource)>,
+    places: Vec<Over>,
+}
+
+/// One place over the root: where it is, the host folder it is, if it is one, and what it holds.
+struct Over {
+    at: Vec<u8>,
+    host: Option<PathBuf>,
+    source: Box<dyn Source>,
+}
+
+/// The bytes of a carboy image, such as a file mapped into memory.
+pub type ImageBytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
+
+/// A carboy image with no base, read as a [`Source`]: a disk's contents, packed into the world's
+/// image with no folder written out.
+pub struct ImageSource {
+    bytes: ImageBytes,
+}
+
+fn image_error(detail: impl std::fmt::Display) -> SourceError {
+    SourceError {
+        kind: SourceErrorKind::Io,
+        detail: format!("the disk's image: {detail}"),
+    }
+}
+
+fn not_found() -> SourceError {
+    SourceError {
+        kind: SourceErrorKind::NotFound,
+        detail: "not in the disk's image".into(),
+    }
+}
+
+impl ImageSource {
+    /// The image whose bytes are `bytes`. It is opened at each read, which checks only its header.
+    pub fn new(bytes: ImageBytes) -> Result<ImageSource, SourceError> {
+        carboy::Image::open((*bytes).as_ref()).map_err(image_error)?;
+        Ok(ImageSource { bytes })
+    }
+
+    fn image(&self) -> carboy::Image<'_> {
+        carboy::Image::open((*self.bytes).as_ref()).expect("checked when made")
+    }
+
+    fn entry<'i>(image: &carboy::Image<'i>, path: &[u8]) -> Result<carboy::Entry<'i>, SourceError> {
+        let found = if path.is_empty() {
+            image.root().map(Some)
+        } else {
+            image.find(path)
+        };
+        found.map_err(image_error)?.ok_or_else(not_found)
+    }
+}
+
+/// A file of an [`ImageSource`], read from where it is in the image.
+struct ImageFile<'i> {
+    bytes: &'i [u8],
+}
+
+impl SourceFile for ImageFile<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, SourceError> {
+        let n = buf.len().min(self.bytes.len());
+        buf[..n].copy_from_slice(&self.bytes[..n]);
+        self.bytes = &self.bytes[n..];
+        Ok(n)
+    }
+}
+
+impl Source for ImageSource {
+    fn list(&self, path: &[u8]) -> Result<Vec<SourceEntry>, SourceError> {
+        let image = self.image();
+        let folder = ImageSource::entry(&image, path)?;
+        image
+            .list(&folder)
+            .map_err(image_error)?
+            .map(|child| {
+                let child = child.map_err(image_error)?;
+                Ok(SourceEntry {
+                    name: child.name().to_vec(),
+                    kind: Some(child.kind()),
+                    mode: child.mode(),
+                    size: child.size(),
+                    modified: child.modified(),
+                    changed: (0, 0),
+                    inode: 0,
+                })
+            })
+            .collect()
+    }
+
+    fn open(&self, path: &[u8]) -> Result<Box<dyn SourceFile + '_>, SourceError> {
+        let image = self.image();
+        let entry = ImageSource::entry(&image, path)?;
+        let bytes = image.content(&entry).map_err(image_error)?;
+        Ok(Box::new(ImageFile { bytes }))
+    }
+
+    fn read_link(&self, path: &[u8]) -> Result<Vec<u8>, SourceError> {
+        let image = self.image();
+        let entry = ImageSource::entry(&image, path)?;
+        Ok(image.link_target(&entry).map_err(image_error)?.to_vec())
+    }
 }
 
 /// Whether `path` is `place` or lies under it; gives the rest of the path inside it.
@@ -85,34 +188,45 @@ fn mode_of(_meta: Option<&std::fs::Metadata>) -> u32 {
 impl Composed {
     /// The root folder `root` with each of `places` over it. A place under another lies in it.
     pub fn new(root: impl Into<PathBuf>, places: Vec<Place>) -> Composed {
-        let mut places: Vec<(Place, DirSource)> = places
-            .into_iter()
-            .map(|place| {
-                let source = DirSource::new(place.host.clone());
-                (place, source)
-            })
-            .collect();
-        // The deepest place first, so a path finds the place nearest to it.
-        places.sort_by_key(|(place, _)| std::cmp::Reverse(place.at.len()));
-        Composed {
+        let mut composed = Composed {
             root: DirSource::new(root.into()),
-            places,
+            places: vec![],
+        };
+        for place in places {
+            let source = Box::new(DirSource::new(place.host.clone()));
+            composed.add(place.at, Some(place.host), source);
         }
+        composed
     }
 
-    /// The source that holds `path`, and the path inside it.
-    fn route<'p>(&self, path: &'p [u8]) -> (&DirSource, &'p [u8]) {
-        for (place, source) in &self.places {
-            if let Some(rest) = inside(path, &place.at) {
-                return (source, rest);
+    /// This, with the image `image` at the guest path `guest`, which the core's rules have already
+    /// checked: a disk.
+    pub fn with_image(mut self, guest: &str, image: ImageSource) -> Composed {
+        let at = guest.trim_start_matches('/').as_bytes().to_vec();
+        self.add(at, None, Box::new(image));
+        self
+    }
+
+    fn add(&mut self, at: Vec<u8>, host: Option<PathBuf>, source: Box<dyn Source>) {
+        self.places.push(Over { at, host, source });
+        // The deepest place first, so a path finds the place nearest to it.
+        self.places
+            .sort_by_key(|over| std::cmp::Reverse(over.at.len()));
+    }
+
+    /// The source that holds `path`, whether it is a place's, and the path inside it.
+    fn route<'p>(&self, path: &'p [u8]) -> (&dyn Source, bool, &'p [u8]) {
+        for over in &self.places {
+            if let Some(rest) = inside(path, &over.at) {
+                return (&*over.source, true, rest);
             }
         }
-        (&self.root, path)
+        (&self.root, false, path)
     }
 
     /// Whether `path` is a folder on the way to a place, above it.
     fn leads_to_a_place(&self, path: &[u8]) -> bool {
-        self.places.iter().any(|(place, _)| {
+        self.places.iter().any(|place| {
             path.is_empty()
                 || (place.at.len() > path.len()
                     && place.at.starts_with(path)
@@ -123,7 +237,7 @@ impl Composed {
 
 impl Source for Composed {
     fn list(&self, path: &[u8]) -> Result<Vec<SourceEntry>, SourceError> {
-        let (source, rest) = self.route(path);
+        let (source, _, rest) = self.route(path);
         let mut entries = match source.list(rest) {
             Ok(entries) => entries,
             // A folder on the way to a place that the root does not have is made, empty.
@@ -131,13 +245,15 @@ impl Source for Composed {
             Err(error) => return Err(error),
         };
         // Each place, and each folder on the way to one, whose folder is `path`, over what is there.
-        for (place, _) in &self.places {
+        for place in &self.places {
             let mut at: &[u8] = &place.at;
             loop {
                 let (parent, name) = split(at);
                 if parent == path {
-                    let host = (at == place.at.as_slice()).then_some(place.host.as_path());
-                    let keep = host.is_none()
+                    let host = (at == place.at.as_slice()).then_some(place.host.as_deref());
+                    let is_place = host.is_some();
+                    let host = host.flatten();
+                    let keep = !is_place
                         && entries
                             .iter()
                             .any(|e| e.name == name && e.kind == Some(Kind::Folder));
@@ -157,13 +273,13 @@ impl Source for Composed {
     }
 
     fn open(&self, path: &[u8]) -> Result<Box<dyn SourceFile + '_>, SourceError> {
-        let (source, rest) = self.route(path);
+        let (source, _, rest) = self.route(path);
         source.open(rest)
     }
 
     fn read_link(&self, path: &[u8]) -> Result<Vec<u8>, SourceError> {
-        let (source, rest) = self.route(path);
-        if rest.is_empty() && !std::ptr::eq(source, &self.root) {
+        let (source, place, rest) = self.route(path);
+        if rest.is_empty() && place {
             return Err(SourceError {
                 kind: SourceErrorKind::NotFound,
                 detail: "a place is a folder".into(),
@@ -231,6 +347,37 @@ mod tests {
         assert!(image.find(b"work/hidden.txt").unwrap().is_none());
         let toolchains = image.find(b"toolchains").unwrap().unwrap();
         assert_eq!(toolchains.kind(), Kind::Folder);
+    }
+
+    // Modes and links are made with Unix calls; the composition itself is the same everywhere.
+    #[cfg(unix)]
+    #[test]
+    fn a_disk_image_is_packed_at_its_guest_path_with_its_entries_as_they_are() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (root, pack) = (dir.path().join("root"), dir.path().join("pack"));
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(root.join("bin/sh"), "shell").unwrap();
+        fs::create_dir_all(pack.join("bin")).unwrap();
+        fs::write(pack.join("bin/cargo"), "cargo").unwrap();
+        fs::set_permissions(pack.join("bin/cargo"), fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink("bin/cargo", pack.join("cargo")).unwrap();
+        let pack_image = dir.path().join("pack.img");
+        carboy_fs::snapshot(&DirSource::new(&pack), &pack_image).unwrap();
+        let bytes: ImageBytes = Arc::new(fs::read(&pack_image).unwrap());
+        let composed = Composed::new(&root, vec![])
+            .with_image("/toolchains/rust", ImageSource::new(bytes).unwrap());
+        let out = dir.path().join("out");
+        fs::create_dir(&out).unwrap();
+        let mapped = image_of(&composed, &out);
+        let image = mapped.image();
+        assert_eq!(read(&image, b"bin/sh").as_deref(), Some(&b"shell"[..]));
+        let cargo = image.find(b"toolchains/rust/bin/cargo").unwrap().unwrap();
+        assert_eq!(image.content(&cargo).unwrap(), b"cargo");
+        assert_eq!(cargo.mode() & 0o777, 0o755);
+        let link = image.find(b"toolchains/rust/cargo").unwrap().unwrap();
+        assert_eq!(image.link_target(&link).unwrap(), b"bin/cargo");
+        assert!(ImageSource::new(Arc::new(b"not an image".to_vec())).is_err());
     }
 
     #[test]
