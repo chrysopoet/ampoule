@@ -94,6 +94,10 @@
                 "receipt_invalid",
                 "receipt_malformed",
                 "receipt_key",
+                "receipt_log_malformed",
+                "receipt_log_seal",
+                "receipt_log_broken",
+                "receipt_log_head",
                 "secret_store_unsupported",
                 "secret_store_failed",
                 "toolchain_unknown",
@@ -189,11 +193,23 @@
         },
         "hosts": {
           "default": [],
-          "description": "The hosts the relay allows, and nothing else: a host name, a pattern `*.name` that allows every host under name at any depth (not name itself), or `*`, which allows every host and is the user's risk to take. Private and special addresses are refused whatever the list says.",
+          "description": "The hosts a program may reach, and nothing else: a host name, compared without case; a pattern *.name, which allows every host under name at any depth but not name itself; or *, which allows every host and is the user's risk to take. Private and special addresses are refused whatever the list says.",
           "items": {
-            "maxLength": 255,
-            "pattern": "^(\\*|(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)$",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 253,
+                "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
+                "type": "string"
+              },
+              {
+                "maxLength": 255,
+                "pattern": "^\\*\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
+                "type": "string"
+              },
+              {
+                "const": "*"
+              }
+            ]
           },
           "type": "array"
         },
@@ -236,11 +252,12 @@
         },
         "secrets": {
           "default": [],
-          "description": "Secrets and the hosts each may be sent to. The value is not in this file.",
+          "description": "Secrets, each with the hosts its value may be sent to. The value is not in the policy: the caller gives it.",
           "items": {
             "additionalProperties": false,
             "properties": {
               "hosts": {
+                "description": "Host names, each one that hosts names exactly; not a pattern and not *.",
                 "items": {
                   "maxLength": 253,
                   "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
@@ -249,6 +266,7 @@
                 "type": "array"
               },
               "name": {
+                "description": "The secret's name: letters, digits and _. A program holds a placeholder made from it.",
                 "pattern": "^[A-Za-z0-9_]+$",
                 "type": "string"
               }
@@ -1108,7 +1126,116 @@
               "type": "array"
             },
             "decisions": {
-              "type": "array"
+              "additionalProperties": false,
+              "description": "The boundary log: every network decision of the run, in order, as a touchmark chain sealed with the key that signed the receipt. Each event's link is the SHA-512 of the link before it (64 zero bytes for the first) and the event's canonical bytes; `head` is the last link, and the seal signs `count` and `head`. `receipt verify` checks it before the signature, and names the first decision that differs.",
+              "properties": {
+                "count": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "events": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "event": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "address": {
+                            "description": "The address it connected to.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "allowed_by": {
+                            "description": "The policy's entry that allowed the host: a name or a pattern.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "host": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "port": {
+                            "maximum": 65535,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "substitutions": {
+                            "description": "How many placeholders were replaced by a secret's value.",
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "host",
+                          "port",
+                          "path",
+                          "allowed",
+                          "allowed_by",
+                          "address",
+                          "substitutions"
+                        ],
+                        "type": "object"
+                      },
+                      "link": {
+                        "pattern": "^[0-9a-f]{128}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "event",
+                      "link"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "form": {
+                  "const": "touchmark-chain-1"
+                },
+                "head": {
+                  "pattern": "^[0-9a-f]{128}$",
+                  "type": "string"
+                },
+                "seal": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "algorithm": {
+                      "const": "ed25519+ml-dsa-65"
+                    },
+                    "public_key": {
+                      "pattern": "^[0-9a-f]{3968}$",
+                      "type": "string"
+                    },
+                    "value": {
+                      "pattern": "^[0-9a-f]{6746}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "algorithm",
+                    "public_key",
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "form",
+                "events",
+                "count",
+                "head",
+                "seal"
+              ],
+              "type": "object"
             },
             "discarded": {
               "description": "The paths discarded in the copy during the session, in order.",
@@ -1533,7 +1660,116 @@
                   "type": "array"
                 },
                 "decisions": {
-                  "type": "array"
+                  "additionalProperties": false,
+                  "description": "The boundary log: every network decision of the run, in order, as a touchmark chain sealed with the key that signed the receipt. Each event's link is the SHA-512 of the link before it (64 zero bytes for the first) and the event's canonical bytes; `head` is the last link, and the seal signs `count` and `head`. `receipt verify` checks it before the signature, and names the first decision that differs.",
+                  "properties": {
+                    "count": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "events": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "event": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "address": {
+                                "description": "The address it connected to.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "allowed": {
+                                "type": "boolean"
+                              },
+                              "allowed_by": {
+                                "description": "The policy's entry that allowed the host: a name or a pattern.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "host": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "port": {
+                                "maximum": 65535,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "substitutions": {
+                                "description": "How many placeholders were replaced by a secret's value.",
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "host",
+                              "port",
+                              "path",
+                              "allowed",
+                              "allowed_by",
+                              "address",
+                              "substitutions"
+                            ],
+                            "type": "object"
+                          },
+                          "link": {
+                            "pattern": "^[0-9a-f]{128}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "link"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "form": {
+                      "const": "touchmark-chain-1"
+                    },
+                    "head": {
+                      "pattern": "^[0-9a-f]{128}$",
+                      "type": "string"
+                    },
+                    "seal": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "algorithm": {
+                          "const": "ed25519+ml-dsa-65"
+                        },
+                        "public_key": {
+                          "pattern": "^[0-9a-f]{3968}$",
+                          "type": "string"
+                        },
+                        "value": {
+                          "pattern": "^[0-9a-f]{6746}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "algorithm",
+                        "public_key",
+                        "value"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "form",
+                    "events",
+                    "count",
+                    "head",
+                    "seal"
+                  ],
+                  "type": "object"
                 },
                 "discarded": {
                   "description": "The paths discarded in the copy during the session, in order.",

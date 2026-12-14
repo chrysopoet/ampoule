@@ -30,7 +30,7 @@ fn potion_plans() -> Vec<Plan> {
 fn policy(plan: &Plan) -> Policy {
     let file = policy_for(plan).expect("the plan's policy");
     assert!(file.grants.is_empty(), "{plan:?}");
-    assert!(file.secrets.is_empty(), "{plan:?}");
+    assert!(file.network.bindings().is_empty(), "{plan:?}");
     assert!(file.sockets.is_empty(), "{plan:?}");
     assert!(file.ports.is_empty(), "{plan:?}");
     assert!(file.toolchains.is_empty(), "{plan:?}");

@@ -21,14 +21,14 @@ use std::path::{Path, PathBuf};
 
 use ampoule_sandbox::GUEST_PATH_PATTERN as GUEST_PATH;
 use ampoule_sandbox::{
-    Access, EgressRules, Error, Grant, Host, HostRule, PolicyProblem, Secret, SecretBinding,
-    DEFAULT_PROXY_PORT,
+    Access, EgressRules, Error, Grant, NetworkSection, PolicyProblem, Secret, DEFAULT_PROXY_PORT,
 };
 use ampoule_toolchain::ToolchainRef;
 use serde::Deserialize;
 
-/// The file as it is written. Every key is required or defaulted as the schema says, and an unknown
-/// key is refused.
+/// The file as it is written, read by [`parse`]. Every key is required or defaulted as the schema
+/// says, and an unknown key is refused. The network section, `hosts` and `secrets`, is spile's: read
+/// and checked by `spile_toml`, and held here as it was read.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyFile {
@@ -43,12 +43,11 @@ pub struct PolicyFile {
     /// Folders of the host the guest sees besides the workspace.
     #[serde(default)]
     pub grants: Vec<GrantEntry>,
-    /// The hosts the relay allows.
-    #[serde(default)]
-    pub hosts: Vec<String>,
-    /// The secrets, each with the hosts it may be sent to.
-    #[serde(default)]
-    pub secrets: Vec<SecretEntry>,
+    /// The network section: the hosts the relay allows, and the secrets, each with the hosts it may
+    /// be sent to, without their values. [`parse`] takes it from the file before the other keys are
+    /// read, so it is never read as a key of this struct.
+    #[serde(skip)]
+    pub network: NetworkSection,
     /// Paths reviewed even when the project's ignore rules cover them, in their syntax.
     #[serde(default)]
     pub review: Vec<String>,
@@ -99,21 +98,25 @@ pub enum AccessEntry {
     Rw,
 }
 
-/// A secret and the hosts it may be sent to. Its value is not in the file.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SecretEntry {
-    /// The secret's name: letters, digits and `_`.
-    pub name: String,
-    /// The hosts it may be sent to, which must be allowed hosts.
-    pub hosts: Vec<String>,
-}
-
 /// Reads the text of a policy file. A syntax error, an unknown key or a wrong kind of value is
-/// [`PolicyProblem::Syntax`], with the place it was found.
+/// [`PolicyProblem::Syntax`], with the place it was found. The network section is taken from the
+/// file and read by spile's parser (`spile_toml::take`), unchanged; then the other keys are read. A
+/// fault of the other keys is reported first; then a fault of the section: its shape as
+/// [`PolicyProblem::Syntax`], naming the key, and its rules as [`PolicyProblem::BadHost`],
+/// [`PolicyProblem::BadSecretName`] or [`PolicyProblem::BindingOutsideHosts`]. No secret's value is
+/// asked for here.
 pub fn parse(text: &str) -> Result<PolicyFile, Error> {
-    toml::from_str(text)
-        .map_err(|error| Error::PolicyInvalid(PolicyProblem::Syntax(error.to_string())))
+    let syntax = |detail: String| Error::PolicyInvalid(PolicyProblem::Syntax(detail));
+    let mut table: toml::Table = toml::from_str(text).map_err(|e| syntax(e.to_string()))?;
+    let network = spile_toml::take(&mut table);
+    let mut file: PolicyFile = toml::Value::Table(table)
+        .try_into()
+        .map_err(|e: toml::de::Error| syntax(e.to_string()))?;
+    file.network = network.map_err(|error| match error {
+        spile_toml::Error::Syntax(detail) => syntax(detail),
+        spile_toml::Error::Rule(rule) => Error::from(rule),
+    })?;
+    Ok(file)
 }
 
 /// A policy that the sandbox's rules accept: what a run is given.
@@ -185,36 +188,19 @@ impl Policy {
                 },
             });
         }
-        let hosts = file
-            .hosts
-            .iter()
-            .map(|name| HostRule::new(name))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut bindings = Vec::with_capacity(file.secrets.len());
-        let mut secrets = Vec::with_capacity(file.secrets.len());
-        for entry in file.secrets {
-            let value = match (context.secret)(&entry.name) {
+        // The section was checked by spile when it was read, so the store is asked only for the
+        // values of secrets with valid names, bound to allowed hosts.
+        let mut secrets = Vec::with_capacity(file.network.bindings().len());
+        for binding in file.network.bindings() {
+            let name = binding.name.clone();
+            let value = match (context.secret)(&name) {
                 Ok(Some(value)) => value,
-                Ok(None) => return Err(Error::SecretMissing { name: entry.name }),
-                Err(detail) => {
-                    return invalid(PolicyProblem::SecretUnreadable {
-                        name: entry.name,
-                        detail,
-                    })
-                }
+                Ok(None) => return Err(Error::SecretMissing { name }),
+                Err(detail) => return invalid(PolicyProblem::SecretUnreadable { name, detail }),
             };
-            secrets.push(Secret::new(&entry.name, value)?);
-            let hosts = entry
-                .hosts
-                .iter()
-                .map(|name| Host::new(name))
-                .collect::<Result<Vec<_>, _>>()?;
-            bindings.push(SecretBinding {
-                name: entry.name,
-                hosts,
-            });
+            secrets.push(Secret::new(&name, value)?);
         }
-        let rules = EgressRules::new(hosts, bindings, secrets)?;
+        let rules: EgressRules = file.network.into_rules(secrets)?;
         if let Some(bad) = file
             .review
             .iter()
@@ -566,8 +552,7 @@ pub fn default_file(arch: &str, processors: usize) -> Result<PolicyFile, Error> 
         memory_mib: DEFAULT_MEMORY_MIB,
         cpus: (processors / 2).clamp(1, 8) as u8,
         grants: vec![],
-        hosts: vec![],
-        secrets: vec![],
+        network: NetworkSection::default(),
         review: vec![],
         toolchains: vec![],
         ports: vec![],
@@ -589,20 +574,10 @@ fn expand(text: &str, home: &Path) -> Option<PathBuf> {
 /// The JSON Schema of the policy file, as `ampoule schema` prints it. Its properties are the keys
 /// [`parse`] reads, and it refuses the keys it does not (`additionalProperties` is false).
 pub fn schema() -> serde_json::Value {
-    // A host name as `Host::new` accepts it: labels of letters, digits and `-`, not starting or
-    // ending with `-`, at most 63 characters each, joined by dots, 253 characters at most.
-    let host = serde_json::json!({
-        "type": "string",
-        "maxLength": 253,
-        "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
-    });
-    // A host entry: a host name, `*.` followed by one, which allows every host under
-    // it, or `*`, which allows every host.
-    let host_entry = serde_json::json!({
-        "type": "string",
-        "maxLength": 255,
-        "pattern": "^(\\*|(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)$"
-    });
+    // The network section's two keys are spile's, with spile's own schema for them.
+    let network = spile_toml::schema();
+    let hosts = network["properties"]["hosts"].clone();
+    let secrets = network["properties"]["secrets"].clone();
     // Without `proxy_port`, the default proxy port may not be granted. A `ports` entry
     // equal to a `proxy_port` the file sets is refused by the parser: the schema cannot compare two
     // fields' values.
@@ -638,12 +613,7 @@ pub fn schema() -> serde_json::Value {
                     }
                 }
             },
-            "hosts": {
-                "type": "array",
-                "default": [],
-                "description": "The hosts the relay allows, and nothing else: a host name, a pattern `*.name` that allows every host under name at any depth (not name itself), or `*`, which allows every host and is the user's risk to take. Private and special addresses are refused whatever the list says.",
-                "items": host_entry
-            },
+            "hosts": hosts,
             "ports": {
                 "type": "array",
                 "default": [],
@@ -687,20 +657,7 @@ pub fn schema() -> serde_json::Value {
                 "description": "Paths reviewed, and applied, even when the project's ignore files cover them, in the ignore files' syntax, such as dist/ or .env.example. Without them, an ignored path a command changed is left out of the review and not applied.",
                 "items": {"type": "string", "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$"}
             },
-            "secrets": {
-                "type": "array",
-                "default": [],
-                "description": "Secrets and the hosts each may be sent to. The value is not in this file.",
-                "items": {
-                    "type": "object",
-                    "required": ["name", "hosts"],
-                    "additionalProperties": false,
-                    "properties": {
-                        "name": {"type": "string", "pattern": "^[A-Za-z0-9_]+$"},
-                        "hosts": {"type": "array", "items": host}
-                    }
-                }
-            }
+            "secrets": secrets
         }
     })
 }

@@ -1,6 +1,10 @@
 //! The receipt of a run in the VM sandbox: its JSON form, its
 //! canonical bytes, and its signature with Ed25519 and ML-DSA-65 together, made and checked through
 //! touchmark. Any product renders, signs and verifies a receipt the same way through it.
+//!
+//! The receipt's boundary log, its `decisions`, is a touchmark chain: one event for each network
+//! decision, in order, each linked to the one before, sealed with the receipt's key. A changed
+//! event fails [`verify`] at its index ([`Error::LogBroken`]).
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
@@ -13,12 +17,14 @@ pub use touchmark::{canonical, ALGORITHM, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 use std::fmt;
 use std::path::PathBuf;
 
-use ampoule_sandbox::{Access, Change, GrantRecord, GrantTransport, GuestExit, Receipt};
+use ampoule_sandbox::{Access, Change, Decision, GrantRecord, GrantTransport, GuestExit, Receipt};
 use serde_json::{json, Value as Json};
-use touchmark::Invalid;
+use touchmark::{ChainError, Invalid};
 
-/// The line the signed bytes start with, which names the version of their form.
-pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-16\n";
+/// The line the signed bytes start with, which names the version of their form. The boundary log's
+/// seal is made under the same line, which touchmark follows with its chain's own, so a seal is
+/// never valid as a receipt's signature.
+pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-17\n";
 
 /// What went wrong with a receipt or its key. Each case has its own code.
 #[derive(Debug)]
@@ -32,6 +38,20 @@ pub enum Error {
     /// The secret store that keeps the key refused or is not there. Its code is the
     /// store's.
     Store(ampoule_secrets::SecretError),
+    /// The boundary log is not a chain record of the expected shape: the reason names the part.
+    LogMalformed(String),
+    /// The boundary log's seal does not verify, or is not made with the key that signed the
+    /// receipt: the reason says which.
+    LogSeal(String),
+    /// The boundary log differs from what was sealed from this event on: an event changed, moved,
+    /// removed or added here.
+    LogBroken {
+        /// The index of the first event that differs, counted from 0.
+        index: usize,
+    },
+    /// Every link of the boundary log holds, but the last is not the one sealed: its events were
+    /// changed and linked again, so where cannot be told.
+    LogHead,
 }
 
 impl Error {
@@ -42,13 +62,24 @@ impl Error {
             Error::Malformed(_) => "receipt_malformed",
             Error::Key(_) => "receipt_key",
             Error::Store(error) => error.code(),
+            Error::LogMalformed(_) => "receipt_log_malformed",
+            Error::LogSeal(_) => "receipt_log_seal",
+            Error::LogBroken { .. } => "receipt_log_broken",
+            Error::LogHead => "receipt_log_head",
         }
     }
 
     /// Every code of this crate's own; an [`Error::Store`] carries one of
     /// [`ampoule_secrets::SecretError::CODES`].
-    pub const CODES: &'static [&'static str] =
-        &["receipt_invalid", "receipt_malformed", "receipt_key"];
+    pub const CODES: &'static [&'static str] = &[
+        "receipt_invalid",
+        "receipt_malformed",
+        "receipt_key",
+        "receipt_log_malformed",
+        "receipt_log_seal",
+        "receipt_log_broken",
+        "receipt_log_head",
+    ];
 }
 
 impl From<ampoule_secrets::SecretError> for Error {
@@ -83,6 +114,18 @@ impl From<touchmark::Error> for Error {
     }
 }
 
+/// touchmark's chain errors, decided on by their identity: each has its own code.
+impl From<ChainError> for Error {
+    fn from(error: ChainError) -> Error {
+        match error {
+            ChainError::Malformed { .. } => Error::LogMalformed(error.to_string()),
+            ChainError::Seal(_) => Error::LogSeal(error.to_string()),
+            ChainError::Broken { index } => Error::LogBroken { index },
+            ChainError::Head => Error::LogHead,
+        }
+    }
+}
+
 impl From<touchmark_aws_lc::KeyError> for Error {
     fn from(error: touchmark_aws_lc::KeyError) -> Error {
         Error::Key(error.to_string())
@@ -96,6 +139,20 @@ impl fmt::Display for Error {
             Error::Malformed(reason) => write!(f, "the document is not a run's: {reason}"),
             Error::Key(reason) => write!(f, "the receipt key cannot be used ({reason})"),
             Error::Store(error) => write!(f, "the receipt key cannot be read or kept: {error}"),
+            Error::LogMalformed(reason) => {
+                write!(f, "the receipt's boundary log is not valid: {reason}")
+            }
+            Error::LogSeal(reason) => {
+                write!(f, "the receipt's boundary log is not sealed: {reason}")
+            }
+            Error::LogBroken { index } => write!(
+                f,
+                "the receipt's boundary log was changed at decision {index}, counted from 0"
+            ),
+            Error::LogHead => write!(
+                f,
+                "the receipt's boundary log was changed: its last link is not the one sealed"
+            ),
         }
     }
 }
@@ -180,9 +237,33 @@ fn grant_json(grant: &GrantRecord) -> Json {
     json
 }
 
-/// The receipt as JSON, in the shape `ampoule schema` describes. It holds no secret value.
-pub fn receipt_json(receipt: &Receipt) -> Json {
+/// One network decision as an event of the boundary log.
+fn decision_json(decision: &Decision) -> Json {
     json!({
+        "host": decision.host,
+        "port": decision.port,
+        "path": decision.path,
+        "allowed": decision.allowed,
+        "allowed_by": decision.allowed_by,
+        "address": decision.address.map(|address| address.to_string()),
+        "substitutions": decision.substitutions,
+    })
+}
+
+/// The boundary log of `decisions` as a touchmark chain, one event for each decision in order,
+/// sealed by `key` under [`SIGNED_HEADER`]: the record touchmark's `check` reads.
+pub fn boundary_log(decisions: &[Decision], key: &ReceiptKey) -> Result<Json, Error> {
+    let mut chain = touchmark::Chain::new(touchmark_aws_lc::AwsLc);
+    for decision in decisions {
+        chain.append(decision_json(decision))?;
+    }
+    key.seal(&chain)
+}
+
+/// The receipt as JSON, in the shape `ampoule schema` describes, with its boundary log sealed by
+/// `key` ([`boundary_log`]). It holds no secret value.
+pub fn receipt_json(receipt: &Receipt, key: &ReceiptKey) -> Result<Json, Error> {
+    Ok(json!({
         "image_digest": receipt.image_digest,
         "grants": receipt.grants.iter().map(grant_json).collect::<Vec<_>>(),
         "hosts": receipt.hosts.iter().map(|host| host.text()).collect::<Vec<_>>(),
@@ -190,15 +271,7 @@ pub fn receipt_json(receipt: &Receipt) -> Json {
             "name": binding.name,
             "hosts": binding.hosts.iter().map(|host| host.as_str()).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
-        "decisions": receipt.decisions.iter().map(|decision| json!({
-            "host": decision.host,
-            "port": decision.port,
-            "path": decision.path,
-            "allowed": decision.allowed,
-            "allowed_by": decision.allowed_by,
-            "address": decision.address.map(|address| address.to_string()),
-            "substitutions": decision.substitutions,
-        })).collect::<Vec<_>>(),
+        "decisions": boundary_log(&receipt.decisions, key)?,
         "changeset": changeset_json(&receipt.changeset),
         "checks": {
             "build": receipt.checks.build,
@@ -232,7 +305,7 @@ pub fn receipt_json(receipt: &Receipt) -> Json {
         "policy": receipt.policy,
         "applied": changes(&receipt.applied),
         "discarded": changes(&receipt.discarded),
-    })
+    }))
 }
 
 /// The bytes a receipt's signature is over: [`SIGNED_HEADER`], then the receipt's canonical form.
@@ -247,7 +320,10 @@ pub struct Verified {
     pub public_key: String,
 }
 
-/// Checks the signature of a run's document: its `signature` over its `receipt`.
+/// Checks a run's document: its receipt's boundary log, then its `signature` over its `receipt`,
+/// then that the log is sealed with the key that signed the receipt ([`Error::LogSeal`]
+/// otherwise). The log is checked first, so a changed decision is [`Error::LogBroken`] at its
+/// index.
 pub fn verify(document: &Json) -> Result<Verified, Error> {
     let receipt = document
         .get("receipt")
@@ -256,7 +332,16 @@ pub fn verify(document: &Json) -> Result<Verified, Error> {
     let signature = document
         .get("signature")
         .ok_or_else(|| Error::Invalid("it has no signature".to_string()))?;
+    let log = receipt
+        .get("decisions")
+        .ok_or_else(|| Error::Malformed("its receipt has no decisions".to_string()))?;
+    let sealed = touchmark::check(&touchmark_aws_lc::AwsLc, SIGNED_HEADER, log)?;
     let public_key =
         touchmark::verify(&touchmark_aws_lc::AwsLc, SIGNED_HEADER, receipt, signature)?;
+    if sealed.public_key != public_key {
+        return Err(Error::LogSeal(
+            "it is sealed with another key than the one that signed the receipt".to_string(),
+        ));
+    }
     Ok(Verified { public_key })
 }

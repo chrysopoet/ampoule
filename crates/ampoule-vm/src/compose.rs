@@ -262,6 +262,13 @@ impl Vm {
         })
     }
 
+    /// A run's receipt in its JSON form, its boundary log sealed with this user's key, read from
+    /// the secret store once.
+    pub fn receipt_json(&self, receipt: &ampoule_sandbox::Receipt) -> Result<Json, VmError> {
+        let key = self.secrets.receipt_key()?;
+        Ok(ampoule_receipt::receipt_json(receipt, &key)?)
+    }
+
     /// The signature of a receipt in its JSON form, with this user's key, read from the
     /// secret store once.
     pub fn sign(&self, receipt: &Json) -> Result<Json, VmError> {

@@ -21,7 +21,7 @@ It depends on the core ([`ampoule-sandbox`](../ampoule-sandbox/README.md)), the 
 | `VmSession::session`, `changes`, `finish` | The core's session, a handle to its copy, and its run, whose receipt says where the policy came from |
 | `propose_policy(project)`, `init_policy(path, project)` | A workspace's first policy: its `Proposal`, the packs it would name and the registry and git hosts and git token it would propose, then the file written with the packs locked beside it, offline, and the hosts and token commented out; `policy_exists` when a file is there, which is never changed |
 | `Vm::kept()` | The store of kept copies |
-| `Vm::sign(receipt)` | A receipt's signature with this user's key |
+| `Vm::receipt_json(&receipt)`, `Vm::sign(receipt)` | A run's receipt as JSON, its boundary log sealed with this user's key, and its signature with the same key |
 | `VmError` | `Sandbox`, `Data`, `Toolchain`, `Receipt`, `Secrets`; `code()` gives the code `ampoule schema` lists. It names no flag and no command |
 
 ## Example

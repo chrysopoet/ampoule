@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use crate::{Error, PolicyProblem};
 
 pub use spile::{
-    is_public, Decision, Host, HostRule, Secret, SecretBinding, Tunnel, PLAIN_PORT, TUNNEL_PORT,
+    is_public, Decision, Host, HostRule, NetworkSection, Secret, SecretBinding, Tunnel, PLAIN_PORT,
+    TUNNEL_PORT,
 };
 
 /// The network rules of a world: which hosts it may reach, and which secrets go to which of them.

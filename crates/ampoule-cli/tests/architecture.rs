@@ -11,7 +11,8 @@ use std::path::PathBuf;
 /// port every crate may use, and its process adapter is taken only where programs are started for
 /// real. touchmark signs records, another product: only the receipt takes it. spile holds
 /// the network rules and the relay, another product: its core is a port every crate may use,
-/// as sequester's is, and its relay is taken only by `ampoule-relay`.
+/// as sequester's is, its relay is taken only by `ampoule-relay`, and its parser of the policy's
+/// network section only by `ampoule-policy`.
 fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
         "ampoule-testkit" => &[
@@ -54,7 +55,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-consumer" => &[],
         // The command composes the adapters and the libraries; it holds no rule of its own.
         "ampoule-data" => &[],
-        "ampoule-policy" => &["ampoule-sandbox", "ampoule-toolchain"],
+        // The policy file; its network section is read by spile's parser.
+        "ampoule-policy" => &["ampoule-sandbox", "ampoule-toolchain", "spile-toml"],
         "ampoule-toolchain" => &["ampoule-sandbox", "ampoule-image"],
         "ampoule-download" => &["ampoule-toolchain"],
         // The adapter of the core's `DiskWriter` port, on the library of an erofs writer.

@@ -1,0 +1,26 @@
+commit = "2b4ada15ac95df76e28fb167ad2f2575aa06dbca"
+date = 2026-12-14
+
+[[result]]
+check = "test crates/ampoule-policy/tests/policy.rs::the_network_section_is_the_one_spile_reads_and_refuses"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-policy/tests/policy.rs::the_store_is_never_asked_about_a_secret_the_section_refuses"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-policy/tests/policy.rs::a_host_name_longer_than_253_characters_is_refused_by_the_schema_and_the_parser"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-receipt/tests/receipt.rs::a_changed_decision_fails_the_receipts_check_at_its_index"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-receipt/tests/receipt.rs::the_boundary_log_holds_each_decision_in_order_sealed_with_the_receipts_key"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-receipt/tests/receipt.rs::a_log_sealed_with_another_key_or_not_a_chain_has_its_own_code"
+verdict = "pass"

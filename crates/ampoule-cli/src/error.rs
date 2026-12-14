@@ -142,8 +142,15 @@ impl CliError {
             },
             Self::Data(DataError::NoWorkspace { .. } | DataError::BadDigest(_)) => 2,
             Self::Data(_) => 1,
-            // A receipt that does not verify is exit 3, ampoule's own code.
-            Self::Receipt(ampoule_receipt::Error::Invalid(_)) => 3,
+            // A receipt that does not verify is exit 3, ampoule's own code: its signature, or its
+            // boundary log.
+            Self::Receipt(
+                ampoule_receipt::Error::Invalid(_)
+                | ampoule_receipt::Error::LogMalformed(_)
+                | ampoule_receipt::Error::LogSeal(_)
+                | ampoule_receipt::Error::LogBroken { .. }
+                | ampoule_receipt::Error::LogHead,
+            ) => 3,
             Self::Receipt(ampoule_receipt::Error::Malformed(_)) => 2,
             Self::Receipt(ampoule_receipt::Error::Key(_)) => 1,
             // A system with no store cannot do what was asked; a store that refused failed.

@@ -1,0 +1,14 @@
+commit = "1248442c99f072f889b447a78d01fa1ff578785b"
+date = 2026-12-14
+
+[[result]]
+check = "test crates/ampoule-policy/tests/policy.rs::the_network_section_is_the_one_spile_reads_and_refuses"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-policy/tests/policy.rs::the_store_is_never_asked_about_a_secret_the_section_refuses"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-policy/tests/policy.rs::a_host_name_longer_than_253_characters_is_refused_by_the_schema_and_the_parser"
+verdict = "pass"
