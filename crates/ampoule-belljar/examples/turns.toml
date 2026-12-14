@@ -1,0 +1,51 @@
+# ADR nbn5: the cost of a turn on the belljar tier (examples/turns.rs): one guest over a clone of the
+# guest image with a read-only grant of 100,000 files of 64 bytes, then five timed commands, each
+# reading /data/turn.txt, with nothing changed between them (`still`) or a host's edit of the file
+# before each (`edit`). The cells are two builds of the runner: `before`, which packs the world again
+# only after a run that wrote, and `after`, which refreshes it with carboy before each command. A run
+# passes only when every command read what the file held, so `before-edit` fails: it does not see the
+# edit. The cells run shuffled, round after round.
+#
+# Run from ampoule's root, after
+#   cargo build --release -p ampoule-belljar --example turns
+# with the two runners in one folder, named `before` and `after`, each signed with the crate's
+# hypervisor.entitlements, and these set:
+#   TURNS_IMAGE     the guest image's rootfs folder
+#   TURNS_RUNNERS   the folder of the two signed runners
+#   TURNS_SCRATCH   a folder for the roots' clones and the 100,000 files
+#   ledgerbook spec run crates/ampoule-belljar/examples/turns.toml
+spec = 1
+measurement = "ampoule-turns"
+command = ["sh", "-c", '''
+exec target/release/examples/turns --runner "$TURNS_RUNNERS/$1" --workload "$2" \
+  --image "$TURNS_IMAGE" --scratch "$TURNS_SCRATCH" --files "$TURNS_SCRATCH/files"
+''', "sh", "{cell}", "{workload}"]
+group = "{cell}-{workload}"
+timeout = "5m"
+repeat = 10
+warmup = 1
+order = "shuffled"
+seed = 20261214
+observe = [
+  { name = "turn_ms", pointer = "/turn_ms", unit = "ms", better = "lower" },
+  { name = "ok", pointer = "/ok", kind = "flag", equals = true },
+]
+conditions_from = { ampoule = ["git", "rev-parse", "--short", "HEAD"], uptime = ["uptime"] }
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "ADR nbn5: the mean of five commands of one belljar guest, each reading a file of a read-only grant"
+world = "a clone of the guest image, with 100,000 files of 64 bytes in 1,000 folders as a read-only grant at /data"
+
+[grid]
+workload = ["still", "edit"]
+
+[[cell]]
+name = "before"
+[cell.conditions]
+runner = "packs the world again only after a run that wrote"
+
+[[cell]]
+name = "after"
+[cell.conditions]
+runner = "refreshes the world with carboy before each command"

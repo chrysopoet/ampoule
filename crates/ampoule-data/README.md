@@ -22,7 +22,7 @@ No environment variable names a location.
 
 A workspace's policy is `policy.toml` in ampoule's folder of the workspace (`policy_file`), its lock `policy.lock` beside it.
 
-Kept copies of the VM sandbox are in `<home>/.chrysopoet/ampoule/kept` (`kept_dir`), not in a workspace: forks of one serve several agents.
+Kept copies of the VM sandbox are in `<home>/.chrysopoet/ampoule/kept` (`kept_dir`), not in a workspace.
 
 ## Errors
 
