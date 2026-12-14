@@ -67,10 +67,9 @@ fn golden_path() -> String {
         .to_string()
 }
 
-/// The golden path, run for real in a project of a home of its own: the policy is made, and the
-/// command runs in a microVM. The base image is cloned from the user's home when it is there, as a
-/// first use would fetch it. Like the other real runs, it needs libkrun, and the runner built and
-/// signed with the hypervisor entitlement:
+/// The golden path, run for real in a folder of a home of its own: the program runs in the native
+/// sandbox over the file it is granted, and the output is the one the README shows. It needs the
+/// App Sandbox helper beside the binary, and makes a helper whose container stays:
 ///
 /// ```sh
 /// cargo build --workspace
@@ -78,54 +77,13 @@ fn golden_path() -> String {
 /// ```
 #[cfg(target_os = "macos")]
 #[test]
-#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+#[ignore = "makes and signs an App Sandbox helper, whose container stays"]
 fn the_golden_path_of_the_main_readme_runs() {
     use std::process::{Command, Stdio};
 
     let scratch = tempfile::tempdir().unwrap();
     let home = fs::canonicalize(scratch.path()).unwrap();
-    let project = home.join("project");
-    fs::create_dir_all(project.join(".git")).unwrap();
     let binary = Path::new(env!("CARGO_BIN_EXE_ampoule"));
-    let runner = binary.with_file_name("ampoule-krun-runner");
-    let entitlements =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../ampoule-krun/hypervisor.entitlements");
-    let signed = Command::new("codesign")
-        .args(["-s", "-", "-f", "--entitlements"])
-        .arg(&entitlements)
-        .arg(&runner)
-        .status()
-        .unwrap();
-    assert!(
-        signed.success(),
-        "the runner must be built: cargo build --workspace"
-    );
-    // The image the default policy pins, from the user's home, where a first use keeps it.
-    let digest = ampoule_policy::base_image_digest(std::env::consts::ARCH);
-    if let (Some(digest), Some(user_home)) = (digest, std::env::var_os("HOME")) {
-        let image = Path::new(&user_home)
-            .join(".chrysopoet/ampoule/images")
-            .join(&digest);
-        if image.exists() {
-            let images = home.join(".chrysopoet/ampoule/images");
-            fs::create_dir_all(&images).unwrap();
-            let cloned = Command::new("cp")
-                .args(["-c", "-R", "-p"])
-                .arg(&image)
-                .arg(&images)
-                .status()
-                .unwrap();
-            assert!(cloned.success());
-        }
-    }
-    // The runner loads ampoule's own libkrun from the home's data folder: the one
-    // `libkrun/build` made for this user, linked into the test's home.
-    let built = std::env::home_dir()
-        .unwrap()
-        .join(".chrysopoet/ampoule/libkrun");
-    assert!(built.is_dir(), "build libkrun first: libkrun/build");
-    fs::create_dir_all(home.join(".chrysopoet/ampoule")).unwrap();
-    std::os::unix::fs::symlink(&built, home.join(".chrysopoet/ampoule/libkrun")).unwrap();
     let path = format!(
         "{}:{}",
         binary.parent().unwrap().display(),
@@ -133,33 +91,19 @@ fn the_golden_path_of_the_main_readme_runs() {
     );
     let output = Command::new("sh")
         .args(["-ec", &golden_path()])
-        .current_dir(&project)
+        .current_dir(&home)
         .env("PATH", &path)
         .env("HOME", &home)
-        // A user runs it on a terminal, where the workspace's policy is read; the test stands in
-        // for one.
-        .env("AMPOULE_ASSUME_TERMINAL", "1")
         .stdin(Stdio::null())
         .output()
         .expect("run sh");
-    let (out, err) = (
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    );
-    assert!(
-        output.status.success(),
-        "the golden path failed:\n{out}\n{err}"
-    );
-    assert!(
-        out.contains("hello"),
-        "the command's output is shown:\n{out}"
-    );
-    assert!(
-        err.contains("changes: 1 added"),
-        "the change is reported:\n{err}"
-    );
-    assert!(
-        !project.join("note.txt").exists(),
-        "the change is not applied without --apply"
-    );
+    let err = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(output.status.success(), "the golden path failed:\n{err}");
+    for shown in [
+        "15 bytes",
+        "ampoule: the program ended: exit code 0",
+        "this system's sandbox cannot withhold it",
+    ] {
+        assert!(err.contains(shown), "the README shows {shown:?}:\n{err}");
+    }
 }
