@@ -1,18 +1,23 @@
-//! The port that writes a folder as a read-only disk image, and the rule that
-//! chooses, for a read-only grant, between a disk and a virtio-fs share.
+//! The port that writes a folder as a read-only disk, and the rule that chooses, for a read-only
+//! grant, between a disk and a virtio-fs share.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use crate::Error;
 
-/// What writing a disk image produced.
+/// What writing a disk produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiskImage {
     /// The size of the image file, in bytes.
     pub bytes: u64,
     /// The SHA-256 of the image file, as 64 lowercase hex digits: what the guest will read.
     pub digest: String,
+    /// The size of the sidecar, in bytes.
+    pub sidecar_bytes: u64,
+    /// The SHA-256 of the sidecar, as 64 lowercase hex digits. The sidecar is a function of the
+    /// image, so `digest` names the disk; this one lets a kept disk's sidecar be checked.
+    pub sidecar_digest: String,
     /// How many entries of the folder the image does not hold: sockets, devices and pipes. A name
     /// that is not UTF-8 is not skipped but refused, so nothing is left out unseen.
     pub skipped: u64,
@@ -47,23 +52,33 @@ impl FolderStats {
     }
 }
 
-/// Writes a folder as a read-only disk image. An implementation writes the same bytes for the same
-/// folder, keeps files, folders and symlinks with their permission bits, and leaves out owners and
-/// times. Contract tests of `ampoule-testkit` hold each implementation to this.
+/// The sidecar of the disk whose image is `image`: the file the guest mounts, with the image as its
+/// extra device. It is beside the image, under the image's name with `.sidecar` added.
+pub fn sidecar_path(image: &Path) -> PathBuf {
+    let mut name = image.file_name().unwrap_or_default().to_os_string();
+    name.push(".sidecar");
+    image.with_file_name(name)
+}
+
+/// Writes a folder as a read-only disk: an image file of the folder, and the sidecar the guest
+/// mounts with the image as its extra device, at [`sidecar_path`]. An implementation writes the
+/// same bytes for the same folder, keeps files, folders and symlinks with their permission bits, and
+/// leaves out owners and times. Contract tests of `ampoule-testkit` hold each implementation to this.
 pub trait DiskWriter: Sync {
     /// Counts the files of `folder` and their sizes, for the choice of [`FolderStats::prefers_disk`].
     /// A folder that cannot be read is [`Error::GrantImageFailed`]. The writer measures and the core
     /// decides.
     fn measure(&self, folder: &Path) -> Result<FolderStats, Error>;
 
-    /// Writes the folder `source` as the image file `image`, which is replaced if it exists. On
-    /// failure nothing is left at `image`. A name in the folder that is not UTF-8 is
+    /// Writes the folder `source` as the image file `image` and its sidecar at
+    /// [`sidecar_path`]`(image)`, each replaced if it exists. On failure nothing is left at either
+    /// path. A name in the folder that is not UTF-8 is
     /// [`Error::GrantEntryUnsupported`] (with an empty grant, which the caller fills in); a failure
     /// of the disk is [`Error::GrantImageFailed`].
     ///
     /// `cancel` is the flag an interruption sets (Ctrl-C, SIGTERM). A writer checks it between
     /// entries and while it writes; once it is set the write stops, returns [`Error::Interrupted`]
-    /// and leaves nothing at `image`.
+    /// and leaves nothing at either path.
     fn write(&self, source: &Path, image: &Path, cancel: &AtomicBool) -> Result<DiskImage, Error>;
 }
 
@@ -86,6 +101,14 @@ mod tests {
         assert!(stats(1000, 1000 * 1024).prefers_disk());
         // 10,000 files of 400 KiB: more bytes per file than the rule allows.
         assert!(!stats(10_000, 10_000 * 400 * 1024).prefers_disk());
+    }
+
+    #[test]
+    fn the_sidecar_is_beside_the_image_under_its_name() {
+        assert_eq!(
+            sidecar_path(Path::new("/store/abc/pack.img")),
+            Path::new("/store/abc/pack.img.sidecar")
+        );
     }
 
     #[test]

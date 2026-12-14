@@ -59,10 +59,7 @@ fn each_feature_the_tier_cannot_give_is_refused_before_a_runner_starts() {
         ),
         (
             World {
-                disks: vec![Disk {
-                    image: "/tmp/pack.erofs".into(),
-                    guest: "/opt/pack".into(),
-                }],
+                disks: vec![Disk::of("/tmp/pack.img".into(), "/opt/pack".into())],
                 ..world()
             },
             TierFeature::Disks,

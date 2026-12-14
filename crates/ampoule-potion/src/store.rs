@@ -1,8 +1,10 @@
-//! The packs on this machine: `<root>/<potion digest>/pack.img`, a read-only disk image of the
-//! pack's tree, with its stamp `pack.img.sha256`. The first time a policy names a pack, potion's
-//! installer builds it in the install world, potion's store keeps it in a work folder (in the
-//! system's temporary folder, outside the products' data folder) and writes its tree back, checked against its digest, and the tree is written as the image; the work folder is
-//! removed. Every time after, the image is checked against its stamp.
+//! The packs on this machine: `<root>/<potion digest>/pack.img`, a read-only disk of the pack's
+//! tree, with its sidecar `pack.img.sidecar` and its stamp `pack.img.sha256` (the SHA-256 of the
+//! image and of the sidecar). The first time a policy names a pack, potion's installer builds it in
+//! the install world, potion's store keeps it in a work folder (in the system's temporary folder,
+//! outside the products' data folder) and writes its tree back, checked against its digest, and the
+//! tree is written as the disk; the work folder is removed. Every time after, the image and the
+//! sidecar are checked against the stamp.
 
 use std::fs;
 use std::io::{self, Read};
@@ -10,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use ampoule_sandbox::{DiskWriter, PackMount};
+use ampoule_sandbox::{sidecar_path, DiskWriter, PackMount};
 use potion::{hex, Digest, EnsureError, InstallWorld, Kind, LockedPack, NoHost, Store, StoreError};
 use potion_store::FolderStore;
 use sha2::{Digest as _, Sha256};
@@ -148,14 +150,20 @@ impl Packs {
         self.root.join(digest).join("pack.img.sha256")
     }
 
-    fn stamped(&self, digest: &str) -> Option<String> {
+    /// The stamp of the pack of digest `digest`: the SHA-256 of its image and of its sidecar, one
+    /// line each. A stamp of another form is not believed.
+    fn stamped(&self, digest: &str) -> Option<(String, String)> {
         let text = fs::read_to_string(self.stamp(digest)).ok()?;
-        let found = text.trim();
-        (found.len() == 64
-            && found
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
-        .then(|| found.to_string())
+        let hex = |line: &str| {
+            (line.len() == 64
+                && line
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+            .then(|| line.to_string())
+        };
+        let mut lines = text.lines();
+        let found = (hex(lines.next()?)?, hex(lines.next()?)?);
+        lines.next().is_none().then_some(found)
     }
 
     /// The pack `reference`, ready to mount. With its row in the lock at `lock` (same kind,
@@ -189,8 +197,9 @@ impl Packs {
         };
         if let Some(locked) = &locked {
             let digest = hex(&locked.digest);
-            if self.image(&digest).is_file() {
-                if let Some(image_digest) = self.stamped(&digest) {
+            let image = self.image(&digest);
+            if image.is_file() && sidecar_path(&image).is_file() {
+                if let Some((image_digest, _)) = self.stamped(&digest) {
                     return Ok(ready(digest, image_digest));
                 }
             }
@@ -306,37 +315,46 @@ impl Packs {
                         ampoule_sandbox::Error::Interrupted => PackError::Interrupted,
                         other => PackError::StoreFailed(io::Error::other(other.to_string())),
                     })?;
-            fs::write(&stamp_part, format!("{}\n", written.digest))
-                .and_then(|()| fs::rename(&part, self.image(&name)))
+            let image = self.image(&name);
+            let stamp = format!("{}\n{}\n", written.digest, written.sidecar_digest);
+            fs::write(&stamp_part, stamp)
+                .and_then(|()| fs::rename(&part, &image))
+                .and_then(|()| fs::rename(sidecar_path(&part), sidecar_path(&image)))
                 .and_then(|()| fs::rename(&stamp_part, self.stamp(&name)))
                 .map_err(PackError::StoreFailed)?;
             Ok(written.digest)
         })();
         if result.is_err() {
             let _ = fs::remove_file(&part);
+            let _ = fs::remove_file(sidecar_path(&part));
             let _ = fs::remove_file(&stamp_part);
             let _ = fs::remove_dir(&dir);
         }
         Ok((digest, result?))
     }
 
-    /// Checks the pack's image against its stamp: the SHA-256 of the file is read once. An image
-    /// that is not its stamp is [`PackError::Mismatch`]; it is not removed, so its change can be
-    /// looked at.
+    /// Checks the pack's image and its sidecar against its stamp: the SHA-256 of each file is read
+    /// once. A file that is not its stamp is [`PackError::Mismatch`]; it is not removed, so its
+    /// change can be looked at.
     pub fn check(&self, pack: &ReadyPack) -> Result<(), PackError> {
-        let expected = self.stamped(&pack.digest).ok_or_else(|| {
+        let (image, sidecar) = self.stamped(&pack.digest).ok_or_else(|| {
             PackError::StoreFailed(io::Error::other(format!(
                 "the image {} has no stamp",
                 pack.image.display()
             )))
         })?;
-        let found = sha256_of(&pack.image).map_err(PackError::StoreFailed)?;
-        if found != expected {
-            return Err(PackError::Mismatch {
-                what: pack.image.display().to_string(),
-                expected,
-                found,
-            });
+        for (path, expected) in [
+            (pack.image.clone(), image),
+            (sidecar_path(&pack.image), sidecar),
+        ] {
+            let found = sha256_of(&path).map_err(PackError::StoreFailed)?;
+            if found != expected {
+                return Err(PackError::Mismatch {
+                    what: path.display().to_string(),
+                    expected,
+                    found,
+                });
+            }
         }
         Ok(())
     }

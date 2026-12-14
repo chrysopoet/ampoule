@@ -1046,7 +1046,7 @@ mod native {
 
 /// What a product gets when it asks for a read-only grant of a folder: a folder of many
 /// small files reaches the guest as a disk, written when the run starts and removed when it ends, and
-/// any other grant stays a share. The writer is the fake; the real one is `ampoule-erofs`.
+/// any other grant stays a share. The writer is the fake; the real one is `ampoule-carboy`.
 #[cfg(unix)]
 mod grant_disks {
     use std::fs;
@@ -1256,7 +1256,7 @@ mod grant_disks {
         assert_eq!(entries(&place.scratch), 0);
         assert_eq!(entries(&place.copies), 0);
 
-        // A session that is open holds the image; dropping it removes it.
+        // A session that is open holds the disk, an image and its sidecar; dropping it removes both.
         let machine = FakeMachine::default();
         let sandbox = Sandbox::new(
             &cloner,
@@ -1269,8 +1269,8 @@ mod grant_disks {
         let session = sandbox.open(ask()).unwrap();
         assert_eq!(
             entries(&place.scratch),
-            1,
-            "the guest has its image while it runs"
+            2,
+            "the guest has its image and its sidecar while it runs"
         );
         drop(session);
         assert_eq!(entries(&place.scratch), 0);
@@ -1415,7 +1415,7 @@ mod toolchains {
                 &PackRef::parse("node@26.14.0").unwrap(),
                 Some(&lock),
                 Some(&FakeWorld::new(Behaviour::Writes(node_files()))),
-                &ampoule_erofs::ErofsWriter,
+                &ampoule_carboy::CarboyWriter,
                 &|_| {},
             )
             .expect_err("an error");

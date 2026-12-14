@@ -7,7 +7,7 @@ use ampoule_sandbox::{Access, World};
 
 /// The number of the runner's command line. Any change that a runner built before it would
 /// not accept raises it. The host sends it first, and a runner with another number refuses at once.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 /// The runner exited because the host sent another [`PROTOCOL`]. Its standard error is then its own
 /// number, alone, which [`protocol_of_runner`] reads.
 pub const EXIT_PROTOCOL: i32 = 5;
@@ -44,7 +44,7 @@ pub fn help() -> String {
          \n\
          Usage: ampoule-krun-runner --protocol {PROTOCOL} --image DIR --memory MIB --cpus N --socket PATH\n\
          \x20                          --proxy-port PORT [--relay PATH] [--port PORT PATH]...\n\
-         \x20                          [--share TAG HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
+         \x20                          [--share TAG HOST GUEST ro|rw]... [--disk SIDECAR IMAGE GUEST]...\n\
          \x20                          [--overlay TARGET LOWER UPPER WORK]\n\
          \n\
          --protocol must come first. This runner has protocol {PROTOCOL}: a line with another number is\n\
@@ -71,10 +71,12 @@ pub struct Share {
     pub read_only: bool,
 }
 
-/// A read-only disk image attached to the guest.
+/// A read-only disk attached to the guest: its sidecar, then its image, as two block devices.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiskArg {
-    /// The image file on the host.
+    /// The sidecar on the host: the file system the agent mounts.
+    pub sidecar: PathBuf,
+    /// The image file on the host: the sidecar's extra device.
     pub image: PathBuf,
     /// The guest's path for it. The agent mounts the disk there.
     pub guest: String,
@@ -93,8 +95,9 @@ pub struct RunnerArgs {
     pub socket: PathBuf,
     /// The host folders the guest gets.
     pub shares: Vec<Share>,
-    /// The read-only disks the guest gets, in the order they are attached: the guest sees them as the
-    /// block devices `vda`, `vdb` and so on, because its root is a virtio-fs folder and not a disk.
+    /// The read-only disks the guest gets, in the order they are attached. Each is two block devices,
+    /// its sidecar and then its image, so the first disk is `vda` and `vdb`, the second `vdc` and
+    /// `vdd`, and so on: the guest's root is a virtio-fs folder and not a disk.
     pub disks: Vec<DiskArg>,
     /// The relay's Unix socket, which the guest reaches at vsock port 6000.
     pub relay: Option<PathBuf>,
@@ -130,6 +133,7 @@ impl RunnerArgs {
                 .disks
                 .iter()
                 .map(|disk| DiskArg {
+                    sidecar: disk.sidecar.clone(),
                     image: disk.image.clone(),
                     guest: disk.guest.clone(),
                 })
@@ -181,7 +185,12 @@ impl RunnerArgs {
             ]);
         }
         for disk in &self.disks {
-            line.extend(["--disk".to_string(), path(&disk.image), disk.guest.clone()]);
+            line.extend([
+                "--disk".to_string(),
+                path(&disk.sidecar),
+                path(&disk.image),
+                disk.guest.clone(),
+            ]);
         }
         if let Some(overlay) = &self.overlay {
             line.push("--overlay".to_string());
@@ -276,9 +285,14 @@ impl RunnerArgs {
                     });
                 }
                 "--disk" => {
+                    let sidecar = PathBuf::from(value(&mut words, flag)?);
                     let image = PathBuf::from(value(&mut words, flag)?);
                     let guest = value(&mut words, flag)?;
-                    disks.push(DiskArg { image, guest });
+                    disks.push(DiskArg {
+                        sidecar,
+                        image,
+                        guest,
+                    });
                 }
                 "--overlay" => {
                     let paths = [
@@ -340,8 +354,9 @@ impl RunnerArgs {
     }
 
     /// The `AMPOULE_DISKS` the first process of the guest reads: the guest path of each disk, in the
-    /// order the disks are attached, separated by commas. The agent mounts the first at `/dev/vda`,
-    /// the second at `/dev/vdb`, and so on, read-only.
+    /// order the disks are attached, separated by commas. The agent mounts the first's sidecar,
+    /// `/dev/vda`, with `/dev/vdb` as its extra device, the second's `/dev/vdc` with `/dev/vdd`, and
+    /// so on, read-only.
     pub fn disks_variable(&self) -> String {
         self.disks
             .iter()
@@ -419,13 +434,21 @@ mod tests {
     #[test]
     fn the_command_line_of_a_fixed_world_is_pinned() {
         // A change to this line is a change of the protocol: raise `PROTOCOL` with it.
-        let line = RunnerArgs::for_world(&world(), "/tmp/ak/agent.sock").to_command_line();
+        let world = World {
+            disks: vec![ampoule_sandbox::Disk {
+                image: "/store/pack.img".into(),
+                sidecar: "/store/pack.img.sidecar".into(),
+                guest: "/toolchains/rust".into(),
+            }],
+            ..world()
+        };
+        let line = RunnerArgs::for_world(&world, "/tmp/ak/agent.sock").to_command_line();
         let words: Vec<&str> = line.iter().map(String::as_str).collect();
         assert_eq!(
             words,
             [
                 "--protocol",
-                "1",
+                "2",
                 "--image",
                 "/images/root",
                 "--memory",
@@ -445,10 +468,14 @@ mod tests {
                 "g1",
                 "/data/vendor",
                 "/vendor",
-                "ro"
+                "ro",
+                "--disk",
+                "/store/pack.img.sidecar",
+                "/store/pack.img",
+                "/toolchains/rust"
             ]
         );
-        assert_eq!(PROTOCOL, 1);
+        assert_eq!(PROTOCOL, 2);
     }
 
     #[test]
@@ -558,10 +585,12 @@ mod tests {
         let mut args = RunnerArgs::for_world(&world(), "/run/agent.sock");
         args.disks = vec![
             DiskArg {
+                sidecar: PathBuf::from("/store/a pack.img.sidecar"),
                 image: PathBuf::from("/store/a pack.img"),
                 guest: "/toolchains/rust".into(),
             },
             DiskArg {
+                sidecar: PathBuf::from("/store/b.img.sidecar"),
                 image: PathBuf::from("/store/b.img"),
                 guest: "/toolchains/gcc".into(),
             },
@@ -579,7 +608,11 @@ mod tests {
     #[test]
     fn a_disk_with_a_missing_value_is_refused() {
         let mut line = RunnerArgs::for_world(&world(), "/s").to_command_line();
-        line.extend(["--disk".to_string(), "/only-an-image".to_string()]);
+        line.extend([
+            "--disk".to_string(),
+            "/a.sidecar".to_string(),
+            "/a.img".to_string(),
+        ]);
         assert!(RunnerArgs::parse(&line).is_err());
     }
 }

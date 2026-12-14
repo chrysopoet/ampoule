@@ -1,0 +1,19 @@
+[package]
+name = "ampoule-carboy"
+description = "The disk adapter of ampoule: writes a folder as a carboy image and the EROFS sidecar a guest kernel mounts over it, the same bytes for the same folder."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ampoule-sandbox = { path = "../ampoule-sandbox" }
+carboy = { path = "../../../../carboy/src/crates/carboy" }
+carboy-walk = { path = "../../../../carboy/src/crates/carboy-walk" }
+carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }
+carboy-erofs = { path = "../../../../carboy/src/crates/carboy-erofs" }
+sha2 = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+ampoule-testkit = { path = "../ampoule-testkit" }
+tempfile = "3"

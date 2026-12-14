@@ -76,8 +76,8 @@ pub struct Sandbox<'a> {
     interrupted: Arc<AtomicBool>,
 }
 
-/// The disk images a run wrote for its read-only grants. They are removed when this is
-/// dropped, so a run that ends, fails or is dropped leaves none behind.
+/// The disks a run wrote for its read-only grants, by image; each sidecar goes with its image. They
+/// are removed when this is dropped, so a run that ends, fails or is dropped leaves none behind.
 #[derive(Default)]
 struct TempImages(Vec<PathBuf>);
 
@@ -85,6 +85,7 @@ impl Drop for TempImages {
     fn drop(&mut self) {
         for image in &self.0 {
             let _ = std::fs::remove_file(image);
+            let _ = std::fs::remove_file(crate::sidecar_path(image));
         }
     }
 }
@@ -517,10 +518,7 @@ impl<'a> Sandbox<'a> {
                         Some(written.digest),
                         written.skipped,
                     ));
-                    disks.push(crate::Disk {
-                        image,
-                        guest: grant.guest.clone(),
-                    });
+                    disks.push(crate::Disk::of(image, grant.guest.clone()));
                     continue;
                 }
             }
@@ -705,10 +703,7 @@ impl<'a> Sandbox<'a> {
         let disks: Vec<crate::Disk> = request
             .toolchains
             .iter()
-            .map(|pack| crate::Disk {
-                image: pack.image.clone(),
-                guest: pack.guest_path(),
-            })
+            .map(|pack| crate::Disk::of(pack.image.clone(), pack.guest_path()))
             .chain(grant_disks)
             .collect();
         let world = World {

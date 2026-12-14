@@ -8,7 +8,7 @@ The guest image of the sandbox, and the scripts that build it ([ADR cz6e](../doc
 image/build
 ```
 
-It needs Docker and the network, and prints the path of the folder. Beside the folder it writes `rootfs-ARCH.tar.gz`, the image's archive, the same bytes from every build: the lock pins it as `image-asset base ARCH URL SHA256`, and a run on a machine with no image fetches it from that URL, a release asset of this repository, and checks it. The release is made by hand: a release named `image-<first 12 digits of the digest>` with the archive. The pinned aarch64 archive is in the release `image-cf51e94d86ba`, named for the digest's earlier form: the change to carboy's digest left the archive's bytes as they were. Every step runs in a container pinned by digest, so the host's tools do not matter. The folder goes to `$AMPOULE_IMAGES/<digest>/rootfs` (default `~/.chrysopoet/ampoule/images`); downloads are kept beside it, by digest.
+It needs Docker and the network, and prints the path of the folder. Beside the folder it writes `rootfs-ARCH.tar.gz`, the image's archive, the same bytes from every build: the lock pins it as `image-asset base ARCH URL SHA256`, and a run on a machine with no image fetches it from that URL, a release asset of this repository, and checks it. The release is made by hand: a release named `image-<first 12 digits of the digest>` with the archive. The pinned aarch64 archive is to be uploaded as the release `image-ba14752efb19`; until it is, a machine with no image builds it with `image/build`. Every step runs in a container pinned by digest, so the host's tools do not matter. The folder goes to `$AMPOULE_IMAGES/<digest>/rootfs` (default `~/.chrysopoet/ampoule/images`); downloads are kept beside it, by digest.
 
 ## What is pinned
 
@@ -33,7 +33,7 @@ image/lock-packages wolfi-baselayout ca-certificates-bundle glibc ld-linux glibc
 
 ## Where the build looks for the other products
 
-ampoule depends on workroom, sequester, spile, touchmark, potion and carboy by path while they are developed side by side, so the build mounts their repositories, read-only, from beside this one (`../../<product>/src`). Nothing of them goes into the image.
+ampoule depends on other products by path while they are developed side by side, so the build mounts their repositories, read-only, from beside this one (`../../<product>/src`). The list is read from the manifests: the products ampoule's crates name by path, and those they name in turn. Nothing of them goes into the image.
 
 ## Test
 

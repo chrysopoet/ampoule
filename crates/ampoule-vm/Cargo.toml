@@ -29,7 +29,7 @@ ampoule-krun = { path = "../ampoule-krun" }
 ampoule-relay = { path = "../ampoule-relay" }
 ampoule-image = { path = "../ampoule-image" }
 ampoule-download = { path = "../ampoule-download" }
-ampoule-erofs = { path = "../ampoule-erofs" }
+ampoule-carboy = { path = "../ampoule-carboy" }
 
 [dev-dependencies]
 ampoule-policy = { path = "../ampoule-policy" }

@@ -143,7 +143,7 @@ impl Vm {
                     reference,
                     lock.as_deref(),
                     world,
-                    &ampoule_erofs::ErofsWriter,
+                    &ampoule_carboy::CarboyWriter,
                     &say,
                 )
             })
@@ -267,7 +267,7 @@ impl Vm {
         .with_socket_folder(folder);
         // A read-only grant of many small files is given as a disk, written in a folder
         // of the workspace that only the user can read, and removed as the run ends.
-        let writer = ampoule_erofs::ErofsWriter;
+        let writer = ampoule_carboy::CarboyWriter;
         let sandbox = Sandbox::new(
             &cloner,
             &machine,

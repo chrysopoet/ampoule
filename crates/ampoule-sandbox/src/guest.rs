@@ -34,14 +34,31 @@ pub struct Grant {
     pub access: Access,
 }
 
-/// A read-only disk image that the guest mounts at `guest`: a file system image on the host
-/// that the machine attaches as a block device, and the guest's first process mounts read-only.
+/// A read-only disk that the guest mounts at `guest`: an image file and its sidecar on the host,
+/// which the machine attaches as two block devices, the sidecar first. The guest's first process
+/// mounts the sidecar read-only, with the image as its extra device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Disk {
-    /// The image file on the host. The machine attaches it read-only and never writes to it.
+    /// The image file on the host: the data. The machine attaches it read-only and never writes to
+    /// it.
     pub image: PathBuf,
+    /// The sidecar on the host: the file system the guest mounts, which reads the image's data.
+    /// Attached read-only too.
+    pub sidecar: PathBuf,
     /// The guest's path for it, as a grant's is.
     pub guest: String,
+}
+
+impl Disk {
+    /// The disk of `image`, with its sidecar where [`crate::sidecar_path`] puts it.
+    pub fn of(image: PathBuf, guest: String) -> Disk {
+        let sidecar = crate::sidecar_path(&image);
+        Disk {
+            image,
+            sidecar,
+            guest,
+        }
+    }
 }
 
 /// What a guest is made of.
@@ -113,7 +130,7 @@ impl World {
     }
 
     /// Checks that the world can be made: every guest path is valid and used once, and every folder
-    /// (the image and each grant's) and each disk's file exists. An adapter may rely on this having
+    /// (the image and each grant's) and each disk's two files exist. An adapter may rely on this having
     /// passed.
     pub fn validate(&self) -> Result<(), Error> {
         let invalid = |problem| Err(Error::PolicyInvalid(problem));
@@ -127,8 +144,10 @@ impl World {
                 return invalid(PolicyProblem::DuplicateGuestPath(disk.guest.clone()));
             }
             seen.push(path);
-            if !disk.image.is_file() {
-                return invalid(PolicyProblem::FileMissing(disk.image.clone()));
+            for file in [&disk.image, &disk.sidecar] {
+                if !file.is_file() {
+                    return invalid(PolicyProblem::FileMissing(file.clone()));
+                }
             }
         }
         if let Some(overlay) = &self.overlay {

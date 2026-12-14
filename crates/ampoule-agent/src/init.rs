@@ -45,26 +45,56 @@ pub fn parse_mounts(text: &str) -> Result<Vec<MountSpec>, String> {
         .collect()
 }
 
-/// Reads `AMPOULE_DISKS`: the guest paths of the read-only disks, separated by commas, in the order
-/// the host attached them. The first disk is `/dev/vda`, the second `/dev/vdb`, and so on. A path
-/// that is not absolute, or more disks than there are letters, is an error that names it.
-pub fn parse_disks(text: &str) -> Result<Vec<(String, String)>, String> {
-    let paths: Vec<&str> = text.split(',').filter(|entry| !entry.is_empty()).collect();
-    if paths.len() > 26 {
-        return Err(format!(
-            "{} disks, and the names run out at 26",
-            paths.len()
-        ));
+/// A read-only disk to mount, as `AMPOULE_DISKS` names it: two block devices, the sidecar that is
+/// mounted and the image that is its extra device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskSpec {
+    /// The sidecar's device, mounted as erofs.
+    pub sidecar: String,
+    /// The image's device, the sidecar's extra device.
+    pub image: String,
+    /// Where it is mounted.
+    pub path: String,
+}
+
+impl DiskSpec {
+    /// The mount's options: the image as the sidecar's extra device.
+    pub fn options(&self) -> String {
+        format!("device={}", self.image)
     }
-    paths
-        .iter()
+}
+
+/// The name the guest kernel gives the virtio block device at `index`, in the order attached:
+/// `vda` to `vdz`, then `vdaa` to `vdzz`, then `vdaaa`, as Linux names them.
+pub fn block_device(index: usize) -> String {
+    let mut letters = vec![];
+    let mut n = index + 1;
+    while n > 0 {
+        n -= 1;
+        letters.push(b'a' + (n % 26) as u8);
+        n /= 26;
+    }
+    letters.reverse();
+    format!("/dev/vd{}", String::from_utf8_lossy(&letters))
+}
+
+/// Reads `AMPOULE_DISKS`: the guest paths of the read-only disks, separated by commas, in the order
+/// the host attached them. Each disk is two devices, its sidecar and then its image, so the first
+/// disk is `/dev/vda` with `/dev/vdb`, the second `/dev/vdc` with `/dev/vdd`, and so on. A path that
+/// is not absolute is an error that names it.
+pub fn parse_disks(text: &str) -> Result<Vec<DiskSpec>, String> {
+    text.split(',')
+        .filter(|entry| !entry.is_empty())
         .enumerate()
         .map(|(n, path)| {
             if !path.starts_with('/') {
                 return Err(format!("the disk path '{path}' is not absolute"));
             }
-            let letter = char::from(b'a' + u8::try_from(n).map_err(|e| e.to_string())?);
-            Ok((format!("/dev/vd{letter}"), (*path).to_string()))
+            Ok(DiskSpec {
+                sidecar: block_device(2 * n),
+                image: block_device(2 * n + 1),
+                path: path.to_string(),
+            })
         })
         .collect()
 }
@@ -157,9 +187,14 @@ pub fn start(mounts: &str, disks: &str, overlay: &str) {
     }
     match parse_disks(disks) {
         Ok(found) => {
-            for (device, path) in found {
-                if let Err(error) = sys::mount_fs("erofs", &device, &path, true) {
-                    say(&format!("cannot mount {device} at {path}"), error);
+            for disk in found {
+                let mounted =
+                    sys::mount_data("erofs", &disk.sidecar, &disk.path, &disk.options(), true);
+                if let Err(error) = mounted {
+                    say(
+                        &format!("cannot mount {} at {}", disk.sidecar, disk.path),
+                        error,
+                    );
                 }
             }
         }
@@ -168,8 +203,9 @@ pub fn start(mounts: &str, disks: &str, overlay: &str) {
     // The overlay goes last: its layers are host folders mounted above.
     match parse_overlay(overlay) {
         Ok(Some(spec)) => {
-            if let Err(error) = sys::mount_data("overlay", "overlay", &spec.target, &spec.options())
-            {
+            let mounted =
+                sys::mount_data("overlay", "overlay", &spec.target, &spec.options(), false);
+            if let Err(error) = mounted {
                 say(
                     &format!("cannot mount the overlay at {}", spec.target),
                     error,
@@ -236,21 +272,38 @@ mod tests {
     }
 
     #[test]
-    fn disks_are_named_in_the_order_they_are_attached() {
+    fn each_disk_is_its_sidecar_then_its_image_in_the_order_attached() {
+        let disk = |sidecar: &str, image: &str, path: &str| DiskSpec {
+            sidecar: sidecar.into(),
+            image: image.into(),
+            path: path.into(),
+        };
+        let found = parse_disks("/toolchains/rust,/toolchains/gcc").unwrap();
         assert_eq!(
-            parse_disks("/toolchains/rust,/toolchains/gcc").unwrap(),
+            found,
             [
-                ("/dev/vda".to_string(), "/toolchains/rust".to_string()),
-                ("/dev/vdb".to_string(), "/toolchains/gcc".to_string()),
+                disk("/dev/vda", "/dev/vdb", "/toolchains/rust"),
+                disk("/dev/vdc", "/dev/vdd", "/toolchains/gcc"),
             ]
         );
+        assert_eq!(found[1].options(), "device=/dev/vdd");
         assert_eq!(parse_disks("").unwrap(), []);
     }
 
     #[test]
-    fn a_disk_path_that_is_not_absolute_or_too_many_disks_are_refused() {
+    fn block_devices_are_named_as_linux_names_them() {
+        assert_eq!(block_device(0), "/dev/vda");
+        assert_eq!(block_device(25), "/dev/vdz");
+        assert_eq!(block_device(26), "/dev/vdaa");
+        assert_eq!(block_device(27), "/dev/vdab");
+        assert_eq!(block_device(701), "/dev/vdzz");
+        assert_eq!(block_device(702), "/dev/vdaaa");
+        let many = vec!["/a"; 20].join(",");
+        assert_eq!(parse_disks(&many).unwrap()[19].image, "/dev/vdan");
+    }
+
+    #[test]
+    fn a_disk_path_that_is_not_absolute_is_refused() {
         assert!(parse_disks("relative").unwrap_err().contains("relative"));
-        let many = vec!["/a"; 27].join(",");
-        assert!(parse_disks(&many).is_err());
     }
 }

@@ -33,3 +33,22 @@ machine_arch() {
 
 need_docker() { docker info >/dev/null 2>&1 || die "Docker is not running; the image is built in containers"; }
 
+# The products that the manifests under each folder given name by path (`../../../../NAME/src/`), and
+# the products those name in turn, one name a line, sorted: the repositories cargo reads beside this
+# one. $1 is the folder that holds the products' repositories.
+path_products() {
+    repos=$1; shift
+    found=$(sed -n 's|.*path = "\.\./\.\./\.\./\.\./\([a-z0-9-]*\)/src/.*|\1|p' \
+        $(find "$@" -name Cargo.toml -not -path '*/target/*') | sort -u)
+    seen=
+    while [ "$found" != "$seen" ]; do
+        seen=$found
+        for product in $seen; do
+            [ -d "$repos/$product/src/crates" ] || continue
+            found=$(printf '%s\n%s\n' "$found" "$(sed -n 's|.*path = "\.\./\.\./\.\./\.\./\([a-z0-9-]*\)/src/.*|\1|p' \
+                $(find "$repos/$product/src/crates" -name Cargo.toml -not -path '*/target/*'))" | sed '/^$/d' | sort -u)
+        done
+    done
+    printf '%s\n' "$found"
+}
+
