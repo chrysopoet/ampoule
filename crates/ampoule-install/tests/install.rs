@@ -13,6 +13,16 @@ use std::time::Duration;
 use ampoule_install::VmInstallWorld;
 use potion::{InstallError, InstallWorld, Plan};
 
+/// Whether `dir` is in a workspace of this user's, as workroom finds it.
+fn in_a_workspace(dir: &std::path::Path) -> bool {
+    let locations = ampoule_data::Locations::here().expect("this user's locations");
+    match locations.workspace_of(&std::fs::canonicalize(dir).unwrap()) {
+        Ok(_) => true,
+        Err(ampoule_data::DataError::NoWorkspace { .. }) => false,
+        Err(other) => panic!("{other}"),
+    }
+}
+
 fn world(timeout: Duration) -> VmInstallWorld {
     let runner =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/release/ampoule-krun-runner");
@@ -108,4 +118,215 @@ fn a_plan_for_another_architecture_is_unavailable_and_nothing_runs() {
         .install(&other, dir.path())
         .unwrap_err();
     assert!(matches!(err, InstallError::Unavailable { .. }));
+}
+
+#[test]
+#[ignore = "needs the VM sandbox on this machine"]
+fn an_install_leaves_no_workspace_behind_whether_it_passes_or_fails() {
+    let world = world(Duration::from_secs(120));
+    let passed = folder();
+    world
+        .install(
+            &plan(&["sh", "-c", "echo hi > out.txt"], &[]),
+            passed.path(),
+        )
+        .expect("installs");
+    assert!(
+        !in_a_workspace(passed.path()),
+        "a passed install left its workspace"
+    );
+    let failed = folder();
+    let err = world
+        .install(&plan(&["sh", "-c", "exit 3"], &[]), failed.path())
+        .unwrap_err();
+    assert_eq!(err, InstallError::Failed { exit: 3 });
+    assert!(
+        !in_a_workspace(failed.path()),
+        "a failed install left its workspace"
+    );
+}
+
+/// An install that cannot start, on a home of the test's own with no runner: the workspace it made
+/// for its folder is gone all the same. No VM and no network: the guest image's folder is made
+/// empty, so nothing is fetched, and the missing runner stops the run before a boot.
+#[test]
+fn an_install_that_cannot_start_leaves_no_workspace_behind() {
+    let dir = folder();
+    let home = std::fs::canonicalize(dir.path()).unwrap().join("home");
+    let into = home.with_file_name("into");
+    std::fs::create_dir_all(&into).unwrap();
+    let locations = ampoule_data::Locations::at(home.clone(), home.clone());
+    let digest = ampoule_policy::base_image_digest(std::env::consts::ARCH)
+        .expect("an image is pinned for this machine");
+    std::fs::create_dir_all(locations.image_dir(&digest).unwrap()).unwrap();
+    let store = std::sync::Arc::new(ampoule_testkit::FakeSecretStore::default());
+    let secrets = ampoule_vm::Secrets::new(locations, store);
+    let vm = ampoule_vm::Vm::new(
+        secrets,
+        home.join("no-runner"),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let err = VmInstallWorld::new(vm, Duration::from_secs(5))
+        .install(&plan(&["true"], &[]), &into)
+        .unwrap_err();
+    assert!(matches!(err, InstallError::Unavailable { .. }), "{err:?}");
+    let locations = ampoule_data::Locations::at(home.clone(), home);
+    assert!(matches!(
+        locations.workspace_of(&into),
+        Err(ampoule_data::DataError::NoWorkspace { .. })
+    ));
+}
+
+/// A case-sensitive APFS volume, from a sparse disk image of the test's own, mounted in a temporary
+/// folder and detached when dropped. macOS only: elsewhere a folder tells names apart already.
+#[cfg(target_os = "macos")]
+struct CaseSensitiveVolume {
+    _dir: tempfile::TempDir,
+    mount: PathBuf,
+}
+
+#[cfg(target_os = "macos")]
+impl CaseSensitiveVolume {
+    fn new() -> CaseSensitiveVolume {
+        use std::process::Command;
+        let dir = folder();
+        let image = dir.path().join("volume.sparseimage");
+        let mount = dir.path().join("mount");
+        let made = Command::new("hdiutil")
+            .args(["create", "-quiet", "-size", "4g", "-type", "SPARSE"])
+            .args(["-fs", "Case-sensitive APFS", "-volname", "ampoule-test"])
+            .arg(&image)
+            .status()
+            .expect("hdiutil runs");
+        assert!(made.success(), "the disk image is made");
+        let attached = Command::new("hdiutil")
+            .args(["attach", "-quiet", "-nobrowse", "-mountpoint"])
+            .arg(&mount)
+            .arg(&image)
+            .status()
+            .expect("hdiutil runs");
+        assert!(attached.success(), "the disk image is attached");
+        CaseSensitiveVolume { _dir: dir, mount }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for CaseSensitiveVolume {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("hdiutil")
+            .args(["detach", "-quiet", "-force"])
+            .arg(&self.mount)
+            .status();
+    }
+}
+
+#[test]
+#[ignore = "needs the VM sandbox on this machine, and mounts a disk image"]
+#[cfg(target_os = "macos")]
+fn names_that_differ_only_in_case_come_back_when_the_folder_tells_them_apart() {
+    let volume = CaseSensitiveVolume::new();
+    let into = volume.mount.join("into");
+    std::fs::create_dir(&into).unwrap();
+    world(Duration::from_secs(120))
+        .install(
+            &plan(
+                &[
+                    "sh",
+                    "-c",
+                    "mkdir d D && echo lower > d/x.h && echo upper > D/X.h && echo mixed > d/X.h",
+                ],
+                &[],
+            ),
+            &into,
+        )
+        .expect("installs");
+    for (name, text) in [
+        ("d/x.h", "lower\n"),
+        ("D/X.h", "upper\n"),
+        ("d/X.h", "mixed\n"),
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(into.join(name)).unwrap(),
+            text,
+            "{name}"
+        );
+    }
+    let left: Vec<_> = std::fs::read_dir(&volume.mount)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .filter(|n| n.to_string_lossy().contains("ampoule-layer"))
+        .collect();
+    assert!(left.is_empty(), "the layer's folder stayed: {left:?}");
+}
+
+/// The root of a case-sensitive volume, whose folder beside it is on the main volume, which does
+/// not tell names apart: refused before anything runs, and nothing is left beside it.
+#[test]
+#[ignore = "mounts a disk image"]
+#[cfg(target_os = "macos")]
+fn a_folder_whose_neighbour_ignores_case_while_it_does_not_is_unavailable() {
+    let volume = CaseSensitiveVolume::new();
+    let err = world(Duration::from_secs(5))
+        .install(&plan(&["true"], &[]), &volume.mount)
+        .unwrap_err();
+    assert!(matches!(err, InstallError::Unavailable { .. }), "{err:?}");
+    assert!(!in_a_workspace(&volume.mount), "a workspace was made");
+    let parent = volume.mount.parent().unwrap();
+    let left: Vec<_> = std::fs::read_dir(parent)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .filter(|n| n.to_string_lossy().contains("ampoule-layer"))
+        .collect();
+    assert!(left.is_empty(), "the layer's folder stayed: {left:?}");
+}
+
+/// potion's userland and Python packs, whose names differ only in case (Linux's headers, Python's
+/// terminfo), installed by their own installers in the VM into a folder on a case-sensitive volume,
+/// and kept by potion's store. Needs the network: Wolfi's repository and GitHub.
+#[test]
+#[ignore = "needs libkrun, the image, the hypervisor entitlement, and the network"]
+#[cfg(target_os = "macos")]
+fn potions_userland_and_python_packs_install_in_the_vm_with_every_name() {
+    use potion::{install_pack, Installer};
+    let volume = CaseSensitiveVolume::new();
+    let store = potion_store::FolderStore::new(volume.mount.join("store"));
+    let world = world(Duration::from_secs(900));
+    let packs: [(&dyn Installer, &str, &str, [&str; 2]); 2] = [
+        (
+            &potion_apk::ApkInstaller,
+            potion_apk::VERSION,
+            "userland",
+            [
+                "usr/include/linux/netfilter/xt_MARK.h",
+                "usr/include/linux/netfilter/xt_mark.h",
+            ],
+        ),
+        (
+            &potion_python::PythonInstaller,
+            "3.13.18",
+            "python",
+            [
+                "python/share/terminfo/E/Eterm",
+                "python/share/terminfo/e/eterm",
+            ],
+        ),
+    ];
+    for (installer, version, name, both) in packs {
+        let scratch = volume.mount.join(name);
+        std::fs::create_dir(&scratch).unwrap();
+        let pack = install_pack(
+            installer,
+            &world,
+            &store,
+            version,
+            std::env::consts::ARCH,
+            &scratch,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        for path in both {
+            assert!(scratch.join(path).exists(), "{name}: {path} is missing");
+        }
+        assert!(!in_a_workspace(&scratch), "{name}: a workspace was left");
+        potion::Store::check(&store, &pack.digest).expect("the pack is kept whole");
+    }
 }

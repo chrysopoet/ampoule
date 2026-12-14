@@ -81,7 +81,12 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         ],
         // ADR 34ff: potion's install world on the VM sandbox; an adapter of the composition, and no
         // command.
-        "ampoule-install" => &["ampoule-sandbox", "ampoule-policy", "ampoule-vm"],
+        "ampoule-install" => &[
+            "ampoule-sandbox",
+            "ampoule-policy",
+            "ampoule-data",
+            "ampoule-vm",
+        ],
         "ampoule-cli" => &[
             "sequester",
             "sequester-process",

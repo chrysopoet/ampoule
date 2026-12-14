@@ -109,6 +109,27 @@ fn a_hold_keeps_the_workspace_from_being_deleted() {
     rooms.delete("anvil").unwrap();
 }
 
+#[test]
+fn a_deleted_workspace_is_gone_with_its_data_and_its_folder_stays() {
+    let home = home();
+    let locations = locations(&home);
+    let (workspace, _) = locations.locate_or_create_workspace(&home.project).unwrap();
+    let data = locations.copies_dir(&workspace).unwrap();
+    let hold = locations.hold(&workspace).unwrap();
+    assert!(
+        locations.delete_workspace(&workspace).is_err(),
+        "a held workspace was deleted"
+    );
+    drop(hold);
+    locations.delete_workspace(&workspace).unwrap();
+    assert!(matches!(
+        locations.workspace_of(&home.project),
+        Err(DataError::NoWorkspace { .. })
+    ));
+    assert!(!data.exists(), "the workspace's data stayed");
+    assert!(home.project.is_dir(), "the main directory was touched");
+}
+
 fn rooms(home: &Home) -> workroom::Workroom<workroom_fs::FsRegistry, workroom_fs::FsDirectories> {
     workroom::Workroom::new(
         workroom_fs::FsRegistry::for_home(&home.home),

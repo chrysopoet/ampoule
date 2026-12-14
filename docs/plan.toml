@@ -48,40 +48,14 @@ Exit 2 of vm run --apply with a refused path was checked by hand, with a user's 
 '''
 
 [[item]]
-id = "install-world-workspaces"
-horizon = "next"
-title = "The install world leaves no workroom workspace behind for an install folder"
-adr = ["cz6e"]
-design = '''
-potion's trial installs through ampoule's VM sandbox left 32 workspaces, removed by hand on 2026-12-14. An install holds a workspace only while it runs, and a test shows none is left after an install, failed or not.
-'''
-
-[[item]]
-id = "install-world-network"
-horizon = "next"
-title = "The install world's network is limited to the hosts each potion plan names"
-adr = ["cz6e"]
-design = '''
-packages.wolfi.dev, static.rust-lang.org, nodejs.org, dl.google.com, and github.com with release-assets.githubusercontent.com for Python. A host outside a plan is refused, and a test shows it.
-'''
-
-[[item]]
-id = "install-world-case-check"
-horizon = "next"
-title = "The case check is a property of the install world on macOS"
-adr = ["cz6e"]
-design = '''
-The userland and Python packs hold names that differ only in case. The install world says whether its file system tells them apart, so those packs install in the VM, and a test installs both.
-'''
-
-[[item]]
 id = "delete-toolchain-catalog"
 horizon = "next"
 title = "Serve every project file through potion's packs, and delete the toolchain catalog"
-after = ["install-world-workspaces", "install-world-network", "install-world-case-check"]
-adr = ["cz6e"]
+adr = ["cz6e", "34ff"]
 design = '''
-An ampoule ADR first, rewriting ADRs 0019, 0027, 0036, 0037 and 0039. Every project file the catalog serves today is served by potion; ampoule deletes `ampoule-toolchain`, `toolchains/catalog`, and `ampoule-download` if nothing else uses it, in the same change. Delivers row 5 for the project item `potion-install-world`.
+An ampoule ADR first, rewriting the catalog's decisions where they now live (ADR cz6e's packs and interface, 34ff's toolchain pack for a harness, p34v's three criteria, 8d5k's unpacker; they were ADRs 0019, 0027, 0036, 0037 and 0039). Every project file the catalog serves today is served by potion; ampoule deletes `ampoule-toolchain`, `toolchains/catalog`, and `ampoule-download` if nothing else uses it, in the same change. Delivers row 5 for the project item `potion-install-world`.
+
+Stopped on 2026-12-14, before its ADR, because a pack cannot reach the guest yet: potion's store keeps a pack as a carboy image only and gives no tree back (`ensure` answers `Ensured::Store` with no folder, and `FolderStore` has no way to write a kept pack's files into a folder), and the guest mounts erofs disks and shares, not carboy images. It needs one of: a potion change that writes a kept pack's tree into a folder the caller names (an item for potion's plan), or the guest mounting carboy images (item `grants-as-carboy-images`, after carboy's spike, the project's Q8). Also needed, decided in that ADR: on macOS the userland pack, which takes the place of the catalog's gcc, needs a case-sensitive folder for its tree, which ampoule would make (a sparse case-sensitive disk image in its own folder); and the guest image is fetched today with `ampoule_toolchain::fetch_into` and `ampoule-download`, so that fetch moves to `ampoule-image` and `ampoule-download` stays for it. The install world is ready: potion's five plans install through it, the userland and Python packs with every name (ADR 34ff).
 '''
 
 [[item]]
