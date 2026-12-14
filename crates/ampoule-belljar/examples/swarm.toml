@@ -2,7 +2,9 @@
 # `pause 64` (64 MiB filled, waiting for its standard input), then 1, 10 or 50 clones of it start at
 # once, each in a runner of its own, each writing 1 MiB and ending (`clones`); or as many guests each
 # boot and run the same program from its start, one after another (`fresh`). Each run gives the
-# times and every runner's peak footprint, with the machine's load when it started.
+# times and every runner's peak footprint, with the machine's load when it started. The program
+# also prints, for clones only, the keep's time, the start of every runner, the memory kept and the
+# keeping guest's peak, which no fresh run has, so they are not observed here.
 #
 # Run from ampoule's root, after
 #   cargo build --release -p ampoule-belljar --example swarm --bin ampoule-belljar-runner
@@ -26,15 +28,11 @@ warmup = 1
 order = "shuffled"
 seed = 20261215
 observe = [
-  { name = "keep_ms", pointer = "/keep_ms", unit = "ms", better = "lower" },
-  { name = "start_ms", pointer = "/start_ms", unit = "ms", better = "lower" },
   { name = "first_clone_ms", pointer = "/first_clone_ms", unit = "ms", better = "lower" },
   { name = "swarm_ms", pointer = "/swarm_ms", unit = "ms", better = "lower" },
   { name = "per_clone_ms", pointer = "/per_clone_ms", unit = "ms", better = "lower" },
   { name = "total_mib", pointer = "/total_mib", unit = "MiB", better = "lower" },
   { name = "per_clone_mib", pointer = "/per_clone_mib", unit = "MiB", better = "lower" },
-  { name = "kept_mib", pointer = "/kept_mib", unit = "MiB", better = "none" },
-  { name = "source_mib", pointer = "/source_mib", unit = "MiB", better = "none" },
   { name = "load_1m", pointer = "/load_1m", unit = "count", better = "none" },
   { name = "ok", pointer = "/ok", kind = "flag", equals = true },
 ]
