@@ -50,7 +50,7 @@ carboy's `Source` port builds an image from any tree, `LayerView::changes` reads
 Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`) on a world of the guest image with a read-only grant of 100,000 files of 64 bytes, five commands of one guest each, against the runner that packed the world again only after a write:
 
 - **A command when nothing changed costs a walk,** at least 80 % less than a command after a host's edit, which packs the world again (claim c20).
-- **The gap:** the walk is paid at every command, so such a command is slower than before the refresh, which did nothing between commands (claim c21).
+- **The gap:** the walk is paid at every command, so such a command is slower than before the refresh, which did nothing between commands (claim c21), and the walk's tables raise the runner's peak footprint (claim c22).
 
 ### What the tier refuses
 
@@ -91,7 +91,7 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 **Negative**
 
 - Packing costs time at `boot`, and again before a command that follows any change, a run's write or a host's edit, in proportion to the bytes of the root and the grants, not to what changed: for a root of a toolchain, its boot is slower than the microVM's. A pack in proportion to the change needs belljar to map an image over its base, or carboy to refresh into a whole image.
-- Each command pays carboy's walk of the root and the grants, in proportion to their entries (claim c21).
+- Each command pays carboy's walk of the root and the grants, in time and in the runner's memory, in proportion to their entries (claims c21 and c22).
 - A session's writes are written to the host folders after every run, and the root is a folder the caller clones, as for the microVM.
 - Inside a run, a read-only grant is writable; only the host is protected.
 - Standard error and standard output are not ordered against each other, and neither is seen while the program runs.

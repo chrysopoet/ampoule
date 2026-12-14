@@ -200,7 +200,7 @@ horizon = "later"
 title = "Pack the belljar tier's image again in proportion to what changed"
 adr = ["nbn5"]
 design = '''
-Before each command the tier refreshes its image with carboy, and after any change, a host's edit or a run's write, packs the root and the grants again whole (ADR nbn5, claims c20 and c21; measurement `ampoule-turns`). carboy's refreshed image keeps its unchanged bytes in a base, which belljar does not map. Needs belljar to map an image over a base (gap (9) of item `belljar-tier-needs`), or carboy to refresh into a whole image whose unchanged bytes are copied, not read and hashed again (an item for carboy's plan that does not exist yet). The walk at each command could also take a hint from carboy's change journal, with a token for the root and for each grant. Measured with ledgerbook (`examples/turns.toml`, and a session of many writing commands) before and after.
+Before each command the tier refreshes its image with carboy, and after any change, a host's edit or a run's write, packs the root and the grants again whole (ADR nbn5, claims c20 to c22; measurement `ampoule-turns`). carboy's refreshed image keeps its unchanged bytes in a base, which belljar does not map. Needs belljar to map an image over a base (gap (9) of item `belljar-tier-needs`), or carboy to refresh into a whole image whose unchanged bytes are copied, not read and hashed again (an item for carboy's plan that does not exist yet). The walk at each command, and the memory its tables take, could shrink with a hint from carboy's change journal, with a token for the root and for each grant. Measured with ledgerbook (`examples/turns.toml`, and a session of many writing commands) before and after.
 '''
 
 [[item]]

@@ -113,3 +113,8 @@ bound = { min_gain_percent = 80 }
 id = "c21"
 text = "The gap: each command pays carboy's walk of the root and the grants, so a command when nothing changed is slower than with the image packed again only after a write"
 check = "measurement ampoule-turns turn_ms before-still after-still"
+
+[[claim]]
+id = "c22"
+text = "The gap: the walk's tables raise the runner's peak footprint, so a guest that refreshes before each command holds more memory than one that packed again only after a write"
+check = "measurement ampoule-turns tree_peak_footprint before-still after-still"
