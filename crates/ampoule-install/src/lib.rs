@@ -244,8 +244,10 @@ impl VmInstallWorld {
         }
         match outcome.exit {
             GuestExit::Code(0) => {}
-            GuestExit::Code(exit) => return Err(InstallError::Failed { exit }),
-            GuestExit::Signal(signal) => return Err(InstallError::Failed { exit: 128 + signal }),
+            GuestExit::Code(exit) => return Err(InstallError::failed(exit, &outcome.stderr)),
+            GuestExit::Signal(signal) => {
+                return Err(InstallError::failed(128 + signal, &outcome.stderr))
+            }
             GuestExit::TimedOut => return Err(InstallError::TimedOut),
             GuestExit::Interrupted => {
                 return Err(InstallError::Unavailable {

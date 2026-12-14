@@ -40,7 +40,7 @@ mod measure {
         match error {
             PackError::Install(InstallError::Refused) => "\"error\":\"refused\"".into(),
             PackError::Install(InstallError::TimedOut) => "\"error\":\"timed_out\"".into(),
-            PackError::Install(InstallError::Failed { exit }) => {
+            PackError::Install(InstallError::Failed { exit, .. }) => {
                 format!("\"error\":\"failed\",\"exit\":{exit}")
             }
             PackError::Install(InstallError::Unavailable { .. }) => {

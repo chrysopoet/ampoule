@@ -47,7 +47,7 @@ Three kinds of caller use the VM sandbox of [ADR cz6e](2026-12-04-153039-cz6e-am
 3. **Errors are mapped to potion's identities from data, never from text:**
    - a request the policy refused (a receipt decision with `allowed` false) is `Refused`;
    - a run stopped at its time limit is `TimedOut`;
-   - an exit code is `Failed { exit }`, and a signal is `Failed` with `128 + signal`;
+   - an exit code is `Failed { exit, stderr }`, and a signal is `Failed` with `128 + signal`. `stderr` is the end of the program's real standard error in the guest, kept by potion's `InstallError::failed` (at most 16 KiB), so a caller can say why an installer stopped without reading a log; its standard output is not kept;
    - a run that could not start, the interrupt, or a failure of the VM is `Unavailable`, with the sandbox's own message as detail;
    - the measurement example `examples/install.rs` prints a failed install's identity in its JSON `error` field (`refused`, `timed_out`, `failed` with `exit`, `unavailable`, `plan`, `store`), and the detail on standard error only.
 4. **The architecture of a plan must be the host's.** A plan for another is `Unavailable`; there is no cross-architecture run.
