@@ -53,6 +53,7 @@ Measured with ledgerbook (`crates/ampoule-vm/examples/tier-choice.toml`, measure
 - A run on the belljar tier copies the project, where the microVM reads it through a layer, and packs it, its grants and its packs into one image at the start, in proportion to their bytes: a large project or a large pack boots slower than on the microVM. A pack is shared between worlds only once belljar maps an image over a base.
 - Inside a run on the belljar tier a read-only grant or a pack is writable; only the host is protected (ADR nbn5).
 - A runner beside `ampoule` that is not signed fails every run the core gives the tier, until it is signed or removed.
+- The command links the belljar tier and belljar's crates: what `ampoule` ships grows by five crates, from 143 to 148 (`cargo tree -p ampoule-cli -e normal`).
 - A caller that needs the microVM for a reason the request cannot show (a command that uses a system call belljar does not answer, a toolchain with many threads) names it.
 - Not verified: Linux and Windows, where belljar has no platform; there the composition offers only the microVM.
 
