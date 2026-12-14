@@ -69,15 +69,6 @@ cargo test of a Rust project in the guest at most 25% slower than on the host, t
 '''
 
 [[item]]
-id = "boundary-log-chain"
-horizon = "next"
-title = "The receipt's boundary log becomes a touchmark chain"
-adr = ["cz6e"]
-design = '''
-After touchmark's item `chain`. The receipt's content stays; its boundary log is a chain sealed with the receipt's key. A changed event fails the receipt's check at its index. Delivers row 9 for the project item `touchmark-chain`.
-'''
-
-[[item]]
 id = "changeset-and-digest-from-carboy"
 horizon = "next"
 title = "The workspace's view and changeset from carboy's layers and diff, and the image check from carboy's digest"

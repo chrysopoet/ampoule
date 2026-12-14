@@ -17,6 +17,8 @@ ampoule confines what a program may touch: its files, its network and its hardwa
 - **Default deny.** A policy names every folder, host, port, socket and secret a run may use. The default policy grants the workspace read-write and nothing else.
 - **ampoule decides nothing about access beyond the policy it is given.** The policy is a TOML file, read from the workspace's ampoule folder by default.
 - **Each sandbox writes a signed receipt.** It holds the policy as applied, every network decision, the changeset, and the start checks. It is signed with a per-user key through touchmark, and the key lives in the system's secret store.
+  - **Its boundary log, the network decisions, is a touchmark chain:** one event for each decision, in order, each linked to the one before, sealed with the receipt's key under the receipt's own domain line. The receipt's content stays: each event holds the decision's fields as before.
+  - **A receipt is checked log first:** the chain, then the signature, then that the seal and the signature are made with one key. So a changed, removed or added decision is refused at the index of the first that differs (`receipt_log_broken`), also when the receipt was signed again. A seal that does not verify or is another key's, a last link that is not the one sealed, and a log that is not a chain each have their own code.
 - **Tier 0.** Depends on sequester, spile, potion, workroom and touchmark by path. It is public after them.
 
 ### Shared parts
@@ -94,6 +96,7 @@ libkrun is pinned to a build with eight patches of ampoule's own, for read-only 
 - **One sandbox for both kinds.** A command needs a VM, and an engine needs the GPU and files in place. Rejected for the two forms above.
 - **Copies of the project per run.** Their cost grows with the workspace. Rejected for a layer over the workspace, whose start does not grow.
 - **ampoule's own parser and schema of the network section,** over spile's matcher. Two readers of one format drift apart: ampoule's schema took host names of 254 and 255 characters that the parser refused, and the store was asked for a secret's value before its name was checked. Rejected for spile's parser.
+- **The boundary log as a plain list,** covered only by the receipt's signature. A changed decision then fails the signature alone, which cannot say which decision changed. Rejected for the chain.
 - **Secrets as environment variables.** They appear in the process list and in shell history. Rejected for the store and placeholders.
 - **Debian as the base image.** Much larger than Wolfi's, and a second package installer. Rejected.
 - **Ollama as an engine.** Its inference is llama.cpp's, and the runtime list of the chrysopoet principles does not name it. Rejected.

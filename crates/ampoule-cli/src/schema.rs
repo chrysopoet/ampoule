@@ -179,7 +179,7 @@ fn vm_run_output() -> Json {
                 }}},
                 "hosts": {"type": "array", "items": {"type": "string"}},
                 "bindings": {"type": "array"},
-                "decisions": {"type": "array"},
+                "decisions": boundary_log(),
                 "changeset": {"type": "object"},
                 "checks": {"type": "object"},
                 "ports": {"type": "array", "description": "The host ports the guest could reach.", "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
@@ -343,4 +343,33 @@ fn kept_schemas() -> Vec<(&'static str, Json)> {
             "properties": {"deleted": {"type": "string", "pattern": "^[0-9a-f]{32}$"}}}),
         ),
     ]
+}
+
+/// The schema of the receipt's boundary log: a touchmark chain record of the run's network
+/// decisions.
+fn boundary_log() -> Json {
+    json!({"type": "object", "required": ["form", "events", "count", "head", "seal"], "additionalProperties": false,
+    "description": "The boundary log: every network decision of the run, in order, as a touchmark chain sealed with the key that signed the receipt. Each event's link is the SHA-512 of the link before it (64 zero bytes for the first) and the event's canonical bytes; `head` is the last link, and the seal signs `count` and `head`. `receipt verify` checks it before the signature, and names the first decision that differs.",
+    "properties": {
+        "form": {"const": "touchmark-chain-1"},
+        "events": {"type": "array", "items": {"type": "object", "required": ["event", "link"], "additionalProperties": false, "properties": {
+            "event": {"type": "object", "required": ["host", "port", "path", "allowed", "allowed_by", "address", "substitutions"], "additionalProperties": false, "properties": {
+                "host": {"type": "string"},
+                "port": {"type": "integer", "minimum": 0, "maximum": 65535},
+                "path": {"type": "string"},
+                "allowed": {"type": "boolean"},
+                "allowed_by": {"type": ["string", "null"], "description": "The policy's entry that allowed the host: a name or a pattern."},
+                "address": {"type": ["string", "null"], "description": "The address it connected to."},
+                "substitutions": {"type": "integer", "minimum": 0, "description": "How many placeholders were replaced by a secret's value."}
+            }},
+            "link": {"type": "string", "pattern": "^[0-9a-f]{128}$"}
+        }}},
+        "count": {"type": "integer", "minimum": 0},
+        "head": {"type": "string", "pattern": "^[0-9a-f]{128}$"},
+        "seal": {"type": "object", "required": ["algorithm", "public_key", "value"], "additionalProperties": false, "properties": {
+            "algorithm": {"const": ampoule_receipt::ALGORITHM},
+            "public_key": {"type": "string", "pattern": public_key_pattern()},
+            "value": {"type": "string", "pattern": format!("^[0-9a-f]{{{}}}$", 2 * ampoule_receipt::SIGNATURE_BYTES)}
+        }}
+    }})
 }

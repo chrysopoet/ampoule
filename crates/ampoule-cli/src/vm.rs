@@ -500,7 +500,7 @@ fn document(
     applied: bool,
     vm: &Vm,
 ) -> Result<Json, CliError> {
-    let receipt = ampoule_receipt::receipt_json(&run.receipt);
+    let receipt = vm.receipt_json(&run.receipt)?;
     let signature = vm.sign(&receipt)?;
     let mut document = json!({
         "changeset": receipt["changeset"].clone(),

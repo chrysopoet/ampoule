@@ -62,6 +62,14 @@ impl ReceiptKey {
     pub fn sign(&self, receipt: &Json) -> Result<Json, Error> {
         Ok(touchmark::sign(&self.key, SIGNED_HEADER, receipt)?)
     }
+
+    /// The record of `chain`, sealed with this key under [`SIGNED_HEADER`].
+    pub(crate) fn seal(
+        &self,
+        chain: &touchmark::Chain<touchmark_aws_lc::AwsLc>,
+    ) -> Result<Json, Error> {
+        Ok(chain.seal(&self.key, SIGNED_HEADER)?)
+    }
 }
 
 /// The kept form of the seeds: hex.

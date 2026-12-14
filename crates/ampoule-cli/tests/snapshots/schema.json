@@ -94,6 +94,10 @@
                 "receipt_invalid",
                 "receipt_malformed",
                 "receipt_key",
+                "receipt_log_malformed",
+                "receipt_log_seal",
+                "receipt_log_broken",
+                "receipt_log_head",
                 "secret_store_unsupported",
                 "secret_store_failed",
                 "toolchain_unknown",
@@ -1122,7 +1126,116 @@
               "type": "array"
             },
             "decisions": {
-              "type": "array"
+              "additionalProperties": false,
+              "description": "The boundary log: every network decision of the run, in order, as a touchmark chain sealed with the key that signed the receipt. Each event's link is the SHA-512 of the link before it (64 zero bytes for the first) and the event's canonical bytes; `head` is the last link, and the seal signs `count` and `head`. `receipt verify` checks it before the signature, and names the first decision that differs.",
+              "properties": {
+                "count": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "events": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "event": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "address": {
+                            "description": "The address it connected to.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "allowed_by": {
+                            "description": "The policy's entry that allowed the host: a name or a pattern.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "host": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "port": {
+                            "maximum": 65535,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "substitutions": {
+                            "description": "How many placeholders were replaced by a secret's value.",
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "host",
+                          "port",
+                          "path",
+                          "allowed",
+                          "allowed_by",
+                          "address",
+                          "substitutions"
+                        ],
+                        "type": "object"
+                      },
+                      "link": {
+                        "pattern": "^[0-9a-f]{128}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "event",
+                      "link"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "form": {
+                  "const": "touchmark-chain-1"
+                },
+                "head": {
+                  "pattern": "^[0-9a-f]{128}$",
+                  "type": "string"
+                },
+                "seal": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "algorithm": {
+                      "const": "ed25519+ml-dsa-65"
+                    },
+                    "public_key": {
+                      "pattern": "^[0-9a-f]{3968}$",
+                      "type": "string"
+                    },
+                    "value": {
+                      "pattern": "^[0-9a-f]{6746}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "algorithm",
+                    "public_key",
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "form",
+                "events",
+                "count",
+                "head",
+                "seal"
+              ],
+              "type": "object"
             },
             "discarded": {
               "description": "The paths discarded in the copy during the session, in order.",
@@ -1547,7 +1660,116 @@
                   "type": "array"
                 },
                 "decisions": {
-                  "type": "array"
+                  "additionalProperties": false,
+                  "description": "The boundary log: every network decision of the run, in order, as a touchmark chain sealed with the key that signed the receipt. Each event's link is the SHA-512 of the link before it (64 zero bytes for the first) and the event's canonical bytes; `head` is the last link, and the seal signs `count` and `head`. `receipt verify` checks it before the signature, and names the first decision that differs.",
+                  "properties": {
+                    "count": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "events": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "event": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "address": {
+                                "description": "The address it connected to.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "allowed": {
+                                "type": "boolean"
+                              },
+                              "allowed_by": {
+                                "description": "The policy's entry that allowed the host: a name or a pattern.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "host": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "port": {
+                                "maximum": 65535,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "substitutions": {
+                                "description": "How many placeholders were replaced by a secret's value.",
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "host",
+                              "port",
+                              "path",
+                              "allowed",
+                              "allowed_by",
+                              "address",
+                              "substitutions"
+                            ],
+                            "type": "object"
+                          },
+                          "link": {
+                            "pattern": "^[0-9a-f]{128}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "link"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "form": {
+                      "const": "touchmark-chain-1"
+                    },
+                    "head": {
+                      "pattern": "^[0-9a-f]{128}$",
+                      "type": "string"
+                    },
+                    "seal": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "algorithm": {
+                          "const": "ed25519+ml-dsa-65"
+                        },
+                        "public_key": {
+                          "pattern": "^[0-9a-f]{3968}$",
+                          "type": "string"
+                        },
+                        "value": {
+                          "pattern": "^[0-9a-f]{6746}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "algorithm",
+                        "public_key",
+                        "value"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "form",
+                    "events",
+                    "count",
+                    "head",
+                    "seal"
+                  ],
+                  "type": "object"
                 },
                 "discarded": {
                   "description": "The paths discarded in the copy during the session, in order.",

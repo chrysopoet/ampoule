@@ -73,7 +73,7 @@ The `ampoule` command. It parses arguments, calls the ampoule libraries, with [`
 | 0 | The program ran, whatever its own exit code or its time limit; the report says how it ended |
 | 1 | The program could not be started, the machine failed, or the secret store refused (`secret_store_failed`) |
 | 2 | The request was wrong, such as a time limit with no unit; for `vm run` and `native run`, also a policy or request that is not valid, no workspace, a secret with no value, an unsupported system (`secret_store_unsupported` too), or a changed file on `--apply` |
-| 3 | `receipt verify`: the receipt does not verify (`receipt_invalid`) |
+| 3 | `receipt verify`: the receipt does not verify: its signature (`receipt_invalid`), or its boundary log (`receipt_log_broken` with the index of the first changed decision, `receipt_log_seal`, `receipt_log_head`, `receipt_log_malformed`) |
 | 130 | Interrupted (Ctrl-C or SIGTERM); the program and everything it started were stopped, or a disk image being written was stopped and removed |
 | 141 | Standard output was closed |
 

@@ -121,7 +121,7 @@ fn a_product_runs_a_sandbox_session_through_the_library_alone() {
         fs::read_to_string(project.join("made.txt")).unwrap(),
         "from the product"
     );
-    let receipt = ampoule_receipt::receipt_json(&run.receipt);
+    let receipt = vm.receipt_json(&run.receipt).unwrap();
     let signature = vm.sign(&receipt).unwrap();
     let document = serde_json::json!({"receipt": receipt, "signature": signature});
     assert!(ampoule_receipt::verify(&document).is_ok());

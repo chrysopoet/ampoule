@@ -14,3 +14,18 @@ check = "test crates/ampoule-policy/tests/policy.rs::the_store_is_never_asked_ab
 id = "c3"
 text = "A host name longer than 253 characters is refused by the schema and the parser alike"
 check = "test crates/ampoule-policy/tests/policy.rs::a_host_name_longer_than_253_characters_is_refused_by_the_schema_and_the_parser"
+
+[[claim]]
+id = "c4"
+text = "A changed decision fails the receipt's check at its index"
+check = "test crates/ampoule-receipt/tests/receipt.rs::a_changed_decision_fails_the_receipts_check_at_its_index"
+
+[[claim]]
+id = "c5"
+text = "The boundary log holds each decision in order, sealed with the receipt's key"
+check = "test crates/ampoule-receipt/tests/receipt.rs::the_boundary_log_holds_each_decision_in_order_sealed_with_the_receipts_key"
+
+[[claim]]
+id = "c6"
+text = "A log sealed with another key, or not a chain, has its own code"
+check = "test crates/ampoule-receipt/tests/receipt.rs::a_log_sealed_with_another_key_or_not_a_chain_has_its_own_code"

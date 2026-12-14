@@ -47,8 +47,11 @@ fn a_product_keeps_a_secret_and_signs_with_the_kept_key() {
     .unwrap();
     assert!(!format!("{:?}", policy.rules).contains("s3cret"));
 
-    let receipt = serde_json::json!({"commands": []});
     let key = secrets.receipt_key().unwrap();
+    let receipt = serde_json::json!({
+        "commands": [],
+        "decisions": ampoule_receipt::boundary_log(&[], &key).unwrap(),
+    });
     let document =
         serde_json::json!({"receipt": receipt, "signature": key.sign(&receipt).unwrap()});
     let verified = ampoule_receipt::verify(&document).unwrap();

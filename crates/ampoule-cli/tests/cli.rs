@@ -280,11 +280,11 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
     // Seven of the command's own, then the sandbox's (among them `image_mismatch`, the two of a
     // grant's image, `socket_path_too_long`, `change_moved`, `kept_copy_busy` and
     // `kept_copy_unknown`, the patch's and the branch's four, `runner_refused` and
-    // `runner_mismatch`), the locations' two, the receipt's three,
+    // `runner_mismatch`), the locations' two, the receipt's seven (four of its boundary log),
     // the secret store's two and the toolchains' eight (with `toolchain_interrupted`);
     // and `policy_exists`. The sandbox's `interrupted`
     // is the command's, listed once.
-    assert_eq!(codes, 45);
+    assert_eq!(codes, 49);
 }
 
 /// `ampoule vm run`. The refusals need no machine; the real run is opt-in below.
@@ -976,11 +976,11 @@ mod vm {
         let exited = events.iter().find(|e| e["event"] == "exited").unwrap();
         assert_eq!(exited["policy_line"], Json::Null, "{events:?}");
         let receipt = &events.last().unwrap()["receipt"];
-        assert!(receipt["decisions"]
+        assert!(receipt["decisions"]["events"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|d| d["allowed"] == true));
+            .all(|e| e["event"]["allowed"] == true));
     }
 
     /// Node, Go and Rust from their packs start in a guest: the policy names them, the
@@ -1681,8 +1681,22 @@ mod receipt {
     fn signed_document() -> Json {
         let store = ampoule_testkit::FakeSecretStore::default();
         let key = ampoule_receipt::ReceiptKey::load_or_create(&store, "test/receipt-key").unwrap();
+        let decisions: Vec<ampoule_sandbox::Decision> =
+            [("crates.io", true), ("other.example", false)]
+                .into_iter()
+                .map(|(host, allowed)| ampoule_sandbox::Decision {
+                    host: host.into(),
+                    port: 443,
+                    path: String::new(),
+                    allowed,
+                    allowed_by: allowed.then(|| host.to_string()),
+                    address: None,
+                    substitutions: 0,
+                })
+                .collect();
         let receipt = serde_json::json!({
-            "image_digest": "a".repeat(64), "grants": [], "hosts": [], "bindings": [], "decisions": [],
+            "image_digest": "a".repeat(64), "grants": [], "hosts": [], "bindings": [],
+            "decisions": ampoule_receipt::boundary_log(&decisions, &key).unwrap(),
             "changeset": {"added": [], "changed": [], "deleted": []},
             "checks": {"build": "ampoule-agent 0.1.0", "interfaces": [], "mounts": []},
             "ignored": {"added": 0, "changed": 0, "deleted": 0},
@@ -1756,6 +1770,39 @@ mod receipt {
         assert_eq!(output.status.code(), Some(2));
         let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
         assert_eq!(error["error"]["code"], "receipt_malformed");
+    }
+
+    /// A document whose boundary log was changed exits 3, and its error names the first decision
+    /// that differs.
+    #[test]
+    fn a_changed_decision_exits_3_and_names_its_index() {
+        let home = tempfile::tempdir().unwrap();
+        let mut changed = signed_document();
+        changed["receipt"]["decisions"]["events"][1]["event"]["allowed"] = serde_json::json!(true);
+        let file = home.path().join("run.json");
+        fs::write(&file, changed.to_string()).unwrap();
+        let output = with_home(
+            home.path(),
+            &[
+                "--json",
+                "receipt",
+                "verify",
+                "--file",
+                file.to_str().unwrap(),
+            ],
+            None,
+        );
+        assert_eq!(output.status.code(), Some(3));
+        let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
+        assert_matches("error", &error);
+        assert_eq!(error["error"]["code"], "receipt_log_broken");
+        assert!(
+            error["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("decision 1"),
+            "{error}"
+        );
     }
 
     /// A system with no secret store says so with its code, and still verifies a receipt: whether
