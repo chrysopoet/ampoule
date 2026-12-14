@@ -21,15 +21,6 @@
 # --------------------------------------------------------------- next
 
 [[item]]
-id = "footprint-above-ceiling"
-horizon = "next"
-title = "Explain the runner's footprint above the guest's ceiling"
-adr = ["cz6e"]
-design = '''
-During a build the runner's footprint is above the guest ceiling, and about 1.3 GiB of it is not the guest's own memory. Find where it comes from: the host's share, the runner, or libkrun's replace mode. It may change the design.
-'''
-
-[[item]]
 id = "build-peak-and-write-timing"
 horizon = "next"
 title = "What the rest of the build's peak is, and which step of the write run is slower"
@@ -57,12 +48,87 @@ Exit 2 of vm run --apply with a refused path was checked by hand, with a user's 
 '''
 
 [[item]]
+id = "install-world-workspaces"
+horizon = "next"
+title = "The install world leaves no workroom workspace behind for an install folder"
+adr = ["cz6e"]
+design = '''
+potion's trial installs through ampoule's VM sandbox left 32 workspaces, removed by hand on 2026-12-14. An install holds a workspace only while it runs, and a test shows none is left after an install, failed or not.
+'''
+
+[[item]]
+id = "install-world-network"
+horizon = "next"
+title = "The install world's network is limited to the hosts each potion plan names"
+adr = ["cz6e"]
+design = '''
+packages.wolfi.dev, static.rust-lang.org, nodejs.org, dl.google.com, and github.com with release-assets.githubusercontent.com for Python. A host outside a plan is refused, and a test shows it.
+'''
+
+[[item]]
+id = "install-world-case-check"
+horizon = "next"
+title = "The case check is a property of the install world on macOS"
+adr = ["cz6e"]
+design = '''
+The userland and Python packs hold names that differ only in case. The install world says whether its file system tells them apart, so those packs install in the VM, and a test installs both.
+'''
+
+[[item]]
+id = "delete-toolchain-catalog"
+horizon = "next"
+title = "Serve every project file through potion's packs, and delete the toolchain catalog"
+after = ["install-world-workspaces", "install-world-network", "install-world-case-check"]
+adr = ["cz6e"]
+design = '''
+An ampoule ADR first, rewriting ADRs 0019, 0027, 0036, 0037 and 0039. Every project file the catalog serves today is served by potion; ampoule deletes `ampoule-toolchain`, `toolchains/catalog`, and `ampoule-download` if nothing else uses it, in the same change. Delivers row 5 for the project item `potion-install-world`.
+'''
+
+[[item]]
 id = "toolchain-criteria"
 horizon = "next"
-title = "Check the three criteria that need a Rust toolchain in the guest"
+title = "Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack"
+after = ["delete-toolchain-catalog"]
 adr = ["cz6e", "p34v"]
 design = '''
-cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). Each needs a Rust toolchain in the guest. Measured with ledgerbook.
+cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). The Rust toolchain comes from potion's pack through the install world, not the catalog. Measured with ledgerbook.
+'''
+
+[[item]]
+id = "network-section-to-spile"
+horizon = "next"
+title = "Pass the policy's network section to spile unchanged, and delete ampoule's host matcher and parser"
+adr = ["cz6e"]
+design = '''
+After spile's item `network-section` gives spile the section's format and parser. An ampoule ADR first, rewriting ADRs 0007, 0025 and 0031. ampoule's refusal tests pass unchanged and one matcher is left. Delivers row 4 for the project item `spile-network-decision`.
+'''
+
+[[item]]
+id = "boundary-log-chain"
+horizon = "next"
+title = "The receipt's boundary log becomes a touchmark chain"
+adr = ["cz6e"]
+design = '''
+After touchmark's item `chain`. The receipt's content stays; its boundary log is a chain sealed with the receipt's key. A changed event fails the receipt's check at its index. Delivers row 9 for the project item `touchmark-chain`.
+'''
+
+[[item]]
+id = "changeset-and-digest-from-carboy"
+horizon = "next"
+title = "The workspace's view and changeset from carboy's layers and diff, and the image check from carboy's digest"
+adr = ["cz6e"]
+design = '''
+An ampoule ADR first, rewriting ADRs 0003, 0013, 0022, 0056, 0009 and 0012. ampoule deletes `ampoule-walk`, the changeset reading in `ampoule-clone`, and `ampoule-image`, in the same change. The core's changeset tests and the image check tests pass unchanged against carboy. Delivers rows 7 and 8 for the project item `carboy-changeset-and-digest`.
+'''
+
+[[item]]
+id = "belljar-tier"
+horizon = "next"
+title = "belljar as a tier behind the runner port, in a new crate `ampoule-belljar`"
+after = ["changeset-and-digest-from-carboy", "delete-toolchain-catalog"]
+adr = ["cz6e"]
+design = '''
+An ampoule ADR first. Over a carboy image, with the toolchain and userland from potion's packs. The runner port's contract tests pass for the belljar tier; ampoule's benchmarks (start, RAM, the 100,000-file read, `cargo build`) are recorded with ledgerbook for both tiers. The microVM stays alongside. Delivers row 11 for the project item `belljar-tier`.
 '''
 
 # --------------------------------------------------------------- later
@@ -88,46 +154,10 @@ Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 req
 [[item]]
 id = "x86-64-digest-and-packs"
 horizon = "later"
-title = "x86-64 packs, image and digest"
+title = "x86-64 guest image and its digest"
 adr = ["cz6e"]
 design = '''
-The packs and the image are aarch64 only so far. The x86-64 digest needs a build on that architecture, or under emulation, to put in the lock.
-'''
-
-[[item]]
-id = "field-check-other-tools"
-horizon = "later"
-title = "Field check of mise, asdf, devcontainer features and Nix"
-adr = ["cz6e"]
-design = '''
-How these pin and fetch tools, and which vendors sign their releases. It precedes question Q8. The formats of the files in the list of sources are from memory and are checked against real projects when the parsers are built.
-'''
-
-[[item]]
-id = "alternative-registries"
-horizon = "later"
-title = "Read alternative registries: .cargo/config.toml, .npmrc, GOPROXY and lock files"
-adr = ["cz6e"]
-design = '''
-Reading the registry settings of a project, so a pack can use the registry it names.
-'''
-
-[[item]]
-id = "relay-windows"
-horizon = "later"
-title = "The relay on Windows"
-adr = ["cz6e"]
-design = '''
-It needs a named pipe or a TCP port on loopback with a token. Not decided, and it waits for the Windows backend.
-'''
-
-[[item]]
-id = "git-token-check"
-horizon = "later"
-title = "Check how git sends the token so the relay can replace it"
-adr = ["cz6e"]
-design = '''
-git's HTTP authentication sends Basic with the token encoded in base64, so the placeholder is not written as such. Whether git's http.extraHeader with a Bearer placeholder is accepted by the common git hosts is not verified. A git push is carried out on the host by the outbox, which needs no token in the guest.
+The guest image is aarch64 only so far. The x86-64 digest needs a build on that architecture, or under emulation, to put in the lock. The packs for x86-64 are potion's (its item `x86-64-installs`). Dropped if the guest image is removed first (item `remove-guest-image`).
 '''
 
 [[item]]
@@ -140,15 +170,6 @@ Whether runs starting and stopping together can share one container is not measu
 '''
 
 [[item]]
-id = "folder-walk-cost"
-horizon = "later"
-title = "Measure the walk of a very large folder, such as a cache of models"
-adr = ["cz6e"]
-design = '''
-The rule reads the folder at the start and walks it. The cost of the walk for a very large folder is not measured.
-'''
-
-[[item]]
 id = "slower-disk"
 horizon = "later"
 title = "Measure the cold cost on a slower host disk"
@@ -158,30 +179,12 @@ The cold measurement used the Mac's SSD. A slower host disk could show a cost. N
 '''
 
 [[item]]
-id = "pack-trim"
-horizon = "later"
-title = "Trim the pack: baselayout, glibc and certificates the image already has"
-adr = ["cz6e"]
-design = '''
-The compiler could run against the image's libc if these are left out. Not tried.
-'''
-
-[[item]]
 id = "lto"
 horizon = "later"
 title = "Test LTO"
 adr = ["cz6e"]
 design = '''
 cgo and C++ builds are tested; LTO is not tried. The criteria say so.
-'''
-
-[[item]]
-id = "old-versions-served"
-horizon = "later"
-title = "Check that old versions in the index are still served"
-adr = ["cz6e"]
-design = '''
-The index lists old versions. That they are still served was not tried.
 '''
 
 [[item]]
@@ -200,4 +203,44 @@ title = "Changes inside .git, as when a command commits in the copy"
 adr = ["cz6e"]
 design = '''
 These are reviewed as files now. A changeset as a branch is where they may find their form.
+'''
+
+[[item]]
+id = "grants-as-carboy-images"
+horizon = "later"
+title = "Read-only grants and packs as carboy images, in place of erofs disks"
+after = ["changeset-and-digest-from-carboy"]
+adr = ["cz6e"]
+design = '''
+Waits for the owner's answer to the project's Q8, after carboy's spike of a layout a Linux kernel mounts. ampoule deletes `ampoule-erofs` once no tier mounts an erofs disk; otherwise erofs stays for the VM sandbox only. The grant tests pass. Delivers row 6 for the project item `carboy-grants-as-images`.
+'''
+
+[[item]]
+id = "turn-refresh"
+horizon = "later"
+title = "Each turn refreshes the read zone from the host, with carboy"
+after = ["changeset-and-digest-from-carboy"]
+adr = ["cz6e"]
+design = '''
+ADR 0055 (no sync, no forks) is rewritten first and approved by the owner. A turn sees the host's edits. Delivers row 12 for the project item `turn-refresh`.
+'''
+
+[[item]]
+id = "swarm-clones"
+horizon = "later"
+title = "A swarm starts from clones of a running world, on the belljar tier"
+after = ["belljar-tier", "turn-refresh"]
+adr = ["cz6e"]
+design = '''
+After belljar's items `clone` and `deterministic-replay`, and ADR 0055 rewritten. The clone time and the memory of 1, 10 and 50 clones are recorded with ledgerbook. Serves the project item `swarms-and-default`.
+'''
+
+[[item]]
+id = "remove-guest-image"
+horizon = "later"
+title = "Delete the guest base image `image/` once no tier boots it"
+after = ["delete-toolchain-catalog", "swarm-clones"]
+adr = ["cz6e"]
+design = '''
+A world runs `sh`, `git` and a toolchain with no guest image. Only if the owner drops the microVM tier (the project's Q6). Delivers row 10 for the project item `base-image-removal`.
 '''
