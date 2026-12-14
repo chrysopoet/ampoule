@@ -312,6 +312,9 @@ mod tests {
         assert!(!work.join("moved.txt").exists());
         assert_eq!(text(work.join("renamed.txt")), "moved bytes");
         assert!(work.join("made").is_dir());
+        // Unix only: Wine reports a link made with `symlink_file` as made, but it is not on disk
+        // (as ampoule-sandbox's links test says), so the link cannot be checked there.
+        #[cfg(unix)]
         assert_eq!(
             fs::read_link(work.join("made/link")).unwrap(),
             PathBuf::from("../new.txt")

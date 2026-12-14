@@ -173,8 +173,10 @@ pub fn path_of(env: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::fs;
 
+    #[cfg(unix)]
     fn image(build: impl FnOnce(&std::path::Path)) -> (tempfile::TempDir, carboy_fs::MappedImage) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("root");
@@ -228,16 +230,14 @@ mod tests {
         assert_eq!(find_program(&image, b"/usr", b"", b"bin/sh"), Ok(()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_loop_is_not_found() {
-        #[cfg(unix)]
-        {
-            let (_dir, mapped) = image(|root| {
-                std::os::unix::fs::symlink("b", root.join("a")).unwrap();
-                std::os::unix::fs::symlink("a", root.join("b")).unwrap();
-            });
-            assert!(lookup(&mapped.image(), b"/", b"/a").is_none());
-        }
+        let (_dir, mapped) = image(|root| {
+            std::os::unix::fs::symlink("b", root.join("a")).unwrap();
+            std::os::unix::fs::symlink("a", root.join("b")).unwrap();
+        });
+        assert!(lookup(&mapped.image(), b"/", b"/a").is_none());
     }
 
     #[test]
