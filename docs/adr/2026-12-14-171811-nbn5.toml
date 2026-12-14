@@ -4,39 +4,49 @@ needs = ["cz6e", "494k"]
 [[claim]]
 id = "c1"
 text = "Every case of the machine contract except the three this ADR names passes on the belljar tier"
+check = "test crates/ampoule-belljar/tests/machine.rs::the_machine_contract_passes_for_the_belljar_tier"
 
 [[claim]]
 id = "c2"
 text = "A write under a read-only grant never reaches the grant's folder"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_write_under_a_read_only_grant_never_reaches_its_folder"
 
 [[claim]]
 id = "c3"
 text = "A later command of a guest sees what an earlier one wrote, in a grant and in the root"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_later_command_sees_what_an_earlier_one_wrote"
 
 [[claim]]
 id = "c4"
 text = "A terminal is refused with tier_unsupported, and the guest goes on"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_terminal_is_refused_and_the_guest_goes_on"
 
 [[claim]]
 id = "c5"
 text = "A system call that belljar does not answer is tier_unsupported with its number"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_system_call_belljar_does_not_answer_is_named_by_its_number"
 
 [[claim]]
 id = "c6"
 text = "A world with a relay, host ports, disks, an overlay or a trust certificate is refused with its feature before a runner starts"
+check = "test crates/ampoule-belljar/tests/refusals.rs::each_feature_the_tier_cannot_give_is_refused_before_a_runner_starts"
 
 [[claim]]
 id = "c7"
 text = "Each kind of change of a layer reaches the folder it belongs to, and a change under a read-only grant reaches none"
+check = "test crates/ampoule-belljar/src/apply.rs::each_change_reaches_the_folder_it_belongs_to"
 
 [[claim]]
 id = "c8"
 text = "The root and the grants are packed into one image at their guest paths, a grant over what the root has there"
+check = "test crates/ampoule-belljar/src/compose.rs::each_grant_is_packed_at_its_guest_path_over_the_root"
 
 [[claim]]
 id = "c9"
 text = "A runner that refuses its command line, speaks another protocol, or has no platform each has its own code"
+check = "test crates/ampoule-belljar/tests/runner.rs::each_way_a_runner_ends_before_it_answers_has_its_own_code"
 
 [[claim]]
 id = "c10"
 text = "Every answer of the runner decodes to itself, and random bytes never make its decoder panic"
+check = "test crates/ampoule-belljar/tests/properties.rs::every_answer_decodes_to_itself_and_random_bytes_never_panic"

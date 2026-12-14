@@ -7,13 +7,13 @@ use std::os::unix::ffi::OsStringExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use ampoule_sandbox::{
-    Error, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink,
-    Usage, World, OUTPUT_LIMIT,
+    CommandWatch, Error, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount,
+    OutputSink, Usage, World, OUTPUT_LIMIT,
 };
 use ampoule_wire::{
     read_response, write_request, Exit, Refusal, Request, Response, RunRequest, Stream, WireError,
@@ -236,8 +236,12 @@ impl KrunGuest {
         stream: &mut UnixStream,
         command: &GuestCommand,
     ) -> Result<GuestOutcome, Error> {
-        let watch = Watch::start(stream, command.timeout, command.interrupted.clone())
-            .map_err(|e| self.lost(e))?;
+        // The watch ends the connection when the command's limit or interruption passes; the
+        // guest itself is stopped by its caller when the run ends.
+        let connection = stream.try_clone().map_err(|e| self.lost(e))?;
+        let watch = CommandWatch::start(command, move || {
+            let _ = connection.shutdown(Shutdown::Both);
+        });
         let (mut stdout, mut stderr, mut truncated) = (vec![], vec![], false);
         let answer = read_answer(
             stream,
@@ -406,66 +410,8 @@ fn read_answer(
     }
 }
 
-/// How often the watch looks at the clock and at the interruption flag.
+/// How often the forwarder of a terminal's keys looks for the end of its command.
 const WATCH_POLL: Duration = Duration::from_millis(10);
-
-/// Ends a command's connection when its time limit passes or its caller is interrupted. The guest
-/// itself is stopped by its caller when the run ends; this only stops the wait for the answer.
-struct Watch {
-    done: Arc<AtomicBool>,
-    fired: Arc<Mutex<Option<GuestExit>>>,
-    handle: Option<thread::JoinHandle<()>>,
-}
-
-impl Watch {
-    fn start(
-        stream: &UnixStream,
-        timeout: Option<Duration>,
-        interrupted: Option<Arc<AtomicBool>>,
-    ) -> io::Result<Watch> {
-        let connection = stream.try_clone()?;
-        let done = Arc::new(AtomicBool::new(false));
-        let fired: Arc<Mutex<Option<GuestExit>>> = Arc::new(Mutex::new(None));
-        let deadline = timeout.map(|limit| Instant::now() + limit);
-        let (flag_done, flag_fired) = (done.clone(), fired.clone());
-        let handle = thread::spawn(move || {
-            while !flag_done.load(Ordering::SeqCst) {
-                let stopped = if interrupted
-                    .as_ref()
-                    .is_some_and(|f| f.load(Ordering::SeqCst))
-                {
-                    Some(GuestExit::Interrupted)
-                } else if deadline.is_some_and(|at| Instant::now() >= at) {
-                    Some(GuestExit::TimedOut)
-                } else {
-                    None
-                };
-                if let Some(stopped) = stopped {
-                    *flag_fired.lock().unwrap_or_else(|p| p.into_inner()) = Some(stopped);
-                    let _ = connection.shutdown(Shutdown::Both);
-                    return;
-                }
-                // Woken at once by `finish`, so a command that ends costs no wait here.
-                thread::park_timeout(WATCH_POLL);
-            }
-        });
-        Ok(Watch {
-            done,
-            fired,
-            handle: Some(handle),
-        })
-    }
-
-    /// Ends the watch, and returns how it stopped the command, if it did.
-    fn finish(mut self) -> Option<GuestExit> {
-        self.done.store(true, Ordering::SeqCst);
-        if let Some(handle) = self.handle.take() {
-            handle.thread().unpark();
-            let _ = handle.join();
-        }
-        self.fired.lock().unwrap_or_else(|p| p.into_inner()).take()
-    }
-}
 
 /// The trust bundle of a guest's root, which its HTTPS clients check certificates against.
 pub const TRUST_BUNDLE: &str = "etc/ssl/certs/ca-certificates.crt";

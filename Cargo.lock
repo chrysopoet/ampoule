@@ -67,6 +67,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ampoule-belljar"
+version = "0.1.0"
+dependencies = [
+ "ampoule-sandbox",
+ "ampoule-testkit",
+ "ampoule-wire",
+ "belljar",
+ "belljar-hvf",
+ "belljar-testkit",
+ "carboy",
+ "carboy-fs",
+ "carboy-walk",
+ "memmap2",
+ "proptest",
+ "sequester",
+ "sequester-process",
+ "tempfile",
+]
+
+[[package]]
 name = "ampoule-channel"
 version = "0.1.0"
 dependencies = [
@@ -510,6 +530,39 @@ name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+
+[[package]]
+name = "belljar"
+version = "0.0.0"
+
+[[package]]
+name = "belljar-hvf"
+version = "0.0.0"
+dependencies = [
+ "belljar",
+ "belljar-linux",
+ "belljar-ring",
+ "carboy",
+ "carboy-fs",
+]
+
+[[package]]
+name = "belljar-linux"
+version = "0.0.0"
+dependencies = [
+ "carboy",
+]
+
+[[package]]
+name = "belljar-ring"
+version = "0.0.0"
+
+[[package]]
+name = "belljar-testkit"
+version = "0.0.0"
+dependencies = [
+ "belljar",
+]
 
 [[package]]
 name = "bit-set"

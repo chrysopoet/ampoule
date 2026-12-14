@@ -56,8 +56,100 @@ pub fn command(words: &[&str]) -> GuestCommand {
     GuestCommand::new(words.iter().map(OsString::from))
 }
 
+/// One case of the contract, run for a subject.
+pub type Case = fn(&dyn Subject);
+
+/// Every case of the contract, by name, in the order [`crate::machine_contract!`] writes them: the
+/// one table of the cases. [`run_all_except`] runs it.
+pub const CASES: &[(&str, Case)] = &[
+    (
+        "a_booted_guest_passes_the_start_checks",
+        a_booted_guest_passes_the_start_checks,
+    ),
+    (
+        "a_command_reports_its_exit_code_and_its_output",
+        a_command_reports_its_exit_code_and_its_output,
+    ),
+    (
+        "a_command_that_does_not_exist_is_not_started",
+        a_command_that_does_not_exist_is_not_started,
+    ),
+    (
+        "commands_run_one_after_another_in_one_guest",
+        commands_run_one_after_another_in_one_guest,
+    ),
+    (
+        "a_read_write_grant_is_written_on_the_host",
+        a_read_write_grant_is_written_on_the_host,
+    ),
+    (
+        "a_read_only_grant_cannot_be_written",
+        a_read_only_grant_cannot_be_written,
+    ),
+    (
+        "a_file_of_the_host_is_read_in_the_guest",
+        a_file_of_the_host_is_read_in_the_guest,
+    ),
+    (
+        "output_over_the_limit_is_cut_and_says_so",
+        output_over_the_limit_is_cut_and_says_so,
+    ),
+    (
+        "a_guest_that_expects_another_build_is_refused",
+        a_guest_that_expects_another_build_is_refused,
+    ),
+    (
+        "a_command_past_its_time_limit_is_stopped_and_says_so",
+        a_command_past_its_time_limit_is_stopped_and_says_so,
+    ),
+    (
+        "an_interrupted_command_is_stopped_and_says_so",
+        an_interrupted_command_is_stopped_and_says_so,
+    ),
+    (
+        "the_sink_gets_the_output_the_outcome_holds",
+        the_sink_gets_the_output_the_outcome_holds,
+    ),
+    (
+        "output_reaches_the_sink_before_the_command_ends",
+        output_reaches_the_sink_before_the_command_ends,
+    ),
+    (
+        "a_command_stopped_at_its_limit_does_not_go_on_running",
+        a_command_stopped_at_its_limit_does_not_go_on_running,
+    ),
+    (
+        "a_command_on_a_terminal_gets_its_input_and_its_size",
+        a_command_on_a_terminal_gets_its_input_and_its_size,
+    ),
+];
+
+/// Runs every case of [`CASES`] for `subject` except those `except` names, one after another, and
+/// gives the names it ran. For an adapter that cannot give every case: its decision names each
+/// case it leaves out and why, and a case added to the contract later runs for it too. A name in
+/// `except` that is no case panics, so a renamed case is not left out silently.
+pub fn run_all_except(subject: &dyn Subject, except: &[&str]) -> Vec<&'static str> {
+    for name in except {
+        assert!(
+            CASES.iter().any(|(case, _)| case == name),
+            "{name} is not a case of the machine contract"
+        );
+    }
+    let mut ran = vec![];
+    for (name, case) in CASES {
+        if except.contains(name) {
+            continue;
+        }
+        eprintln!("machine contract: {name}");
+        case(subject);
+        ran.push(*name);
+    }
+    ran
+}
+
 /// Writes one `#[test]` for each case of the contract, in a module `machine_contract`, for the
-/// subject that the expression makes. The expression is evaluated in the calling module.
+/// subject that the expression makes. The expression is evaluated in the calling module. The
+/// module also checks that its cases are the [`CASES`] table's.
 #[macro_export]
 macro_rules! machine_contract {
     ($subject:expr $(, #[$meta:meta])*) => {
@@ -86,6 +178,32 @@ macro_rules! machine_contract {
                 a_command_stopped_at_its_limit_does_not_go_on_running
                 a_command_on_a_terminal_gets_its_input_and_its_size
             );
+
+            #[test]
+            fn the_cases_are_the_tables() {
+                let written = [
+                    "a_booted_guest_passes_the_start_checks",
+                    "a_command_reports_its_exit_code_and_its_output",
+                    "a_command_that_does_not_exist_is_not_started",
+                    "commands_run_one_after_another_in_one_guest",
+                    "a_read_write_grant_is_written_on_the_host",
+                    "a_read_only_grant_cannot_be_written",
+                    "a_file_of_the_host_is_read_in_the_guest",
+                    "output_over_the_limit_is_cut_and_says_so",
+                    "a_guest_that_expects_another_build_is_refused",
+                    "a_command_past_its_time_limit_is_stopped_and_says_so",
+                    "an_interrupted_command_is_stopped_and_says_so",
+                    "the_sink_gets_the_output_the_outcome_holds",
+                    "output_reaches_the_sink_before_the_command_ends",
+                    "a_command_stopped_at_its_limit_does_not_go_on_running",
+                    "a_command_on_a_terminal_gets_its_input_and_its_size",
+                ];
+                let table: Vec<&str> = $crate::machine_contract::CASES
+                    .iter()
+                    .map(|(name, _)| *name)
+                    .collect();
+                assert_eq!(table, written);
+            }
         }
     };
     (@cases ($($attrs:tt)*)) => {};
@@ -97,6 +215,66 @@ macro_rules! machine_contract {
         }
         $crate::machine_contract!(@cases ($($attrs)*) $($rest)*);
     };
+}
+
+/// The commands of the contract for a guest whose root has a POSIX shell at `sh` and the usual
+/// tools (`printf`, `cat`, `head`, `tr`, `sleep`, `stty`), as busybox gives them: a [`Subject`]
+/// of a real guest takes them from here, so every tier runs the same programs.
+pub mod shell {
+    use ampoule_sandbox::GuestCommand;
+
+    use super::command;
+
+    /// `sh -c SCRIPT sh ARGS...`: a script with its arguments as `$1` and on.
+    pub fn sh(script: &str, args: &[&str]) -> GuestCommand {
+        let mut words = vec!["sh", "-c", script, "sh"];
+        words.extend_from_slice(args);
+        command(&words)
+    }
+
+    /// See [`super::Subject::exits`].
+    pub fn exits(code: i32, stdout: &str, stderr: &str) -> GuestCommand {
+        sh(
+            r#"printf %s "$1"; printf %s "$2" >&2; exit "$3""#,
+            &[stdout, stderr, &code.to_string()],
+        )
+    }
+    /// See [`super::Subject::missing`].
+    pub fn missing() -> GuestCommand {
+        command(&["/nonexistent/program"])
+    }
+    /// See [`super::Subject::writes`].
+    pub fn writes(path: &str, text: &str) -> GuestCommand {
+        sh(r#"printf %s "$1" > "$2""#, &[text, path])
+    }
+    /// See [`super::Subject::reads`].
+    pub fn reads(path: &str) -> GuestCommand {
+        command(&["cat", path])
+    }
+    /// See [`super::Subject::hangs`].
+    pub fn hangs() -> GuestCommand {
+        sh("sleep 30", &[])
+    }
+    /// See [`super::Subject::writes_late`].
+    pub fn writes_late(path: &str, delay_ms: u64) -> GuestCommand {
+        let seconds = format!("{}.{:03}", delay_ms / 1000, delay_ms % 1000);
+        sh("sleep \"$1\"; echo late > \"$2\"", &[&seconds, path])
+    }
+    /// See [`super::Subject::speaks_then_hangs`].
+    pub fn speaks_then_hangs() -> GuestCommand {
+        sh("echo first; sleep 30", &[])
+    }
+    /// See [`super::Subject::terminal_echo`].
+    pub fn terminal_echo() -> GuestCommand {
+        sh("read line; echo got:$line; stty size", &[])
+    }
+    /// See [`super::Subject::floods`].
+    pub fn floods(bytes: usize) -> GuestCommand {
+        sh(
+            r#"head -c "$1" /dev/zero | tr '\0' x"#,
+            &[&bytes.to_string()],
+        )
+    }
 }
 
 struct Folders {

@@ -28,10 +28,11 @@ You need the Rust toolchain (1.89 or later). The VM sandbox is verified in behav
 
 ```sh
 mkdir chrysopoet && cd chrysopoet
-for p in ampoule workroom sequester spile touchmark potion carboy; do git clone https://github.com/chrysopoet/$p $p/src; done
+for p in ampoule workroom sequester spile touchmark potion carboy belljar; do git clone https://github.com/chrysopoet/$p $p/src; done
 cd ampoule/src
 
 brew install lld dtc                     # macOS: libkrun's build tools
+rustup target add aarch64-unknown-none-softfloat   # macOS: belljar's sentry, for the belljar tier
 libkrun/build                            # macOS: ampoule's pinned libkrun, into ~/.chrysopoet/ampoule/libkrun
 cargo build --release -p ampoule-cli -p ampoule-krun -p ampoule-appsandbox -p ampoule-landlock
 codesign -s - -f --entitlements crates/ampoule-krun/hypervisor.entitlements target/release/ampoule-krun-runner   # macOS only

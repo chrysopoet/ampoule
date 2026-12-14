@@ -89,6 +89,7 @@
                 "git_unavailable",
                 "branch_exists",
                 "branch_invalid",
+                "tier_unsupported",
                 "no_workspace",
                 "data",
                 "receipt_invalid",

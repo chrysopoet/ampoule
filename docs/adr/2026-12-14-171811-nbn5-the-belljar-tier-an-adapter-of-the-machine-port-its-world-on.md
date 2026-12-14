@@ -22,12 +22,13 @@ carboy's `Source` port builds an image from any tree, and `LayerView::changes` r
 - **`ampoule-belljar` is an adapter of `Machine`.** Each `Guest::exec` is one belljar run. `boot_checked`, the sessions, the workspaces and the receipt of the VM sandbox stay as they are, the machine contract applies to it as to the microVM, and a tier is replaced by changing one adapter.
 - **A runner process for each guest,** `ampoule-belljar-runner`, signed with the hypervisor entitlement (`hypervisor.entitlements` beside the crate). Only one VM fits in a process, and a product that uses ampoule then needs no entitlement, as [ADR 494k](2026-12-08-145326-494k-the-vm-runner-its-errors-memory-and-workspace-walk.md) decided for the microVM's runner. It is started through sequester, so `stop` gives the runner's peak memory as `Usage`.
 - **The runner's command line starts with `--protocol N`,** as the microVM's does. Its exit codes: 2 for a command line it refuses (`runner_refused`), 5 with its own number for another protocol (`runner_mismatch`), and 3 when the system has no belljar platform (`sandbox_unsupported`).
-- **The library asks with the wire's requests** (`Ping`, `Run`) over the guest's Unix socket, and the runner gives one answer for each run in a frame of its own: the exit, both streams, and whether they were cut at `OUTPUT_LIMIT`.
+- **The library asks with the wire's requests** (`Ping`, `Check`, `Run`) over the guest's Unix socket, and the runner gives one answer for each in a frame of its own; for a run, the exit, both streams, and whether they were cut at `OUTPUT_LIMIT`.
+- **The runner maps each run's layer file** to read its changes, checked in full first, since its bytes come from the guest's side. So `ampoule-belljar` is one of the platform adapters that may hold `unsafe` code, in that one module ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)).
 
 ### The world's image
 
 - **The root folder and each grant's folder are packed into one carboy image** at `boot`: the grant's folder at its guest path, over what the root has there, and any folder on the way made. The image is kept in the guest's own scratch folder and deleted with it.
-- **`check` is answered from the host:** the build `ampoule-belljar <version>`, no network interface, and the grants as the mounts with their access. belljar has no device to report.
+- **`check` is answered by the runner:** its build, `ampoule-belljar <version>`, and each grant it packed as a mount with its access. It reports no network interface, since belljar gives a world no device. A runner of another build fails the start checks, as a stale agent does on the microVM.
 - **A pack is a read-only grant of potion's tree,** packed into the image with the rest. A world's disks (erofs images) are refused.
 
 ### A command
@@ -35,7 +36,8 @@ carboy's `Source` port builds an image from any tree, and `LayerView::changes` r
 - **The program is found in the image** by the command's `PATH`, or `/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, as the microVM's agent starts with. A program not there is `NotStarted(NotFound)`, a file without an execute bit `NotStarted(NotAllowed)`, and a working folder not there `NotStarted(NotFound)`.
 - **It runs through the image's `/bin/sh`,** which sets the command's environment (with `HOME=/root` and the `PATH` above unless the command sets them), changes to its folder, sends standard error to a file in the run's layer, and replaces itself with the program. So the program's standard output is belljar's output, and its standard error comes back apart from it.
 - **The output reaches the command's sink when the run ends,** standard output first.
-- **A time limit or an interruption cancels the run.** The run then leaves no layer, so nothing it wrote reaches a folder.
+- **A time limit or an interruption cancels the run.** The run then leaves no layer, so nothing it wrote reaches a folder, and no output comes back.
+- **A run that belljar fails for another reason,** such as a program it cannot load, is `guest_lost` with belljar's words.
 
 ### Writes
 
@@ -76,6 +78,7 @@ Twelve of the fifteen cases of `ampoule-testkit`'s `machine_contract` run for th
 - A session's writes are written to the host folders after every run, and the root is a folder the caller clones, as for the microVM.
 - Inside a run, a read-only grant is writable; only the host is protected.
 - Standard error and standard output are not ordered against each other, and neither is seen while the program runs.
+- A change that a program of the host makes to the root or a grant's folder while a guest runs is seen by its commands only after a run of the guest writes, when the image is packed again. The microVM's shares are live.
 - A world asks for memory and processors that the tier does not limit.
 - The build of ampoule needs belljar's: the sentry's target (`aarch64-unknown-none-softfloat`) and `ld.lld` on macOS.
 - No command or session of ampoule chooses the tier yet: the VM sandbox's composition boots the microVM.
@@ -85,7 +88,8 @@ Twelve of the fifteen cases of `ampoule-testkit`'s `machine_contract` run for th
 
 - **A tier beside the VM sandbox, at the sandbox's level,** with a run of its own. It would repeat the composition of the policy, the workspace, the start checks and the receipt for a second run type. Rejected for an adapter of the port.
 - **belljar in the caller's process.** No runner to start, but the product that uses ampoule would need the hypervisor entitlement, and only one session could run in a process. Rejected, as for the microVM in ADR 494k.
-- **The runner as an agent of the wire's protocol,** answering `Check` and streaming `Output`. belljar streams nothing and has nothing of its own to check, and a belljar failure, such as a system call it does not answer, has no response in the agent's protocol. Rejected for one answer of the runner's own.
+- **The runner as an agent of the wire's protocol,** streaming `Output` and ending with `Exited`. belljar streams nothing, and a belljar failure, such as a system call it does not answer, has no response in the agent's protocol. Rejected for answers of the runner's own.
+- **`check` answered by the library from the world it was given.** It would check nothing: a runner of another build, or one that packed other grants, would pass. Rejected for the runner's answer.
 - **The command's environment and folder through `env` alone.** busybox's `env` cannot change the folder, and standard error would stay mixed with the output. Rejected for the shell.
 - **A layer folded into the next image** (an image of the old image and its layer) **instead of the writes reaching the folders.** The root and the read-write grants would differ from what the command wrote until the session ends, unlike the microVM, and it packs the same bytes. Rejected.
 - **The packs as disks, as for the microVM.** belljar reads no erofs image. Rejected for potion's trees in the world's image.

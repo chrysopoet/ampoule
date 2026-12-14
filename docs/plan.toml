@@ -59,11 +59,10 @@ cargo test of a Rust project in the guest at most 25% slower than on the host, t
 [[item]]
 id = "belljar-tier"
 horizon = "next"
-title = "Build the belljar tier of ADR nbn5 in `ampoule-belljar`, and measure both tiers"
-adr = ["cz6e"]
-delivers = ["nbn5/c1", "nbn5/c2", "nbn5/c3", "nbn5/c4", "nbn5/c5", "nbn5/c6", "nbn5/c7", "nbn5/c8", "nbn5/c9", "nbn5/c10"]
+title = "Measure the belljar tier of ADR nbn5 against the microVM, and state the bounds"
+adr = ["nbn5"]
 design = '''
-ADR nbn5 decides the tier: an adapter of `Machine` in a new crate `ampoule-belljar`, a signed runner process for each guest, the root and the grants packed into one carboy image, each `exec` one belljar run through the image's `/bin/sh`, each run's layer changes written back to the root clone and the read-write grants, and what belljar cannot give refused with `tier_unsupported`. The machine contract's cases run for it except the three the ADR names. Then ampoule's benchmarks (start, RAM, the 100,000-file read, `cargo build`) are recorded with ledgerbook for both tiers, through the machine port, and the bounds go into the ADR as claims. The microVM stays alongside. Delivers row 11 for the project item `belljar-tier`.
+The tier of ADR nbn5 is built in `ampoule-belljar`. Next, ampoule's benchmarks (start, peak footprint, the 100,000-file read, `cargo build`) are recorded with ledgerbook for both tiers through the machine port, interleaved, with the machine's load, and the bounds go into ADR nbn5 as claims. Delivers row 11 for the project item `belljar-tier`.
 '''
 
 # --------------------------------------------------------------- later

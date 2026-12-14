@@ -1,0 +1,280 @@
+//! The runner's work: it packs the world's image, then answers the host on its Unix socket, one
+//! connection at a time, until it is stopped (ADR nbn5). The binary `ampoule-belljar-runner` gives
+//! it belljar's platform; a test gives it a fake one.
+//!
+//! belljar's VM belongs to the thread that made it, so every run happens on the thread that calls
+//! [`serve`]. A second thread for each run only watches the host's connection: the host closes it at
+//! a time limit or an interruption, and the run is then cancelled.
+
+use std::fs;
+use std::io::{self, Read};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::thread;
+
+use ampoule_sandbox::OUTPUT_LIMIT;
+use ampoule_wire::{read_request, write_frame, Request, RunRequest};
+use belljar::{Cancel, Platform};
+use carboy::layer::LayerView;
+use carboy::Kind;
+use sequester::NotStarted;
+
+use crate::apply::{write_changes, Target};
+use crate::command::{find_program, lookup, path_of, shell_line, SHELL, STDERR_FILE};
+use crate::compose::{Composed, Place};
+use crate::protocol::{Answer, End, RunnerArgs, ANSWER_LIMIT, EXIT_FAILED};
+
+/// Why the runner stopped: the exit code it ends with, and its words for standard error.
+#[derive(Debug)]
+pub struct Failure {
+    /// One of the runner's exit codes.
+    pub code: i32,
+    /// What failed, for a person.
+    pub message: String,
+}
+
+fn failed(what: &str, detail: impl std::fmt::Display) -> Failure {
+    Failure {
+        code: EXIT_FAILED,
+        message: format!("{what}: {detail}"),
+    }
+}
+
+/// The world as the runner keeps it: the folders it is made of, and its image as packed last.
+struct WorldState {
+    args: RunnerArgs,
+    targets: Vec<Target>,
+    image_path: PathBuf,
+    packs: u64,
+    mapped: Option<carboy_fs::MappedImage>,
+    dirty: bool,
+}
+
+impl WorldState {
+    fn new(args: RunnerArgs) -> WorldState {
+        let mut targets = vec![Target {
+            at: vec![],
+            host: args.root.clone(),
+            writable: true,
+        }];
+        for grant in &args.grants {
+            targets.push(Target {
+                at: Place::new(&grant.guest, &grant.host).at,
+                host: grant.host.clone(),
+                writable: !grant.read_only,
+            });
+        }
+        WorldState {
+            image_path: PathBuf::new(),
+            targets,
+            args,
+            packs: 0,
+            mapped: None,
+            dirty: true,
+        }
+    }
+
+    /// Packs the root and the grants into a new image, and drops the one before it.
+    fn pack(&mut self) -> Result<(), Failure> {
+        self.packs += 1;
+        let path = self.args.scratch.join(format!("world-{}.img", self.packs));
+        let places = self
+            .args
+            .grants
+            .iter()
+            .map(|grant| Place::new(&grant.guest, &grant.host))
+            .collect();
+        let composed = Composed::new(&self.args.root, places);
+        carboy_fs::snapshot(&composed, &path).map_err(|e| failed("packing the world", e))?;
+        // This process wrote the image, so only its header is checked; every read stays bounded.
+        let mapped = carboy_fs::MappedImage::open_unchecked(&path)
+            .map_err(|e| failed("mapping the world", e))?;
+        self.mapped = Some(mapped);
+        if !self.image_path.as_os_str().is_empty() {
+            let _ = fs::remove_file(&self.image_path);
+        }
+        self.image_path = path;
+        self.dirty = false;
+        Ok(())
+    }
+
+    fn mapped(&self) -> &carboy_fs::MappedImage {
+        self.mapped
+            .as_ref()
+            .expect("packed before the first answer")
+    }
+
+    fn checked(&self) -> Answer {
+        Answer::Checked {
+            build: crate::build(),
+            mounts: self
+                .args
+                .grants
+                .iter()
+                .map(|grant| (grant.guest.clone(), grant.read_only))
+                .collect(),
+        }
+    }
+
+    /// Runs one command, and gives its answer; `None` when the host ended the connection first,
+    /// which cancels the run.
+    fn run(
+        &mut self,
+        platform: &mut dyn Platform,
+        request: &RunRequest,
+        connection: &UnixStream,
+    ) -> Result<Option<Answer>, Failure> {
+        if self.dirty {
+            self.pack()?;
+        }
+        let ran = |end| Answer::Ran {
+            end,
+            stdout: vec![],
+            stderr: vec![],
+            truncated: false,
+        };
+        let image = self.mapped().image();
+        let dir = request.dir.clone().unwrap_or_else(|| b"/".to_vec());
+        let Some(name) = request.argv.first() else {
+            return Ok(Some(ran(End::NotStarted(NotStarted::Other))));
+        };
+        let shell = match lookup(&image, b"/", SHELL) {
+            Some(entry) if entry.kind() == Kind::File && entry.mode() & 0o111 != 0 => entry,
+            _ => return Ok(Some(ran(End::NoShell))),
+        };
+        if !lookup(&image, b"/", &dir).is_some_and(|entry| entry.kind() == Kind::Folder) {
+            return Ok(Some(ran(End::NotStarted(NotStarted::NotFound))));
+        }
+        if let Err(reason) = find_program(&image, &dir, &path_of(&request.env), name) {
+            return Ok(Some(ran(End::NotStarted(reason))));
+        }
+        let line = match shell_line(&request.env, &dir) {
+            Ok(line) => line,
+            Err(reason) => return Ok(Some(ran(End::NotStarted(reason)))),
+        };
+        let program = image
+            .content(&shell)
+            .map_err(|e| failed("reading the shell", e))?
+            .to_vec();
+        let mut args = vec![b"sh".to_vec(), b"-c".to_vec(), line, b"sh".to_vec()];
+        args.extend(request.argv.iter().cloned());
+
+        let layer = self.args.scratch.join("run.layer");
+        let _ = fs::remove_file(&layer);
+        let cancel = Cancel::new();
+        watch_connection(connection, &cancel)?;
+        let world = belljar::World::new(program)
+            .args(args)
+            .image(&self.image_path)
+            .layer(&layer)
+            .cancelled_by(&cancel);
+        let result = platform.run(&world);
+        let answer = match result {
+            Err(belljar::Error::Cancelled) => None,
+            Err(belljar::Error::UnknownCall { nr }) => Some(ran(End::UnknownCall(nr))),
+            Err(error) => Some(ran(End::Failed(error.to_string()))),
+            Ok(outcome) => {
+                let stderr = self.take_layer(&layer)?;
+                let mut stdout = outcome.output;
+                let truncated = stdout.len() > OUTPUT_LIMIT || stderr.len() > OUTPUT_LIMIT;
+                stdout.truncate(OUTPUT_LIMIT);
+                let mut stderr = stderr;
+                stderr.truncate(OUTPUT_LIMIT);
+                Some(Answer::Ran {
+                    end: End::Code(outcome.status),
+                    stdout,
+                    stderr,
+                    truncated,
+                })
+            }
+        };
+        let _ = fs::remove_file(&layer);
+        Ok(answer)
+    }
+
+    /// Reads the run's layer: its standard error, and its changes, written to their folders. A run
+    /// that left no layer changed nothing.
+    fn take_layer(&mut self, layer: &Path) -> Result<Vec<u8>, Failure> {
+        let file = match fs::File::open(layer) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(error) => return Err(failed("opening the run's layer", error)),
+        };
+        // SAFETY: the layer file is this runner's own, in its scratch folder, and the run that
+        // wrote it has ended, so nothing changes it while it is mapped. Its bytes came from the
+        // guest's side, so they are checked in full before anything is read from them.
+        let map = unsafe { memmap2::Mmap::map(&file) }
+            .map_err(|e| failed("mapping the run's layer", e))?;
+        let image = self.mapped().image();
+        let view =
+            LayerView::open(&map, &image).map_err(|e| failed("reading the run's layer", e))?;
+        view.verify()
+            .map_err(|e| failed("checking the run's layer", e))?;
+        let stderr = read_stream(&view, STDERR_FILE);
+        let written = write_changes(&view, &self.targets, &[STDERR_FILE])
+            .map_err(|e| failed("writing the run's changes", e))?;
+        self.dirty |= written > 0;
+        Ok(stderr)
+    }
+}
+
+/// The bytes of the file `path` through the layer, at most one past [`OUTPUT_LIMIT`] so a cut shows.
+fn read_stream(view: &LayerView<'_, '_, '_>, path: &[u8]) -> Vec<u8> {
+    let mut out = vec![];
+    let mut buf = vec![0u8; 1 << 16];
+    while out.len() <= OUTPUT_LIMIT {
+        match view.read_at(path, out.len() as u64, &mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+        }
+    }
+    out.truncate(OUTPUT_LIMIT + 1);
+    out
+}
+
+/// Cancels `cancel` when the host ends `connection`: the host sends nothing after its request, so
+/// the end of the connection is the only thing a read sees.
+fn watch_connection(connection: &UnixStream, cancel: &Cancel) -> Result<(), Failure> {
+    let mut reader = connection
+        .try_clone()
+        .map_err(|e| failed("watching the connection", e))?;
+    let cancel = cancel.clone();
+    thread::spawn(move || {
+        let mut buf = [0u8; 64];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(_) => continue,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+        cancel.cancel();
+    });
+    Ok(())
+}
+
+/// Packs the world of `args`, then answers on its socket until the process is stopped. Returns only
+/// when it cannot go on.
+pub fn serve(args: RunnerArgs, platform: &mut dyn Platform) -> Result<(), Failure> {
+    let socket = args.socket.clone();
+    let mut world = WorldState::new(args);
+    world.pack()?;
+    let listener = UnixListener::bind(&socket).map_err(|e| failed("opening the socket", e))?;
+    for connection in listener.incoming() {
+        let Ok(mut connection) = connection else {
+            continue;
+        };
+        let answer = match read_request(&mut connection) {
+            Ok(Some(Request::Ping)) => Some(Answer::Pong),
+            Ok(Some(Request::Check)) => Some(world.checked()),
+            Ok(Some(Request::Run(request))) => world.run(platform, &request, &connection)?,
+            // A terminal, or anything else, is not the runner's: the host refuses it first.
+            Ok(Some(_)) | Ok(None) | Err(_) => None,
+        };
+        if let Some(answer) = answer {
+            let _ = write_frame(&mut connection, &answer.encode(), ANSWER_LIMIT);
+        }
+    }
+    Ok(())
+}

@@ -137,7 +137,8 @@ impl CliError {
                 | SandboxError::KeptCopyUnknown { .. }
                 | SandboxError::NotARepository
                 | SandboxError::BranchExists { .. }
-                | SandboxError::BranchInvalid { .. } => 2,
+                | SandboxError::BranchInvalid { .. }
+                | SandboxError::TierUnsupported { .. } => 2,
                 _ => 1,
             },
             Self::Data(DataError::NoWorkspace { .. } | DataError::BadDigest(_)) => 2,
