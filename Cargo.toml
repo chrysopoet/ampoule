@@ -14,6 +14,7 @@ members = [
     "crates/ampoule-data",
     "crates/ampoule-policy",
     "crates/ampoule-krun",
+    "crates/ampoule-belljar",
     "crates/ampoule-relay",
     "crates/ampoule-image",
     "crates/ampoule-appsandbox",

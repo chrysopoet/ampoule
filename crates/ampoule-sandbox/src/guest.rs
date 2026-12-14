@@ -305,6 +305,70 @@ pub enum GuestExit {
     Interrupted,
 }
 
+/// How often a [`CommandWatch`] looks at the clock and at the interruption flag.
+const WATCH_POLL: Duration = Duration::from_millis(10);
+
+/// Watches one command's time limit and its caller's interruption flag, as every adapter of
+/// [`Guest`] must: when either passes, it calls the adapter's `on_stop` once (which ends the wait
+/// for the command, such as by closing its connection) and remembers how the command was
+/// stopped. The rule is in one place, so every tier stops a command alike.
+pub struct CommandWatch {
+    done: Arc<AtomicBool>,
+    fired: Arc<std::sync::Mutex<Option<GuestExit>>>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl CommandWatch {
+    /// Starts watching `command`'s time limit and interruption flag. With neither, it watches
+    /// nothing and never stops the command.
+    pub fn start(command: &GuestCommand, on_stop: impl FnOnce() + Send + 'static) -> CommandWatch {
+        use std::sync::atomic::Ordering;
+        let done = Arc::new(AtomicBool::new(false));
+        let fired: Arc<std::sync::Mutex<Option<GuestExit>>> = Arc::default();
+        let deadline = command
+            .timeout
+            .map(|limit| std::time::Instant::now() + limit);
+        let interrupted = command.interrupted.clone();
+        let (flag_done, flag_fired) = (done.clone(), fired.clone());
+        let handle = std::thread::spawn(move || {
+            while !flag_done.load(Ordering::SeqCst) {
+                let stopped = if interrupted
+                    .as_ref()
+                    .is_some_and(|f| f.load(Ordering::SeqCst))
+                {
+                    Some(GuestExit::Interrupted)
+                } else if deadline.is_some_and(|at| std::time::Instant::now() >= at) {
+                    Some(GuestExit::TimedOut)
+                } else {
+                    None
+                };
+                if let Some(stopped) = stopped {
+                    *flag_fired.lock().unwrap_or_else(|p| p.into_inner()) = Some(stopped);
+                    on_stop();
+                    return;
+                }
+                // Woken at once by `finish`, so a command that ends costs no wait here.
+                std::thread::park_timeout(WATCH_POLL);
+            }
+        });
+        CommandWatch {
+            done,
+            fired,
+            handle: Some(handle),
+        }
+    }
+
+    /// Ends the watch, and gives how it stopped the command, if it did.
+    pub fn finish(mut self) -> Option<GuestExit> {
+        self.done.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            handle.thread().unpark();
+            let _ = handle.join();
+        }
+        self.fired.lock().unwrap_or_else(|p| p.into_inner()).take()
+    }
+}
+
 /// What a command in a guest produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuestOutcome {
@@ -564,6 +628,54 @@ mod tests {
             verify_start(&bad, &[], "agent 1"),
             Err(StartCheckFailure::NetworkInterface(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn counter() -> (Arc<AtomicUsize>, impl FnOnce() + Send + 'static) {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let seen = calls.clone();
+        (calls, move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+
+    #[test]
+    fn a_command_past_its_limit_is_stopped_once_as_timed_out() {
+        let (calls, on_stop) = counter();
+        let mut command = GuestCommand::new(["x"]);
+        command.timeout = Some(Duration::from_millis(30));
+        let watch = CommandWatch::start(&command, on_stop);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(watch.finish(), Some(GuestExit::TimedOut));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn an_interrupted_command_is_stopped_as_interrupted() {
+        let (calls, on_stop) = counter();
+        let flag = Arc::new(AtomicBool::new(false));
+        let mut command = GuestCommand::new(["x"]);
+        command.interrupted = Some(flag.clone());
+        let watch = CommandWatch::start(&command, on_stop);
+        flag.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(watch.finish(), Some(GuestExit::Interrupted));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_command_that_ends_first_is_not_stopped() {
+        let (calls, on_stop) = counter();
+        let mut command = GuestCommand::new(["x"]);
+        command.timeout = Some(Duration::from_secs(60));
+        let watch = CommandWatch::start(&command, on_stop);
+        assert_eq!(watch.finish(), None);
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
 }
 

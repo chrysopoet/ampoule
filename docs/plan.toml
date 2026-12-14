@@ -56,15 +56,6 @@ design = '''
 cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). The Rust toolchain is potion's Rust pack with the userland's linker, built through the install world and kept as a disk image (ADR cz6e). Measured with ledgerbook.
 '''
 
-[[item]]
-id = "belljar-tier"
-horizon = "next"
-title = "belljar as a tier behind the runner port, in a new crate `ampoule-belljar`"
-adr = ["cz6e"]
-design = '''
-An ampoule ADR first. ampoule's runner port is `Machine` and `Guest` (`ampoule-sandbox`'s `guest.rs`): a booted guest whose agent answers `check`, runs many `exec`s and a `terminal`, over the shared folders a `World` names, and gives its memory at `stop`. belljar's port is `Platform::run(&World) -> Outcome`: one program a machine, its files a carboy image, its writes a carboy layer file, with no guest kernel and no agent. So the ADR decides where the tier sits: an adapter of `Machine` whose `Guest` runs each `exec` as one belljar run over the session's image and layer and answers `check` from the host, or a tier beside the VM sandbox at the sandbox's level. Either way the workspace is a carboy image of the project (carboy's line), the writes come back as the layer's changeset (`LayerView::changes`), which the workspace lists in ampoule's form, and the toolchain and userland are potion's packs as the carboy images potion's store keeps, not disk images. What belljar does not give (the relay's network, a terminal, more than the processes belljar runs) is refused with an error code of its own. Checks: the machine contract's cases that apply to the tier pass (`ampoule-testkit`'s `machine_contract.rs`; the ADR names those that do not apply and why), and ampoule's benchmarks (start, RAM, the 100,000-file read, `cargo build`) are recorded with ledgerbook for both tiers. The microVM stays alongside. Delivers row 11 for the project item `belljar-tier`.
-'''
-
 # --------------------------------------------------------------- later
 
 [[item]]
@@ -161,8 +152,8 @@ ADR 0055 (no sync, no forks) is rewritten first and approved by the owner. A tur
 id = "swarm-clones"
 horizon = "later"
 title = "A swarm starts from clones of a running world, on the belljar tier"
-after = ["belljar-tier", "turn-refresh"]
-adr = ["cz6e"]
+after = ["turn-refresh"]
+adr = ["cz6e", "nbn5"]
 design = '''
 After belljar's items `clone` and `deterministic-replay`, and ADR 0055 rewritten. The clone time and the memory of 1, 10 and 50 clones are recorded with ledgerbook. Serves the project item `swarms-and-default`.
 '''
@@ -202,4 +193,31 @@ title = "Two runs that build case-sensitive packs at once"
 adr = ["cz6e"]
 design = '''
 On macOS a pack whose names differ only in case (the userland, Python) is made on the sparse disk image `case.sparseimage` in the packs' folder, attached while the pack is made. Two runs building such packs at the same moment would attach the same image twice; what `hdiutil` does then is not tested. Needs a test first, then a lock or an image per build if the second attach is refused.
+'''
+
+[[item]]
+id = "belljar-tier-choice"
+horizon = "later"
+title = "Let a session choose the belljar tier"
+adr = ["nbn5", "cz6e"]
+design = '''
+ADR nbn5's tier is an adapter of the machine port, and no command or session of ampoule chooses it yet: the VM sandbox's composition boots the microVM. A choice needs a decision on how a request names its tier (or how ampoule picks one from what the world asks for, since a world with a relay, host ports, disks, an overlay or a terminal must stay on the microVM), how a pack reaches the tier (potion's tree as a read-only grant in place of its erofs disk), and where the signed runner is found beside `ampoule`.
+'''
+
+[[item]]
+id = "belljar-tier-repack"
+horizon = "later"
+title = "Pack the belljar tier's image again in proportion to what changed, and see the host's changes"
+adr = ["nbn5"]
+design = '''
+The tier packs the whole root and grants at boot, and again after every run that wrote: 1.5 s for the 1.1 GB build root on the developer's Mac. carboy's refresh against the image before it (with the paths the layer changed as its hint) would pack only what changed, and could also take in a change a host program made to a grant between commands, which the tier does not see now (ADR nbn5's consequences). Measure a session of many writing commands with ledgerbook before and after.
+'''
+
+[[item]]
+id = "belljar-tier-needs"
+horizon = "later"
+title = "Close the belljar tier's gaps as belljar adds what they need"
+adr = ["nbn5"]
+design = '''
+Each gap of ADR nbn5's tier waits for belljar, and each closes in `ampoule-belljar` once belljar has it: (1) a run that starts from an earlier run's layer, so a session's writes need not be written to the host and packed again before the next command; (2) a world of several images, or a sealed read-only path under the layer, so a write under a read-only grant fails in the run (the contract case `a_read_only_grant_cannot_be_written`); (3) an environment and a working folder for the first program, so no `/bin/sh` is needed (`tier_unsupported` with `shell` now); (4) standard error apart from standard output, now sent to a file in the layer by the shell; (5) output streamed while the program runs (the contract case `output_reaches_the_sink_before_the_command_ends`), and the output so far of a cancelled run; (6) a terminal (the contract case on a terminal); (7) a boundary for the network and host ports, for the relay and the world's ports; (8) a ceiling on memory and a number of processors, for the world's `memory_mib` and `cpus`; (9) an image with a base, so a pack's image is shared between worlds rather than packed into each; (10) a footprint of one world, where the runner's peak is the guest's now; (11) every system call the workloads make, each now `tier_unsupported` with its number.
 '''

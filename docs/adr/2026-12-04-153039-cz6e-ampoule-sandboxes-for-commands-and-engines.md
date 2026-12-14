@@ -67,7 +67,7 @@ Each library crate is its own build unit, and its README says what it owns and w
 | `ampoule-krun`, `ampoule-clone`, `ampoule-relay`, `ampoule-image`, `ampoule-download`, `ampoule-receipt`, `ampoule-secrets`, `ampoule-keychain`, `ampoule-channel`, `ampoule-install`, `ampoule-appsandbox`, `ampoule-landlock`, `ampoule-agent`, `ampoule-wire` | Adapters and guest pieces, each named by its technology | the core and the ports |
 | `ampoule-testkit`, `ampoule-consumer` | Fakes and contracts; tests that use only the libraries | |
 
-No crate other than the platform adapters holds `unsafe`. The platform adapters are `ampoule-clone`, `ampoule-krun`, `ampoule-appsandbox`, `ampoule-landlock` and `ampoule-agent`, and each keeps its `unsafe` in one module with a comment on every block.
+No crate other than the platform adapters holds `unsafe`. The platform adapters are `ampoule-clone`, `ampoule-krun`, `ampoule-belljar`, `ampoule-appsandbox`, `ampoule-landlock` and `ampoule-agent`, and each keeps its `unsafe` in one module with a comment on every block.
 
 ### Criteria
 

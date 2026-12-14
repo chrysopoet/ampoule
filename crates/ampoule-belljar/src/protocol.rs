@@ -1,0 +1,454 @@
+//! What the host tells the runner, and how the runner answers. The runner is a program of its own,
+//! so its command line, its exit codes and its answers are its interface (ADR nbn5).
+//!
+//! The host asks with the wire's requests (`Ping`, `Run`) over the guest's Unix socket. The runner
+//! answers each in one frame of the wire's form: a kind byte, then the kind's fields.
+
+use std::path::PathBuf;
+
+use ampoule_sandbox::{Access, World, OUTPUT_LIMIT};
+use sequester::NotStarted;
+
+/// The number of the runner's command line and answers. Any change that a runner built before it
+/// would not accept raises it. The host sends it first, and a runner with another number refuses.
+pub const PROTOCOL: u32 = 1;
+/// The runner's command line was wrong.
+pub const EXIT_USAGE: i32 = 2;
+/// This system has no belljar platform: belljar runs on macOS on Apple silicon.
+pub const EXIT_NO_PLATFORM: i32 = 3;
+/// The runner could not make the world: the platform refused, or the image could not be packed.
+pub const EXIT_FAILED: i32 = 4;
+/// The host sent another [`PROTOCOL`]. The runner's standard error is then its own number, alone.
+pub const EXIT_PROTOCOL: i32 = 5;
+
+/// The most bytes of one answer: both streams at their limit, and room for the rest.
+pub const ANSWER_LIMIT: usize = 2 * OUTPUT_LIMIT + (64 << 10);
+
+/// The protocol number a command line starts with, or `None` when it does not start with one.
+pub fn protocol_of_line(words: &[String]) -> Option<u32> {
+    match words {
+        [flag, number, ..] if flag == "--protocol" => number.parse().ok(),
+        _ => None,
+    }
+}
+
+/// The number a runner prints on standard error when it exits with [`EXIT_PROTOCOL`], or `None`
+/// when that is anything but a number.
+pub fn protocol_of_runner(output: &[u8]) -> Option<u32> {
+    std::str::from_utf8(output).ok()?.trim().parse().ok()
+}
+
+/// What `ampoule-belljar-runner --help` prints, built from the constants so it cannot drift.
+pub fn help() -> String {
+    format!(
+        "ampoule-belljar-runner runs the commands of one ampoule guest in belljar's process VM.\n\
+         \n\
+         Usage: ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --scratch DIR --root DIR\n\
+         \x20                             [--grant HOST GUEST ro|rw]...\n\
+         \n\
+         It packs the root folder and each grant at its guest path into one carboy image in DIR,\n\
+         then answers the host on the Unix socket PATH, a command at a time. It must be signed with\n\
+         the hypervisor entitlement on macOS.\n\
+         \n\
+         Exit codes: {EXIT_USAGE} the command line was wrong; {EXIT_NO_PLATFORM} this system has no belljar \
+         platform;\n\
+         {EXIT_FAILED} the world could not be made; {EXIT_PROTOCOL} another protocol (standard error is the \
+         runner's number).\n"
+    )
+}
+
+/// A grant as the runner takes it: a host folder at a guest path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantArg {
+    /// The host folder.
+    pub host: PathBuf,
+    /// Its guest path.
+    pub guest: String,
+    /// Whether the guest's writes to it are dropped.
+    pub read_only: bool,
+}
+
+/// The runner's command line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunnerArgs {
+    /// Where it answers the host.
+    pub socket: PathBuf,
+    /// A folder of the guest's own, for the image and the layers.
+    pub scratch: PathBuf,
+    /// The world's root folder: the caller's clone, which the commands' writes outside the grants
+    /// go to.
+    pub root: PathBuf,
+    /// The grants.
+    pub grants: Vec<GrantArg>,
+}
+
+impl RunnerArgs {
+    /// The command line for `world`, its socket and its scratch folder.
+    pub fn for_world(world: &World, socket: PathBuf, scratch: PathBuf) -> RunnerArgs {
+        RunnerArgs {
+            socket,
+            scratch,
+            root: world.image.clone(),
+            grants: world
+                .grants
+                .iter()
+                .map(|grant| GrantArg {
+                    host: grant.host.clone(),
+                    guest: grant.guest.clone(),
+                    read_only: grant.access == Access::ReadOnly,
+                })
+                .collect(),
+        }
+    }
+
+    /// The words of the command line, `--protocol` first.
+    pub fn to_command_line(&self) -> Vec<std::ffi::OsString> {
+        let mut words: Vec<std::ffi::OsString> = vec![
+            "--protocol".into(),
+            PROTOCOL.to_string().into(),
+            "--socket".into(),
+            self.socket.clone().into(),
+            "--scratch".into(),
+            self.scratch.clone().into(),
+            "--root".into(),
+            self.root.clone().into(),
+        ];
+        for grant in &self.grants {
+            words.push("--grant".into());
+            words.push(grant.host.clone().into());
+            words.push(grant.guest.clone().into());
+            words.push(if grant.read_only { "ro" } else { "rw" }.into());
+        }
+        words
+    }
+
+    /// Reads a command line, `--protocol` already taken off. Every flag but `--grant` once.
+    pub fn parse(words: &[std::ffi::OsString]) -> Result<RunnerArgs, String> {
+        let (mut socket, mut scratch, mut root) = (None, None, None);
+        let mut grants = vec![];
+        let mut at = 0;
+        let value = |at: usize| {
+            words
+                .get(at)
+                .cloned()
+                .ok_or_else(|| "a flag without its value".to_string())
+        };
+        while at < words.len() {
+            let flag = words[at].to_string_lossy().into_owned();
+            let once = |slot: &mut Option<PathBuf>, v: std::ffi::OsString| {
+                if slot.replace(PathBuf::from(v)).is_some() {
+                    Err(format!("{flag} twice"))
+                } else {
+                    Ok(())
+                }
+            };
+            match flag.as_str() {
+                "--socket" => once(&mut socket, value(at + 1)?)?,
+                "--scratch" => once(&mut scratch, value(at + 1)?)?,
+                "--root" => once(&mut root, value(at + 1)?)?,
+                "--grant" => {
+                    let access = value(at + 3)?;
+                    let read_only = match access.to_str() {
+                        Some("ro") => true,
+                        Some("rw") => false,
+                        _ => return Err("a grant's access is ro or rw".to_string()),
+                    };
+                    let guest = value(at + 2)?
+                        .into_string()
+                        .map_err(|_| "a guest path is text".to_string())?;
+                    grants.push(GrantArg {
+                        host: PathBuf::from(value(at + 1)?),
+                        guest,
+                        read_only,
+                    });
+                    at += 2;
+                }
+                other => return Err(format!("unknown argument {other}")),
+            }
+            at += 2;
+        }
+        Ok(RunnerArgs {
+            socket: socket.ok_or("no --socket")?,
+            scratch: scratch.ok_or("no --scratch")?,
+            root: root.ok_or("no --root")?,
+            grants,
+        })
+    }
+}
+
+/// How a run ended, as the runner says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum End {
+    /// The program exited with this status.
+    Code(i32),
+    /// The program was not started, and nothing ran.
+    NotStarted(NotStarted),
+    /// The program made a system call belljar does not answer, by its number.
+    UnknownCall(u64),
+    /// The world has no `/bin/sh`, which a command runs through.
+    NoShell,
+    /// The run failed for a reason of the platform or the host; the detail is for people.
+    Failed(String),
+}
+
+/// One answer of the runner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// The answer to `Ping`: the world is made and the runner waits for commands.
+    Pong,
+    /// The answer to `Check`: the runner's build, and each place it packed into the world's image,
+    /// as the start checks read a guest's mounts.
+    Checked {
+        /// The runner's build.
+        build: String,
+        /// Each grant's guest path, and whether the world's writes to it are dropped.
+        mounts: Vec<(String, bool)>,
+    },
+    /// The answer to `Run`.
+    Ran {
+        /// How it ended.
+        end: End,
+        /// Its standard output, at most `OUTPUT_LIMIT` bytes.
+        stdout: Vec<u8>,
+        /// Its standard error, at most `OUTPUT_LIMIT` bytes.
+        stderr: Vec<u8>,
+        /// Whether either was cut at the limit.
+        truncated: bool,
+    },
+}
+
+/// Why an answer could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswerError {
+    /// The bytes are not an answer: an unknown kind, a field cut short, or bytes left over.
+    Malformed,
+}
+
+const PONG: u8 = 0;
+const RAN: u8 = 1;
+const CHECKED: u8 = 2;
+const END_CODE: u8 = 0;
+const END_NOT_STARTED: u8 = 1;
+const END_UNKNOWN_CALL: u8 = 2;
+const END_NO_SHELL: u8 = 3;
+const END_FAILED: u8 = 4;
+
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+    out.extend_from_slice(bytes);
+}
+
+fn not_started_byte(reason: NotStarted) -> u8 {
+    match reason {
+        NotStarted::NotFound => 0,
+        NotStarted::NotAllowed => 1,
+        NotStarted::Other => 2,
+    }
+}
+
+impl Answer {
+    /// The answer's bytes, one frame's payload.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = vec![];
+        match self {
+            Answer::Pong => out.push(PONG),
+            Answer::Checked { build, mounts } => {
+                out.push(CHECKED);
+                put_bytes(&mut out, build.as_bytes());
+                out.extend_from_slice(&(mounts.len() as u32).to_be_bytes());
+                for (path, read_only) in mounts {
+                    put_bytes(&mut out, path.as_bytes());
+                    out.push(u8::from(*read_only));
+                }
+            }
+            Answer::Ran {
+                end,
+                stdout,
+                stderr,
+                truncated,
+            } => {
+                out.push(RAN);
+                match end {
+                    End::Code(code) => {
+                        out.push(END_CODE);
+                        out.extend_from_slice(&code.to_be_bytes());
+                    }
+                    End::NotStarted(reason) => {
+                        out.push(END_NOT_STARTED);
+                        out.push(not_started_byte(*reason));
+                    }
+                    End::UnknownCall(nr) => {
+                        out.push(END_UNKNOWN_CALL);
+                        out.extend_from_slice(&nr.to_be_bytes());
+                    }
+                    End::NoShell => out.push(END_NO_SHELL),
+                    End::Failed(detail) => {
+                        out.push(END_FAILED);
+                        put_bytes(&mut out, detail.as_bytes());
+                    }
+                }
+                out.push(u8::from(*truncated));
+                put_bytes(&mut out, stdout);
+                put_bytes(&mut out, stderr);
+            }
+        }
+        out
+    }
+
+    /// Reads an answer from a frame's payload: every byte must belong to it.
+    pub fn decode(bytes: &[u8]) -> Result<Answer, AnswerError> {
+        let mut reader = Reader { bytes, at: 0 };
+        let answer = match reader.byte()? {
+            PONG => Answer::Pong,
+            CHECKED => {
+                let text = |bytes: &[u8]| {
+                    String::from_utf8(bytes.to_vec()).map_err(|_| AnswerError::Malformed)
+                };
+                let build = text(reader.bytes()?)?;
+                let count = u32::from_be_bytes(reader.array()?) as usize;
+                // Each mount takes five bytes at least, so a count beyond the bytes left is refused
+                // before anything is kept for it.
+                if count > (bytes.len() - reader.at) / 5 {
+                    return Err(AnswerError::Malformed);
+                }
+                let mut mounts = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let path = text(reader.bytes()?)?;
+                    let read_only = match reader.byte()? {
+                        0 => false,
+                        1 => true,
+                        _ => return Err(AnswerError::Malformed),
+                    };
+                    mounts.push((path, read_only));
+                }
+                Answer::Checked { build, mounts }
+            }
+            RAN => {
+                let end = match reader.byte()? {
+                    END_CODE => End::Code(i32::from_be_bytes(reader.array()?)),
+                    END_NOT_STARTED => End::NotStarted(match reader.byte()? {
+                        0 => NotStarted::NotFound,
+                        1 => NotStarted::NotAllowed,
+                        2 => NotStarted::Other,
+                        _ => return Err(AnswerError::Malformed),
+                    }),
+                    END_UNKNOWN_CALL => End::UnknownCall(u64::from_be_bytes(reader.array()?)),
+                    END_NO_SHELL => End::NoShell,
+                    END_FAILED => End::Failed(
+                        String::from_utf8(reader.bytes()?.to_vec())
+                            .map_err(|_| AnswerError::Malformed)?,
+                    ),
+                    _ => return Err(AnswerError::Malformed),
+                };
+                let truncated = match reader.byte()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(AnswerError::Malformed),
+                };
+                let stdout = reader.bytes()?.to_vec();
+                let stderr = reader.bytes()?.to_vec();
+                if stdout.len() > OUTPUT_LIMIT || stderr.len() > OUTPUT_LIMIT {
+                    return Err(AnswerError::Malformed);
+                }
+                Answer::Ran {
+                    end,
+                    stdout,
+                    stderr,
+                    truncated,
+                }
+            }
+            _ => return Err(AnswerError::Malformed),
+        };
+        if reader.at != bytes.len() {
+            return Err(AnswerError::Malformed);
+        }
+        Ok(answer)
+    }
+}
+
+struct Reader<'b> {
+    bytes: &'b [u8],
+    at: usize,
+}
+
+impl<'b> Reader<'b> {
+    fn take(&mut self, n: usize) -> Result<&'b [u8], AnswerError> {
+        let end = self.at.checked_add(n).ok_or(AnswerError::Malformed)?;
+        let taken = self.bytes.get(self.at..end).ok_or(AnswerError::Malformed)?;
+        self.at = end;
+        Ok(taken)
+    }
+    fn byte(&mut self) -> Result<u8, AnswerError> {
+        Ok(self.take(1)?[0])
+    }
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], AnswerError> {
+        let mut out = [0u8; N];
+        out.copy_from_slice(self.take(N)?);
+        Ok(out)
+    }
+    fn bytes(&mut self) -> Result<&'b [u8], AnswerError> {
+        let len = u32::from_be_bytes(self.array()?) as usize;
+        self.take(len)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    #[test]
+    fn a_command_line_reads_back_as_it_was_made() {
+        let args = RunnerArgs {
+            socket: "/tmp/a.sock".into(),
+            scratch: "/tmp/s".into(),
+            root: "/tmp/root".into(),
+            grants: vec![
+                GrantArg {
+                    host: "/p".into(),
+                    guest: "/work".into(),
+                    read_only: false,
+                },
+                GrantArg {
+                    host: "/v".into(),
+                    guest: "/vendor".into(),
+                    read_only: true,
+                },
+            ],
+        };
+        let words = args.to_command_line();
+        let text: Vec<String> = words
+            .iter()
+            .map(|w| w.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(protocol_of_line(&text), Some(PROTOCOL));
+        assert_eq!(RunnerArgs::parse(&words[2..]), Ok(args));
+    }
+
+    #[test]
+    fn a_wrong_command_line_says_what_is_wrong() {
+        let parse = |words: &[&str]| {
+            RunnerArgs::parse(&words.iter().map(OsString::from).collect::<Vec<_>>())
+        };
+        assert!(parse(&["--socket", "s", "--scratch", "d"])
+            .unwrap_err()
+            .contains("--root"));
+        assert!(parse(&["--root", "r", "--root", "r"])
+            .unwrap_err()
+            .contains("twice"));
+        assert!(parse(&["--grant", "/h", "/g", "rx"])
+            .unwrap_err()
+            .contains("ro or rw"));
+        assert!(parse(&["--other"]).unwrap_err().contains("unknown"));
+        assert!(parse(&["--socket"]).unwrap_err().contains("value"));
+    }
+
+    #[test]
+    fn the_help_names_every_exit_code() {
+        let help = help();
+        for code in [EXIT_USAGE, EXIT_NO_PLATFORM, EXIT_FAILED, EXIT_PROTOCOL] {
+            assert!(help.contains(&code.to_string()), "{code}");
+        }
+        assert!(help.contains(&format!("--protocol {PROTOCOL}")));
+    }
+}

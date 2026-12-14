@@ -1,0 +1,276 @@
+//! The machine contract against real belljar guests. They need a Mac on Apple silicon, ampoule's
+//! guest image built by `image/build`, and the hypervisor entitlement, so they are ignored by
+//! default:
+//!
+//! ```sh
+//! AMPOULE_TEST_IMAGE=~/.chrysopoet/ampoule/images/<digest>/rootfs cargo test -p ampoule-belljar -- --ignored
+//! ```
+#![cfg(all(target_os = "macos", target_arch = "aarch64"))]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
+use ampoule_belljar::BelljarMachine;
+use ampoule_sandbox::{
+    boot_checked, Access, ErrorCode, Grant, GuestCommand, GuestExit, Machine, TierFeature, World,
+};
+use ampoule_testkit::machine_contract::{self, command, shell, Subject};
+use sequester_process::System;
+
+/// A folder for this run of the tests: the signed runner and the cloned roots.
+fn scratch() -> &'static Path {
+    static SCRATCH: OnceLock<tempfile::TempDir> = OnceLock::new();
+    SCRATCH.get_or_init(|| tempfile::tempdir().unwrap()).path()
+}
+
+/// The runner, copied and signed with the hypervisor entitlement. A signed binary is the only
+/// kind macOS lets use the hypervisor.
+fn runner() -> &'static Path {
+    static RUNNER: OnceLock<PathBuf> = OnceLock::new();
+    RUNNER.get_or_init(|| {
+        let copy = scratch().join("ampoule-belljar-runner");
+        fs::copy(env!("CARGO_BIN_EXE_ampoule-belljar-runner"), &copy).unwrap();
+        let entitlements = Path::new(env!("CARGO_MANIFEST_DIR")).join("hypervisor.entitlements");
+        let signed = Command::new("codesign")
+            .args(["-s", "-", "-f", "--entitlements"])
+            .arg(entitlements)
+            .arg(&copy)
+            .status()
+            .expect("codesign (the Xcode command-line tools)");
+        assert!(signed.success(), "the runner could not be signed");
+        copy
+    })
+}
+
+/// A root for one world: a clone of the image, since the world's writes reach its root.
+fn root() -> PathBuf {
+    static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let source = std::env::var("AMPOULE_TEST_IMAGE")
+        .expect("AMPOULE_TEST_IMAGE names the image folder built by image/build");
+    let to = scratch().join(format!(
+        "root{}",
+        COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    ));
+    let cloned = Command::new("cp")
+        .args(["-c", "-R", "-p", &source])
+        .arg(&to)
+        .status()
+        .unwrap();
+    assert!(cloned.success(), "the image could not be cloned");
+    to
+}
+
+struct Real;
+
+impl Subject for Real {
+    fn machine(&self) -> Box<dyn Machine> {
+        Box::new(BelljarMachine::new(Box::<System>::default(), runner()))
+    }
+    fn expected_build(&self) -> String {
+        ampoule_belljar::build()
+    }
+    fn world(&self, grants: Vec<Grant>) -> World {
+        World {
+            image: root(),
+            image_digest: "0000000000000000000000000000000000000000000000000000000000000000".into(),
+            grants,
+            memory_mib: 512,
+            cpus: 2,
+            relay: None,
+            trust: None,
+            ports: vec![],
+            proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            overlay: None,
+            disks: vec![],
+        }
+    }
+    fn exits(&self, code: i32, stdout: &str, stderr: &str) -> GuestCommand {
+        shell::exits(code, stdout, stderr)
+    }
+    fn missing(&self) -> GuestCommand {
+        shell::missing()
+    }
+    fn writes(&self, path: &str, text: &str) -> GuestCommand {
+        shell::writes(path, text)
+    }
+    fn reads(&self, path: &str) -> GuestCommand {
+        shell::reads(path)
+    }
+    fn hangs(&self) -> GuestCommand {
+        shell::hangs()
+    }
+    fn writes_late(&self, path: &str, delay_ms: u64) -> GuestCommand {
+        shell::writes_late(path, delay_ms)
+    }
+    fn speaks_then_hangs(&self) -> GuestCommand {
+        shell::speaks_then_hangs()
+    }
+    fn terminal_echo(&self) -> GuestCommand {
+        shell::terminal_echo()
+    }
+    fn floods(&self, bytes: usize) -> GuestCommand {
+        shell::floods(bytes)
+    }
+}
+
+/// The cases of the contract that do not apply to the tier, each with its reason in ADR nbn5.
+const EXCLUDED: &[&str] = &[
+    "a_read_only_grant_cannot_be_written",
+    "output_reaches_the_sink_before_the_command_ends",
+    "a_command_on_a_terminal_gets_its_input_and_its_size",
+];
+
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn the_machine_contract_passes_for_the_belljar_tier() {
+    let ran = machine_contract::run_all_except(&Real, EXCLUDED);
+    assert_eq!(ran.len(), machine_contract::CASES.len() - EXCLUDED.len());
+}
+
+/// Two folders, one read-write at `/work` and one read-only at `/vendor`, as grants.
+fn grants() -> (tempfile::TempDir, PathBuf, PathBuf, Vec<Grant>) {
+    let dir = tempfile::tempdir().unwrap();
+    let rw = fs::canonicalize(dir.path()).unwrap().join("rw");
+    let ro = fs::canonicalize(dir.path()).unwrap().join("ro");
+    fs::create_dir(&rw).unwrap();
+    fs::create_dir(&ro).unwrap();
+    let grants = vec![
+        Grant {
+            host: rw.clone(),
+            guest: "/work".into(),
+            access: Access::ReadWrite,
+        },
+        Grant {
+            host: ro.clone(),
+            guest: "/vendor".into(),
+            access: Access::ReadOnly,
+        },
+    ];
+    (dir, rw, ro, grants)
+}
+
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_write_under_a_read_only_grant_never_reaches_its_folder() {
+    let (_dir, _rw, ro, grants) = grants();
+    fs::write(ro.join("kept.txt"), "the host's").unwrap();
+    let world = Real.world(grants);
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let script = r#"printf no > /vendor/made.txt; printf changed > /vendor/kept.txt; rm -f /vendor/kept.txt; mkdir /vendor/folder"#;
+    let outcome = guest.exec(&shell::sh(script, &[])).unwrap();
+    assert_eq!(
+        outcome.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&outcome.stderr)
+    );
+    // The next command sees the grant as the host has it, too.
+    let after = guest.exec(&command(&["cat", "/vendor/kept.txt"])).unwrap();
+    assert_eq!(after.stdout, b"the host's");
+    guest.stop().unwrap();
+    assert!(!ro.join("made.txt").exists());
+    assert!(!ro.join("folder").exists());
+    assert_eq!(
+        fs::read_to_string(ro.join("kept.txt")).unwrap(),
+        "the host's"
+    );
+}
+
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_later_command_sees_what_an_earlier_one_wrote() {
+    let (_dir, rw, _ro, grants) = grants();
+    let world = Real.world(grants);
+    let root = world.image.clone();
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let first = shell::sh(
+        "mkdir -p /work/sub && printf one > /work/sub/a && printf two > /tmp/b && ln -s sub/a /work/link",
+        &[],
+    );
+    assert_eq!(guest.exec(&first).unwrap().exit, GuestExit::Code(0));
+    let second = guest
+        .exec(&shell::sh("cat /work/link /tmp/b; rm /work/sub/a", &[]))
+        .unwrap();
+    assert_eq!(second.exit, GuestExit::Code(0));
+    assert_eq!(second.stdout, b"onetwo");
+    // The environment and the folder a command asks for are its own.
+    let mut third = command(&["sh", "-c", "pwd; printf %s \"$GREETING\""]);
+    third.dir = Some("/work/sub".into());
+    third.env = vec![("GREETING".into(), "it's here".into())];
+    let third = guest.exec(&third).unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&third.stdout),
+        "/work/sub\nit's here"
+    );
+    guest.stop().unwrap();
+    assert!(rw.join("sub").is_dir());
+    assert!(!rw.join("sub/a").exists());
+    assert_eq!(
+        fs::read_link(rw.join("link")).unwrap(),
+        PathBuf::from("sub/a")
+    );
+    assert_eq!(fs::read_to_string(root.join("tmp/b")).unwrap(), "two");
+}
+
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_terminal_is_refused_and_the_guest_goes_on() {
+    let world = Real.world(vec![]);
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let (_events, receiver) = std::sync::mpsc::channel();
+    match guest.terminal(&shell::terminal_echo(), 24, 80, receiver) {
+        Err(error) => {
+            assert_eq!(error.code(), ErrorCode::TierUnsupported);
+            assert!(matches!(
+                error,
+                ampoule_sandbox::Error::TierUnsupported {
+                    feature: TierFeature::Terminal,
+                    ..
+                }
+            ));
+        }
+        Ok(_) => panic!("a terminal ran"),
+    }
+    let outcome = guest.exec(&shell::exits(0, "still here", "")).unwrap();
+    assert_eq!(outcome.stdout, b"still here");
+    guest.stop().unwrap();
+}
+
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_system_call_belljar_does_not_answer_is_named_by_its_number() {
+    let world = Real.world(vec![]);
+    let program = world.image.join("usr/local/bin/unknown-call");
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::write(&program, belljar_testkit::UNKNOWN_CALL).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    match guest.exec(&command(&["unknown-call"])) {
+        Err(error) => {
+            assert_eq!(error.code(), ErrorCode::TierUnsupported);
+            assert!(
+                matches!(
+                    error,
+                    ampoule_sandbox::Error::TierUnsupported {
+                        feature: TierFeature::SystemCall(1000),
+                        ..
+                    }
+                ),
+                "{error}"
+            );
+        }
+        Ok(outcome) => panic!("the program ran: {outcome:?}"),
+    }
+    let outcome = guest.exec(&shell::exits(0, "still here", "")).unwrap();
+    assert_eq!(outcome.stdout, b"still here");
+    let usage = guest.stop().unwrap();
+    assert!(
+        usage.peak_footprint.is_some(),
+        "the runner's peak is the guest's"
+    );
+}

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
-/// The ampoule, sequester, touchmark, spile and carboy crates each crate may depend on in its normal
+/// The ampoule, sequester, touchmark, spile, carboy and belljar crates each crate may depend on in its normal
 /// `[dependencies]` section. sequester is the supervisor, another product: its core is a
 /// port every crate may use, and its process adapter is taken only where programs are started for
 /// real. touchmark signs records, another product: only the receipt takes it. spile holds
@@ -14,7 +14,8 @@ use std::path::PathBuf;
 /// as sequester's is, its relay is taken only by `ampoule-relay`, and its parser of the policy's
 /// network section only by `ampoule-policy`. carboy reads folders, another product: its walk lists
 /// the workspace's folders and its digest checks the guest image (ADRs 494k and cz6e), so only
-/// those two adapters take it.
+/// those two adapters take it. belljar runs a program in a process VM, another product: only the
+/// belljar tier takes it, with carboy's image and layer (ADR nbn5).
 fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
         "ampoule-testkit" => &[
@@ -33,6 +34,17 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         // in a guest links it alone.
         "ampoule-channel" => &["ampoule-wire"],
         "ampoule-krun" => &["sequester", "ampoule-sandbox", "ampoule-wire"],
+        // ADR nbn5: the belljar tier, an adapter of the machine port beside the microVM's.
+        "ampoule-belljar" => &[
+            "sequester",
+            "ampoule-sandbox",
+            "ampoule-wire",
+            "belljar",
+            "belljar-hvf",
+            "carboy",
+            "carboy-fs",
+            "carboy-walk",
+        ],
         // The adapter of the core's `Egress` port, over spile's relay.
         "ampoule-relay" => &["ampoule-sandbox", "spile-relay"],
         // The image's digest, the adapter of the core's `Images` port, and the image's fetch.
@@ -110,7 +122,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
     }
 }
 
-/// The ampoule, sequester, touchmark, spile and carboy crates named in a manifest's normal
+/// The ampoule, sequester, touchmark, spile, carboy and belljar crates named in a manifest's normal
 /// dependencies (not dev-dependencies).
 fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
@@ -130,6 +142,7 @@ fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
                 || name.starts_with("touchmark")
                 || name.starts_with("spile")
                 || name.starts_with("carboy")
+                || name.starts_with("belljar")
             {
                 found.insert(name.to_string());
             }
@@ -158,7 +171,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 23, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 24, "every crate in crates/ must have a rule");
 }
 
 /// Whether a source file uses `unsafe` code, as a block, a function or an implementation.
@@ -187,8 +200,13 @@ fn only_the_platform_adapters_have_unsafe_code() {
             let text = fs::read_to_string(&path).unwrap_or_default();
             if !matches!(
                 name.as_str(),
-                // The Keychain adapter reads the user's record to find the login keychain.
-                "ampoule-clone" | "ampoule-agent" | "ampoule-krun" | "ampoule-keychain"
+                // The Keychain adapter reads the user's record to find the login keychain, and the
+                // belljar tier maps a run's layer file (ADR nbn5).
+                "ampoule-clone"
+                    | "ampoule-agent"
+                    | "ampoule-krun"
+                    | "ampoule-keychain"
+                    | "ampoule-belljar"
             ) {
                 assert!(!uses_unsafe(&text), "{} has unsafe code", path.display());
             }

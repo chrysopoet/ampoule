@@ -56,6 +56,45 @@ codes! {
     GitUnavailable => "git_unavailable", Error::GitUnavailable(io::Error::other("example"));
     BranchExists => "branch_exists", Error::BranchExists { name: "feature".to_string() };
     BranchInvalid => "branch_invalid", Error::BranchInvalid { name: "a..b".to_string() };
+    TierUnsupported => "tier_unsupported", Error::TierUnsupported { tier: "belljar", feature: TierFeature::Terminal };
+}
+
+/// What a machine's tier cannot give a world or a command (ADR nbn5). A caller decides on it as
+/// data: another tier gives it, or the world goes without it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TierFeature {
+    /// A relay, and so any network.
+    Network,
+    /// Host ports or sockets the guest reaches at its loopback.
+    HostPorts,
+    /// Read-only disk images.
+    Disks,
+    /// An overlay over a layer's folders.
+    Overlay,
+    /// A certificate the guest's clients must trust.
+    Trust,
+    /// A command on a terminal.
+    Terminal,
+    /// A shell at `/bin/sh` in the world, which the tier runs each command through.
+    Shell,
+    /// A system call the tier does not answer, by its Linux number.
+    SystemCall(u64),
+}
+
+impl TierFeature {
+    /// The feature's stable name, as a caller or a log reads it; a system call is `system_call`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TierFeature::Network => "network",
+            TierFeature::HostPorts => "host_ports",
+            TierFeature::Disks => "disks",
+            TierFeature::Overlay => "overlay",
+            TierFeature::Trust => "trust",
+            TierFeature::Terminal => "terminal",
+            TierFeature::Shell => "shell",
+            TierFeature::SystemCall(_) => "system_call",
+        }
+    }
 }
 
 /// What is wrong with a policy, or with a world made from it.
@@ -265,6 +304,13 @@ pub enum Error {
         /// The name asked for.
         name: String,
     },
+    /// The machine's tier cannot give what the world or the command asks for. Nothing ran.
+    TierUnsupported {
+        /// The tier, such as `belljar`.
+        tier: &'static str,
+        /// What it cannot give.
+        feature: TierFeature,
+    },
 }
 
 impl Error {
@@ -295,6 +341,7 @@ impl Error {
             Error::GitUnavailable(_) => ErrorCode::GitUnavailable,
             Error::BranchExists { .. } => ErrorCode::BranchExists,
             Error::BranchInvalid { .. } => ErrorCode::BranchInvalid,
+            Error::TierUnsupported { .. } => ErrorCode::TierUnsupported,
         }
     }
 }
@@ -375,6 +422,16 @@ impl fmt::Display for Error {
             Error::GitUnavailable(error) => write!(f, "git could not be run, or it failed: {error}"),
             Error::BranchExists { name } => write!(f, "the branch {name} already exists"),
             Error::BranchInvalid { name } => write!(f, "{name} is not a valid branch name"),
+            Error::TierUnsupported {
+                tier,
+                feature: TierFeature::SystemCall(nr),
+            } => write!(
+                f,
+                "the {tier} tier does not answer system call {nr}, which the program made"
+            ),
+            Error::TierUnsupported { tier, feature } => {
+                write!(f, "the {tier} tier cannot give {}", feature.as_str())
+            }
         }
     }
 }
@@ -405,6 +462,7 @@ impl std::error::Error for Error {
             | Error::NotARepository
             | Error::BranchExists { .. }
             | Error::BranchInvalid { .. }
+            | Error::TierUnsupported { .. }
             | Error::ImageMismatch { .. } => None,
         }
     }

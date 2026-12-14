@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 
 use ampoule_krun::KrunMachine;
 use ampoule_sandbox::{Access, ErrorCode, Grant, GuestCommand, GuestExit, Machine, World};
+use ampoule_testkit::machine_contract::shell::{self, sh};
 use ampoule_testkit::machine_contract::{command, Subject};
 use sequester_process::System;
 
@@ -61,12 +62,6 @@ fn image() -> PathBuf {
 
 struct Real;
 
-fn sh(script: &str, args: &[&str]) -> GuestCommand {
-    let mut words = vec!["sh", "-c", script, "sh"];
-    words.extend_from_slice(args);
-    command(&words)
-}
-
 impl Subject for Real {
     fn machine(&self) -> Box<dyn Machine> {
         Box::new(KrunMachine::new(Box::<System>::default(), runner()))
@@ -90,38 +85,31 @@ impl Subject for Real {
         }
     }
     fn exits(&self, code: i32, stdout: &str, stderr: &str) -> GuestCommand {
-        sh(
-            r#"printf %s "$1"; printf %s "$2" >&2; exit "$3""#,
-            &[stdout, stderr, &code.to_string()],
-        )
+        shell::exits(code, stdout, stderr)
     }
     fn missing(&self) -> GuestCommand {
-        command(&["/nonexistent/program"])
+        shell::missing()
     }
     fn writes(&self, path: &str, text: &str) -> GuestCommand {
-        sh(r#"printf %s "$1" > "$2""#, &[text, path])
+        shell::writes(path, text)
     }
     fn reads(&self, path: &str) -> GuestCommand {
-        command(&["cat", path])
+        shell::reads(path)
     }
     fn hangs(&self) -> GuestCommand {
-        sh("sleep 30", &[])
+        shell::hangs()
     }
     fn writes_late(&self, path: &str, delay_ms: u64) -> GuestCommand {
-        let seconds = format!("{}.{:03}", delay_ms / 1000, delay_ms % 1000);
-        sh("sleep \"$1\"; echo late > \"$2\"", &[&seconds, path])
+        shell::writes_late(path, delay_ms)
     }
     fn speaks_then_hangs(&self) -> GuestCommand {
-        sh("echo first; sleep 30", &[])
+        shell::speaks_then_hangs()
     }
     fn terminal_echo(&self) -> GuestCommand {
-        sh("read line; echo got:$line; stty size", &[])
+        shell::terminal_echo()
     }
     fn floods(&self, bytes: usize) -> GuestCommand {
-        sh(
-            r#"head -c "$1" /dev/zero | tr '\0' x"#,
-            &[&bytes.to_string()],
-        )
+        shell::floods(bytes)
     }
 }
 

@@ -32,11 +32,11 @@ pub use egress::{
     HostSocket, NetworkSection, PortLink, Relay, Secret, SecretBinding, Tunnel, DEFAULT_PROXY_PORT,
     PLACEHOLDER_PREFIX, PLAIN_PORT, TUNNEL_PORT,
 };
-pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure};
+pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure, TierFeature};
 pub use guest::{
-    boot_checked, host_port_allowed, is_guest_path, verify_start, Access, Disk, Grant, Guest,
-    GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink, Overlay,
-    Stream, TerminalEvent, Usage, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
+    boot_checked, host_port_allowed, is_guest_path, verify_start, Access, CommandWatch, Disk,
+    Grant, Guest, GuestCommand, GuestExit, GuestOutcome, GuestReport, Machine, Mount, OutputSink,
+    Overlay, Stream, TerminalEvent, Usage, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
 };
 pub use ignore::{IgnoreFile, IgnoreRules};
 pub use image::Images;
