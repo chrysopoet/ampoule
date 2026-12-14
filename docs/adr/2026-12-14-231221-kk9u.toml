@@ -1,0 +1,71 @@
+area = "design"
+needs = ["cz6e", "nbn5"]
+
+[[claim]]
+id = "c1"
+text = "A world that asks for nothing the belljar tier lacks runs there when the sandbox has it: no relay, its copy from the tier's own cloner, every grant a share, no disk written, and the receipt's start checks of the tier's build"
+check = "test crates/ampoule-consumer/tests/tiers.rs::a_world_that_asks_for_nothing_the_belljar_tier_lacks_runs_there"
+
+[[claim]]
+id = "c2"
+text = "A world with an allowed host, a host port, a socket, a terminal or a layer runs on the microVM, as does every world when the sandbox has no belljar tier, and a request that names the microVM"
+check = "test crates/ampoule-consumer/tests/tiers.rs::a_world_that_asks_for_what_the_belljar_tier_lacks_runs_on_the_microvm"
+
+[[claim]]
+id = "c3"
+text = "A request that names the belljar tier with a need it lacks is tier_unsupported with that feature, and with no belljar tier sandbox_unavailable, before anything is copied, written or started"
+check = "test crates/ampoule-consumer/tests/tiers.rs::a_request_that_names_the_belljar_tier_is_refused_before_anything_starts"
+
+[[claim]]
+id = "c4"
+text = "The core names the first need the belljar tier lacks in one fixed order, a kept copy among them, and a tier's name reads back as the tier"
+check = "test crates/ampoule-consumer/tests/tiers.rs::the_core_names_the_first_thing_the_belljar_tier_lacks"
+
+[[claim]]
+id = "c5"
+text = "On a real belljar guest a disk's carboy image is seen at its guest path, reported as a read-only mount, runs its program, and takes no write; its image is unchanged"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_disk_is_seen_at_its_guest_path_and_takes_no_write"
+
+[[claim]]
+id = "c6"
+text = "A disk's carboy image is packed into the world's image at its guest path with its contents, modes and links as they are, and bytes that are not an image are refused"
+check = "test crates/ampoule-belljar/src/compose.rs::a_disk_image_is_packed_at_its_guest_path_with_its_entries_as_they_are"
+
+[[claim]]
+id = "c7"
+text = "ampoule vm run of a policy with no host runs on the belljar tier with no tier named, writes and applies its copy, the microVM named runs on its own build, and the belljar tier named with a host is tier_unsupported"
+check = "test crates/ampoule-cli/tests/cli.rs::a_real_run_with_no_host_runs_on_the_belljar_tier"
+
+[[claim]]
+id = "c8"
+text = "A tier that is not one, from --tier or from AMPOULE_TIER, is a usage error"
+check = "test crates/ampoule-cli/tests/cli.rs::a_tier_that_is_not_one_is_a_usage_error"
+
+[[claim]]
+id = "c9"
+text = "The belljar tier's runner is ampoule-belljar-runner beside the ampoule binary"
+check = "test crates/ampoule-data/tests/locations.rs::the_runner_is_the_one_beside_the_binary"
+
+[[claim]]
+id = "c10"
+text = "vm run of a command that does nothing ends at least 25 % sooner on the core's choice than on the microVM named"
+check = "measurement ampoule-tier-choice wall_time auto-start microvm-start"
+bound = { min_gain_percent = 25 }
+
+[[claim]]
+id = "c11"
+text = "Its world's peak footprint is at least 60 % lower on the core's choice than on the microVM named"
+check = "measurement ampoule-tier-choice peak_footprint_bytes auto-start microvm-start"
+bound = { min_gain_percent = 60 }
+
+[[claim]]
+id = "c12"
+text = "vm run of a read of 2,000 files of the project ends at least 15 % sooner on the core's choice than on the microVM named"
+check = "measurement ampoule-tier-choice wall_time auto-read microvm-read"
+bound = { min_gain_percent = 15 }
+
+[[claim]]
+id = "c13"
+text = "Its world's peak footprint is at least 45 % lower on the core's choice than on the microVM named"
+check = "measurement ampoule-tier-choice peak_footprint_bytes auto-read microvm-read"
+bound = { min_gain_percent = 45 }

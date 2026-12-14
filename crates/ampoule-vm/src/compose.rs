@@ -22,6 +22,9 @@ use serde_json::Value as Json;
 
 use crate::{Secrets, VmError};
 
+/// Whether this system has a belljar platform, so the belljar tier can be offered (ADR kk9u).
+const BELLJAR_PLATFORM: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
 /// A step of [`Vm::prepare`] that takes time, for a caller to show: each is one line of progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event<'a> {
@@ -263,13 +266,19 @@ impl Vm {
             layers,
         } = prepared;
         let locations = self.locations();
-        // The belljar tier is offered when its runner is there; a request that names it without
-        // one is told which file is missing.
+        // The belljar tier is offered where belljar has a platform and its runner is there; a
+        // request that names it otherwise is told which.
         let belljar_runner = self
             .belljar_runner
             .as_ref()
-            .filter(|runner| runner.is_file());
+            .filter(|runner| BELLJAR_PLATFORM && runner.is_file());
         if let (TierChoice::Only(Tier::Belljar), None) = (request.tier, belljar_runner) {
+            if !BELLJAR_PLATFORM {
+                return Err(SandboxError::SandboxUnsupported {
+                    reason: "belljar runs on macOS on Apple silicon",
+                }
+                .into());
+            }
             let path = self.belljar_runner.clone().unwrap_or_default();
             return Err(SandboxError::SandboxUnavailable {
                 missing: format!("the runner {}", path.display()),
