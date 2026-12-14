@@ -60,8 +60,8 @@ pub enum CliError {
     Data(DataError),
     /// A receipt or its key. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
-    /// A toolchain pack. Its code is the toolchain crate's.
-    Toolchain(ampoule_toolchain::ToolchainError),
+    /// A toolchain pack. Its code is `ampoule-potion`'s.
+    Toolchain(ampoule_potion::PackError),
     /// The secret store. Its code is the store's.
     Secrets(ampoule_secrets::SecretError),
     /// `policy init` found the workspace's policy there already. `policy init` is Unix
@@ -92,7 +92,7 @@ pub fn all_codes() -> Vec<&'static str> {
     codes.extend(["no_workspace", "data"]);
     codes.extend(ampoule_receipt::Error::CODES);
     codes.extend(ampoule_secrets::SecretError::CODES);
-    codes.extend(ampoule_toolchain::ToolchainError::CODES);
+    codes.extend(ampoule_potion::PackError::CODES);
     // The sandbox's `interrupted` is the same outcome as the command's, so it is listed once.
     let mut unique: Vec<&'static str> = Vec::with_capacity(codes.len());
     for code in codes {
@@ -125,7 +125,7 @@ impl CliError {
             // disk image is being written.
             Self::Supervisor(Error::Interrupted)
             | Self::Sandbox(SandboxError::Interrupted)
-            | Self::Toolchain(ampoule_toolchain::ToolchainError::Interrupted) => 130,
+            | Self::Toolchain(ampoule_potion::PackError::Interrupted) => 130,
             Self::Sandbox(error) => match error {
                 SandboxError::PolicyInvalid(_)
                 | SandboxError::SecretMissing { .. }
@@ -160,11 +160,13 @@ impl CliError {
                     ampoule_secrets::SecretError::Failed { .. } => 1,
                 }
             }
-            // A pack the catalog does not have is a request that cannot be met; the others are
-            // failures of the network, the disk or a download.
+            // A pack that cannot be named, a lock that is not valid, and a pack that cannot be built
+            // for want of an install world are requests that cannot be met; the others are failures
+            // of the install world, the disk or a pack.
             Self::Toolchain(
-                ampoule_toolchain::ToolchainError::Unknown { .. }
-                | ampoule_toolchain::ToolchainError::LockConflict { .. },
+                ampoule_potion::PackError::Unknown { .. }
+                | ampoule_potion::PackError::LockInvalid { .. }
+                | ampoule_potion::PackError::NoInstallWorld { .. },
             ) => 2,
             Self::Toolchain(_) => 1,
         }
@@ -215,17 +217,18 @@ impl fmt::Display for CliError {
                 "the workspace has a policy already, {}; edit it, or remove it first",
                 path.display()
             ),
-            Self::Toolchain(error @ ampoule_toolchain::ToolchainError::Unknown { .. }) => write!(
+            Self::Toolchain(error @ ampoule_potion::PackError::Unknown { .. }) => write!(
                 f,
-                "{error}; pin it with `ampoule toolchain lock TOOL@VERSION` (or with --policy FILE), or name a version the shipped catalog has"
+                "{error}; name it KIND@VERSION, with rust, node, go or python at an exact version, or the userland at its dated version"
             ),
-            Self::Toolchain(error @ ampoule_toolchain::ToolchainError::LockConflict { .. }) => write!(
+            Self::Toolchain(error @ ampoule_potion::PackError::LockInvalid { .. }) => write!(
                 f,
-                "{error}; remove that row from the lock, or name the reviewed version"
+                "{error}; remove the file, and the next run locks each pack again"
             ),
-            Self::Toolchain(error @ ampoule_toolchain::ToolchainError::Mismatch { .. }) => {
-                write!(f, "{error}; remove the folder named to fetch the pack again")
-            }
+            Self::Toolchain(error @ ampoule_potion::PackError::Mismatch { .. }) => write!(
+                f,
+                "{error}; remove the folder named, or the pack's row in the lock, to build the pack again"
+            ),
             Self::Toolchain(error) => write!(f, "{error}"),
         }
     }
@@ -243,8 +246,8 @@ impl From<SandboxError> for CliError {
     }
 }
 
-impl From<ampoule_toolchain::ToolchainError> for CliError {
-    fn from(error: ampoule_toolchain::ToolchainError) -> Self {
+impl From<ampoule_potion::PackError> for CliError {
+    fn from(error: ampoule_potion::PackError) -> Self {
         Self::Toolchain(error)
     }
 }
@@ -296,7 +299,7 @@ mod tests {
             130
         );
         assert_eq!(
-            CliError::Toolchain(ampoule_toolchain::ToolchainError::Interrupted).exit_code(),
+            CliError::Toolchain(ampoule_potion::PackError::Interrupted).exit_code(),
             130
         );
         assert_eq!(

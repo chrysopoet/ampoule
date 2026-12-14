@@ -101,13 +101,12 @@
                 "secret_store_unsupported",
                 "secret_store_failed",
                 "toolchain_unknown",
-                "toolchain_fetch_failed",
+                "toolchain_install_failed",
+                "toolchain_no_install_world",
                 "toolchain_mismatch",
-                "toolchain_invalid",
-                "toolchain_store_failed",
-                "toolchain_interrupted",
-                "toolchain_catalog_invalid",
-                "toolchain_lock_conflict"
+                "toolchain_lock_invalid",
+                "toolchain_case_unavailable",
+                "toolchain_store_failed"
               ]
             },
             "message": {
@@ -136,7 +135,7 @@
       "description": "What `receipt verify` reads: a run's document, as `vm run --json` prints it, or the finished event of `vm session`."
     },
     "toolchain_lock_file": {
-      "description": "The lock file beside a policy file (its path with the extension `lock`), written by `toolchain lock` and never by hand. Lines `part TOOL VERSION ARCH LAYOUT URL SHA256`, `script TOOL VERSION ARCH PATH SCRIPT` and `tree TOOL VERSION ARCH DIGEST`, as the shipped catalog has them, and `#` comments. A run reads the policy's exact versions and takes each pack's rows from this file or from the shipped catalog; it resolves and downloads nothing for that.",
+      "description": "The lock file beside a policy file (its path with the extension `lock`), written by a run or by `toolchain lock` and never by hand: potion's lock, TOML with `lock = 1` and one `[[pack]]` table for each kind and architecture, with `kind`, `version`, `arch` and `digest` (potion's digest of the pack, 64 lowercase hex digits). A run builds a pack the lock names only when this machine does not keep it, and refuses one that builds with another digest.",
       "type": "string"
     },
     "vm_run_policy": {
@@ -306,9 +305,9 @@
         },
         "toolchains": {
           "default": [],
-          "description": "Toolchain packs the guest mounts read-only at /toolchains/<tool>, with their bin folders on PATH, each TOOL@VERSION with an exact version from the catalog, and one for each tool. The host fetches a pack the first time.",
+          "description": "Toolchain packs the guest mounts read-only at /toolchains/<kind>, with their bin folders on PATH, each KIND@VERSION: rust, node, go or python at an exact version, or the userland (a C compiler and linker) at its dated version, and one for each kind. potion's installer builds a pack the first time, in a VM that reaches only the installer's hosts, and the lock beside the policy pins it by its digest.",
           "items": {
-            "pattern": "^[a-z0-9-]+@[A-Za-z0-9.+-]+$",
+            "pattern": "^(rust|node|go|python)@[0-9]+\\.[0-9]+\\.[0-9]+$|^userland@[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}$",
             "type": "string"
           },
           "type": "array"
@@ -820,22 +819,19 @@
                 "description": "The marker file that showed it, relative to the project.",
                 "type": "string"
               },
-              "pin_not_in_catalog": {
-                "description": "The project's pinned version when the catalog has no pack of it; the policy names the catalog's version instead.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+              "pinned": {
+                "description": "True when the version is the project's own exact pin; false when the project pins none and the policy names the kind's default version.",
+                "type": "boolean"
               },
               "toolchain": {
-                "description": "The pack, TOOL@VERSION.",
+                "description": "The pack, KIND@VERSION.",
                 "type": "string"
               }
             },
             "required": [
               "toolchain",
               "file",
-              "pin_not_in_catalog"
+              "pinned"
             ],
             "type": "object"
           },
@@ -976,61 +972,43 @@
                   "x86_64"
                 ]
               },
-              "parts": {
-                "items": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "layout": {
-                      "enum": [
-                        "top",
-                        "rust",
-                        "root",
-                        "apk"
-                      ]
-                    },
-                    "sha256": {
-                      "pattern": "^[0-9a-f]{64}$",
-                      "type": "string"
-                    },
-                    "url": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "layout",
-                    "url",
-                    "sha256"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "source": {
-                "description": "resolved: found on this machine and written to the lock; reviewed: the shipped catalog has it, so nothing was locked.",
-                "enum": [
-                  "resolved",
-                  "reviewed"
-                ]
-              },
-              "tool": {
-                "type": "string"
-              },
-              "tree": {
-                "description": "The digest of the pack's tree.",
+              "digest": {
+                "description": "potion's digest of the pack, which the lock names.",
                 "pattern": "^[0-9a-f]{64}$",
                 "type": "string"
+              },
+              "image_digest": {
+                "description": "The SHA-256 of the pack's disk image on this machine.",
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "rust",
+                  "node",
+                  "go",
+                  "python",
+                  "userland"
+                ]
+              },
+              "source": {
+                "description": "locked: built on this machine and written to the lock now; kept: the lock named it and this machine kept it, so nothing was built.",
+                "enum": [
+                  "locked",
+                  "kept"
+                ]
               },
               "version": {
                 "type": "string"
               }
             },
             "required": [
-              "tool",
+              "kind",
               "version",
               "arch",
-              "tree",
-              "source",
-              "parts"
+              "digest",
+              "image_digest",
+              "source"
             ],
             "type": "object"
           },
@@ -1369,7 +1347,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "digest": {
-                    "description": "The digest of the pack's tree, which the catalog names.",
+                    "description": "potion's digest of the pack, which the lock names.",
                     "pattern": "^[0-9a-f]{64}$",
                     "type": "string"
                   },
@@ -1378,11 +1356,8 @@
                     "pattern": "^[0-9a-f]{64}$",
                     "type": "string"
                   },
-                  "resolved": {
-                    "description": "True when the pack's rows were resolved on this machine and pinned in the lock, and not reviewed and shipped with the build: its trust is the vendor's checksum, taken once.",
-                    "type": "boolean"
-                  },
                   "tool": {
+                    "description": "The kind of the pack, as potion names it.",
                     "type": "string"
                   },
                   "version": {
@@ -1393,8 +1368,7 @@
                   "tool",
                   "version",
                   "digest",
-                  "image_digest",
-                  "resolved"
+                  "image_digest"
                 ],
                 "type": "object"
               },
@@ -1903,7 +1877,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "digest": {
-                        "description": "The digest of the pack's tree, which the catalog names.",
+                        "description": "potion's digest of the pack, which the lock names.",
                         "pattern": "^[0-9a-f]{64}$",
                         "type": "string"
                       },
@@ -1912,11 +1886,8 @@
                         "pattern": "^[0-9a-f]{64}$",
                         "type": "string"
                       },
-                      "resolved": {
-                        "description": "True when the pack's rows were resolved on this machine and pinned in the lock, and not reviewed and shipped with the build: its trust is the vendor's checksum, taken once.",
-                        "type": "boolean"
-                      },
                       "tool": {
+                        "description": "The kind of the pack, as potion names it.",
                         "type": "string"
                       },
                       "version": {
@@ -1927,8 +1898,7 @@
                       "tool",
                       "version",
                       "digest",
-                      "image_digest",
-                      "resolved"
+                      "image_digest"
                     ],
                     "type": "object"
                   },

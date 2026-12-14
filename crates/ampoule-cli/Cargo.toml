@@ -20,7 +20,7 @@ ampoule-appsandbox = { path = "../ampoule-appsandbox" }
 ampoule-landlock = { path = "../ampoule-landlock" }
 ampoule-receipt = { path = "../ampoule-receipt" }
 ampoule-secrets = { path = "../ampoule-secrets" }
-ampoule-toolchain = { path = "../ampoule-toolchain" }
+ampoule-potion = { path = "../ampoule-potion" }
 clap.workspace = true
 ctrlc = { version = "3", features = ["termination"] }
 serde_json.workspace = true
@@ -28,9 +28,10 @@ serde_json.workspace = true
 ampoule-vm = { path = "../ampoule-vm" }
 
 # The command runs the VM sandbox only where it exists (Unix, ADR cz6e); its composition is
-# `ampoule-vm`'s. `toolchain lock` downloads with the download adapter.
+# `ampoule-vm`'s, with `ampoule-install`'s install world for the packs.
 [target.'cfg(unix)'.dependencies]
-ampoule-download = { path = "../ampoule-download" }
+ampoule-install = { path = "../ampoule-install" }
+potion = { path = "../../../../potion/src/crates/potion" }
 rustix = { version = "1", features = ["termios", "std"] }
 
 [dev-dependencies]
@@ -38,7 +39,6 @@ rustix = { version = "1", features = ["termios", "std"] }
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-receipt = { path = "../ampoule-receipt" }
 ampoule-testkit = { path = "../ampoule-testkit" }
-ampoule-toolchain = { path = "../ampoule-toolchain" }
 jsonschema = "0.64"
 tempfile = "3"
 workroom = { path = "../../../../workroom/src/crates/workroom" }

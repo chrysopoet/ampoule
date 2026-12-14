@@ -272,7 +272,7 @@ fn an_architecture_with_no_pinned_base_image_has_no_default() {
     assert_eq!(error.code(), ampoule_sandbox::ErrorCode::SandboxUnsupported);
 }
 
-/// The toolchains list: exact `TOOL@VERSION` references, one for each tool.
+/// The toolchains list: exact `KIND@VERSION` references of kinds potion serves, one for each kind.
 #[test]
 fn toolchains_are_read_and_a_bad_or_second_one_for_a_tool_is_refused() {
     let read = policy(
@@ -282,7 +282,13 @@ fn toolchains_are_read_and_a_bad_or_second_one_for_a_tool_is_refused() {
     .unwrap();
     let tools: Vec<String> = read.toolchains.iter().map(|r| r.to_string()).collect();
     assert_eq!(tools, ["node@26.14.0", "go@1.27.4"]);
-    for bad in ["\"node\"", "\"Node@1\"", "\"node@1\", \"node@2\""] {
+    for bad in [
+        "\"node\"",
+        "\"Node@1\"",
+        "\"node@26\"",
+        "\"gcc@16.2.0\"",
+        "\"node@26.14.0\", \"node@26.15.0\"",
+    ] {
         let text = format!("toolchains = [{bad}]\n{}", full());
         assert!(
             matches!(
@@ -687,13 +693,13 @@ fn the_text_with_detected_toolchains_reads_back_with_them() {
             tool: "rust".into(),
             version: "1.100.1".into(),
             file: "Cargo.toml".into(),
-            pin_not_in_catalog: None,
+            pinned: false,
         },
         ampoule_policy::Detected {
             tool: "go".into(),
-            version: "1.27.4".into(),
+            version: "1.99.0".into(),
             file: "go.mod".into(),
-            pin_not_in_catalog: Some("1.99.0".into()),
+            pinned: true,
         },
     ];
     let proposal = ampoule_policy::Proposal {
@@ -701,31 +707,16 @@ fn the_text_with_detected_toolchains_reads_back_with_them() {
         ..Default::default()
     };
     let text = ampoule_policy::proposed_text("aarch64", 4, &proposal).unwrap();
-    assert!(text.contains("from go.mod, which pins 1.99.0"), "{text}");
+    assert!(
+        text.contains("\"go@1.99.0\",   # from go.mod, which pins it"),
+        "{text}"
+    );
     let file = ampoule_policy::parse(&text).unwrap();
-    assert_eq!(file.toolchains, ["rust@1.100.1", "go@1.27.4"]);
+    assert_eq!(file.toolchains, ["rust@1.100.1", "go@1.99.0"]);
     assert_eq!(
         ampoule_policy::proposed_text("aarch64", 4, &ampoule_policy::Proposal::default()).unwrap(),
         ampoule_policy::default_text("aarch64", 4).unwrap()
     );
-}
-
-/// A catalog with a pack of each detected tool, so the proposal does not depend on the build's.
-fn test_catalog() -> ampoule_toolchain::Catalog {
-    let zero = "0".repeat(64);
-    let mut text = String::new();
-    for (tool, version, n) in [
-        ("rust", "1.100.1", '1'),
-        ("node", "26.14.0", '2'),
-        ("go", "1.27.4", '3'),
-        ("gcc", "16.2.0", '4'),
-    ] {
-        text.push_str(&format!(
-            "part {tool} {version} aarch64 top https://example.org/{tool}.tar.gz {zero}\ntree {tool} {version} aarch64 {}\n",
-            n.to_string().repeat(64)
-        ));
-    }
-    ampoule_toolchain::Catalog::parse(&text).unwrap()
 }
 
 /// The text with the first commented `hosts` line, and every proposed `[[secrets]]` block,
@@ -773,7 +764,7 @@ fn the_proposed_hosts_are_written_out_but_not_allowed() {
         "[remote \"origin\"]\n\turl = git@github.com:o/r.git\n",
     )
     .unwrap();
-    let proposal = ampoule_policy::propose(dir.path(), &test_catalog(), "aarch64");
+    let proposal = ampoule_policy::propose(dir.path());
     let hosts: Vec<&str> = proposal.hosts.iter().map(|h| h.host.as_str()).collect();
     assert_eq!(
         hosts,
@@ -833,7 +824,7 @@ fn a_remote_on_another_port_is_named_and_not_proposed() {
         "[remote \"origin\"]\n\turl = https://git.example.org:8443/r\n",
     )
     .unwrap();
-    let proposal = ampoule_policy::propose(dir.path(), &test_catalog(), "aarch64");
+    let proposal = ampoule_policy::propose(dir.path());
     assert!(proposal.hosts.is_empty() && proposal.secrets.is_empty());
     let text = ampoule_policy::proposed_text("aarch64", 4, &proposal).unwrap();
     assert!(
@@ -841,7 +832,7 @@ fn a_remote_on_another_port_is_named_and_not_proposed() {
         "{text}"
     );
     let empty = tempfile::tempdir().unwrap();
-    let proposal = ampoule_policy::propose(empty.path(), &test_catalog(), "aarch64");
+    let proposal = ampoule_policy::propose(empty.path());
     assert_eq!(
         ampoule_policy::proposed_text("aarch64", 4, &proposal).unwrap(),
         ampoule_policy::default_text("aarch64", 4).unwrap()

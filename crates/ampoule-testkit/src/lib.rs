@@ -90,7 +90,7 @@ mod fake_download_contract {
     struct Fake;
 
     impl Subject for Fake {
-        fn download(&self, files: crate::ServedFiles) -> Box<dyn ampoule_toolchain::Download> {
+        fn download(&self, files: crate::ServedFiles) -> Box<dyn ampoule_image::Download> {
             Box::new(FakeDownload {
                 files,
                 ..FakeDownload::default()

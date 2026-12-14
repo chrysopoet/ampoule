@@ -1,0 +1,57 @@
+# ampoule-potion
+
+Toolchain packs from potion ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): a policy names a pack as `KIND@VERSION`, potion's installer for that kind builds it in an install world the caller gives, the lock beside the policy pins it by potion's digest, and the pack is kept on this machine as a read-only disk image that a guest mounts at `/toolchains/<kind>`. It depends on `ampoule-sandbox` (the `PackMount` of a request and the `DiskWriter` port) and on potion's crates (its core, its installers and its folder store), and on no other ampoule crate: the install world ([`ampoule-install`](../ampoule-install/README.md)) and the disk writer ([`ampoule-erofs`](../ampoule-erofs/README.md)) are given by the caller.
+
+## Interface
+
+| Item | Is |
+|---|---|
+| `PackRef`, `REFERENCE_PATTERN`, `KINDS`, `kind_of` | A pack as a policy names it: `rust`, `node`, `go` or `python` at an exact version, or `userland` at its dated version (`USERLAND_VERSION`, the day potion pinned its set of packages); the pattern of one for a schema |
+| `installer(kind)`, `bins(kind, version, arch)` | potion's installer of a kind, and the folders of its pack that go on `PATH` |
+| `Packs` | The packs on this machine, `<root>/<potion digest>/pack.img` with its stamp `pack.img.sha256`. `ensure` gives a pack ready to mount: kept and locked, nothing is built; otherwise potion's installer builds it in the world, and an unlocked pack is put in the lock (`with_interrupt` stops the image when the flag is set). `check` reads an image once against its stamp; `check_in_background` does it on threads while the caller boots a guest |
+| `ReadyPack` | A pack ready to mount: its reference, potion's digest, its image and the image's SHA-256, its `bins`; `mount()` is the core's `PackMount` |
+| `lock_path`, `read_lock`, `add_to_lock` | The lock of a policy file, the same path with the extension `lock`: potion's own lock format (no file is an empty lock), written whole and renamed into place |
+| `CaseFolder`, `Hdiutil` | A work folder that tells apart names differing only in case (below) |
+| `PackError` | `toolchain_unknown`, `toolchain_install_failed`, `toolchain_no_install_world`, `toolchain_mismatch`, `toolchain_lock_invalid`, `toolchain_case_unavailable`, `toolchain_store_failed`, `interrupted`, from `code()`; `CODES` lists them |
+
+```rust
+let packs = ampoule_potion::Packs::new(toolchains_dir);
+let node = ampoule_potion::PackRef::parse("node@26.14.0")?;
+let ready = packs.ensure(&node, Some(&lock), Some(&world), &ampoule_erofs::ErofsWriter, &|line| eprintln!("{line}"))?;
+```
+
+## How a pack is made
+
+1. The installer's plan runs in the install world, which reaches only the installer's hosts. potion's folder store, in a work folder of its own (in the system's temporary folder, or the folder `with_work_folder` names; never in the products' data folder, since the install world makes it a workspace), keeps the result by its digest and writes its tree back, checked against that digest. A locked pack must come out with its locked digest (`toolchain_mismatch`).
+2. For the userland, ampoule writes its scripts at `.ampoule/bin` (below).
+3. The tree is written as a disk image through the `DiskWriter`, its SHA-256 is stamped beside it, and the work folder is removed. Nothing is kept from a failure or an interruption.
+
+| Kind | Its `bins` |
+|---|---|
+| `rust` | `rustup/toolchains/<version>-<arch>-unknown-linux-gnu/bin` |
+| `node` | `bin` |
+| `go` | `go/bin` |
+| `python` | `python/bin` |
+| `userland` | `.ampoule/bin` |
+
+## Case
+
+The userland's Linux headers and Python's terminfo hold names that differ only in case, which macOS's default volume cannot hold side by side. For a kind whose installer needs it, the work folder is on a volume that tells them apart: the temporary folder's own, when it does; else, on macOS, the sparse case-sensitive APFS image `case.sparseimage` in the packs' folder, made once with `hdiutil` and attached in the work folder for as long as the pack is made. On another system whose folder ignores case it is `toolchain_case_unavailable`. The image grows to the largest pack made in it and is reused.
+
+## The scripts
+
+The userland is Wolfi's packages, so its compiler needs two things at the place it is mounted: `--sysroot` at the pack, for the C library's headers and files, and `LD_LIBRARY_PATH` at the pack's `usr/lib`, for the libraries its own programs are linked against. A script sets them for its call only, so what the compiler builds does not inherit them.
+
+| Script | Is |
+|---|---|
+| `cc`, `gcc` | `gcc`, with the sysroot and the library path |
+| `c++`, `g++` | `g++`, the same |
+| `ar`, `ranlib` | with the library path, and no sysroot |
+
+## Tests
+
+```sh
+cargo test -p ampoule-potion
+```
+
+With potion's fake install world and the real disk writer: a pack built, kept and locked; a kept pack builds nothing; a locked pack that builds with another digest keeps nothing; a failed install keeps its cause; no world is refused; a newer version than the lock names is built and replaces its row; an image changed on this machine fails its check; a pack is installed outside the packs' folder. One ignored test makes the case-sensitive image with the real `hdiutil`.

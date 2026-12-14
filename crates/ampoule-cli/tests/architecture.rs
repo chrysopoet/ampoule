@@ -20,7 +20,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "sequester-testkit",
             "ampoule-sandbox",
             "ampoule-secrets",
-            "ampoule-toolchain",
+            "ampoule-image",
         ],
         // The core of the sandbox knows no adapter, and an adapter knows only the core.
         "ampoule-sandbox" => &["sequester", "spile"],
@@ -34,7 +34,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-krun" => &["sequester", "ampoule-sandbox", "ampoule-wire"],
         // The adapter of the core's `Egress` port, over spile's relay.
         "ampoule-relay" => &["ampoule-sandbox", "spile-relay"],
-        // The image's digest, the adapter of the core's `Images` port.
+        // The image's digest, the adapter of the core's `Images` port, and the image's fetch.
         "ampoule-image" => &["ampoule-sandbox", "ampoule-walk"],
         // The native sandbox on macOS starts every process through the supervisor's port.
         "ampoule-appsandbox" => &["sequester", "ampoule-sandbox"],
@@ -56,9 +56,11 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         // The command composes the adapters and the libraries; it holds no rule of its own.
         "ampoule-data" => &[],
         // The policy file; its network section is read by spile's parser.
-        "ampoule-policy" => &["ampoule-sandbox", "ampoule-toolchain", "spile-toml"],
-        "ampoule-toolchain" => &["ampoule-sandbox", "ampoule-image"],
-        "ampoule-download" => &["ampoule-toolchain"],
+        "ampoule-policy" => &["ampoule-sandbox", "ampoule-potion", "spile-toml"],
+        // Toolchain packs from potion's installers, kept as disk images (ADR cz6e).
+        "ampoule-potion" => &["ampoule-sandbox"],
+        // The adapter of the image's `Download` port.
+        "ampoule-download" => &["ampoule-image"],
         // The adapter of the core's `DiskWriter` port, on the library of an erofs writer.
         "ampoule-erofs" => &["ampoule-sandbox"],
         // The VM sandbox's composition is a library, and the command calls it; the command
@@ -70,7 +72,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-receipt",
             "ampoule-secrets",
             "ampoule-keychain",
-            "ampoule-toolchain",
+            "ampoule-potion",
             "sequester-process",
             "ampoule-agent",
             "ampoule-clone",
@@ -100,8 +102,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-landlock",
             "ampoule-receipt",
             "ampoule-secrets",
-            "ampoule-toolchain",
-            "ampoule-download",
+            "ampoule-potion",
+            "ampoule-install",
         ],
         other => panic!("crate '{other}' has no dependency rule; add one with its ADR"),
     }
@@ -188,6 +190,28 @@ fn only_the_platform_adapters_have_unsafe_code() {
             ) {
                 assert!(!uses_unsafe(&text), "{} has unsafe code", path.display());
             }
+        }
+    }
+}
+
+/// ADR cz6e: the toolchain catalog is gone. Every pack is potion's, built by its installer in the
+/// install world, so no crate, manifest or catalog file of ampoule's own toolchains is left.
+#[test]
+fn no_toolchain_catalog_is_left() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(!root.join("crates/ampoule-toolchain").exists());
+    assert!(!root.join("toolchains/catalog").exists());
+    assert!(!root.join("toolchains").exists());
+    let workspace = fs::read_to_string(root.join("Cargo.toml")).expect("read the workspace");
+    assert!(!workspace.contains("ampoule-toolchain"));
+    for entry in fs::read_dir(root.join("crates")).expect("read crates/") {
+        let manifest = entry.expect("crate directory").path().join("Cargo.toml");
+        if let Ok(text) = fs::read_to_string(&manifest) {
+            assert!(
+                !text.contains("ampoule-toolchain"),
+                "{} names the catalog's crate",
+                manifest.display()
+            );
         }
     }
 }

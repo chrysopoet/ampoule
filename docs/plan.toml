@@ -48,45 +48,32 @@ Exit 2 of vm run --apply with a refused path was checked by hand, with a user's 
 '''
 
 [[item]]
-id = "delete-toolchain-catalog"
-horizon = "next"
-title = "Serve every project file through potion's packs, and delete the toolchain catalog"
-adr = ["cz6e", "34ff"]
-design = '''
-An ampoule ADR first, rewriting the catalog's decisions where they now live (ADR cz6e's packs and interface, 34ff's toolchain pack for a harness, p34v's three criteria, 8d5k's unpacker; they were ADRs 0019, 0027, 0036, 0037 and 0039). Every project file the catalog serves today is served by potion; ampoule deletes `ampoule-toolchain`, `toolchains/catalog`, and `ampoule-download` if nothing else uses it, in the same change. Delivers row 5 for the project item `potion-install-world`.
-
-Waits for potion's item that gives back a kept pack's tree into a folder the caller names: potion's store keeps a pack as a carboy image only and gives no tree back (`ensure` answers `Ensured::Store` with no folder, and `FolderStore` cannot write a kept pack's files into a folder), and the microVM's guest mounts erofs disks and shares, not carboy images. The other way, the guest mounting carboy images, is item `grants-as-carboy-images`, after carboy's spike (the project's Q8). Also decided in that ADR: on macOS the userland pack, which takes the place of the catalog's gcc, needs a case-sensitive folder for its tree, which ampoule makes (a sparse case-sensitive disk image in its own folder). The guest image is fetched today with `ampoule_toolchain::fetch_into` and `ampoule-download`, and checked with `ampoule-image`'s tree digest; the fetch moves out of `ampoule-toolchain` to the image's own adapter, which is `ampoule-image` until item `changeset-and-digest-from-carboy` puts carboy's digest in its place, and `ampoule-download` stays for it. The install world is ready: potion's five plans install through it, the userland and Python packs with every name (ADR 34ff).
-'''
-
-[[item]]
 id = "toolchain-criteria"
 horizon = "next"
 title = "Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack"
-after = ["delete-toolchain-catalog"]
 adr = ["cz6e", "p34v"]
 design = '''
-cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). The Rust toolchain comes from potion's pack through the install world, not the catalog. Measured with ledgerbook.
+cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). The Rust toolchain is potion's Rust pack with the userland's linker, built through the install world and kept as a disk image (ADR cz6e). Measured with ledgerbook.
 '''
 
 [[item]]
 id = "changeset-and-digest-from-carboy"
 horizon = "next"
 title = "The workspace's view and changeset from carboy's layers and diff, and the image check from carboy's digest"
-after = ["delete-toolchain-catalog"]
 adr = ["cz6e", "494k"]
 design = '''
-An ampoule ADR first, rewriting the decisions the plan named as ADRs 0003, 0013, 0022, 0056, 0009 and 0012, which now live in ADR cz6e (the workspace's layer, the changeset with ignored paths left out, the base image checked by digest) and ADR 494k (the workspace's snapshots read by several threads). ampoule deletes `ampoule-walk`, the changeset reading in `ampoule-clone`, and `ampoule-image`, in the same change. The core's changeset tests and the image check tests pass unchanged against carboy. Delivers rows 7 and 8 for the project item `carboy-changeset-and-digest`.
+An ampoule ADR first, rewriting the decisions the plan named as ADRs 0003, 0013, 0022, 0056, 0009 and 0012, which now live in ADR cz6e (the workspace's layer, the changeset with ignored paths left out, the base image checked by digest) and ADR 494k (the workspace's snapshots read by several threads). ampoule deletes `ampoule-walk`, the changeset reading in `ampoule-clone`, and the tree digest in `ampoule-image`, in the same change. The core's changeset tests and the image check tests pass unchanged against carboy. Delivers rows 7 and 8 for the project item `carboy-changeset-and-digest`.
 
-Stopped on 2026-12-14, before its ADR; what each half needs, read from carboy's main that day:
-- **The changeset (row 7).** carboy gives a changeset only from a layer that a program wrote through carboy's `Layer` (`LayerView::changes`), and has no diff of two trees or images. The microVM's guest writes through virtio-fs into a folder on the host (`ampoule-clone`'s layer), so no carboy layer exists to read. It needs one of: a carboy item that gives the changeset between two images of a line, which ampoule would take of the layer folder before and after a run (none in carboy's plan yet: an item for carboy's plan); the guest writing into a carboy layer, as the belljar tier does (item `belljar-tier`); or a Linux kernel that mounts carboy's layout (carboy's spike, the project's Q8). So the project item's note that this needs no kernel mount holds only with the first of these. Replacing `ampoule-walk` alone with carboy's `DirSource` would keep the parallel walk in ampoule and changes a measured hot path (the 100,000-file read), so it is measured with ledgerbook first.
-- **The image check (row 8).** carboy's root digest is not ampoule's tree digest (`ampoule-tree-digest-1`): taking it re-pins the `image-sha256` lines of `image/lock` through `image/build`, with a digest program over carboy in place of `ampoule-image-digest`, and changes the check of a fetched image. carboy gives the digest of a folder from a snapshot into a `Sink` that keeps no data, so no image needs to be written; a stamp, or carboy's `Line`, keeps the check from hashing the image at every run, as `StampedImages` does now. `ampoule-image` can go only when nothing else uses its tree digest: the toolchain store checks every pack with it, so this waits for item `delete-toolchain-catalog`. Dropped if the guest image is removed first (item `remove-guest-image`).
+What carboy gives, read from carboy's main on 2026-12-14 (its loop merged in carboy PR #38):
+- **The changeset (row 7).** carboy's `diff(before, after, f)` gives the changeset between any two images, in the form a layer's changes take, without entry numbers and without reading a file's bytes (carboy ADR 3tun). ampoule keeps a line of the layer folder (`ampoule-clone`'s layer, which the guest writes through virtio-fs), maps the current image before a run, refreshes the line after it and diffs the two. carboy's ADR says the refresh by walk is most of the cost and costs more than a walk that compares stats only (carboy's measurement `carboy-diff`), so ampoule measures it with ledgerbook against today's changeset reading on the 100,000-file workspace before it decides. Ignored paths stay ampoule's, left out of carboy's answer. The other ways stay open: the guest writing into a carboy layer (item `belljar-tier`), or a kernel that mounts carboy's layout (the project's Q8).
+- **The image check (row 8).** carboy gives the digest of a folder without writing an image (carboy ADR k7qa). carboy's root digest is not ampoule's tree digest (`ampoule-tree-digest-1`): taking it re-pins the `image-sha256` lines of `image/lock` through `image/build`, with a digest program over carboy in place of `ampoule-image-digest`, and changes the check of a fetched image. A stamp, or carboy's `Line`, keeps the check from hashing the image at every run, as `StampedImages` does now. Toolchain packs no longer use the tree digest (they are checked by potion's digest and their image's SHA-256, ADR cz6e), so only the guest image does. `ampoule-image` also holds the guest image's fetch now, with its `Download` port, which stays (or moves to an image crate of its own) when the tree digest goes. Dropped if the guest image is removed first (item `remove-guest-image`).
 '''
 
 [[item]]
 id = "belljar-tier"
 horizon = "next"
 title = "belljar as a tier behind the runner port, in a new crate `ampoule-belljar`"
-after = ["changeset-and-digest-from-carboy", "delete-toolchain-catalog"]
+after = ["changeset-and-digest-from-carboy"]
 adr = ["cz6e"]
 design = '''
 An ampoule ADR first. Over a carboy image, with the toolchain and userland from potion's packs. The runner port's contract tests pass for the belljar tier; ampoule's benchmarks (start, RAM, the 100,000-file read, `cargo build`) are recorded with ledgerbook for both tiers. The microVM stays alongside. Delivers row 11 for the project item `belljar-tier`.
@@ -200,7 +187,7 @@ After belljar's items `clone` and `deterministic-replay`, and ADR 0055 rewritten
 id = "remove-guest-image"
 horizon = "later"
 title = "Delete the guest base image `image/` once no tier boots it"
-after = ["delete-toolchain-catalog", "swarm-clones"]
+after = ["swarm-clones"]
 adr = ["cz6e"]
 design = '''
 A world runs `sh`, `git` and a toolchain with no guest image. Only if the owner drops the microVM tier (the project's Q6). Delivers row 10 for the project item `base-image-removal`.
@@ -213,4 +200,22 @@ title = "Write a first policy's network section with a writer of spile's, not by
 adr = ["cz6e"]
 design = '''
 The network section is read by spile's parser (ADR cz6e), but `ampoule policy init` still writes the proposed `hosts` line and `[[secrets]]` blocks by hand (`hosts_lines` and `secrets_lines` in `ampoule-policy`'s `propose.rs`), commented out. A writer in `spile-toml` that renders a section as TOML lines would keep the format in one product; ampoule would comment its lines out. Needs that writer first, an item for spile's plan that does not exist yet. The tests that parse the uncommented text back stay as they are.
+'''
+
+[[item]]
+id = "pack-first-use-cost"
+horizon = "later"
+title = "A pack's first use, faster"
+adr = ["cz6e"]
+design = '''
+A pack's first use builds it with potion's installer in a VM of its own, which took longer than the catalog's download of reviewed archives (ledgerbook measurement `ampoule-catalog-vs-potion`, 2026-12-14). Find where the time goes (the install VM's start, the download in the guest, the tree written back, the disk image) and whether several packs of one run can share one install session, measured with ledgerbook before any change. A kept pack is not affected.
+'''
+
+[[item]]
+id = "concurrent-case-packs"
+horizon = "later"
+title = "Two runs that build case-sensitive packs at once"
+adr = ["cz6e"]
+design = '''
+On macOS a pack whose names differ only in case (the userland, Python) is made on the sparse disk image `case.sparseimage` in the packs' folder, attached while the pack is made. Two runs building such packs at the same moment would attach the same image twice; what `hdiutil` does then is not tested. Needs a test first, then a lock or an image per build if the second attach is refused.
 '''

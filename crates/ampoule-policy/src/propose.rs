@@ -11,7 +11,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ampoule_sandbox::Host;
-use ampoule_toolchain::Catalog;
 
 use crate::detect::{detect, Detected};
 
@@ -31,6 +30,11 @@ const REGISTRIES: &[(&str, &[&str], &str)] = &[
         "go",
         &["proxy.golang.org", "sum.golang.org"],
         "Go's module proxy and checksum database",
+    ),
+    (
+        "python",
+        &["pypi.org", "files.pythonhosted.org"],
+        "the Python Package Index",
     ),
 ];
 
@@ -65,7 +69,7 @@ pub struct ProposedHost {
 pub enum HostReason {
     /// A detected toolchain's registry.
     Registry {
-        /// The tool, as the catalog names it.
+        /// The kind, as potion names it.
         tool: String,
         /// The marker file that showed the tool.
         file: String,
@@ -240,9 +244,10 @@ fn safe(text: &str) -> bool {
         .all(|b| b.is_ascii_alphanumeric() || b"-._~/:%+".contains(&b))
 }
 
-/// What a first policy of the project at `folder` proposes, with the packs `catalog` has on `arch`.
-pub fn propose(folder: &Path, catalog: &Catalog, arch: &str) -> Proposal {
-    let toolchains = detect(folder, catalog, arch);
+/// What a first policy of the project at `folder` proposes: its packs, and the registry and git
+/// hosts and the git token, not allowed.
+pub fn propose(folder: &Path) -> Proposal {
+    let toolchains = detect(folder);
     let mut hosts: Vec<ProposedHost> = Vec::new();
     fn add(host: Host, reason: HostReason, hosts: &mut Vec<ProposedHost>) {
         if !hosts.iter().any(|h| h.host == host) {

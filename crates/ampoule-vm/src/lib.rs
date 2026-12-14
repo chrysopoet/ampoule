@@ -1,4 +1,4 @@
-//! The VM sandbox of ampoule, composed: the policy found, the image and the packs fetched,
+//! The VM sandbox of ampoule, composed: the policy found, the image fetched and the packs made ready,
 //! the workspace held, and the real adapters put together, in the order a run needs them. The
 //! command calls it, and so does another product, so both run the same composition. It decides
 //! nothing the core decides: the policy's rules, a grant's checks and the changeset stay in
@@ -37,8 +37,9 @@ pub enum VmError {
     Sandbox(ampoule_sandbox::Error),
     /// A location could not be found or used. Its code is the locations crate's.
     Data(ampoule_data::DataError),
-    /// A toolchain pack could not be found, fetched or checked. Its code is the toolchain crate's.
-    Toolchain(ampoule_toolchain::ToolchainError),
+    /// A toolchain pack could not be named, installed, kept or checked. Its code is
+    /// `ampoule-potion`'s.
+    Toolchain(ampoule_potion::PackError),
     /// The receipt key could not be used. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
     /// The secret store refused, or this system has none yet. Its code is the store's.
@@ -88,8 +89,8 @@ impl From<ampoule_data::DataError> for VmError {
     }
 }
 
-impl From<ampoule_toolchain::ToolchainError> for VmError {
-    fn from(error: ampoule_toolchain::ToolchainError) -> VmError {
+impl From<ampoule_potion::PackError> for VmError {
+    fn from(error: ampoule_potion::PackError) -> VmError {
         VmError::Toolchain(error)
     }
 }
@@ -110,21 +111,15 @@ impl From<ampoule_secrets::SecretError> for VmError {
     }
 }
 
-/// What a first policy of the project at `project` would hold: its toolchains,
-/// from its marker files, that this build's catalog has for this machine's architecture, and the
-/// registry and git hosts and the git token it would propose, not allowed.
+/// What a first policy of the project at `project` would hold: its toolchains, from its marker
+/// files, and the registry and git hosts and the git token it would propose, not allowed.
 pub fn propose_policy(project: &Path) -> Result<Proposal, VmError> {
-    let catalog = ampoule_toolchain::Catalog::builtin()?;
-    Ok(ampoule_policy::propose(
-        project,
-        &catalog,
-        std::env::consts::ARCH,
-    ))
+    Ok(ampoule_policy::propose(project))
 }
 
-/// Writes the first policy of the project at `project` at `path`:
-/// the default policy with what [`propose_policy`] finds, the packs locked beside it from the
-/// catalog, without the network, and the hosts and the git token written commented out. Refused
+/// Writes the first policy of the project at `project` at `path`: the default policy with what
+/// [`propose_policy`] finds, and the hosts and the git token written commented out. Nothing is
+/// fetched: each pack is installed and locked beside the policy the first time a run needs it. Refused
 /// with [`VmError::PolicyExists`] when a file is at `path`; an existing file is never changed.
 /// Returns what it proposed.
 pub fn init_policy(path: &Path, project: &Path) -> Result<Proposal, VmError> {
@@ -132,9 +127,8 @@ pub fn init_policy(path: &Path, project: &Path) -> Result<Proposal, VmError> {
     if path.exists() {
         return Err(VmError::PolicyExists(path.to_path_buf()));
     }
-    let catalog = ampoule_toolchain::Catalog::builtin()?;
     let arch = std::env::consts::ARCH;
-    let proposal = ampoule_policy::propose(project, &catalog, arch);
+    let proposal = ampoule_policy::propose(project);
     let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
     let text = ampoule_policy::proposed_text(arch, processors, &proposal)?;
     if let Some(parent) = path.parent() {
@@ -152,14 +146,6 @@ pub fn init_policy(path: &Path, project: &Path) -> Result<Proposal, VmError> {
             return Err(VmError::PolicyExists(path.to_path_buf()))
         }
         Err(error) => return Err(data(error)),
-    }
-    let lock = ampoule_toolchain::lock_path(path);
-    for d in &proposal.toolchains {
-        let reference = ampoule_toolchain::ToolchainRef {
-            tool: d.tool.clone(),
-            version: d.version.clone(),
-        };
-        ampoule_toolchain::add_to_lock(&lock, catalog.find(&reference, arch)?)?;
     }
     Ok(proposal)
 }

@@ -85,58 +85,22 @@ fn json_error(output: &Output, exit: i32) -> String {
     value["error"]["code"].as_str().unwrap().to_string()
 }
 
-/// `ampoule toolchain lock`. What needs the network, resolving a pack that the shipped
-/// catalog lacks, is checked in the consumer's tests with a fake download; here the command's shape.
+/// `ampoule toolchain lock`. Building a pack needs the install world, a guest and the network, so it
+/// is checked in `ampoule-potion`'s and the consumer's tests with potion's fake world, and with the
+/// real VM below; here the command's shape and its refusals, which build nothing.
 mod toolchain {
     use super::*;
 
     #[cfg(unix)]
     #[test]
-    fn a_pack_the_shipped_catalog_has_is_reviewed_and_nothing_is_locked() {
+    fn a_pack_that_cannot_be_named_is_refused_before_anything_is_built() {
         let dir = tempfile::tempdir().unwrap();
         let policy = dir.path().join("ampoule.toml");
         let policy_arg = policy.to_str().unwrap();
-        let shipped = ampoule_toolchain::Catalog::builtin().unwrap();
-        let arch = std::env::consts::ARCH;
-        let pack = shipped
-            .packs()
-            .iter()
-            .find(|p| p.arch == arch)
-            .expect("the shipped catalog has a pack for this machine");
-        let reference = format!("{}@{}", pack.tool, pack.version);
-        let output = ampoule(&[
-            "--json",
-            "toolchain",
-            "lock",
-            "--policy",
-            policy_arg,
-            &reference,
-        ]);
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
-        assert_matches("toolchain_lock", &value);
-        assert_eq!(value["packs"][0]["source"], "reviewed");
-        assert_eq!(value["packs"][0]["tree"], pack.tree.as_str());
-        assert_eq!(
-            value["lock"].as_str().unwrap(),
-            dir.path().join("ampoule.lock").to_str().unwrap()
-        );
-        assert!(
-            !dir.path().join("ampoule.lock").exists(),
-            "a reviewed pack is not locked"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_pack_that_cannot_be_named_or_resolved_is_refused_before_anything_is_fetched() {
-        let dir = tempfile::tempdir().unwrap();
-        let policy = dir.path().join("ampoule.toml");
-        let policy_arg = policy.to_str().unwrap();
-        // Not TOOL@VERSION.
+        // Not KIND@VERSION.
         let output = ampoule(&["--json", "toolchain", "lock", "--policy", policy_arg, "go"]);
         assert_eq!(json_error(&output, 2), "toolchain_unknown");
-        // A tool no vendor list is known for: refused with no download.
+        // A kind potion has no installer of.
         let output = ampoule(&[
             "--json",
             "toolchain",
@@ -146,38 +110,37 @@ mod toolchain {
             "nothing@1.0",
         ]);
         assert_eq!(json_error(&output, 2), "toolchain_unknown");
+        // Not an exact version.
+        let output = ampoule(&[
+            "--json",
+            "toolchain",
+            "lock",
+            "--policy",
+            policy_arg,
+            "node@26",
+        ]);
+        assert_eq!(json_error(&output, 2), "toolchain_unknown");
         assert!(!dir.path().join("ampoule.lock").exists());
     }
 
-    /// A pack the shipped catalog lacks is resolved from its vendor, and pinned in the lock beside the
-    /// policy. It needs the network, so it is in the local 1-hour group.
+    /// A lock that is not potion's is refused, and left as it was.
+    #[cfg(unix)]
     #[test]
-    #[ignore = "needs the network"]
-    fn a_pack_the_catalog_lacks_is_resolved_from_its_vendor_and_pinned() {
+    fn a_lock_that_cannot_be_read_is_refused_and_kept() {
         let dir = tempfile::tempdir().unwrap();
         let policy = dir.path().join("ampoule.toml");
-        let args = [
+        let lock = dir.path().join("ampoule.lock");
+        fs::write(&lock, "not = [toml").unwrap();
+        let output = ampoule(&[
             "--json",
             "toolchain",
             "lock",
             "--policy",
             policy.to_str().unwrap(),
-            "node@26.13.1",
-        ];
-        let output = ampoule(&args);
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
-        assert_matches("toolchain_lock", &value);
-        assert_eq!(value["packs"][0]["source"], "resolved");
-        let lock = fs::read_to_string(dir.path().join("ampoule.lock")).unwrap();
-        assert!(lock.contains("tree node 26.13.1"), "{lock}");
-        // Resolving it again pins the same rows.
-        let again = ampoule(&args);
-        assert_eq!(again.status.code(), Some(0));
-        assert_eq!(
-            fs::read_to_string(dir.path().join("ampoule.lock")).unwrap(),
-            lock
-        );
+            "node@26.14.0",
+        ]);
+        assert_eq!(json_error(&output, 2), "toolchain_lock_invalid");
+        assert_eq!(fs::read_to_string(&lock).unwrap(), "not = [toml");
     }
 
     #[cfg(unix)]
@@ -186,7 +149,7 @@ mod toolchain {
         // Without --policy, the workspace's policy: a home with no workspace has none.
         let home = tempfile::tempdir().unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_ampoule"))
-            .args(["--json", "toolchain", "lock", "go@1.0"])
+            .args(["--json", "toolchain", "lock", "go@1.27.4"])
             .env("HOME", home.path())
             .current_dir(home.path())
             .stdin(Stdio::null())
@@ -281,10 +244,9 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
     // grant's image, `socket_path_too_long`, `change_moved`, `kept_copy_busy` and
     // `kept_copy_unknown`, the patch's and the branch's four, `runner_refused` and
     // `runner_mismatch`), the locations' two, the receipt's seven (four of its boundary log),
-    // the secret store's two and the toolchains' eight (with `toolchain_interrupted`);
-    // and `policy_exists`. The sandbox's `interrupted`
-    // is the command's, listed once.
-    assert_eq!(codes, 49);
+    // the secret store's two and the toolchains' seven; and `policy_exists`. The sandbox's and the
+    // toolchains' `interrupted` is the command's, listed once.
+    assert_eq!(codes, 48);
 }
 
 /// `ampoule vm run`. The refusals need no machine; the real run is opt-in below.
@@ -983,30 +945,14 @@ mod vm {
             .all(|e| e["event"]["allowed"] == true));
     }
 
-    /// Node, Go and Rust from their packs start in a guest: the policy names them, the
-    /// host fetches them (or clones them from this user's store, when it has them, to spare the
-    /// network), and the receipt names each pack. Needs the network when the store does not have them.
+    /// Node, Go and Rust from potion's packs start in a guest: the policy names them, the host builds
+    /// each the first time with potion's installer in the install world, locks it beside the policy,
+    /// and the receipt names each pack. Needs the network.
     #[test]
-    #[ignore = "needs libkrun, the image, the hypervisor entitlement, and the network or the packs"]
+    #[ignore = "needs libkrun, the image, the hypervisor entitlement, and the network"]
     #[cfg(target_os = "macos")]
     fn the_toolchain_packs_run_in_a_guest() {
         let real = real();
-        let catalog = ampoule_toolchain::Catalog::builtin().unwrap();
-        let mine = std::env::var_os("HOME")
-            .map(|home| Path::new(&home).join(".chrysopoet/ampoule/toolchains"))
-            .unwrap();
-        let theirs = real.home.join(".chrysopoet/ampoule/toolchains");
-        fs::create_dir_all(&theirs).unwrap();
-        for pack in catalog.packs() {
-            // A pack this user's store has, as an image and its stamp, is copied to spare the network.
-            let have = mine.join(&pack.tree);
-            if have.join("pack.img").is_file() && have.join("pack.img.sha256").is_file() {
-                fs::create_dir_all(theirs.join(&pack.tree)).unwrap();
-                for name in ["pack.img", "pack.img.sha256"] {
-                    fs::copy(have.join(name), theirs.join(&pack.tree).join(name)).unwrap();
-                }
-            }
-        }
         let policy = real.home.join("packs.toml");
         let text = fs::read_to_string(&real.policy).unwrap();
         fs::write(
@@ -1085,17 +1031,21 @@ mod vm {
             .map(|t| t["tool"].as_str().unwrap())
             .collect();
         assert_eq!(tools, ["node", "go", "rust"]);
+        // Each was locked beside the policy the first time.
+        let lock = fs::read_to_string(ampoule_potion::lock_path(&policy)).unwrap();
+        for kind in ["node", "go", "rust"] {
+            assert!(lock.contains(&format!("\"{kind}\"")), "{lock}");
+        }
     }
 
-    /// The C compiler pack: C builds and runs, Rust links a crate whose
+    /// The userland pack's C compiler: C builds and runs, Rust links a crate whose
     /// build script compiles C with `cc` and `ar` from PATH, and cgo builds; no variable is set. Needs
-    /// the network when this user's store does not have the packs.
+    /// the network, to build the packs.
     #[test]
-    #[ignore = "needs libkrun, the image, the hypervisor entitlement, and the network or the packs"]
+    #[ignore = "needs libkrun, the image, the hypervisor entitlement, and the network"]
     #[cfg(target_os = "macos")]
     fn the_c_compiler_pack_builds_c_rust_with_c_and_cgo() {
         let real = real();
-        clone_packs(&real);
         let crate_dir = real.project.join("withc");
         fs::create_dir_all(crate_dir.join("src")).unwrap();
         fs::write(
@@ -1128,7 +1078,8 @@ mod vm {
         fs::write(
             &policy,
             format!(
-                "toolchains = [\"gcc@16.2.0\", \"rust@1.100.1\", \"go@1.27.4\"]\n{}",
+                "toolchains = [\"userland@{}\", \"rust@1.100.1\", \"go@1.27.4\"]\n{}",
+                ampoule_potion::USERLAND_VERSION,
                 text.replace("memory_mib = 512", "memory_mib = 4096")
             ),
         )
@@ -1225,27 +1176,6 @@ mod vm {
             "{receipt}"
         );
         assert!(!program.join("x").exists());
-    }
-
-    /// Clones this user's packs, when the store has them, into the test's home, to spare the network.
-    #[cfg(target_os = "macos")]
-    fn clone_packs(real: &Real) {
-        let catalog = ampoule_toolchain::Catalog::builtin().unwrap();
-        let mine = std::env::var_os("HOME")
-            .map(|home| Path::new(&home).join(".chrysopoet/ampoule/toolchains"))
-            .unwrap();
-        let theirs = real.home.join(".chrysopoet/ampoule/toolchains");
-        fs::create_dir_all(&theirs).unwrap();
-        for pack in catalog.packs() {
-            // A pack this user's store has, as an image and its stamp, is copied to spare the network.
-            let have = mine.join(&pack.tree);
-            if have.join("pack.img").is_file() && have.join("pack.img.sha256").is_file() {
-                fs::create_dir_all(theirs.join(&pack.tree)).unwrap();
-                for name in ["pack.img", "pack.img.sha256"] {
-                    fs::copy(have.join(name), theirs.join(&pack.tree).join(name)).unwrap();
-                }
-            }
-        }
     }
 
     /// A sandbox session of `lines` with `policy`, and its events.
@@ -2308,10 +2238,11 @@ mod workspace_policy {
         assert_eq!(found["path"], made["path"]);
     }
 
-    /// In a Rust project, the first policy names the catalog's Rust pack and its linker, gcc,
-    /// with the file that showed them, and locks them beside the policy.
+    /// In a Rust project, the first policy names potion's Rust pack and the userland whose C compiler
+    /// links it, with the file that showed them, and whether the project pins the version. Nothing is
+    /// locked: a pack is locked beside the policy when it is first built.
     #[test]
-    fn policy_init_names_and_locks_the_projects_toolchains() {
+    fn policy_init_names_the_projects_toolchains_and_locks_nothing() {
         let place = place();
         fs::write(
             place.project.join("Cargo.toml"),
@@ -2334,21 +2265,15 @@ mod workspace_policy {
             .collect();
         assert_eq!(named.len(), 2, "{made}");
         assert!(
-            named[0].starts_with("rust@") && named[1].starts_with("gcc@"),
+            named[0].starts_with("rust@") && named[1].starts_with("userland@"),
             "{named:?}"
         );
         assert!(toolchains.iter().all(|t| t["file"] == "Cargo.toml"));
+        assert!(toolchains.iter().all(|t| t["pinned"] == false));
         let path = std::path::PathBuf::from(made["path"].as_str().unwrap());
         let policy = ampoule_policy::parse(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(policy.toolchains, named);
-        let lock = fs::read_to_string(ampoule_toolchain::lock_path(&path)).unwrap();
-        for tool in ["rust", "gcc"] {
-            assert!(
-                lock.lines()
-                    .any(|l| l.starts_with(&format!("tree {tool} "))),
-                "{lock}"
-            );
-        }
+        assert!(!ampoule_potion::lock_path(&path).exists());
     }
 
     /// The registry hosts and the remote's host are proposed and printed, with the HTTPS form of an

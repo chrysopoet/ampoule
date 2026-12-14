@@ -8,7 +8,7 @@ publish.workspace = true
 
 [dependencies]
 ampoule-sandbox = { path = "../ampoule-sandbox" }
-ampoule-toolchain = { path = "../ampoule-toolchain" }
+ampoule-potion = { path = "../ampoule-potion" }
 potion = { path = "../../../../potion/src/crates/potion" }
 potion-fs = { path = "../../../../potion/src/crates/potion-fs" }
 serde = { version = "1", features = ["derive"] }
@@ -19,6 +19,7 @@ spile-toml = { path = "../../../../spile/src/crates/spile-toml" }
 toml = "0.8"
 
 [dev-dependencies]
+potion-apk = { path = "../../../../potion/src/crates/potion-apk" }
 # The tests compare the policy's section with the one spile's parser reads alone.
 jsonschema = "0.64"
 proptest = { version = "1", default-features = false, features = ["std"] }

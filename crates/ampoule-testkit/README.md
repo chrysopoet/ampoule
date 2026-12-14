@@ -1,6 +1,6 @@
 # ampoule-testkit
 
-Test support for the sandbox of ampoule: fakes of its ports that fail on demand, and the contract each adapter passes. It depends on `ampoule-sandbox`, `ampoule-secrets` and `ampoule-toolchain`, and on [`sequester`](https://github.com/chrysopoet/sequester)'s core and testkit: the fake program and the `Program` contract are sequester's, and `FakeConfiner` runs sequester's fake program.
+Test support for the sandbox of ampoule: fakes of its ports that fail on demand, and the contract each adapter passes. It depends on `ampoule-sandbox`, `ampoule-secrets` and `ampoule-image` (for the `Download` port), and on [`sequester`](https://github.com/chrysopoet/sequester)'s core and testkit: the fake program and the `Program` contract are sequester's, and `FakeConfiner` runs sequester's fake program.
 
 ## The workspace contract
 

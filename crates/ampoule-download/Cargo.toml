@@ -1,13 +1,13 @@
 [package]
 name = "ampoule-download"
-description = "The download adapter of ampoule: fetches a file over HTTPS, for toolchain packs and the guest image."
+description = "The download adapter of ampoule: fetches a file over HTTPS, for the guest image."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-ampoule-toolchain = { path = "../ampoule-toolchain" }
+ampoule-image = { path = "../ampoule-image" }
 # 3.6 or later: its rustls feature uses the aws-lc-rs provider, whose key exchange offers the
 # post-quantum hybrid X25519MLKEM768 first.
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
