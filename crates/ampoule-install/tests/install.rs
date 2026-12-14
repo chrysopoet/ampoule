@@ -13,6 +13,16 @@ use std::time::Duration;
 use ampoule_install::VmInstallWorld;
 use potion::{InstallError, InstallWorld, Plan};
 
+/// Whether `dir` is in a workspace of this user's, as workroom finds it.
+fn in_a_workspace(dir: &std::path::Path) -> bool {
+    let locations = ampoule_data::Locations::here().expect("this user's locations");
+    match locations.workspace_of(&std::fs::canonicalize(dir).unwrap()) {
+        Ok(_) => true,
+        Err(ampoule_data::DataError::NoWorkspace { .. }) => false,
+        Err(other) => panic!("{other}"),
+    }
+}
+
 fn world(timeout: Duration) -> VmInstallWorld {
     let runner =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/release/ampoule-krun-runner");
@@ -108,4 +118,61 @@ fn a_plan_for_another_architecture_is_unavailable_and_nothing_runs() {
         .install(&other, dir.path())
         .unwrap_err();
     assert!(matches!(err, InstallError::Unavailable { .. }));
+}
+
+#[test]
+#[ignore = "needs the VM sandbox on this machine"]
+fn an_install_leaves_no_workspace_behind_whether_it_passes_or_fails() {
+    let world = world(Duration::from_secs(120));
+    let passed = folder();
+    world
+        .install(
+            &plan(&["sh", "-c", "echo hi > out.txt"], &[]),
+            passed.path(),
+        )
+        .expect("installs");
+    assert!(
+        !in_a_workspace(passed.path()),
+        "a passed install left its workspace"
+    );
+    let failed = folder();
+    let err = world
+        .install(&plan(&["sh", "-c", "exit 3"], &[]), failed.path())
+        .unwrap_err();
+    assert_eq!(err, InstallError::Failed { exit: 3 });
+    assert!(
+        !in_a_workspace(failed.path()),
+        "a failed install left its workspace"
+    );
+}
+
+/// An install that cannot start, on a home of the test's own with no runner: the workspace it made
+/// for its folder is gone all the same. No VM and no network: the guest image's folder is made
+/// empty, so nothing is fetched, and the missing runner stops the run before a boot.
+#[test]
+fn an_install_that_cannot_start_leaves_no_workspace_behind() {
+    let dir = folder();
+    let home = std::fs::canonicalize(dir.path()).unwrap().join("home");
+    let into = home.with_file_name("into");
+    std::fs::create_dir_all(&into).unwrap();
+    let locations = ampoule_data::Locations::at(home.clone(), home.clone());
+    let digest = ampoule_policy::base_image_digest(std::env::consts::ARCH)
+        .expect("an image is pinned for this machine");
+    std::fs::create_dir_all(locations.image_dir(&digest).unwrap()).unwrap();
+    let store = std::sync::Arc::new(ampoule_testkit::FakeSecretStore::default());
+    let secrets = ampoule_vm::Secrets::new(locations, store);
+    let vm = ampoule_vm::Vm::new(
+        secrets,
+        home.join("no-runner"),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let err = VmInstallWorld::new(vm, Duration::from_secs(5))
+        .install(&plan(&["true"], &[]), &into)
+        .unwrap_err();
+    assert!(matches!(err, InstallError::Unavailable { .. }), "{err:?}");
+    let locations = ampoule_data::Locations::at(home.clone(), home);
+    assert!(matches!(
+        locations.workspace_of(&into),
+        Err(ampoule_data::DataError::NoWorkspace { .. })
+    ));
 }

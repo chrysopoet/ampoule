@@ -164,6 +164,16 @@ impl Locations {
         Ok(details.workspace)
     }
 
+    /// Deletes `workspace` and the data of every product in it, through workroom. Its main
+    /// directory is never touched. A held workspace is refused. For a caller that made a workspace
+    /// only for one run, such as an install, and leaves none behind.
+    pub fn delete_workspace(&self, workspace: &Workspace) -> Result<(), DataError> {
+        self.rooms
+            .delete(workspace.name.as_str())
+            .map(|_| ())
+            .map_err(DataError::Workroom)
+    }
+
     fn product() -> Product {
         Product::parse(PRODUCT).expect("the product name is valid")
     }

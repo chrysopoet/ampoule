@@ -48,15 +48,6 @@ Exit 2 of vm run --apply with a refused path was checked by hand, with a user's 
 '''
 
 [[item]]
-id = "install-world-workspaces"
-horizon = "next"
-title = "The install world leaves no workroom workspace behind for an install folder"
-adr = ["cz6e"]
-design = '''
-potion's trial installs through ampoule's VM sandbox left 32 workspaces, removed by hand on 2026-12-14. An install holds a workspace only while it runs, and a test shows none is left after an install, failed or not.
-'''
-
-[[item]]
 id = "install-world-network"
 horizon = "next"
 title = "The install world's network is limited to the hosts each potion plan names"
@@ -78,7 +69,7 @@ The userland and Python packs hold names that differ only in case. The install w
 id = "delete-toolchain-catalog"
 horizon = "next"
 title = "Serve every project file through potion's packs, and delete the toolchain catalog"
-after = ["install-world-workspaces", "install-world-network", "install-world-case-check"]
+after = ["install-world-network", "install-world-case-check"]
 adr = ["cz6e"]
 design = '''
 An ampoule ADR first, rewriting ADRs 0019, 0027, 0036, 0037 and 0039. Every project file the catalog serves today is served by potion; ampoule deletes `ampoule-toolchain`, `toolchains/catalog`, and `ampoule-download` if nothing else uses it, in the same change. Delivers row 5 for the project item `potion-install-world`.

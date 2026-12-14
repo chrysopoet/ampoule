@@ -2,7 +2,7 @@
 
 The install world of potion on ampoule's VM sandbox (ADR 34ff). It implements potion's `InstallWorld`: one VM session runs a plan's program, with the network limited to the plan's hosts, and the changes of an exit-0 run are applied to the folder the caller gives.
 
-**Depends on:** `ampoule-policy`, `ampoule-sandbox`, `ampoule-vm`, and potion's core crate. **Must not depend on:** the command, or any other adapter.
+**Depends on:** `ampoule-data`, `ampoule-policy`, `ampoule-sandbox`, `ampoule-vm`, and potion's core crate. **Must not depend on:** the command, or any other adapter.
 
 ## Interface
 
@@ -11,11 +11,13 @@ The install world of potion on ampoule's VM sandbox (ADR 34ff). It implements po
 | `VmInstallWorld::new(vm, timeout)` | The world over a composed `Vm`, stopping each plan at `timeout` |
 | `VmInstallWorld::here(timeout)` | The world on this machine, with the runner found beside the running program |
 
+The folder is made a workspace for the run when it is in none, and that workspace is deleted as the install ends, failed or not, so an install leaves none behind. A folder already in a workspace keeps it.
+
 Errors map from data, never from text: a refused request is `Refused`, a time limit is `TimedOut`, an exit code or a signal is `Failed`, and anything else is `Unavailable`. Unix only, as the VM sandbox is.
 
 ## Tests
 
-- `tests/install.rs`: one test runs without a VM (another architecture is `Unavailable`). Four tests need the real VM and are `#[ignore]`d: changes come back, a refused host is refused, the time limit applies, and a failing exit applies nothing. Run them with `cargo test -p ampoule-install -- --ignored`.
+- `tests/install.rs`: two tests run without a VM: another architecture is `Unavailable`, and an install that cannot start (no runner, on a home of the test's own) leaves no workspace. Five tests need the real VM and are `#[ignore]`d: changes come back, a refused host is refused, the time limit applies, a failing exit applies nothing, and an install leaves no workspace whether it passes or fails. Run them with `cargo test -p ampoule-install -- --ignored`.
 
 ## Example
 

@@ -9,11 +9,14 @@ publish.workspace = true
 # The VM sandbox is Unix only, so the adapter that uses it is too.
 [target.'cfg(unix)'.dependencies]
 potion = { path = "../../../../potion/src/crates/potion" }
+ampoule-data = { path = "../ampoule-data" }
 ampoule-policy = { path = "../ampoule-policy" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-vm = { path = "../ampoule-vm" }
 
 [dev-dependencies]
+ampoule-data = { path = "../ampoule-data" }
+ampoule-testkit = { path = "../ampoule-testkit" }
 potion-rust = { path = "../../../../potion/src/crates/potion-rust" }
 potion-store = { path = "../../../../potion/src/crates/potion-store" }
 tempfile = "3"

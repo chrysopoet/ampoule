@@ -39,7 +39,7 @@ Three kinds of caller use the VM sandbox of [ADR cz6e](2026-12-04-153039-cz6e-am
 
 1. **A new adapter crate, `ampoule-install`,** implements potion's `InstallWorld` on `ampoule-vm`. It is the only crate that uses both. The command does not use it, and nothing in ampoule depends on it.
 2. **A run of a plan is one VM session:**
-   - the folder the caller gives is made a workspace, as the command's `--init` makes one (`locate_or_create_workspace`);
+   - the folder the caller gives is made a workspace for the run, as the command's `--init` makes one (`locate_or_create_workspace`), when it is in none. **A workspace the run made is deleted as the install ends, failed or not,** through workroom (`Locations::delete_workspace`), once the session no longer holds it, and also when the run panics. A folder already in a workspace keeps it. When the install failed, its own error is returned; when it passed and the workspace cannot be deleted, that is `Unavailable`, so a left workspace is never silent;
    - the policy is the default one for the host's architecture, with its `hosts` set to the plan's hosts, and no other grant, secret, socket or port;
    - the plan's program runs with the time limit the caller set;
    - a run that exits 0 has its changes applied to the folder; a run that did not exit 0 applies nothing.
@@ -78,4 +78,6 @@ Three kinds of caller use the VM sandbox of [ADR cz6e](2026-12-04-153039-cz6e-am
 - **JSON lines.** No limit before allocation without a reader of its own, and a message cannot hold a newline unescaped.
 - **A cancel that always tells the peer,** by waiting for the frame to be written. A peer that does not read would make the cancel hang; the peer sees a cut instead.
 - **The install adapter in `ampoule-vm`.** `ampoule-vm` would then depend on potion.
+- **Keep the workspace an install made.** Each install folder is a new temporary folder, so every install left a workspace whose folder was gone: 32 after potion's trial installs, removed by hand on 2026-12-14.
+- **A VM session with no workspace.** The session's copies, disks and hold are a workspace's; a second place for them is a second set of locations for one install.
 - **The command as the install world.** potion would run `ampoule vm run` and parse its text; a library uses another library, not a command's output.

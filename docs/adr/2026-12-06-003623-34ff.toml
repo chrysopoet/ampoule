@@ -50,3 +50,13 @@ check = "test crates/ampoule-install/tests/install.rs::a_host_the_plan_does_not_
 id = "c10"
 text = "A failing program gives its exit code and applies nothing"
 check = "test crates/ampoule-install/tests/install.rs::a_failing_program_gives_its_exit_code_and_applies_nothing"
+
+[[claim]]
+id = "c11"
+text = "An install leaves no workspace behind, whether it passes or fails"
+check = "test crates/ampoule-install/tests/install.rs::an_install_leaves_no_workspace_behind_whether_it_passes_or_fails"
+
+[[claim]]
+id = "c12"
+text = "An install that cannot start leaves no workspace behind"
+check = "test crates/ampoule-install/tests/install.rs::an_install_that_cannot_start_leaves_no_workspace_behind"

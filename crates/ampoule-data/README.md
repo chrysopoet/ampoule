@@ -9,6 +9,7 @@ Where ampoule keeps its files ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-
 | Which workspace is this directory in? | `Locations::workspace_of(dir)`: the one whose main directory is `dir` or above it. Never creates one |
 | Make it on first use, with no question | `locate_or_create_workspace(dir)`: the workspace of `dir`, or workroom's proposal created; says whether it made it |
 | Make it on first use, asking the user | `create_workspace_asking(dir, input, output)`: workroom's questions (the main directory when the repository root is not `dir`, then the name), then the workspace created. The caller asks only on a terminal |
+| Delete a workspace a run made for itself | `delete_workspace(&workspace)`: through workroom, with every product's data; its main directory is not touched, and a held workspace is refused |
 | Hold the workspace while a run works | `Locations::hold(&workspace)`: `rename` and `delete` are refused while the hold lives |
 | Where are the disk images of a run's read-only grants? | `disks_dir(&workspace)`: `~/.chrysopoet/workspaces/<name>/ampoule/disks/`, made for its owner only when first asked for |
 | Where are a run's copies? | `copies_dir(&workspace)`: `~/.chrysopoet/workspaces/<name>/ampoule/copies/`, made when first asked for |
@@ -31,4 +32,4 @@ An id is 128 bits from the system's random source, written beside its place and 
 
 ## Tests
 
-`tests/locations.rs` runs on a home directory of the test's own, with real workroom folders: a directory with no workspace is refused and none is created; a first use makes workroom's proposal once, or what the user answered, and never the home directory; a hold keeps the workspace from `delete`; a secret's account is stable, kept across a rename and not given to a new workspace of the old name; the receipt key's account is the user's, apart from every workspace's and every other home's; an id ampoule did not write is refused; threads that make the id at once agree on one; the image is outside the workspaces.
+`tests/locations.rs` runs on a home directory of the test's own, with real workroom folders: a directory with no workspace is refused and none is created; a first use makes workroom's proposal once, or what the user answered, and never the home directory; a hold keeps the workspace from `delete`, and a deleted workspace is gone with its data while its folder stays; a secret's account is stable, kept across a rename and not given to a new workspace of the old name; the receipt key's account is the user's, apart from every workspace's and every other home's; an id ampoule did not write is refused; threads that make the id at once agree on one; the image is outside the workspaces.

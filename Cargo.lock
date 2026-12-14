@@ -187,8 +187,10 @@ dependencies = [
 name = "ampoule-install"
 version = "0.1.0"
 dependencies = [
+ "ampoule-data",
  "ampoule-policy",
  "ampoule-sandbox",
+ "ampoule-testkit",
  "ampoule-vm",
  "potion",
  "potion-rust",
