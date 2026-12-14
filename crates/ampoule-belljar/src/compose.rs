@@ -349,6 +349,8 @@ mod tests {
         assert_eq!(toolchains.kind(), Kind::Folder);
     }
 
+    // Modes and links are made with Unix calls; the composition itself is the same everywhere.
+    #[cfg(unix)]
     #[test]
     fn a_disk_image_is_packed_at_its_guest_path_with_its_entries_as_they_are() {
         use std::os::unix::fs::PermissionsExt;
