@@ -96,6 +96,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-agent",
             "ampoule-clone",
             "ampoule-krun",
+            "ampoule-belljar",
             "ampoule-relay",
             "ampoule-image",
             "ampoule-download",

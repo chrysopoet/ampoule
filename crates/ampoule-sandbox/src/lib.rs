@@ -23,6 +23,7 @@ mod links;
 mod native;
 mod receipt;
 mod run;
+mod tier;
 mod workspace;
 
 pub use changeset::{relative_text, Change, Changeset, Entry, Kind, Snapshot, Stamp};
@@ -62,3 +63,4 @@ pub use run::{
     CloneEnd, PackMount, Request, Run, Sandbox, Session, DEFAULT_PATH, NON_INTERACTIVE,
     WORKSPACE_GUEST_PATH,
 };
+pub use tier::{belljar_lacks, choose_tier, BelljarPorts, Tier, TierChoice};

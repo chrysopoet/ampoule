@@ -701,6 +701,9 @@ fn a_read_only_grant_of_many_small_files_is_a_disk_in_the_guest_and_its_image_is
                 ports: vec![],
                 proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
                 sockets: vec![],
+                tier: ampoule_sandbox::TierChoice::Auto,
+                terminal: false,
+                layer: false,
             },
             sh(script, &[]),
         )
@@ -951,6 +954,9 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
                 ports: vec![],
                 proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
                 sockets: vec![],
+                tier: ampoule_sandbox::TierChoice::Auto,
+                terminal: false,
+                layer: false,
             },
             sh(script, &[]),
         )
@@ -1209,6 +1215,9 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
+            tier: ampoule_sandbox::TierChoice::Auto,
+            terminal: false,
+            layer: false,
             },
             sh(
                 "wget -q -O /work/answer.txt --header 'Authorization: Bearer ampoule-placeholder-TOKEN' https://bound.test/data",
@@ -1274,6 +1283,9 @@ fn a_command_in_a_sandbox_session_never_waits_for_input() {
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
+            tier: ampoule_sandbox::TierChoice::Auto,
+            terminal: false,
+            layer: false,
         })
         .unwrap();
     for script in ["cat /dev/tty", "read line"] {
@@ -1350,6 +1362,9 @@ fn a_granted_host_port_is_reached_at_the_guests_loopback() {
             ports: vec![port],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
+            tier: ampoule_sandbox::TierChoice::Auto,
+            terminal: false,
+            layer: false,
         })
         .unwrap();
     let reached = session
@@ -1433,6 +1448,9 @@ fn folders_a_guest_makes_and_removes_are_applied() {
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
+            tier: ampoule_sandbox::TierChoice::Auto,
+            terminal: false,
+            layer: false,
         })
         .unwrap();
     let outcome = session
@@ -1484,6 +1502,9 @@ fn kept_request(project: &Path) -> ampoule_sandbox::Request {
         ports: vec![],
         proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
         sockets: vec![],
+        tier: ampoule_sandbox::TierChoice::Auto,
+        terminal: false,
+        layer: false,
     }
 }
 

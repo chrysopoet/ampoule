@@ -241,6 +241,7 @@ fn the_runner_answers_each_request_of_the_host() {
             guest: "/vendor".into(),
             read_only: true,
         }],
+        disks: vec![],
     };
     std::thread::spawn(move || ampoule_belljar::runner::serve(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -317,6 +318,7 @@ fn serve(dir: &Path, root: &Path, grants: Vec<GrantArg>) -> PathBuf {
         scratch,
         root: root.to_path_buf(),
         grants,
+        disks: vec![],
     };
     std::thread::spawn(move || ampoule_belljar::runner::serve(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);

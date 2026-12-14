@@ -67,8 +67,6 @@ pub enum TierFeature {
     Network,
     /// Host ports or sockets the guest reaches at its loopback.
     HostPorts,
-    /// Read-only disk images.
-    Disks,
     /// An overlay over a layer's folders.
     Overlay,
     /// A certificate the guest's clients must trust.
@@ -90,7 +88,6 @@ impl TierFeature {
         match self {
             TierFeature::Network => "network",
             TierFeature::HostPorts => "host_ports",
-            TierFeature::Disks => "disks",
             TierFeature::Overlay => "overlay",
             TierFeature::Trust => "trust",
             TierFeature::Terminal => "terminal",

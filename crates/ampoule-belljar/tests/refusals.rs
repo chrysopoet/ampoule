@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ampoule_belljar::BelljarMachine;
-use ampoule_sandbox::{Disk, Error, ErrorCode, Machine, Overlay, TierFeature, World};
+use ampoule_sandbox::{Error, ErrorCode, Machine, Overlay, TierFeature, World};
 use sequester::{Execution, Program, Service, Start};
 
 /// A program that fails the test if anything is started with it.
@@ -56,13 +56,6 @@ fn each_feature_the_tier_cannot_give_is_refused_before_a_runner_starts() {
                 ..world()
             },
             TierFeature::HostPorts,
-        ),
-        (
-            World {
-                disks: vec![Disk::of("/tmp/pack.img".into(), "/opt/pack".into())],
-                ..world()
-            },
-            TierFeature::Disks,
         ),
         (
             World {

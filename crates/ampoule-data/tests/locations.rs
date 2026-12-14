@@ -268,6 +268,10 @@ fn the_runner_is_the_one_beside_the_binary() {
         ampoule_data::runner_beside(Path::new("/opt/bin/ampoule")),
         PathBuf::from("/opt/bin/ampoule-krun-runner")
     );
+    assert_eq!(
+        ampoule_data::belljar_runner_beside(Path::new("/opt/bin/ampoule")),
+        PathBuf::from("/opt/bin/ampoule-belljar-runner")
+    );
 }
 
 // A workspace made on first use, through workroom.

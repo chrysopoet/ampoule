@@ -383,6 +383,7 @@ mod vm {
             command
                 .args(&args)
                 .env("HOME", &self.home)
+                .env("AMPOULE_TIER", "microvm")
                 .env_remove("AMPOULE_ASSUME_TERMINAL")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
@@ -512,6 +513,40 @@ mod vm {
         assert_eq!(json_error(&output, 2), "usage");
     }
 
+    /// A tier that is not one, from `--tier` or from `AMPOULE_TIER`, is a usage error before
+    /// anything is read or made (ADR kk9u).
+    #[test]
+    fn a_tier_that_is_not_one_is_a_usage_error() {
+        let flag = ampoule(&[
+            "--json",
+            "vm",
+            "run",
+            "--workspace",
+            ".",
+            "--tier",
+            "qemu",
+            "--",
+            "true",
+        ]);
+        assert_eq!(json_error(&flag, 2), "usage");
+        let env = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args([
+                "--json",
+                "vm",
+                "run",
+                "--workspace",
+                "/nonexistent/project",
+                "--",
+                "true",
+            ])
+            .env("AMPOULE_TIER", "qemu")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(json_error(&env, 2), "usage");
+        assert!(stderr(&env).contains("AMPOULE_TIER"), "{}", stderr(&env));
+    }
+
     #[test]
     fn the_vm_run_output_schema_is_part_of_the_document() {
         let document = schema();
@@ -588,6 +623,27 @@ mod vm {
                 .success()
         });
         assert!(signed, "the runner must be built: cargo build --workspace");
+        // The belljar tier's runner too, beside the binary, for the tests that run on it. The
+        // tests of the microVM name it, since with no host the core would choose belljar
+        // (ADR kk9u).
+        static BELLJAR_SIGNED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let signed = *BELLJAR_SIGNED.get_or_init(|| {
+            let runner =
+                Path::new(env!("CARGO_BIN_EXE_ampoule")).with_file_name("ampoule-belljar-runner");
+            let entitlements = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../ampoule-belljar/hypervisor.entitlements");
+            Command::new("codesign")
+                .args(["-s", "-", "-f", "--entitlements"])
+                .arg(&entitlements)
+                .arg(&runner)
+                .status()
+                .unwrap()
+                .success()
+        });
+        assert!(
+            signed,
+            "the belljar runner must be built: cargo build --workspace"
+        );
         // The runner loads ampoule's own libkrun from the home's data folder: the one
         // `libkrun/build` made for this user, linked into the test's home.
         let built = std::env::home_dir()
@@ -646,6 +702,7 @@ mod vm {
             command
                 .args(&args)
                 .env("HOME", &self.home)
+                .env("AMPOULE_TIER", "microvm")
                 .stdin(Stdio::null());
             command
         }
@@ -689,6 +746,7 @@ mod vm {
         let mut verify = Command::new(env!("CARGO_BIN_EXE_ampoule"))
             .args(["--json", "receipt", "verify"])
             .env("HOME", &real.home)
+            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -719,6 +777,68 @@ mod vm {
         assert!(real.project.join("added.txt").exists());
     }
 
+    /// A real run with no host, port or socket runs on the belljar tier when neither `--tier`
+    /// nor `AMPOULE_TIER` names one (ADR kk9u): its receipt names the tier's build, its copy is
+    /// written and applied as on the microVM, and a request that names the belljar tier with a
+    /// host is refused before anything starts.
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn a_real_run_with_no_host_runs_on_the_belljar_tier() {
+        let real = real();
+        let script = [
+            "sh",
+            "-c",
+            "echo added > /work/added.txt; echo changed > /work/notes.txt",
+        ];
+        let output = real
+            .command(&[], &script)
+            .env_remove("AMPOULE_TIER")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
+        assert_matches("vm_run", &value);
+        let build = value["receipt"]["checks"]["build"].as_str().unwrap();
+        assert!(build.starts_with("ampoule-belljar "), "{build}");
+        assert_eq!(value["receipt"]["hosts"], serde_json::json!([]));
+        assert_eq!(
+            fs::read_to_string(real.project.join("notes.txt")).unwrap(),
+            "before"
+        );
+        let output = real
+            .command(&["--apply", "--tier", "belljar"], &script)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(
+            fs::read_to_string(real.project.join("notes.txt")).unwrap(),
+            "changed\n"
+        );
+        assert!(real.project.join("added.txt").exists());
+        // The microVM, named, runs the same request on its own build.
+        let output = real.command(&[], &["true"]).output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+        let build = value["receipt"]["checks"]["build"].as_str().unwrap();
+        assert!(!build.starts_with("ampoule-belljar"), "{build}");
+        // A host is what the belljar tier lacks.
+        let with_host = real.home.join("host.toml");
+        let policy = fs::read_to_string(&real.policy).unwrap();
+        fs::write(&with_host, format!("{policy}hosts = [\"example.com\"]\n")).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args(["--json", "vm", "run", "--workspace"])
+            .arg(&real.project)
+            .arg("--policy")
+            .arg(&with_host)
+            .args(["--tier", "belljar", "--", "true"])
+            .env("HOME", &real.home)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(json_error(&output, 2), "tier_unsupported");
+    }
+
     /// A real sandbox session through the command: the second command sees the first's
     /// file, a line that is not a command is refused and the session goes on, every event matches
     /// its schema, and the finished event's receipt lists every command and verifies.
@@ -737,6 +857,7 @@ mod vm {
                 real.policy.to_str().unwrap(),
             ])
             .env("HOME", &real.home)
+            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -806,6 +927,7 @@ mod vm {
         let mut verify = Command::new(env!("CARGO_BIN_EXE_ampoule"))
             .args(["--json", "receipt", "verify"])
             .env("HOME", &real.home)
+            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -852,6 +974,7 @@ mod vm {
                 real.project.to_str().unwrap(),
             ])
             .env("HOME", &real.home)
+            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -894,6 +1017,7 @@ mod vm {
                     policy.to_str().unwrap(),
                 ])
                 .env("HOME", &real.home)
+                .env("AMPOULE_TIER", "microvm")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
@@ -974,6 +1098,7 @@ mod vm {
                 policy.to_str().unwrap(),
             ])
             .env("HOME", &real.home)
+            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1191,6 +1316,7 @@ mod vm {
                 policy.to_str().unwrap(),
             ])
             .env("HOME", &real.home)
+            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1234,6 +1360,7 @@ mod vm {
                 "tty; echo TERM=$TERM; echo shell > /work/made.txt",
             ])
             .env("HOME", &real.home)
+            .env("AMPOULE_TIER", "microvm")
             .env("TERM", "xterm-256color")
             .stdin(Stdio::null())
             .output()
@@ -1266,6 +1393,7 @@ mod vm {
         plain
             .args(args)
             .env("HOME", &real.home)
+            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::null());
         let output = plain.output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
@@ -1398,6 +1526,7 @@ mod vm {
                 real.policy.to_str().unwrap(),
             ])
             .env("HOME", &real.home)
+            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

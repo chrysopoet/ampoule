@@ -18,6 +18,8 @@ use ampoule_sandbox::{Decision, GuestCommand, GuestExit, OutputSink, Receipt, St
 use ampoule_vm::{Event, Prepared, Vm};
 use serde_json::{json, Value as Json};
 
+use ampoule_sandbox::TierChoice;
+
 use crate::error::CliError;
 use crate::output::Answer;
 use crate::session::{output_event, parse_line, refused_event, Utf8Pieces};
@@ -34,6 +36,8 @@ pub struct Args {
     pub timeout: Option<Duration>,
     /// Whether to apply the copy's changes to the project.
     pub apply: bool,
+    /// The tier the command runs on.
+    pub tier: TierChoice,
     /// The command and its arguments.
     pub argv: Vec<OsString>,
 }
@@ -209,7 +213,8 @@ pub fn here(interrupted: Arc<AtomicBool>) -> Result<Vm, CliError> {
 pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<Answer, CliError> {
     let vm = here(interrupted.clone())?;
     let (source, file) = run_policy(&vm, &args.policy, &args.workspace)?;
-    let prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
+    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
+    prepared.choose_tier(args.tier);
     let command = GuestCommand {
         argv: args.argv,
         timeout: args.timeout,
@@ -322,6 +327,8 @@ pub struct SessionArgs {
     pub keep: bool,
     /// The kept copy to open on, in place of a new copy.
     pub kept: Option<String>,
+    /// The tier the sandbox session runs on.
+    pub tier: TierChoice,
 }
 
 /// Writes one event as one line of standard output.
@@ -349,7 +356,11 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
         None => None,
     };
     let (source, file) = session_policy(&vm, &args.policy, &args.workspace)?;
-    let prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
+    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
+    prepared.choose_tier(args.tier);
+    if args.keep {
+        prepared.keep_copy();
+    }
     let out = Arc::new(Mutex::new(io::stdout()));
     // Lines are read on a thread of their own, so Ctrl-C is seen while the session waits for one.
     let (lines, incoming) = std::sync::mpsc::channel::<io::Result<String>>();
@@ -614,7 +625,8 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
     }
     let vm = here(interrupted.clone())?;
     let (source, file) = session_policy(&vm, &args.policy, &args.workspace)?;
-    let prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
+    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
+    prepared.use_terminal();
     let argv = if args.argv.is_empty() {
         vec![OsString::from("sh")]
     } else {

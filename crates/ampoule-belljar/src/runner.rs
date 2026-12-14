@@ -27,7 +27,7 @@ use sequester::NotStarted;
 
 use crate::apply::{write_changes, Target};
 use crate::command::{find_program, lookup, path_of, shell_line, ErrorStream, SHELL, STDERR_FILE};
-use crate::compose::{Composed, Place};
+use crate::compose::{Composed, ImageBytes, ImageSource, Place};
 use crate::protocol::{
     kept_files, read_asked, Answer, Asked, CloneArgs, End, RunnerArgs, ANSWER_LIMIT, EXIT_FAILED,
 };
@@ -52,6 +52,8 @@ fn failed(what: &str, detail: impl std::fmt::Display) -> Failure {
 struct WorldState {
     args: RunnerArgs,
     targets: Vec<Target>,
+    /// Each disk's image, mapped once, by its guest path.
+    disks: Vec<(String, ImageBytes)>,
     image_path: PathBuf,
     packs: u64,
     mapped: Option<carboy_fs::MappedImage>,
@@ -103,8 +105,18 @@ impl Sink for Nowhere {
     }
 }
 
+/// The carboy image at `path`, mapped read-only.
+fn map_disk(path: &Path) -> Result<ImageBytes, Failure> {
+    let what = || format!("mapping the disk {}", path.display());
+    let file = fs::File::open(path).map_err(|e| failed(&what(), e))?;
+    // SAFETY: the mapping is read-only, and a disk's image is never written in place: the host
+    // writes a new one and renames it into place.
+    let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|e| failed(&what(), e))?;
+    Ok(std::sync::Arc::new(map))
+}
+
 impl WorldState {
-    fn new(args: RunnerArgs) -> WorldState {
+    fn new(args: RunnerArgs) -> Result<WorldState, Failure> {
         let mut targets = vec![Target {
             at: vec![],
             host: args.root.clone(),
@@ -117,19 +129,35 @@ impl WorldState {
                 writable: !grant.read_only,
             });
         }
-        WorldState {
+        let mut disks = vec![];
+        for disk in &args.disks {
+            let bytes = map_disk(&disk.image)?;
+            // The image is checked once here, so every later read of it can open it.
+            ImageSource::new(bytes.clone())
+                .map_err(|e| failed(&format!("the disk {}", disk.image.display()), e.detail))?;
+            // A disk takes no write: the world's writes under it are dropped, as a read-only
+            // grant's are.
+            targets.push(Target {
+                at: Place::new(&disk.guest, &disk.image).at,
+                host: disk.image.clone(),
+                writable: false,
+            });
+            disks.push((disk.guest.clone(), bytes));
+        }
+        Ok(WorldState {
             image_path: PathBuf::new(),
             targets,
+            disks,
             args,
             packs: 0,
             mapped: None,
             checked: (0, 0),
             dirty: true,
             kept: 0,
-        }
+        })
     }
 
-    /// The root and the grants, as one source.
+    /// The root, the grants and the disks, as one source.
     fn composed(&self) -> Composed {
         let places = self
             .args
@@ -137,7 +165,13 @@ impl WorldState {
             .iter()
             .map(|grant| Place::new(&grant.guest, &grant.host))
             .collect();
-        Composed::new(&self.args.root, places)
+        self.disks.iter().fold(
+            Composed::new(&self.args.root, places),
+            |composed, (guest, bytes)| {
+                let image = ImageSource::new(bytes.clone()).expect("checked when mapped");
+                composed.with_image(guest, image)
+            },
+        )
     }
 
     /// Packs the root and the grants into a new image, and drops the one before it.
@@ -198,6 +232,12 @@ impl WorldState {
                 .grants
                 .iter()
                 .map(|grant| (grant.guest.clone(), grant.read_only))
+                .chain(
+                    self.args
+                        .disks
+                        .iter()
+                        .map(|disk| (disk.guest.clone(), true)),
+                )
                 .collect(),
         }
     }
@@ -397,7 +437,7 @@ fn watch_connection(connection: &UnixStream, cancel: &Cancel) -> Result<(), Fail
 /// when it cannot go on.
 pub fn serve(args: RunnerArgs, platform: &mut dyn Platform) -> Result<(), Failure> {
     let socket = args.socket.clone();
-    let mut world = WorldState::new(args);
+    let mut world = WorldState::new(args)?;
     world.pack()?;
     let listener = UnixListener::bind(&socket).map_err(|e| failed("opening the socket", e))?;
     for connection in listener.incoming() {

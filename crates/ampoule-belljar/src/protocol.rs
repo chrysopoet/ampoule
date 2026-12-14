@@ -129,10 +129,11 @@ pub fn help() -> String {
         "ampoule-belljar-runner runs the commands of one ampoule guest in belljar's process VM.\n\
          \n\
          Usage: ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --scratch DIR --root DIR\n\
-         \x20                             [--grant HOST GUEST ro|rw]...\n\
+         \x20                             [--grant HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
          \x20      ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --clone STATE --image IMAGE\n\
          \n\
-         It packs the root folder and each grant at its guest path into one carboy image in DIR,\n\
+         It packs the root folder, each grant at its guest path, and the contents of each disk's\n\
+         carboy image IMAGE at its guest path, read-only, into one carboy image in DIR,\n\
          then answers the host on the Unix socket PATH, a command at a time; a command it is asked to\n\
          keep is kept in DIR. With --clone it runs one clone of the command kept in STATE, over the\n\
          carboy image IMAGE it was kept with, when the host sends its input. It must be signed with\n\
@@ -156,6 +157,16 @@ pub struct GrantArg {
     pub read_only: bool,
 }
 
+/// A disk as the runner takes it: a carboy image whose contents the world sees, read-only, at a
+/// guest path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskArg {
+    /// The carboy image on the host.
+    pub image: PathBuf,
+    /// Its guest path.
+    pub guest: String,
+}
+
 /// The runner's command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunnerArgs {
@@ -168,6 +179,8 @@ pub struct RunnerArgs {
     pub root: PathBuf,
     /// The grants.
     pub grants: Vec<GrantArg>,
+    /// The disks.
+    pub disks: Vec<DiskArg>,
 }
 
 impl RunnerArgs {
@@ -184,6 +197,14 @@ impl RunnerArgs {
                     host: grant.host.clone(),
                     guest: grant.guest.clone(),
                     read_only: grant.access == Access::ReadOnly,
+                })
+                .collect(),
+            disks: world
+                .disks
+                .iter()
+                .map(|disk| DiskArg {
+                    image: disk.image.clone(),
+                    guest: disk.guest.clone(),
                 })
                 .collect(),
         }
@@ -207,13 +228,20 @@ impl RunnerArgs {
             words.push(grant.guest.clone().into());
             words.push(if grant.read_only { "ro" } else { "rw" }.into());
         }
+        for disk in &self.disks {
+            words.push("--disk".into());
+            words.push(disk.image.clone().into());
+            words.push(disk.guest.clone().into());
+        }
         words
     }
 
-    /// Reads a command line, `--protocol` already taken off. Every flag but `--grant` once.
+    /// Reads a command line, `--protocol` already taken off. Every flag but `--grant` and `--disk`
+    /// once.
     pub fn parse(words: &[std::ffi::OsString]) -> Result<RunnerArgs, String> {
         let (mut socket, mut scratch, mut root) = (None, None, None);
         let mut grants = vec![];
+        let mut disks = vec![];
         let mut at = 0;
         let value = |at: usize| {
             words
@@ -251,6 +279,16 @@ impl RunnerArgs {
                     });
                     at += 2;
                 }
+                "--disk" => {
+                    let guest = value(at + 2)?
+                        .into_string()
+                        .map_err(|_| "a guest path is text".to_string())?;
+                    disks.push(DiskArg {
+                        image: PathBuf::from(value(at + 1)?),
+                        guest,
+                    });
+                    at += 1;
+                }
                 other => return Err(format!("unknown argument {other}")),
             }
             at += 2;
@@ -260,6 +298,7 @@ impl RunnerArgs {
             scratch: scratch.ok_or("no --scratch")?,
             root: root.ok_or("no --root")?,
             grants,
+            disks,
         })
     }
 }
@@ -624,6 +663,10 @@ mod tests {
                     read_only: true,
                 },
             ],
+            disks: vec![DiskArg {
+                image: "/packs/rust.img".into(),
+                guest: "/toolchains/rust".into(),
+            }],
         };
         let words = args.to_command_line();
         let text: Vec<String> = words

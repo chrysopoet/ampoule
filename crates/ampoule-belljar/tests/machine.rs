@@ -371,3 +371,67 @@ fn a_swarm_starts_from_clones_of_a_running_world() {
     assert_eq!(outcome.stdout, b"still here");
     guest.stop().unwrap();
 }
+
+/// A disk, such as a toolchain pack, is its carboy image: the world sees its contents at its guest
+/// path, read-only, packed into the world's image with no folder written out (ADR kk9u). A write
+/// under it never reaches the image, and the next command sees the disk as it was.
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_disk_is_seen_at_its_guest_path_and_takes_no_write() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let pack = dir.path().join("pack");
+    fs::create_dir_all(pack.join("bin")).unwrap();
+    let hello = pack.join("bin/hello");
+    fs::write(&hello, "#!/bin/sh\necho hi from the pack\n").unwrap();
+    fs::set_permissions(&hello, fs::Permissions::from_mode(0o755)).unwrap();
+    let image = dir.path().join("pack.img");
+    carboy_fs::snapshot(&carboy_walk::DirSource::new(&pack), &image).unwrap();
+    let before = fs::read(&image).unwrap();
+    // A disk has its EROFS sidecar beside it, for the microVM; this tier never reads it.
+    fs::write(ampoule_sandbox::sidecar_path(&image), b"").unwrap();
+    let world = World {
+        disks: vec![ampoule_sandbox::Disk::of(
+            image.clone(),
+            "/toolchains/tool".into(),
+        )],
+        ..Real.world(vec![])
+    };
+    // The start checks pass only when the guest reports the disk's path as a read-only mount.
+    let (mut guest, report) =
+        boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    assert!(report
+        .mounts
+        .iter()
+        .any(|m| m.path == "/toolchains/tool" && m.read_only));
+    let mut run = command(&["hello"]);
+    run.env = vec![("PATH".into(), "/toolchains/tool/bin:/usr/bin:/bin".into())];
+    let ran = guest.exec(&run).unwrap();
+    assert_eq!(
+        ran.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(ran.stdout, b"hi from the pack\n");
+    let write = guest
+        .exec(&shell::sh(
+            "printf x > /toolchains/tool/new.txt; rm -f /toolchains/tool/bin/hello",
+            &[],
+        ))
+        .unwrap();
+    assert_eq!(write.exit, GuestExit::Code(0));
+    let after = guest
+        .exec(&shell::sh("ls /toolchains/tool /toolchains/tool/bin", &[]))
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&after.stdout),
+        "/toolchains/tool:\nbin\n\n/toolchains/tool/bin:\nhello\n"
+    );
+    guest.stop().unwrap();
+    assert_eq!(
+        fs::read(&image).unwrap(),
+        before,
+        "the disk's image changed"
+    );
+}
