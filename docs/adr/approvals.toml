@@ -31,4 +31,9 @@ digest = "316fcb49844f7dd71ea2b1354f183ac478f7e5e2dfe3b5e14ceae7281586902a"
 [[approval]]
 id = "cz6e"
 date = 2026-12-14
-digest = "3c98d28efb29039021a2be10e70b2419aeaba1295c975b4d2f8e2e3215b90f43"
+digest = "0812f4c79a62ad4ff8619bfb0351a78befd2ad1a572d29f8fd64dc16cfad0650"
+
+[[approval]]
+id = "nm3g"
+date = 2026-12-14
+digest = "fabfb774630b4f79fa76d0d4be68106f62083d9221bc483d85fee0fb85fc3918"

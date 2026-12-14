@@ -1,0 +1,32 @@
+commit = "1d32447b1d74d686e93dc489335e24adb26fe266"
+date = 2026-12-14
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_swarm_starts_from_clones_of_a_running_world"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-consumer/tests/consumer.rs::a_swarm_of_clones_of_a_kept_command_gives_each_clone_its_own_receipt"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-consumer/tests/consumer.rs::a_command_not_kept_or_a_tier_without_clones_leaves_the_session_open"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/runner.rs::a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_its_input"
+verdict = "pass"
+
+[[result]]
+check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-clone-swarm --group clones-1 --require-passed && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-clone-swarm --group clones-10 --require-passed && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-clone-swarm --group clones-50 --require-passed"
+verdict = "pass"
+
+[[result]]
+check = "measurement ampoule-clone-swarm per_clone_mib clones-50 fresh-50"
+verdict = "pass"
+note = "per_clone_mib gains 95.6%, the bound is 80%"
+
+[[result]]
+check = "measurement ampoule-clone-swarm swarm_ms clones-10 fresh-10"
+verdict = "pass"
+note = "swarm_ms gains 65.0%, the bound is 50%"
