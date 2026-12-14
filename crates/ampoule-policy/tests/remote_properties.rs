@@ -3,7 +3,7 @@
 //! comments. The seed and the number of cases are fixed, so every run checks the same inputs.
 
 use ampoule_policy::{proposed_text, GitRemote, Proposal, Transport};
-use ampoule_sandbox::Host;
+use ampoule_sandbox::{Host, NetworkSection};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
 
@@ -73,7 +73,7 @@ proptest! {
                 prop_assert!(!https.contains(['\n', '\r', '"', '#', ' ', '@']), "{https:?}");
             }
             let file = ampoule_policy::parse(&text_of(remote)).unwrap();
-            prop_assert!(file.hosts.is_empty() && file.secrets.is_empty());
+            prop_assert!(file.network == NetworkSection::default());
         }
     }
 
@@ -82,7 +82,7 @@ proptest! {
     fn a_random_configuration_never_panics(text in "(\\[remote \"[a-z\" ]{0,8}\"\\]\n|\\turl = \\PC{0,40}\n|\\PC{0,30}\n){0,6}") {
         if let Some(remote) = ampoule_policy::remote_of_config(&text) {
             let file = ampoule_policy::parse(&text_of(remote)).unwrap();
-            prop_assert!(file.hosts.is_empty());
+            prop_assert!(file.network.hosts().is_empty());
         }
     }
 
@@ -113,7 +113,7 @@ proptest! {
         }
         let text = text_of(remote);
         prop_assert!(!text.contains(&user) && !text.contains(&password));
-        prop_assert!(ampoule_policy::parse(&text).unwrap().hosts.is_empty());
+        prop_assert!(ampoule_policy::parse(&text).unwrap().network.hosts().is_empty());
     }
 
     /// Altered valid remotes (a byte changed, cut short, a newline or quote put in) never panic and
@@ -130,7 +130,7 @@ proptest! {
         let altered = format!("{}{insert}{}", &url[..cut], &url[cut..]);
         if let Some(remote) = GitRemote::parse(&altered) {
             let file = ampoule_policy::parse(&text_of(remote)).unwrap();
-            prop_assert!(file.hosts.is_empty() && file.secrets.is_empty());
+            prop_assert!(file.network == NetworkSection::default());
         }
     }
 }

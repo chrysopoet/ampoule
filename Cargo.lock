@@ -260,6 +260,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "spile-toml",
  "tempfile",
  "toml",
 ]
@@ -2469,6 +2470,16 @@ dependencies = [
  "tempfile",
  "time",
  "webpki-roots",
+]
+
+[[package]]
+name = "spile-toml"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "spile",
+ "toml",
 ]
 
 [[package]]

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ampoule_policy::PolicyFile;
-use ampoule_sandbox::{Error as SandboxError, GuestCommand, GuestExit, HostRule};
+use ampoule_sandbox::{Error as SandboxError, GuestCommand, GuestExit, HostRule, NetworkSection};
 use ampoule_vm::{Vm, VmError};
 use potion::{InstallError, InstallWorld, Plan};
 
@@ -52,17 +52,19 @@ fn sandbox(e: SandboxError) -> InstallError {
 /// allowed exactly: a pattern such as `*.example.com` or `*`, or a name that is not a host, is
 /// `Unavailable` before anything is made, so a plan never widens its world beyond the hosts it names.
 pub fn policy_for(plan: &Plan) -> Result<PolicyFile, InstallError> {
-    if let Some(bad) = plan
-        .hosts
-        .iter()
-        .find(|host| !HostRule::new(host).is_ok_and(|rule| rule.is_name()))
-    {
-        return Err(InstallError::Unavailable {
-            detail: format!("the plan names {bad:?}, which is not one host name"),
-        });
+    let mut hosts = Vec::with_capacity(plan.hosts.len());
+    for text in &plan.hosts {
+        match HostRule::new(text) {
+            Ok(rule) if rule.is_name() => hosts.push(rule),
+            _ => {
+                return Err(InstallError::Unavailable {
+                    detail: format!("the plan names {text:?}, which is not one host name"),
+                })
+            }
+        }
     }
     let mut file = ampoule_policy::default_file(std::env::consts::ARCH, 4).map_err(sandbox)?;
-    file.hosts = plan.hosts.clone();
+    file.network = NetworkSection::new(hosts, vec![]).map_err(|e| sandbox(e.into()))?;
     Ok(file)
 }
 

@@ -69,15 +69,6 @@ cargo test of a Rust project in the guest at most 25% slower than on the host, t
 '''
 
 [[item]]
-id = "network-section-to-spile"
-horizon = "next"
-title = "Pass the policy's network section to spile unchanged, and delete ampoule's host matcher and parser"
-adr = ["cz6e"]
-design = '''
-After spile's item `network-section` gives spile the section's format and parser. An ampoule ADR first, rewriting ADRs 0007, 0025 and 0031. ampoule's refusal tests pass unchanged and one matcher is left. Delivers row 4 for the project item `spile-network-decision`.
-'''
-
-[[item]]
 id = "boundary-log-chain"
 horizon = "next"
 title = "The receipt's boundary log becomes a touchmark chain"
@@ -217,4 +208,13 @@ after = ["delete-toolchain-catalog", "swarm-clones"]
 adr = ["cz6e"]
 design = '''
 A world runs `sh`, `git` and a toolchain with no guest image. Only if the owner drops the microVM tier (the project's Q6). Delivers row 10 for the project item `base-image-removal`.
+'''
+
+[[item]]
+id = "section-text-from-spile"
+horizon = "later"
+title = "Write a first policy's network section with a writer of spile's, not by hand"
+adr = ["cz6e"]
+design = '''
+The network section is read by spile's parser (ADR cz6e), but `ampoule policy init` still writes the proposed `hosts` line and `[[secrets]]` blocks by hand (`hosts_lines` and `secrets_lines` in `ampoule-policy`'s `propose.rs`), commented out. A writer in `spile-toml` that renders a section as TOML lines would keep the format in one product; ampoule would comment its lines out. Needs that writer first, an item for spile's plan that does not exist yet. The tests that parse the uncommented text back stay as they are.
 '''

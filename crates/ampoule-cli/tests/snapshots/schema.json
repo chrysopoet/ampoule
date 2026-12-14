@@ -189,11 +189,23 @@
         },
         "hosts": {
           "default": [],
-          "description": "The hosts the relay allows, and nothing else: a host name, a pattern `*.name` that allows every host under name at any depth (not name itself), or `*`, which allows every host and is the user's risk to take. Private and special addresses are refused whatever the list says.",
+          "description": "The hosts a program may reach, and nothing else: a host name, compared without case; a pattern *.name, which allows every host under name at any depth but not name itself; or *, which allows every host and is the user's risk to take. Private and special addresses are refused whatever the list says.",
           "items": {
-            "maxLength": 255,
-            "pattern": "^(\\*|(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)$",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 253,
+                "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
+                "type": "string"
+              },
+              {
+                "maxLength": 255,
+                "pattern": "^\\*\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
+                "type": "string"
+              },
+              {
+                "const": "*"
+              }
+            ]
           },
           "type": "array"
         },
@@ -236,11 +248,12 @@
         },
         "secrets": {
           "default": [],
-          "description": "Secrets and the hosts each may be sent to. The value is not in this file.",
+          "description": "Secrets, each with the hosts its value may be sent to. The value is not in the policy: the caller gives it.",
           "items": {
             "additionalProperties": false,
             "properties": {
               "hosts": {
+                "description": "Host names, each one that hosts names exactly; not a pattern and not *.",
                 "items": {
                   "maxLength": 253,
                   "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
@@ -249,6 +262,7 @@
                 "type": "array"
               },
               "name": {
+                "description": "The secret's name: letters, digits and _. A program holds a placeholder made from it.",
                 "pattern": "^[A-Za-z0-9_]+$",
                 "type": "string"
               }

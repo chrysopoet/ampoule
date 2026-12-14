@@ -34,7 +34,7 @@ fn a_first_policy_is_proposed_written_with_its_lock_and_never_replaced() {
     let policy = ampoule_policy::parse(&fs::read_to_string(&path).unwrap()).unwrap();
     let named: Vec<String> = written.toolchains.iter().map(|d| d.reference()).collect();
     assert_eq!(policy.toolchains, named);
-    assert!(policy.hosts.is_empty(), "proposed, never allowed");
+    assert!(policy.network.hosts().is_empty(), "proposed, never allowed");
     if !written.toolchains.is_empty() {
         assert!(ampoule_toolchain::lock_path(&path).is_file());
     }

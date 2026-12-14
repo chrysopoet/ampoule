@@ -2351,7 +2351,7 @@ mod workspace_policy {
         let text = fs::read_to_string(made["path"].as_str().unwrap()).unwrap();
         assert!(!text.contains("hunter2"));
         let policy = ampoule_policy::parse(&text).unwrap();
-        assert!(policy.hosts.is_empty() && policy.secrets.is_empty());
+        assert!(policy.network == ampoule_sandbox::NetworkSection::default());
     }
 
     #[test]

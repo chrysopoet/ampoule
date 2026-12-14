@@ -7,7 +7,7 @@ use std::fs;
 use std::sync::Arc;
 
 use ampoule_data::Locations;
-use ampoule_policy::{Context, Policy, PolicyFile, SecretEntry};
+use ampoule_policy::{Context, Policy, PolicyFile};
 use ampoule_testkit::FakeSecretStore;
 use ampoule_vm::Secrets;
 
@@ -24,11 +24,12 @@ fn a_product_keeps_a_secret_and_signs_with_the_kept_key() {
 
     secrets.write(&project, "TOKEN", b"s3cret").unwrap();
     let file = PolicyFile {
-        hosts: vec!["api.example.com".to_string()],
-        secrets: vec![SecretEntry {
-            name: "TOKEN".to_string(),
-            hosts: vec!["api.example.com".to_string()],
-        }],
+        network: ampoule_policy::parse(
+            "memory_mib = 1\ncpus = 1\nhosts = [\"api.example.com\"]\n\
+             [[secrets]]\nname = \"TOKEN\"\nhosts = [\"api.example.com\"]\n",
+        )
+        .unwrap()
+        .network,
         ..ampoule_policy::default_file(std::env::consts::ARCH, 2).unwrap()
     };
     let read = |name: &str| {

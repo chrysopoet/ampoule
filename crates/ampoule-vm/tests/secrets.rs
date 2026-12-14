@@ -137,11 +137,12 @@ fn a_refused_secret_read_is_the_stores_error_not_the_policys() {
         Arc::default(),
     );
     let file = ampoule_policy::PolicyFile {
-        hosts: vec!["api.example.com".to_string()],
-        secrets: vec![ampoule_policy::SecretEntry {
-            name: "TOKEN".to_string(),
-            hosts: vec!["api.example.com".to_string()],
-        }],
+        network: ampoule_policy::parse(
+            "memory_mib = 1\ncpus = 1\nhosts = [\"api.example.com\"]\n\
+             [[secrets]]\nname = \"TOKEN\"\nhosts = [\"api.example.com\"]\n",
+        )
+        .unwrap()
+        .network,
         ..ampoule_policy::default_file(std::env::consts::ARCH, 2).unwrap()
     };
     let error = match vm.prepare(

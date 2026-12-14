@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use ampoule_policy::{parse, schema, Context, Policy, SecretSource};
-use ampoule_sandbox::{Access, Error, ErrorCode, PolicyProblem};
+use ampoule_sandbox::{Access, Error, ErrorCode, NetworkSection, PolicyProblem};
 
 const DIGEST: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 
@@ -258,7 +258,7 @@ fn the_default_policy_is_the_locks_base_image_and_nothing_else() {
         pinned
     );
     assert_eq!(file.cpus, 8);
-    assert!(file.grants.is_empty() && file.hosts.is_empty() && file.secrets.is_empty());
+    assert!(file.grants.is_empty() && file.network == NetworkSection::default());
     assert_eq!(ampoule_policy::default_file("aarch64", 1).unwrap().cpus, 1);
     assert_eq!(ampoule_policy::default_file("aarch64", 6).unwrap().cpus, 3);
     let home = std::env::temp_dir();
@@ -452,6 +452,100 @@ fn a_secret_bound_to_a_pattern_or_to_any_host_is_refused() {
             ),
             "{pattern} is refused in a binding"
         );
+    }
+}
+
+/// The network section is spile's: the policy holds the section spile's parser reads from the same
+/// two keys, and refuses a section with the identity spile gives, so there is one parser and one
+/// matcher of hosts.
+#[test]
+fn the_network_section_is_the_one_spile_reads_and_refuses() {
+    let sections = [
+        "hosts = [\"crates.io\", \"*.github.com\", \"*\"]\n",
+        "hosts = [\"crates.io\"]\n[[secrets]]\nname = \"T\"\nhosts = [\"Crates.IO\"]\n",
+        "",
+        "hosts = [\"api.*.com\"]\n",
+        "hosts = [\"*.crates.io\"]\n[[secrets]]\nname = \"T\"\nhosts = [\"a.crates.io\"]\n",
+        "[[secrets]]\nname = \"bad-name\"\nhosts = []\n",
+        "[[secrets]]\nname = \"T\"\nhosts = [\"*\"]\n",
+    ];
+    for section in sections {
+        let text = format!("memory_mib = 1\ncpus = 1\n{section}");
+        let problem = |error: Error| match error {
+            Error::PolicyInvalid(problem) => problem,
+            other => panic!("{section}: {other:?}"),
+        };
+        let ours = parse(&text).map(|file| file.network).map_err(problem);
+        match spile_toml::parse(section) {
+            Ok(theirs) => assert_eq!(ours, Ok(theirs), "{section}"),
+            Err(spile_toml::Error::Rule(rule)) => {
+                assert_eq!(ours, Err(problem(Error::from(rule))), "{section}")
+            }
+            Err(spile_toml::Error::Syntax(_)) => unreachable!("{section}"),
+        }
+    }
+}
+
+/// A section that is not of the section's shape is a syntax fault that names the key, as spile
+/// reports it, and a fault of the other keys is reported before it.
+#[test]
+fn a_section_of_the_wrong_shape_is_a_syntax_fault_and_the_other_keys_come_first() {
+    for section in ["hosts = \"crates.io\"\n", "[[secrets]]\nname = \"T\"\n"] {
+        let text = format!("memory_mib = 1\ncpus = 1\n{section}");
+        match parse(&text) {
+            Err(Error::PolicyInvalid(PolicyProblem::Syntax(_))) => {}
+            other => panic!("{section}: {other:?}"),
+        }
+    }
+    let text = "memory_mib = 1\ncpus = 1\nhosts = [\"bad host\"]\nmode = 1\n";
+    match parse(text) {
+        Err(Error::PolicyInvalid(PolicyProblem::Syntax(detail))) => {
+            assert!(detail.contains("mode"), "{detail}")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The section is checked before any secret's value is asked for, so the secret store is never
+/// asked about a name that is not valid or a secret bound to a host that is not allowed.
+#[test]
+fn the_store_is_never_asked_about_a_secret_the_section_refuses() {
+    let asked = std::cell::RefCell::new(Vec::<String>::new());
+    let source = |name: &str| -> Result<Option<Vec<u8>>, String> {
+        asked.borrow_mut().push(name.to_string());
+        Ok(Some(b"v".to_vec()))
+    };
+    for (from, to) in [
+        ("name = \"CRATES_TOKEN\"", "name = \"BAD-NAME\""),
+        (
+            "hosts = [\"crates.io\"]\n",
+            "hosts = [\"elsewhere.example\"]\n",
+        ),
+    ] {
+        let text = full().replace(from, to);
+        assert_eq!(
+            policy(&text, &source).unwrap_err().code(),
+            ErrorCode::PolicyInvalid
+        );
+    }
+    assert!(asked.borrow().is_empty(), "{:?}", asked.borrow());
+}
+
+/// A host name has at most 253 characters, in the schema as in the parser. The schema once took
+/// 254 and 255, which the parser refused.
+#[test]
+fn a_host_name_longer_than_253_characters_is_refused_by_the_schema_and_the_parser() {
+    let validator = jsonschema::validator_for(&schema()).unwrap();
+    let label = "a".repeat(63);
+    for length in [253, 254, 255] {
+        // Four labels of 63 characters are 255 with their dots; cut, the last label is shorter.
+        let mut name = [label.as_str(); 4].join(".");
+        name.truncate(length);
+        let document = serde_json::json!({"memory_mib": 1, "cpus": 1, "hosts": [name]});
+        let text = format!("memory_mib = 1\ncpus = 1\nhosts = [\"{name}\"]\n");
+        let accepted = length <= 253;
+        assert_eq!(validator.is_valid(&document), accepted, "{length}");
+        assert_eq!(parse(&text).is_ok(), accepted, "{length}");
     }
 }
 
@@ -705,17 +799,17 @@ fn the_proposed_hosts_are_written_out_but_not_allowed() {
         "{text}"
     );
     let written = ampoule_policy::parse(&text).unwrap();
-    assert!(
-        written.hosts.is_empty() && written.secrets.is_empty(),
-        "{text}"
-    );
+    assert!(written.network == NetworkSection::default(), "{text}");
     assert_eq!(written.toolchains.len(), 4);
 
     let allowed = ampoule_policy::parse(&uncommented(&text)).unwrap();
-    assert_eq!(allowed.hosts, hosts);
-    assert_eq!(allowed.secrets.len(), 1, "{}", uncommented(&text));
-    assert_eq!(allowed.secrets[0].name, "GIT_TOKEN");
-    assert_eq!(allowed.secrets[0].hosts, ["github.com"]);
+    let entries: Vec<String> = allowed.network.hosts().iter().map(|h| h.text()).collect();
+    assert_eq!(entries, hosts);
+    let bindings = allowed.network.bindings();
+    assert_eq!(bindings.len(), 1, "{}", uncommented(&text));
+    assert_eq!(bindings[0].name, "GIT_TOKEN");
+    let bound: Vec<&str> = bindings[0].hosts.iter().map(|h| h.as_str()).collect();
+    assert_eq!(bound, ["github.com"]);
     let home = dir.path();
     let secret = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(Some(b"value".to_vec())) };
     let context = ampoule_policy::Context {

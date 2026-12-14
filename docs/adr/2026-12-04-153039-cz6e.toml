@@ -1,1 +1,16 @@
 area = "product"
+
+[[claim]]
+id = "c1"
+text = "The policy's network section is the one spile's parser reads, and is refused with the identity spile gives"
+check = "test crates/ampoule-policy/tests/policy.rs::the_network_section_is_the_one_spile_reads_and_refuses"
+
+[[claim]]
+id = "c2"
+text = "The secret store is never asked about a secret the network section refuses"
+check = "test crates/ampoule-policy/tests/policy.rs::the_store_is_never_asked_about_a_secret_the_section_refuses"
+
+[[claim]]
+id = "c3"
+text = "A host name longer than 253 characters is refused by the schema and the parser alike"
+check = "test crates/ampoule-policy/tests/policy.rs::a_host_name_longer_than_253_characters_is_refused_by_the_schema_and_the_parser"

@@ -24,6 +24,9 @@ ampoule confines what a program may touch: its files, its network and its hardwa
 - **One base image,** pinned in `image/lock` for each architecture, built reproducibly, and checked for its digest before any boot. Languages and tools come as **packs**: read-only disks or mounts from a catalog pinned by version and checksum.
 - **Workspaces** are found and created through workroom. A run holds its workspace while it runs.
 - **Network rules** are spile's: a host allow list, suffix patterns, tunnels for HTTPS, inspection of HTTPS only where a secret must reach the host, and refusal of private addresses.
+- **The policy's network section is spile's, passed on unchanged.** Its two keys, `hosts` and `[[secrets]]`, have spile's format, parser and schema (`spile-toml`). `ampoule-policy` parses the file once, lets spile's parser take the two keys from it, and reads the rest itself; its schema's `hosts` and `secrets` are spile's. So there is one parser of the section and one matcher of hosts.
+  - **The secrets' values stay with ampoule.** For each secret the section binds, ampoule asks its store, keeps its own refusals (`secret_missing`, a value that cannot be read or is empty), and gives the values to the section, which makes the rules.
+  - **The section is checked before any value is asked for,** so the store is never asked about a name that is not valid, or about a secret bound to a host that is not allowed. With two faults in one file, a fault of ampoule's own keys' shape is reported first, then the section's, then the rest of ampoule's rules. A fault of the section's shape names its key, not its line.
 - **Secrets** are never in the policy or the receipt. A secret is a placeholder in the guest, substituted only in the `Authorization` header to the hosts it is bound to.
 
 ### Interface
@@ -43,7 +46,7 @@ Each library crate is its own build unit, and its README says what it owns and w
 | Crate | Is | Depends on |
 |---|---|---|
 | `ampoule-sandbox` | The core: policy rules, grants, changeset rules, receipts, the ports `Workspace`, `Machine`, `Egress`, `Images`, `Confiner`, `Download` | `sequester`, `spile` |
-| `ampoule-policy` | The policy file: parsing, its schema, defaults, the workspace's policy source | `ampoule-sandbox`, `potion` |
+| `ampoule-policy` | The policy file: parsing, its schema, defaults, the workspace's policy source | `ampoule-sandbox`, `potion`, `spile-toml` |
 | `ampoule-vm` | The composition of the VM sandbox from the adapters | the adapters, `ampoule-data` |
 | `ampoule-data` | Where things are kept: copies, images, runner, workspace folders | `workroom`, `workroom-fs` |
 | `ampoule-cli` | The `ampoule` command, an adapter | the libraries |
@@ -90,6 +93,7 @@ libkrun is pinned to a build with eight patches of ampoule's own, for read-only 
 - **Engines in a microVM.** The GPU is not reachable from a guest on macOS, so every GPU path would still need a host process. Rejected: the engine's native piece is confined instead.
 - **One sandbox for both kinds.** A command needs a VM, and an engine needs the GPU and files in place. Rejected for the two forms above.
 - **Copies of the project per run.** Their cost grows with the workspace. Rejected for a layer over the workspace, whose start does not grow.
+- **ampoule's own parser and schema of the network section,** over spile's matcher. Two readers of one format drift apart: ampoule's schema took host names of 254 and 255 characters that the parser refused, and the store was asked for a secret's value before its name was checked. Rejected for spile's parser.
 - **Secrets as environment variables.** They appear in the process list and in shell history. Rejected for the store and placeholders.
 - **Debian as the base image.** Much larger than Wolfi's, and a second package installer. Rejected.
 - **Ollama as an engine.** Its inference is llama.cpp's, and the runtime list of the chrysopoet principles does not name it. Rejected.

@@ -2,6 +2,8 @@
 
 The sandbox policy file, in TOML ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It reads the file, checks it against the sandbox's rules, and says what a run is given. Any product that reads the same file uses this crate, so the rules live in one place.
 
+It depends on the core [`ampoule-sandbox`](../ampoule-sandbox/README.md), `ampoule-toolchain`, potion, and [spile](https://github.com/chrysopoet/spile)'s `spile-toml`, which reads the network section.
+
 ## The file
 
 ```toml
@@ -28,14 +30,16 @@ name = "CRATES_TOKEN"   # its value is not in this file; the caller gives it
 hosts = ["crates.io"]   # must be allowed hosts
 ```
 
+The network section, `hosts` and `[[secrets]]`, is spile's: its format, its parser and its schema are `spile-toml`'s, and this crate passes it on unchanged. `parse` takes the two keys from the file with `spile_toml::take` and reads the rest itself.
+
 `memory_mib` and `cpus` are required. Without `image_digest` a run gets the `base` image this build's `image/lock` pins for the machine's architecture, so a saved policy follows a rebuilt image; `image_digest` fixes one. Nothing is granted by default. An unknown key is refused.
 
 ## Interface
 
 | Item | Is |
 |---|---|
-| `parse(text)` | Reads the TOML. A syntax error, an unknown key or a wrong kind of value is `policy_invalid`, with the place |
-| `Policy::from_file(file, &Context)` | Checks the file and gives the grants, the network rules, the sizes and the `review` patterns. A secret with no value is `secret_missing`; an empty `review` pattern, or one of more than one line, is `policy_invalid` |
+| `parse(text)` | Reads the TOML. A syntax error, an unknown key or a wrong kind of value is `policy_invalid`, with the place. The network section is checked here by spile, after the other keys' shape: its shape is `Syntax`, naming the key, and its rules `BadHost`, `BadSecretName` or `BindingOutsideHosts`. `PolicyFile::network` holds the section spile read |
+| `Policy::from_file(file, &Context)` | Checks the file and gives the grants, the network rules, the sizes and the `review` patterns. It asks for the value of each secret of the section, already checked, and gives the values to the section's `into_rules`. A secret with no value is `secret_missing`, one that cannot be read or is empty is `policy_invalid`; an empty `review` pattern, or one of more than one line, is `policy_invalid` |
 | `Context` | `home` (for `~/`) and `secret`, a function that gives a secret's value. The crate reads neither the environment nor a file |
 | `default_file(arch, processors)` | The default policy: the workspace alone, no host, no secret, no `image_digest`, so the `base` image this build's `image/lock` pins for `arch`, 2048 MiB and half the processors (1 to 8). An architecture with no pinned base is `sandbox_unsupported` |
 | `Source::find(given, standard_input, workspace_file)` | Which policy a run reads: a file given, then standard input when it carries one, then the workspace's file when it is there, then the default. `lock` gives the lock beside a file, `name` the word the receipt says |
@@ -47,11 +51,11 @@ hosts = ["crates.io"]   # must be allowed hosts
 | `base_image_digest(arch)` | The digest of the `base` image the lock pins for `arch` |
 | `resolve_image_digest(pinned, arch)` | The digest a policy runs: the one it names, else the lock's for `arch`, else `sandbox_unsupported`. `Policy::from_file` uses it, so `Policy::image_digest` is always the full digest |
 | `base_image_asset(arch)` | The archive of that image the lock pins (URL and SHA-256), which a run fetches when the machine has no image |
-| `schema()` | The JSON Schema of the file. Its properties are the keys `parse` reads, and it refuses the others |
+| `schema()` | The JSON Schema of the file. Its properties are the keys `parse` reads, and it refuses the others; `hosts` and `secrets` are the properties of `spile_toml::schema()` |
 
 ## Tests
 
-`tests/policy.rs` checks what the file means, each refusal, that no secret value is printed, and that the schema describes exactly the keys the parser reads.
+`tests/policy.rs` checks what the file means, each refusal, that no secret value is printed, and that the schema describes exactly the keys the parser reads. It checks that the network section is the one `spile_toml::parse` reads, refused with the same identity, that the secret store is never asked about a secret the section refuses, and that a host name of more than 253 characters is refused by the schema and the parser alike.
 
 `tests/remote_properties.rs` checks, the same way, that random and altered remotes and configurations never panic or end a comment in the policy, and that a remote's user name and password never reach its result or the policy.
 
