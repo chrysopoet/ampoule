@@ -6,13 +6,15 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
-/// The ampoule, sequester and touchmark crates each crate may depend on in its normal
+/// The ampoule, sequester, touchmark, spile and carboy crates each crate may depend on in its normal
 /// `[dependencies]` section. sequester is the supervisor, another product: its core is a
 /// port every crate may use, and its process adapter is taken only where programs are started for
 /// real. touchmark signs records, another product: only the receipt takes it. spile holds
 /// the network rules and the relay, another product: its core is a port every crate may use,
 /// as sequester's is, its relay is taken only by `ampoule-relay`, and its parser of the policy's
-/// network section only by `ampoule-policy`.
+/// network section only by `ampoule-policy`. carboy reads folders, another product: its walk lists
+/// the workspace's folders and its digest checks the guest image (ADRs 494k and cz6e), so only
+/// those two adapters take it.
 fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
         "ampoule-testkit" => &[
@@ -24,8 +26,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         ],
         // The core of the sandbox knows no adapter, and an adapter knows only the core.
         "ampoule-sandbox" => &["sequester", "spile"],
-        "ampoule-clone" => &["ampoule-sandbox", "ampoule-walk"],
-        "ampoule-walk" => &[],
+        "ampoule-clone" => &["ampoule-sandbox", "carboy", "carboy-walk"],
         "ampoule-wire" => &[],
         "ampoule-agent" => &["ampoule-wire"],
         // ADR 34ff: the typed channel frames as the wire does, and knows nothing else, so a program
@@ -35,7 +36,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         // The adapter of the core's `Egress` port, over spile's relay.
         "ampoule-relay" => &["ampoule-sandbox", "spile-relay"],
         // The image's digest, the adapter of the core's `Images` port, and the image's fetch.
-        "ampoule-image" => &["ampoule-sandbox", "ampoule-walk"],
+        "ampoule-image" => &["ampoule-sandbox", "carboy", "carboy-walk"],
         // The native sandbox on macOS starts every process through the supervisor's port.
         "ampoule-appsandbox" => &["sequester", "ampoule-sandbox"],
         // The native sandbox on Linux, the same shape as on macOS.
@@ -109,8 +110,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
     }
 }
 
-/// The ampoule, sequester, touchmark and spile crates named in a manifest's normal dependencies (not
-/// dev-dependencies).
+/// The ampoule, sequester, touchmark, spile and carboy crates named in a manifest's normal
+/// dependencies (not dev-dependencies).
 fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     let mut in_normal = false;
@@ -128,6 +129,7 @@ fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
                 || name.starts_with("sequester")
                 || name.starts_with("touchmark")
                 || name.starts_with("spile")
+                || name.starts_with("carboy")
             {
                 found.insert(name.to_string());
             }
@@ -156,7 +158,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 24, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 23, "every crate in crates/ must have a rule");
 }
 
 /// Whether a source file uses `unsafe` code, as a block, a function or an implementation.
@@ -214,4 +216,29 @@ fn no_toolchain_catalog_is_left() {
             );
         }
     }
+}
+
+/// ADRs 494k and cz6e: ampoule has no walk or tree digest of its own. The workspace's folders are
+/// listed by carboy's walk and the guest image is checked by carboy's digest, so no crate of a walk
+/// is left and no manifest names one.
+#[test]
+fn no_walk_or_tree_digest_of_ampoules_own_is_left() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(!root.join("crates/ampoule-walk").exists());
+    let workspace = fs::read_to_string(root.join("Cargo.toml")).expect("read the workspace");
+    assert!(!workspace.contains("ampoule-walk"));
+    for entry in fs::read_dir(root.join("crates")).expect("read crates/") {
+        let dir = entry.expect("crate directory").path();
+        if let Ok(text) = fs::read_to_string(dir.join("Cargo.toml")) {
+            assert!(
+                !text.contains("ampoule-walk"),
+                "{} names the walk's crate",
+                dir.display()
+            );
+        }
+    }
+    let image = fs::read_to_string(root.join("crates/ampoule-image/src/lib.rs"))
+        .expect("read the image adapter");
+    assert!(!image.contains("ampoule-tree-digest-1"));
+    assert!(image.contains("carboy::build::snapshot"));
 }

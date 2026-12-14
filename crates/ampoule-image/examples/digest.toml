@@ -1,0 +1,29 @@
+# The check of the guest image a run boots: its full digest, and the check while its stamp holds
+# (examples/digest.rs). On a copy of the pinned image, cloned to /tmp before the runs.
+# Run from the repository's root:  ledgerbook spec run crates/ampoule-image/examples/digest.toml
+spec = 1
+measurement = "ampoule-image-check"
+group = "{code}"
+setup = ["sh", "-c", "cargo build --release --quiet -p ampoule-image --example digest && rm -rf /tmp/ampoule-image-check && mkdir -p /tmp/ampoule-image-check && cp -c -R -p \"$HOME\"/.chrysopoet/ampoule/images/cf51e94d86ba2331c272f8574c5b744b2e8bc29528e562dd00221575d74404d7/rootfs /tmp/ampoule-image-check/rootfs"]
+command = ["target/release/examples/digest", "/tmp/ampoule-image-check/rootfs"]
+timeout = "1m"
+repeat = 15
+warmup = 1
+observe = [
+  { name = "full_ms", pointer = "/full_ms", unit = "ms", better = "lower" },
+  { name = "stamped_ms", pointer = "/stamped_ms", unit = "ms", better = "lower" },
+  { name = "agrees", pointer = "/passed", kind = "flag" },
+]
+
+[grid]
+code = ["work"]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2"
+image = "the pinned aarch64 guest image, 12 MiB, 377 entries"
+cache = "warm: the image is in the page cache"
+machine_load = "not quiet: other sessions may build and test on the machine"
+
+[conditions_from]
+ampoule_commit = ["git", "describe", "--always", "--dirty"]
+uptime_at_start = ["uptime"]

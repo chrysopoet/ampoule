@@ -13,5 +13,20 @@ check = "test crates/ampoule-cli/src/error.rs::every_example_returns_its_row_cod
 
 [[claim]]
 id = "c3"
-text = "A workspace's folders are read by threads, and every file is found once"
-check = "test crates/ampoule-walk/src/lib.rs::every_file_and_folder_of_a_deep_and_wide_tree_is_found_once"
+text = "A copy's snapshot, read with carboy's walk, finds every file and folder of a deep and wide tree once"
+check = "test crates/ampoule-clone/src/snapshot.rs::every_file_and_folder_of_a_deep_and_wide_tree_is_found_once"
+
+[[claim]]
+id = "c4"
+text = "Reading 100 changes of a copy of 100,000 files with carboy's walk is not slower than with ampoule's own walk, beyond the noise"
+check = "command ledgerbook compare --measurement ampoule-changeset --observation changes_ms --a copy-head --b copy-work --require-not-worse copy-work"
+
+[[claim]]
+id = "c5"
+text = "Reading 100 changes of a layer over 100,000 files from its upper folder costs less than carboy's line refreshed by walk and diffed"
+check = "command ledgerbook compare --measurement ampoule-changeset --observation changes_ms --a layer-work --b line-diff-work --require-better layer-work"
+
+[[claim]]
+id = "c6"
+text = "A copy read with carboy's walk passes the workspace contract's model of generated edits"
+check = "test crates/ampoule-clone/tests/contract.rs::a_copy_read_with_carboys_walk_matches_the_model_of_generated_edits"

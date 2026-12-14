@@ -8,7 +8,8 @@ publish.workspace = true
 
 [dependencies]
 ampoule-sandbox = { path = "../ampoule-sandbox" }
-ampoule-walk = { path = "../ampoule-walk" }
+carboy = { path = "../../../../carboy/src/crates/carboy" }
+carboy-walk = { path = "../../../../carboy/src/crates/carboy-walk" }
 serde_json.workspace = true
 tempfile = "3"
 
@@ -17,3 +18,4 @@ libc = "0.2"
 
 [dev-dependencies]
 ampoule-testkit = { path = "../ampoule-testkit" }
+carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }

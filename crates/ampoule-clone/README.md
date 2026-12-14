@@ -1,6 +1,6 @@
 # ampoule-clone
 
-The workspace adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on this machine ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It depends on `ampoule-sandbox` and must not depend on any other adapter. It holds no rule: what changed and whether it may be applied are decided by the core.
+The workspace adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on this machine ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It depends on `ampoule-sandbox` and carboy's walk, and must not depend on any other adapter. It holds no rule: what changed and whether it may be applied are decided by the core.
 
 ## Interface
 
@@ -75,4 +75,9 @@ A discard writes into the copy in place, keeping a file's inode, because a guest
 
 ## Speed
 
-A snapshot is read by one thread per processor, sixteen at most, sharing a queue of folders, with [`ampoule-walk`](../ampoule-walk/README.md) ([ADR 494k](../../docs/adr/2026-12-08-145326-494k-the-vm-runner-its-errors-memory-and-workspace-walk.md)). `examples/workspace.rs` measures one workspace's phases (the copy, the changes, the removal) and prints them as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES`.
+A copy's snapshot is read with carboy's walk, another product: each folder listed with the system's bulk call (`getattrlistbulk` on macOS), one folder at a time ([ADR 494k](../../docs/adr/2026-12-08-145326-494k-the-vm-runner-its-errors-memory-and-workspace-walk.md)). A layer's changes are read from its upper folder, so they cost what the command wrote.
+
+| Program | Measures |
+|---|---|
+| `examples/workspace.rs` | One copy's phases (the copy, the changes, the removal), as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES` |
+| `examples/changeset.rs` | Reading 100 changes in 100,000 files, by the copy, the layer and carboy's line refreshed and diffed; `ledgerbook spec run crates/ampoule-clone/examples/changeset.toml` |

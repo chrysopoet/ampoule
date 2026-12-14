@@ -1,6 +1,6 @@
 [package]
 name = "ampoule-image"
-description = "The guest image adapter of ampoule: the digest of an image folder, which a run checks before it boots."
+description = "The guest image adapter of ampoule: the digest of an image folder (carboy's), which a run checks before it boots, and the fetch of the pinned image."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,8 @@ publish.workspace = true
 
 [dependencies]
 ampoule-sandbox = { path = "../ampoule-sandbox" }
-ampoule-walk = { path = "../ampoule-walk" }
+carboy = { path = "../../../../carboy/src/crates/carboy" }
+carboy-walk = { path = "../../../../carboy/src/crates/carboy-walk" }
 flate2 = "1"
 sha2 = { version = "0.11", default-features = false }
 tar = "0.4"
@@ -16,3 +17,4 @@ tempfile = "3"
 
 [dev-dependencies]
 ampoule-testkit = { path = "../ampoule-testkit" }
+carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }

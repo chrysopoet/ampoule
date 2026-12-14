@@ -1,0 +1,22 @@
+commit = "7c9de2d78069dfab3c4f5cc09965eb27f288c64c"
+date = 2026-12-14
+
+[[result]]
+check = "test crates/ampoule-image/tests/digest.rs::the_digest_is_the_root_digest_of_carboys_image_of_the_folder"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-image/src/fetch.rs::a_folders_sticky_bit_is_kept_and_set_id_bits_are_not"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-cli/tests/architecture.rs::no_walk_or_tree_digest_of_ampoules_own_is_left"
+verdict = "pass"
+
+[[result]]
+check = "command ledgerbook compare --measurement ampoule-image-check --observation stamped_ms --a head --b work --require-not-worse work"
+verdict = "pass"
+
+[[result]]
+check = "command ledgerbook summary --measurement ampoule-image-check --group work --require-median-at-most full_ms=50"
+verdict = "pass"

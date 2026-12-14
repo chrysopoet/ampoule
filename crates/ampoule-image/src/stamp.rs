@@ -9,8 +9,9 @@ use ampoule_sandbox::{Error, Images};
 
 use crate::tree_digest;
 
-/// The first line of a stamp file, which names its format.
-const STAMP_HEADER: &str = "ampoule-image-stamp-1";
+/// The first line of a stamp file, which names its format. Version 2 holds carboy's digest; a stamp
+/// of version 1, which holds the tree digest before it, is not believed.
+const STAMP_HEADER: &str = "ampoule-image-stamp-2";
 
 /// The [`Images`] port with a stamp: the digest is computed in full the first time, and again only
 /// when the folder's [`fingerprint`] is not the one its stamp records. The stamp is a file beside the
@@ -62,17 +63,25 @@ pub fn fingerprint(root: &Path) -> io::Result<String> {
             format!("{} is not a folder", root.display()),
         ));
     }
-    // The tree is read by one thread per processor: a pack of tens of thousands of files
-    // is checked on every run that mounts it.
-    let found: std::sync::Mutex<Vec<(Vec<u8>, fs::Metadata)>> =
-        std::sync::Mutex::new(vec![(Vec::new(), meta)]);
-    ampoule_walk::walk(root, &|relative, meta| {
-        found
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .push((relative.as_os_str().as_bytes().to_vec(), meta));
-    })?;
-    let mut entries = found.into_inner().unwrap_or_else(|p| p.into_inner());
+    // A guest image is a few hundred entries, read in a millisecond by one thread.
+    let mut found = vec![(Vec::new(), meta)];
+    let mut folders = vec![(root.to_path_buf(), Vec::new())];
+    while let Some((folder, relative)) = folders.pop() {
+        for entry in fs::read_dir(&folder)? {
+            let entry = entry?;
+            let mut name = relative.clone();
+            if !name.is_empty() {
+                name.push(b'/');
+            }
+            name.extend_from_slice(entry.file_name().as_bytes());
+            let meta = fs::symlink_metadata(entry.path())?;
+            if meta.is_dir() {
+                folders.push((entry.path(), name.clone()));
+            }
+            found.push((name, meta));
+        }
+    }
+    let mut entries = found;
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     let mut hasher = Sha256::new();
     hasher.update(STAMP_HEADER.as_bytes());
