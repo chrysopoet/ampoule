@@ -34,8 +34,11 @@ pub const ANSWER_LIMIT: usize = 2 * OUTPUT_LIMIT + (64 << 10);
 pub const INPUT_LIMIT: usize = 16 << 20;
 
 /// The first byte of the runner's own request to keep a command: the wire's tags are below it.
+/// The requests travel over a Unix socket, so only there.
+#[cfg(unix)]
 const ASK_KEEP: u8 = 0x40;
 /// The first byte of the runner's own request to run its clone.
+#[cfg(unix)]
 const ASK_CLONE: u8 = 0x41;
 
 /// A request a runner reads: one of the wire's, or one of its own.
