@@ -1,5 +1,5 @@
 # ADR nbn5: the cost of a turn on the belljar tier (examples/turns.rs): one guest over a clone of the
-# guest image with a read-only grant of 100,000 files of 64 bytes, then five timed commands, each
+# root folder with a read-only grant of 100,000 files of 64 bytes, then five timed commands, each
 # reading /data/turn.txt, with nothing changed between them (`still`) or a host's edit of the file
 # before each (`edit`), or with each command writing a file of the root (`write`). The cells are
 # two builds of the runner: `before`, which packs the world again whole when anything changed, and
@@ -10,7 +10,7 @@
 #   cargo build --release -p ampoule-belljar --example turns
 # with the two runners in one folder, named `before` and `after`, each signed with the crate's
 # hypervisor.entitlements, and these set:
-#   TURNS_IMAGE     the guest image's rootfs folder
+#   TURNS_IMAGE     a root folder with /bin/sh, such as potion's bootstrap root
 #   TURNS_RUNNERS   the folder of the two signed runners
 #   TURNS_SCRATCH   a folder for the roots' clones and the 100,000 files
 #   ledgerbook spec run crates/ampoule-belljar/examples/turns.toml

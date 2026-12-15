@@ -8,7 +8,7 @@
 //! swarm --image ROOTFS --scratch DIR --runner PATH --count N [--mib M] [--write W] [--fresh]
 //! ```
 //!
-//! The program is belljar's test program `pause`, put in a clone of the guest image at
+//! The program is belljar's test program `pause`, put in a clone of a root folder with `/bin/sh` at
 //! `/usr/local/bin/pause`. The runner must be signed with the hypervisor entitlement. The root's
 //! clone is made before the boot and removed after the stop, neither timed.
 
@@ -69,7 +69,7 @@ mod mac {
             .unwrap_or(-1.0)
     }
 
-    /// A clone of the guest image with `pause` in it.
+    /// A clone of the root folder with `pause` in it.
     fn root(image: &Path, scratch: &Path) -> Result<PathBuf, String> {
         let to = scratch.join(format!("swarm-root-{}", std::process::id()));
         let status = Command::new("cp")

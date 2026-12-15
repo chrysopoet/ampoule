@@ -10,7 +10,7 @@
 #   cargo build --release -p ampoule-belljar --example swarm --bin ampoule-belljar-runner
 # with the runner copied to a folder and signed with crates/ampoule-belljar/hypervisor.entitlements,
 # and these set:
-#   SWARM_IMAGE    the guest image's rootfs folder
+#   SWARM_IMAGE    a root folder with /bin/sh, such as potion's bootstrap root
 #   SWARM_RUNNER   the signed runner
 #   SWARM_SCRATCH  a folder for the root's clone
 #   ledgerbook spec run crates/ampoule-belljar/examples/swarm.toml

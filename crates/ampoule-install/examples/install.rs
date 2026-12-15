@@ -55,10 +55,11 @@ mod measure {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let mode = args.first().cloned().unwrap_or_default();
         let flag = |name: &str| args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone());
-        // The runner is the one `cargo build --release -p ampoule-cli` makes beside the command.
+        // The runner is the one `cargo build --release -p ampoule-belljar` makes beside the
+        // command, signed with its entitlement.
         let runner = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../target/release/ampoule-krun-runner"
+            "/../../target/release/ampoule-belljar-runner"
         );
         let secrets = ampoule_vm::Secrets::here().expect("the secret store is here");
         let vm = ampoule_vm::Vm::new(

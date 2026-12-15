@@ -84,7 +84,7 @@ mod mac {
     fn world() -> VmInstallWorld {
         let runner = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../target/release/ampoule-krun-runner"
+            "/../../target/release/ampoule-belljar-runner"
         );
         let secrets = ampoule_vm::Secrets::here().expect("the secret store is here");
         let vm = ampoule_vm::Vm::new(secrets, runner, std::sync::Arc::new(AtomicBool::new(false)));
