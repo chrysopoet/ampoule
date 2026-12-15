@@ -21,7 +21,7 @@ ampoule's belljar tier runs each command of a guest in a runner process, over on
 - **`Guest::keep(command)`** runs a command until it waits for its standard input with none given, and keeps the world there. It gives `KeepOutcome::Kept` with a `CloneSource` (the kept state's digest, the memory kept, the output so far, and the tier's files), or `KeepOutcome::Ended` with the outcome of a command that ended or was not started first. The command's writes fail, so it changes nothing.
 - **`Guest::start_clone(source, CloneCommand)`** starts a clone of a source that guest kept, in a process of its own, with its own standard input and a command's time limit and interruption, and returns once it runs. **`CloneRun::wait`** gives how it ended and the memory it held. So many clones run at once, and each is charged on its own.
 - **A clone's output is both of its streams together,** as standard output: belljar gives descriptors 1 and 2 as one, and a clone has no layer to put standard error in.
-- **A tier that cannot keep a world refuses with `tier_unsupported` and the feature `clones`:** the microVM always, since libkrun has no save or restore of a running guest, and the belljar tier for a command with more than one thread when it waits. The guest goes on.
+- **A world that cannot be kept is refused with `tier_unsupported` and the feature `clones`:** on the belljar tier, a command with more than one thread when it waits. The guest goes on.
 
 ### What a clone is
 
@@ -51,7 +51,7 @@ Measured with ledgerbook (`examples/swarm.rs`, `examples/swarm.toml`, measuremen
 
 - N attempts start from one warm state, with the memory of that state paid once for all of them.
 - A clone's record says where it came from and what it was allowed, as a run's does.
-- The microVM and the belljar tier say through one code what they cannot keep.
+- What the machine cannot keep is said through one code and a feature.
 
 **Negative**
 
@@ -67,5 +67,5 @@ Measured with ledgerbook (`examples/swarm.rs`, `examples/swarm.toml`, measuremen
 - **A clone as a guest of its own** (`Machine::boot_clone`), whose `exec` would take the input. A clone runs one command once, from a point inside it, so `exec`, `check` and `terminal` would have nothing to do. Rejected for one call that starts it and one that waits.
 - **Clones run one after another in the runner that kept them.** One platform checks the kept state once, so each clone after the first is fast, but the clones do not run at once and share one process's footprint. Rejected for a swarm; kept in the plan as a runner of many clones.
 - **The swarm's clones in the session's receipt.** One record for a session and every attempt would mix the session's changeset with clones that are each judged on their own. Rejected for a receipt for each clone.
-- **The keep and the clone as requests of the wire,** which the microVM's agent shares. The agent would carry requests it never answers, and the guest image would change for them. Rejected for requests of the runner's own.
+- **The keep and the clone as requests of the wire,** which the microVM's agent shared until the microVM was removed (ADR kk9u). The agent would have carried requests it never answered, and the guest image would have changed for them. Rejected for requests of the runner's own.
 - **Clones of a kept copy, the forks ADR cz6e removed.** A fork shares a layer with its parent on disk and is applied to it; a clone shares a running world's memory and writes nothing. Not taken: a kept copy still has no forks.

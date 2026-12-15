@@ -12,9 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ampoule_policy::PolicyFile;
-use ampoule_sandbox::{
-    Error as SandboxError, GuestCommand, GuestExit, HostRule, NetworkSection, TierChoice,
-};
+use ampoule_sandbox::{Error as SandboxError, GuestCommand, GuestExit, HostRule, NetworkSection};
 use ampoule_vm::{Vm, VmError};
 use potion::{InstallError, InstallWorld, Plan};
 
@@ -70,7 +68,7 @@ pub fn policy_for(plan: &Plan) -> Result<PolicyFile, InstallError> {
             }
         }
     }
-    let mut file = ampoule_policy::default_file(std::env::consts::ARCH, 4).map_err(sandbox)?;
+    let mut file = ampoule_policy::default_file(4);
     file.network = NetworkSection::new(hosts, vec![]).map_err(|e| sandbox(e.into()))?;
     Ok(file)
 }
@@ -233,7 +231,7 @@ impl VmInstallWorld {
         let source = ampoule_policy::Source::Default;
         let mut prepared = self
             .vm
-            .prepare(into, file, &source, TierChoice::Auto, &|_| {})
+            .prepare(into, file, &source, &|_| {})
             .map_err(unavailable)?;
         prepared.place_layer_in(layer);
         let mut session = self.vm.open(prepared).map_err(unavailable)?;

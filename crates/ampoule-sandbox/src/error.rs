@@ -37,14 +37,13 @@ codes! {
     WorkspaceFailed => "workspace_failed", Error::WorkspaceFailed(io::Error::other("example"));
     PolicyInvalid => "policy_invalid", Error::PolicyInvalid(PolicyProblem::GuestPath("rel".to_string()));
     SandboxUnsupported => "sandbox_unsupported", Error::SandboxUnsupported { reason: "no sandbox on this system yet" };
-    SandboxUnavailable => "sandbox_unavailable", Error::SandboxUnavailable { missing: "libkrun".to_string(), source: io::Error::other("example") };
+    SandboxUnavailable => "sandbox_unavailable", Error::SandboxUnavailable { missing: "the runner".to_string(), source: io::Error::other("example") };
     StartCheckFailed => "start_check_failed", Error::StartCheckFailed(StartCheckFailure::NetworkInterface("eth0".to_string()));
     GuestLost => "guest_lost", Error::GuestLost(io::Error::other("example"));
     RunnerRefused => "runner_refused", Error::RunnerRefused { code: 2, output: "unknown argument --overlay".to_string() };
     RunnerMismatch => "runner_mismatch", Error::RunnerMismatch { sent: 2, found: 1 };
     EgressFailed => "egress_failed", Error::EgressFailed(io::Error::other("example"));
     SecretMissing => "secret_missing", Error::SecretMissing { name: "TOKEN".into() };
-    ImageMismatch => "image_mismatch", Error::ImageMismatch { expected: "0".repeat(64), found: "1".repeat(64) };
     GrantImageFailed => "grant_image_failed", Error::GrantImageFailed(io::Error::other("example"));
     Interrupted => "interrupted", Error::Interrupted;
     GrantEntryUnsupported => "grant_entry_unsupported", Error::GrantEntryUnsupported { grant: "/vendor".to_string(), entry: PathBuf::from("a\u{fffd}b") };
@@ -65,8 +64,8 @@ codes! {
 pub enum TierFeature {
     /// A system call the tier does not answer, by its Linux number.
     SystemCall(u64),
-    /// Keeping a running world for clones: no clone on the microVM, and on the belljar tier none
-    /// of a command with more than one thread when it waits.
+    /// Keeping a running world for clones: none of a command with more than one thread when it
+    /// waits.
     Clones,
 }
 
@@ -224,14 +223,6 @@ pub enum Error {
         /// The secret's name.
         name: String,
     },
-    /// The image is not the one the request names: its digest is another. Nothing was
-    /// booted.
-    ImageMismatch {
-        /// The digest the request names.
-        expected: String,
-        /// The digest of the image.
-        found: String,
-    },
     /// The disk image of a read-only grant could not be written, for instance because the disk is
     /// full. Nothing was started, and no image was left behind.
     GrantImageFailed(io::Error),
@@ -312,7 +303,6 @@ impl Error {
             Error::RunnerMismatch { .. } => ErrorCode::RunnerMismatch,
             Error::EgressFailed(_) => ErrorCode::EgressFailed,
             Error::SecretMissing { .. } => ErrorCode::SecretMissing,
-            Error::ImageMismatch { .. } => ErrorCode::ImageMismatch,
             Error::GrantImageFailed(_) => ErrorCode::GrantImageFailed,
             Error::Interrupted => ErrorCode::Interrupted,
             Error::GrantEntryUnsupported { .. } => ErrorCode::GrantEntryUnsupported,
@@ -366,10 +356,6 @@ impl fmt::Display for Error {
             ),
             Error::EgressFailed(source) => write!(f, "the relay could not listen ({source})"),
             Error::SecretMissing { name } => write!(f, "the secret {name} has no value"),
-            Error::ImageMismatch { expected, found } => write!(
-                f,
-                "the image is not the one the policy names: its digest is {found}, not {expected}"
-            ),
             Error::GrantImageFailed(source) => {
                 write!(
                     f,
@@ -445,8 +431,7 @@ impl std::error::Error for Error {
             | Error::NotARepository
             | Error::BranchExists { .. }
             | Error::BranchInvalid { .. }
-            | Error::TierUnsupported { .. }
-            | Error::ImageMismatch { .. } => None,
+            | Error::TierUnsupported { .. } => None,
         }
     }
 }

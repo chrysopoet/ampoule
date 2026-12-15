@@ -78,7 +78,6 @@
                 "runner_mismatch",
                 "egress_failed",
                 "secret_missing",
-                "image_mismatch",
                 "grant_image_failed",
                 "grant_entry_unsupported",
                 "socket_path_too_long",
@@ -212,11 +211,6 @@
             ]
           },
           "type": "array"
-        },
-        "image_digest": {
-          "description": "The digest of the guest image, as its build states it. Absent: the base image this build of ampoule pins for the machine's architecture, which follows ampoule when it is rebuilt; an architecture with none is refused with sandbox_unsupported.",
-          "pattern": "^[0-9a-f]{64}$",
-          "type": "string"
         },
         "memory_mib": {
           "description": "The guest's memory, in MiB.",
@@ -1232,7 +1226,7 @@
               "type": "array"
             },
             "grants": {
-              "description": "The folders the guest had, the workspace first. A read-only grant of many small files is a disk, an image written when the run started; the others are shares.",
+              "description": "The folders the guest had, the workspace first, each a live share.",
               "items": {
                 "additionalProperties": false,
                 "properties": {
@@ -1247,30 +1241,12 @@
                   },
                   "host": {
                     "type": "string"
-                  },
-                  "image_digest": {
-                    "description": "A disk's image: the SHA-256 of what the guest saw. A share has none.",
-                    "pattern": "^[0-9a-f]{64}$",
-                    "type": "string"
-                  },
-                  "skipped": {
-                    "description": "A disk's entries that the image does not hold: sockets, devices and pipes.",
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  "transport": {
-                    "description": "share: a live virtio-fs share of the folder. disk: a read-only image of it as it was when the run started.",
-                    "enum": [
-                      "share",
-                      "disk"
-                    ]
                   }
                 },
                 "required": [
                   "host",
                   "guest",
-                  "access",
-                  "transport"
+                  "access"
                 ],
                 "type": "object"
               },
@@ -1307,6 +1283,8 @@
               "type": "object"
             },
             "image_digest": {
+              "description": "The SHA-256 of the root image the world ran over: potion's userland pack.",
+              "pattern": "^[0-9a-f]{64}$",
               "type": "string"
             },
             "policy": {
@@ -1448,7 +1426,7 @@
               ]
             },
             "world_peak_memory_bytes": {
-              "description": "The most memory the world itself held at once over its commands, apart from the process that holds it, as the belljar tier reports it. Null on the microVM.",
+              "description": "The most memory the world itself held at once over its commands, apart from the process that holds it, as belljar reports it.",
               "minimum": 0,
               "type": [
                 "integer",
@@ -1779,7 +1757,7 @@
                   "type": "array"
                 },
                 "grants": {
-                  "description": "The folders the guest had, the workspace first. A read-only grant of many small files is a disk, an image written when the run started; the others are shares.",
+                  "description": "The folders the guest had, the workspace first, each a live share.",
                   "items": {
                     "additionalProperties": false,
                     "properties": {
@@ -1794,30 +1772,12 @@
                       },
                       "host": {
                         "type": "string"
-                      },
-                      "image_digest": {
-                        "description": "A disk's image: the SHA-256 of what the guest saw. A share has none.",
-                        "pattern": "^[0-9a-f]{64}$",
-                        "type": "string"
-                      },
-                      "skipped": {
-                        "description": "A disk's entries that the image does not hold: sockets, devices and pipes.",
-                        "minimum": 0,
-                        "type": "integer"
-                      },
-                      "transport": {
-                        "description": "share: a live virtio-fs share of the folder. disk: a read-only image of it as it was when the run started.",
-                        "enum": [
-                          "share",
-                          "disk"
-                        ]
                       }
                     },
                     "required": [
                       "host",
                       "guest",
-                      "access",
-                      "transport"
+                      "access"
                     ],
                     "type": "object"
                   },
@@ -1854,6 +1814,8 @@
                   "type": "object"
                 },
                 "image_digest": {
+                  "description": "The SHA-256 of the root image the world ran over: potion's userland pack.",
+                  "pattern": "^[0-9a-f]{64}$",
                   "type": "string"
                 },
                 "policy": {
@@ -1995,7 +1957,7 @@
                   ]
                 },
                 "world_peak_memory_bytes": {
-                  "description": "The most memory the world itself held at once over its commands, apart from the process that holds it, as the belljar tier reports it. Null on the microVM.",
+                  "description": "The most memory the world itself held at once over its commands, apart from the process that holds it, as belljar reports it.",
                   "minimum": 0,
                   "type": [
                     "integer",

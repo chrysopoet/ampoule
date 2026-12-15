@@ -4,7 +4,7 @@ needs = ["cz6e", "p34v"]
 [[claim]]
 id = "c1"
 text = "A runner that refuses its command line is named with its exit code"
-check = "test crates/ampoule-krun/tests/unavailable.rs::a_runner_that_refuses_its_command_line_is_named_with_its_exit_code"
+check = "test crates/ampoule-belljar/tests/runner.rs::each_way_a_runner_ends_before_it_answers_has_its_own_code"
 
 [[claim]]
 id = "c2"

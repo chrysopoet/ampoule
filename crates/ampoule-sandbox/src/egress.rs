@@ -87,9 +87,9 @@ pub const DEFAULT_PROXY_PORT: u16 = 27631;
 /// The trust bundle of a guest's root, which its HTTPS clients check certificates against.
 pub const TRUST_BUNDLE: &str = "etc/ssl/certs/ca-certificates.crt";
 
-/// Adds the certificate `pem` to the trust bundle of the root `image`. The root is the run's own
-/// clone of the image, so the image itself is never changed. Every tier does this for a world
-/// with a relay that inspects its tunnels.
+/// Adds the certificate `pem` to the trust bundle in the root folder `image`, the world's own, so
+/// the root image itself is never changed. The machine copies the root image's bundle up first,
+/// so the certificate adds to it. Done for a world with a relay that inspects its tunnels.
 pub fn trust_in(image: &Path, pem: &str) -> std::io::Result<()> {
     use std::io::Write;
     let bundle = image.join(TRUST_BUNDLE);

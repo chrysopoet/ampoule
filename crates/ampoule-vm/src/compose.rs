@@ -8,13 +8,12 @@ use std::sync::Arc;
 
 use ampoule_clone::{DiskCloner, LayerCloner, LayerKept};
 use ampoule_data::{Hold, Locations, Workspace};
-use ampoule_krun::KrunMachine;
 use ampoule_policy::{Context, Policy, PolicyFile, Source};
 use ampoule_potion::{PackCheck, PackRef, Packs, ReadyPack};
 use ampoule_relay::RelayEgress;
 use ampoule_sandbox::{
-    Access, BelljarPorts, Changes, Error as SandboxError, Grant, HostSocket, KeptId, Request,
-    RootImage, Run, Sandbox, Session, Tier, TierChoice,
+    Access, Changes, Error as SandboxError, Grant, HostSocket, KeptId, Request, RootImage, Run,
+    Sandbox, Session,
 };
 use potion::InstallWorld;
 use sequester_process::System;
@@ -22,32 +21,33 @@ use serde_json::Value as Json;
 
 use crate::{Secrets, VmError};
 
-/// Whether this system has a belljar platform, so the belljar tier can be offered (ADR kk9u).
 /// ampoule's lock of the root pack, in the packs' folder, in potion's lock format.
 pub const ROOT_LOCK: &str = "root.lock";
 
+/// Whether this system has a belljar platform, so the VM sandbox can run (ADR kk9u).
 const BELLJAR_PLATFORM: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
+/// Why the VM sandbox does not run on a system without a belljar platform.
+const NO_PLATFORM: &str =
+    "the VM sandbox runs on macOS on Apple silicon; belljar has no platform on this system yet";
 
 /// A step of [`Vm::prepare`] that takes time, for a caller to show: each is one line of progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event<'a> {
-    /// The base image is being fetched.
-    Image(&'a str),
-    /// A toolchain pack is being installed, or its disk image written.
+    /// A pack, the root's or a toolchain's, is being installed, or its disk image written.
     Pack(&'a str),
 }
 
 /// The VM sandbox on this machine: where ampoule keeps its data and its secrets, the runner that
-/// boots a guest, the flag that interrupts a command, and the install world that builds a pack this
+/// boots a world, the flag that interrupts a command, and the install world that builds a pack this
 /// machine does not keep yet.
 pub struct Vm {
     secrets: Secrets,
     runner: PathBuf,
-    belljar_runner: Option<PathBuf>,
     interrupted: Arc<AtomicBool>,
     install_world: Option<Box<dyn InstallWorld + Send + Sync>>,
-    /// Whether this sandbox is an install world's: a world on the belljar tier roots in the kept
-    /// userland pack, or in potion's bootstrap root when none is kept, and never builds a pack.
+    /// Whether this sandbox is an install world's: a world roots in the kept userland pack, or in
+    /// potion's bootstrap root when none is kept, and never builds a pack.
     install_root: bool,
     /// The bootstrap root, once made, for as long as this sandbox lives.
     bootstrap: std::sync::Mutex<Option<Bootstrap>>,
@@ -68,37 +68,12 @@ impl Drop for Bootstrap {
     }
 }
 
-/// The root of a world on the belljar tier, as [`Vm::prepare`] chose it.
+/// The root of a world, as [`Vm::prepare`] chose it.
 enum Root {
     /// A userland pack this machine keeps, checked beside the boot as the other packs are.
     Pack(ReadyPack),
     /// potion's bootstrap root, just written from pinned packages.
     Bootstrap(RootImage),
-}
-
-/// potion's bootstrap fetch over ampoule's download adapter: each file is downloaded into the
-/// system's temporary folder, read back and removed.
-struct DownloadFetch;
-
-impl ampoule_potion::bootstrap::Fetch for DownloadFetch {
-    fn fetch(&self, url: &str) -> Result<Vec<u8>, ampoule_potion::bootstrap::FetchFailed> {
-        use ampoule_image::Download;
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let failed = |e: io::Error| ampoule_potion::bootstrap::FetchFailed {
-            detail: e.to_string(),
-        };
-        let file = std::env::temp_dir().join(format!(
-            "ampoule-fetch-{}-{}.partial",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let read = ampoule_download::HttpDownload::new()
-            .fetch(url, &file)
-            .and_then(|()| std::fs::read(&file));
-        let _ = std::fs::remove_file(&file);
-        read.map_err(failed)
-    }
 }
 
 /// What [`Vm::prepare`] gives: the request a sandbox session opens with, the workspace it holds,
@@ -120,43 +95,35 @@ pub struct VmSession {
 }
 
 impl Vm {
-    /// The VM sandbox with these locations and secret store, and this runner. `interrupted` is the
-    /// flag that stops a command, as Ctrl-C sets it.
+    /// The VM sandbox with these locations and secret store, and `runner`, the binary
+    /// `ampoule-belljar-runner` signed with the hypervisor entitlement (ADR nbn5). `interrupted` is
+    /// the flag that stops a command, as Ctrl-C sets it.
     pub fn new(secrets: Secrets, runner: impl Into<PathBuf>, interrupted: Arc<AtomicBool>) -> Vm {
         Vm {
             secrets,
             runner: runner.into(),
-            belljar_runner: None,
             interrupted,
             install_world: None,
             install_root: false,
             bootstrap: std::sync::Mutex::new(None),
-            bootstrap_fetch: Box::new(DownloadFetch),
+            bootstrap_fetch: Box::new(ampoule_download::HttpDownload::new()),
         }
     }
 
-    /// This VM sandbox, also able to run a session on the belljar tier with `runner`, the binary
-    /// `ampoule-belljar-runner` signed with the hypervisor entitlement (ADR kk9u). The tier is
-    /// offered to the core's choice only while the file is there; without it every session runs on
-    /// the microVM, and a request that names the belljar tier is `sandbox_unavailable`.
-    pub fn with_belljar_runner(mut self, runner: impl Into<PathBuf>) -> Vm {
-        self.belljar_runner = Some(runner.into());
-        self
-    }
-
-    /// This VM sandbox, with `world` to build a pack the policy names that this machine does not
-    /// keep: potion's install world, such as `ampoule-install`'s. Without one, such a pack is
-    /// refused with `toolchain_no_install_world`; a pack already kept needs none.
+    /// This VM sandbox, with `world` to build a pack this machine does not keep, the userland
+    /// pack of the world's root among them: potion's install world, such as `ampoule-install`'s.
+    /// Without one, such a pack is refused with `toolchain_no_install_world`; a pack already kept
+    /// needs none.
     pub fn with_install_world(mut self, world: Box<dyn InstallWorld + Send + Sync>) -> Vm {
         self.install_world = Some(world);
         self
     }
 
-    /// This VM sandbox as potion's install world's: a world on the belljar tier roots in the
-    /// userland pack this machine keeps, or, when it keeps none, in potion's bootstrap root, the
-    /// userland's pinned packages unpacked on the host, which holds every command a plan runs. The
-    /// bootstrap root is written once, in the system's temporary folder, and removed when this
-    /// sandbox is dropped. It never builds a pack, so an install never starts another.
+    /// This VM sandbox as potion's install world's: a world roots in the userland pack this
+    /// machine keeps, or, when it keeps none, in potion's bootstrap root, the userland's pinned
+    /// packages unpacked on the host, which holds every command a plan runs. The bootstrap root is
+    /// written once, in the system's temporary folder, and removed when this sandbox is dropped.
+    /// It never builds a pack, so an install never starts another.
     pub fn with_install_root(mut self) -> Vm {
         self.install_root = true;
         self
@@ -173,14 +140,15 @@ impl Vm {
     }
 
     /// The VM sandbox as the command finds it: this user's locations, this system's secret store,
-    /// and the runners of both tiers beside the running program.
+    /// and the runner beside the running program.
     pub fn here(interrupted: Arc<AtomicBool>) -> Result<Vm, VmError> {
         let secrets = Secrets::here()?;
         let exe = std::env::current_exe().map_err(ampoule_data::DataError::Io)?;
-        Ok(
-            Vm::new(secrets, ampoule_data::runner_beside(&exe), interrupted)
-                .with_belljar_runner(ampoule_data::belljar_runner_beside(&exe)),
-        )
+        Ok(Vm::new(
+            secrets,
+            ampoule_data::belljar_runner_beside(&exe),
+            interrupted,
+        ))
     }
 
     /// Where ampoule keeps its data.
@@ -242,21 +210,39 @@ impl Vm {
             .collect::<Result<_, _>>()?)
     }
 
+    /// Refuses a system without a belljar platform with `sandbox_unsupported`, and a machine
+    /// without the runner with `sandbox_unavailable`, naming the file, before anything is made.
+    fn check_runner(&self) -> Result<(), VmError> {
+        if !BELLJAR_PLATFORM {
+            return Err(SandboxError::SandboxUnsupported {
+                reason: NO_PLATFORM,
+            }
+            .into());
+        }
+        if !self.runner.is_file() {
+            return Err(SandboxError::SandboxUnavailable {
+                missing: format!("the runner {}", self.runner.display()),
+                source: io::Error::from(io::ErrorKind::NotFound),
+            }
+            .into());
+        }
+        Ok(())
+    }
+
     /// Everything a sandbox session over the project in `dir` needs before it opens: the
     /// workspace of `dir` (which must exist: making one, and asking about it, is the caller's), the
-    /// policy `file` checked against the sandbox's rules with the workspace's secrets, the session's
-    /// `tier` ([`TierChoice::Auto`] for the core's choice, ADR kk9u), the world's root (potion's
-    /// userland pack where the belljar tier may be taken, else the base image, fetched when the
-    /// machine has none), the runner, the receipt key, and the packs made ready. Packs are
-    /// installed last, so a request that fails for another reason installs nothing.
+    /// policy `file` checked against the sandbox's rules with the workspace's secrets, the world's
+    /// root (potion's userland pack), the receipt key, and the packs made ready. Packs are
+    /// installed last, so a request that fails for another reason installs nothing. A system
+    /// without a belljar platform is `sandbox_unsupported`.
     pub fn prepare(
         &self,
         dir: &Path,
         file: PolicyFile,
         source: &Source,
-        tier: TierChoice,
         progress: &dyn Fn(Event<'_>),
     ) -> Result<Prepared, VmError> {
+        self.check_runner()?;
         let packs = self.packs(&file)?;
         let project = std::fs::canonicalize(dir).map_err(ampoule_data::DataError::Io)?;
         let workspace = self.locations().workspace_of(&project)?;
@@ -280,33 +266,24 @@ impl Vm {
             (Err(_), Some(error)) => return Err(error),
             (policy, _) => policy?,
         };
-        let image = self.locations().image_dir(&policy.image_digest)?;
-        // Where the belljar tier is offered, a world's root is potion's userland pack, read in
-        // place, and the guest image is needed only if the microVM is named ([`Vm::open`]).
-        let root = if !self.belljar_offered() || tier == TierChoice::Only(Tier::MicroVm) {
-            None
-        } else if self.install_root {
-            Some(self.install_root_of(progress)?)
+        let root = if self.install_root {
+            self.install_root_of(progress)?
         } else {
-            self.root_pack(progress)?.map(Root::Pack)
+            Root::Pack(self.root_pack(progress)?)
         };
-        if root.is_none() {
-            ensure_image(&image, &policy.image_digest, progress)?;
-        }
         // The key is read, or made, now, so a key that cannot be used costs no run.
         self.secrets.receipt_key()?;
         let mut ready = self.ensure_packs(&packs, source, progress)?;
         let root_image = match root {
-            Some(Root::Pack(pack)) => {
+            Root::Pack(pack) => {
                 let image = RootImage {
                     image: pack.image.clone(),
                     image_digest: pack.image_digest.clone(),
                 };
                 ready.push(pack);
-                Some(image)
+                image
             }
-            Some(Root::Bootstrap(image)) => Some(image),
-            None => None,
+            Root::Bootstrap(image) => image,
         };
         let check = Packs::new(self.locations().toolchains_dir()).check_in_background(&ready);
         ready.truncate(packs.len());
@@ -314,8 +291,6 @@ impl Vm {
         Ok(Prepared {
             request: Request {
                 source: project,
-                image,
-                image_digest: policy.image_digest,
                 grants: policy.grants,
                 rules: policy.rules,
                 memory_mib: policy.memory_mib,
@@ -325,7 +300,6 @@ impl Vm {
                 ports: policy.ports,
                 proxy_port: policy.proxy_port,
                 sockets: policy.sockets,
-                tier,
                 terminal: false,
                 layer: false,
                 root_image,
@@ -337,21 +311,10 @@ impl Vm {
         })
     }
 
-    /// Whether the belljar tier is offered here: a system with a belljar platform, and its runner
-    /// there.
-    fn belljar_offered(&self) -> bool {
-        BELLJAR_PLATFORM
-            && self
-                .belljar_runner
-                .as_ref()
-                .is_some_and(|runner| runner.is_file())
-    }
-
-    /// potion's userland pack, the root of a world on the belljar tier: kept already, or built by
-    /// the install world. It is locked in ampoule's own lock, [`ROOT_LOCK`] in the packs' folder,
-    /// not beside the policy, which names only the toolchains it asks for. A pack this machine does
-    /// not keep, with no install world to build it, leaves the guest image as the root.
-    fn root_pack(&self, progress: &dyn Fn(Event<'_>)) -> Result<Option<ReadyPack>, VmError> {
+    /// potion's userland pack, the root of a world: kept already, or built by the install world.
+    /// It is locked in ampoule's own lock, [`ROOT_LOCK`] in the packs' folder, not beside the
+    /// policy, which names only the toolchains it asks for.
+    fn root_pack(&self, progress: &dyn Fn(Event<'_>)) -> Result<ReadyPack, VmError> {
         let reference = PackRef::parse(&format!("userland@{}", ampoule_potion::USERLAND_VERSION))?;
         let folder = self.locations().toolchains_dir();
         let lock = folder.join(ROOT_LOCK);
@@ -361,26 +324,13 @@ impl Vm {
             .as_deref()
             .map(|world| world as &dyn InstallWorld);
         let say = |line: &str| progress(Event::Pack(line));
-        match packs.ensure(
+        Ok(packs.ensure(
             &reference,
             Some(&lock),
             world,
             &ampoule_carboy::CarboyWriter,
             &say,
-        ) {
-            Ok(ready) => Ok(Some(ready)),
-            Err(ampoule_potion::PackError::NoInstallWorld { .. }) => Ok(None),
-            Err(ampoule_potion::PackError::Interrupted) => {
-                Err(ampoule_potion::PackError::Interrupted.into())
-            }
-            // A root that cannot be built, as with no network, leaves the guest image the root.
-            Err(error) => {
-                say(&format!(
-                    "{reference} could not be made ({error}); the guest image is the root"
-                ));
-                Ok(None)
-            }
-        }
+        )?)
     }
 
     /// The root of an install world's session: the userland pack this machine keeps, else potion's
@@ -436,82 +386,25 @@ impl Vm {
             source,
             layers,
         } = prepared;
+        self.check_runner()?;
         let locations = self.locations();
-        // The belljar tier is offered where belljar has a platform and its runner is there; a
-        // request that names it otherwise is told which.
-        let belljar_runner = self
-            .belljar_runner
-            .as_ref()
-            .filter(|runner| BELLJAR_PLATFORM && runner.is_file());
-        if let (TierChoice::Only(Tier::Belljar), None) = (request.tier, belljar_runner) {
-            if !BELLJAR_PLATFORM {
-                return Err(SandboxError::SandboxUnsupported {
-                    reason: "belljar runs on macOS on Apple silicon",
-                }
-                .into());
-            }
-            let path = self.belljar_runner.clone().unwrap_or_default();
-            return Err(SandboxError::SandboxUnavailable {
-                missing: format!("the runner {}", path.display()),
-                source: io::Error::from(io::ErrorKind::NotFound),
-            }
-            .into());
-        }
-        // The microVM's runner, and its guest image, are needed only when the core takes the
-        // microVM.
-        let tier = ampoule_sandbox::choose_tier(&request, belljar_runner.is_some())?;
-        if tier == Tier::MicroVm && !self.runner.is_file() {
-            return Err(SandboxError::SandboxUnavailable {
-                missing: format!("the runner {}", self.runner.display()),
-                source: io::Error::from(io::ErrorKind::NotFound),
-            }
-            .into());
-        }
-        if tier == Tier::MicroVm || request.root_image.is_none() {
-            ensure_image(&request.image, &request.image_digest, &|_| {})?;
-        }
         let hold = locations.hold(&workspace)?;
-        // The project is not copied: the guest reads it through a layer. Only the guest's
-        // image, which is small, is cloned for each run.
+        // The project is not copied: the guest reads it through a layer. The world's root folder
+        // starts empty, over its root image.
         let copies = locations.copies_dir(&workspace)?;
         let cloner =
             LayerCloner::new(layers.as_ref().unwrap_or(&copies)).with_kept(locations.kept_dir());
-        let image_cloner = DiskCloner::new(&copies);
+        let root_cloner = DiskCloner::new(&copies);
         let store = self.kept();
         let folder = std::env::temp_dir();
         let egress = RelayEgress::new(folder.join("ampoule-relays"));
-        let machine = KrunMachine::new(
+        let machine = ampoule_belljar::BelljarMachine::new(
             Box::new(System::new(self.interrupted.clone())),
             self.runner.clone(),
         )
-        .with_socket_folder(folder.clone());
-        let belljar = belljar_runner.map(|runner| {
-            ampoule_belljar::BelljarMachine::new(
-                Box::new(System::new(self.interrupted.clone())),
-                runner.clone(),
-            )
-            .with_socket_folder(folder)
-        });
-        // A read-only grant of many small files is given as a disk, written in a folder
-        // of the workspace that only the user can read, and removed as the run ends.
-        let writer = ampoule_carboy::CarboyWriter;
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &ampoule_image::StampedImages,
-            ampoule_agent::BUILD,
-        )
-        .with_image_cloner(&image_cloner)
-        .with_interrupt(self.interrupted.clone())
-        .with_disks(&writer, locations.disks_dir(&workspace)?);
-        let sandbox = match &belljar {
-            Some(machine) => sandbox.with_belljar(BelljarPorts {
-                machine,
-                expected_build: ampoule_belljar::build(),
-            }),
-            None => sandbox,
-        };
+        .with_socket_folder(folder);
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_belljar::build())
+            .with_root_cloner(&root_cloner);
         let session = match kept {
             None => sandbox.open(request)?,
             Some(id) => sandbox.open_kept(&store, id, request)?,
@@ -616,7 +509,6 @@ impl VmSession {
     }
 }
 
-/// Makes the guest image `digest` ready at `image`: there already, or fetched ([`fetch_image`]).
 /// Writes potion's bootstrap root in a new folder of the system's temporary folder, removed on a
 /// failure and when the [`Bootstrap`] is dropped.
 fn write_bootstrap(fetch: &dyn ampoule_potion::bootstrap::Fetch) -> Result<Bootstrap, VmError> {
@@ -651,67 +543,4 @@ fn write_bootstrap(fetch: &dyn ampoule_potion::bootstrap::Fetch) -> Result<Boots
         image_digest: written.image_digest,
     };
     Ok(bootstrap)
-}
-
-fn ensure_image(image: &Path, digest: &str, progress: &dyn Fn(Event<'_>)) -> Result<(), VmError> {
-    if !image.is_dir() {
-        fetch_image(image, digest, progress)?;
-    }
-    if !image.is_dir() {
-        return Err(SandboxError::SandboxUnavailable {
-            missing: missing_image(image, digest),
-            source: io::Error::from(io::ErrorKind::NotFound),
-        }
-        .into());
-    }
-    Ok(())
-}
-
-/// What is missing when the machine has no image `digest` at `image`: said with the image this
-/// build pins when the policy names another, which no first use fetches.
-fn missing_image(image: &Path, digest: &str) -> String {
-    match ampoule_policy::base_image_digest(std::env::consts::ARCH) {
-        Some(pinned) if pinned != digest => format!(
-            "the guest image {}, which the policy names; this build pins {pinned}",
-            image.display()
-        ),
-        _ => format!("the guest image {}", image.display()),
-    }
-}
-
-/// Fetches the base image this build pins, when the policy names it and this machine does not have
-/// it: its archive from the lock's URL, checked against the lock's SHA-256, unpacked, and its tree
-/// checked against its digest ([`ampoule_image::fetch_image`]). Another image is not fetched: the
-/// caller then finds it missing.
-fn fetch_image(image: &Path, digest: &str, progress: &dyn Fn(Event<'_>)) -> Result<(), VmError> {
-    let Some(asset) = ampoule_policy::base_image_asset(std::env::consts::ARCH) else {
-        return Ok(());
-    };
-    if asset.digest != digest {
-        return Ok(());
-    }
-    let say = |line: &str| progress(Event::Image(line));
-    let archive = ampoule_image::Archive {
-        url: asset.url.clone(),
-        sha256: asset.sha256.clone(),
-    };
-    ampoule_image::fetch_image(
-        &archive,
-        digest,
-        image,
-        &ampoule_download::HttpDownload::new(),
-        &say,
-    )
-    .map_err(|error| match error {
-        ampoule_image::FetchError::Mismatch {
-            expected, found, ..
-        } => VmError::Sandbox(SandboxError::ImageMismatch { expected, found }),
-        other => VmError::Sandbox(SandboxError::SandboxUnavailable {
-            missing: format!(
-                "the guest image {}: it could not be fetched ({other})",
-                image.display()
-            ),
-            source: io::Error::other(other.code()),
-        }),
-    })
 }

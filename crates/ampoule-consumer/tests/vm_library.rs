@@ -1,9 +1,9 @@
 //! A product runs ampoule's VM sandbox through `ampoule-vm` alone, never through the
 //! command: prepare, open, run a command, finish, apply, and sign the receipt. It needs a real
-//! machine, so it is ignored by default. Its policies name no image, so they run the one this build
-//! pins, cloned from the user's home, where `image/build` and a first use keep it:
+//! machine, so it is ignored by default. The world's root is potion's userland pack, cloned from
+//! the packs' folder `AMPOULE_TEST_TOOLCHAINS`, which a first run keeps:
 //!
-//! cargo test -p ampoule-consumer --test vm_library -- --ignored
+//! AMPOULE_TEST_TOOLCHAINS=$HOME/.chrysopoet/ampoule/toolchains cargo test -p ampoule-consumer --test vm_library -- --ignored
 
 #![cfg(target_os = "macos")]
 
@@ -22,17 +22,17 @@ fn signed_runner(dir: &Path) -> PathBuf {
     let exe = std::env::current_exe().unwrap();
     let built = exe
         .ancestors()
-        .map(|dir| dir.join("ampoule-krun-runner"))
+        .map(|dir| dir.join("ampoule-belljar-runner"))
         .find(|runner| runner.is_file())
         .unwrap_or_default();
     assert!(
         built.is_file(),
         "build the runner first: cargo build --workspace"
     );
-    let runner = dir.join("ampoule-krun-runner");
+    let runner = dir.join("ampoule-belljar-runner");
     fs::copy(&built, &runner).unwrap();
     let entitlements =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../ampoule-krun/hypervisor.entitlements");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../ampoule-belljar/hypervisor.entitlements");
     let signed = Command::new("codesign")
         .args(["-s", "-", "-f", "--entitlements"])
         .arg(&entitlements)
@@ -43,10 +43,9 @@ fn signed_runner(dir: &Path) -> PathBuf {
     runner
 }
 
-/// A VM sandbox composed in `scratch` as a product composes it: a home of its own with the image
-/// cloned into it, the fake secret store, and a signed runner. Gives the sandbox, the project
-/// folder and a folder of tools. The image is the one this build pins, which the product never
-/// names.
+/// A VM sandbox composed in `scratch` as a product composes it: a home of its own with the
+/// userland pack cloned into it, the fake secret store, and a signed runner. Gives the sandbox,
+/// the project folder and a folder of tools.
 fn composed(scratch: &Path) -> (ampoule_vm::Vm, PathBuf, PathBuf) {
     let home = scratch.join("home");
     let project = scratch.join("project");
@@ -54,25 +53,23 @@ fn composed(scratch: &Path) -> (ampoule_vm::Vm, PathBuf, PathBuf) {
     for dir in [&home, &project, &tools] {
         fs::create_dir_all(dir).unwrap();
     }
-    // The image this build pins, cloned from the user's home to where this home keeps images.
-    let digest = ampoule_policy::base_image_digest(std::env::consts::ARCH).unwrap();
-    let image_source = PathBuf::from(std::env::var_os("HOME").unwrap())
-        .join(".chrysopoet/ampoule/images")
-        .join(&digest)
-        .join("rootfs");
-    assert!(
-        image_source.is_dir(),
-        "the image this build pins must be built: image/build"
-    );
-    let image = home
-        .join(".chrysopoet/ampoule/images")
-        .join(&digest)
-        .join("rootfs");
-    fs::create_dir_all(image.parent().unwrap()).unwrap();
+    // The userland pack and its lock, cloned from the packs' folder a first run filled.
+    let source =
+        PathBuf::from(std::env::var("AMPOULE_TEST_TOOLCHAINS").expect("AMPOULE_TEST_TOOLCHAINS"));
+    let lock = fs::read_to_string(source.join(ampoule_vm::ROOT_LOCK)).unwrap();
+    let pack = lock
+        .lines()
+        .find_map(|line| line.strip_prefix("digest = \""))
+        .and_then(|rest| rest.strip_suffix('"'))
+        .expect("the root lock names its pack")
+        .to_string();
+    let into = home.join(".chrysopoet/ampoule/toolchains");
+    fs::create_dir_all(&into).unwrap();
+    fs::write(into.join(ampoule_vm::ROOT_LOCK), &lock).unwrap();
     assert!(Command::new("cp")
         .args(["-c", "-R", "-p"])
-        .arg(&image_source)
-        .arg(&image)
+        .arg(source.join(&pack))
+        .arg(into.join(&pack))
         .status()
         .unwrap()
         .success());
@@ -90,7 +87,7 @@ fn composed(scratch: &Path) -> (ampoule_vm::Vm, PathBuf, PathBuf) {
 }
 
 #[test]
-#[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+#[ignore = "needs the userland pack (AMPOULE_TEST_TOOLCHAINS) and the hypervisor entitlement"]
 fn a_product_runs_a_sandbox_session_through_the_library_alone() {
     let scratch = tempfile::tempdir().unwrap();
     let (vm, project, tools) = composed(scratch.path());
@@ -98,19 +95,11 @@ fn a_product_runs_a_sandbox_session_through_the_library_alone() {
     let file = PolicyFile {
         memory_mib: 512,
         cpus: 2,
-        ..ampoule_policy::default_file(std::env::consts::ARCH, 2).unwrap()
+        ..ampoule_policy::default_file(2)
     };
     let source = Source::find(None, false, vm.workspace_policy(&project).as_deref());
     assert_eq!(source, Source::Default, "the workspace has no policy yet");
-    let mut prepared = vm
-        .prepare(
-            &project,
-            file,
-            &source,
-            ampoule_sandbox::TierChoice::Auto,
-            &|_| {},
-        )
-        .unwrap();
+    let mut prepared = vm.prepare(&project, file, &source, &|_| {}).unwrap();
     prepared.add_read_only(&tools, "/tools");
     let mut session = vm.open(prepared).unwrap();
     let outcome = session
@@ -144,7 +133,7 @@ fn a_product_runs_a_sandbox_session_through_the_library_alone() {
 ///
 /// AMPOULE_TEST_CHANNEL_GUEST=<target>/aarch64-unknown-linux-musl/release/examples/echo
 #[test]
-#[ignore = "needs libkrun, the image, the hypervisor entitlement and the channel's guest example"]
+#[ignore = "needs the userland pack (AMPOULE_TEST_TOOLCHAINS), the hypervisor entitlement and the channel's guest example"]
 fn a_product_talks_to_its_guest_program_over_a_typed_channel() {
     use ampoule_vm::channel::Listener;
     use std::time::{Duration, Instant};
@@ -164,18 +153,10 @@ fn a_product_talks_to_its_guest_program_over_a_typed_channel() {
     let file = PolicyFile {
         memory_mib: 512,
         cpus: 2,
-        ..ampoule_policy::default_file(std::env::consts::ARCH, 2).unwrap()
+        ..ampoule_policy::default_file(2)
     };
     let source = Source::find(None, false, None);
-    let mut prepared = vm
-        .prepare(
-            &project,
-            file,
-            &source,
-            ampoule_sandbox::TierChoice::Auto,
-            &|_| {},
-        )
-        .unwrap();
+    let mut prepared = vm.prepare(&project, file, &source, &|_| {}).unwrap();
     prepared.add_read_only(&tools, "/tools");
     prepared.add_channel(&listener, 7100);
     assert_eq!(prepared.request().sockets[0].port, 7100);

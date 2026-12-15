@@ -17,14 +17,14 @@ pub use touchmark::{canonical, ALGORITHM, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 use std::fmt;
 use std::path::PathBuf;
 
-use ampoule_sandbox::{Access, Change, Decision, GrantRecord, GrantTransport, GuestExit, Receipt};
+use ampoule_sandbox::{Access, Change, Decision, GrantRecord, GuestExit, Receipt};
 use serde_json::{json, Value as Json};
 use touchmark::{ChainError, Invalid};
 
 /// The line the signed bytes start with, which names the version of their form. The boundary log's
 /// seal is made under the same line, which touchmark follows with its chain's own, so a seal is
 /// never valid as a receipt's signature.
-pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-19\n";
+pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-20\n";
 
 /// What went wrong with a receipt or its key. Each case has its own code.
 #[derive(Debug)]
@@ -214,27 +214,16 @@ pub fn exit_json(exit: &GuestExit) -> Json {
     }
 }
 
-/// One grant as JSON: how it reached the guest, and for a disk the digest of its image
-/// and the entries the image left out. A share has no image, so it has neither key: a receipt holds
-/// no null.
+/// One grant as JSON: the host folder, its guest path and its access.
 fn grant_json(grant: &GrantRecord) -> Json {
-    let mut json = json!({
+    json!({
         "host": grant.host.to_string_lossy(),
         "guest": grant.guest,
         "access": match grant.access {
             Access::ReadOnly => "ro",
             Access::ReadWrite => "rw",
         },
-        "transport": match grant.transport {
-            GrantTransport::Share => "share",
-            GrantTransport::Disk => "disk",
-        },
-    });
-    if let Some(digest) = &grant.image_digest {
-        json["image_digest"] = json!(digest);
-        json["skipped"] = json!(grant.skipped);
-    }
-    json
+    })
 }
 
 /// One network decision as an event of the boundary log.

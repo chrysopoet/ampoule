@@ -1,6 +1,6 @@
 //! Where ampoule keeps its files. A project's copies are in its workspace,
-//! in the folder workroom gives the product `ampoule`; the guest image is not per project, so it is
-//! in the product's own folder. No environment variable names a location.
+//! in the folder workroom gives the product `ampoule`; what is not per project, such as the
+//! toolchain packs, is in the product's own folder. No environment variable names a location.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
@@ -22,10 +22,6 @@ pub const PRODUCT: &str = "ampoule";
 pub const COPIES_FOLDER: &str = "copies";
 /// The name of a workspace's policy file in ampoule's folder of it.
 pub const POLICY_FILE: &str = "policy.toml";
-
-/// The folder, in a workspace's ampoule folder, where the disk images of a run's read-only grants are
-/// written.
-pub const DISKS_FOLDER: &str = "disks";
 
 /// The file, in ampoule's folder of a workspace and in ampoule's own folder, that holds the
 /// folder's id in the secret store: the accounts of its items begin with it.
@@ -49,19 +45,15 @@ pub enum DataError {
     /// A folder's id in the secret store is not one ampoule wrote. It is refused, so no
     /// item of another folder is read in its place.
     BadStoreId(PathBuf),
-    /// A digest is not 64 lowercase hex digits, so it names no image folder.
-    BadDigest(String),
     /// Another error of the file system.
     Io(io::Error),
 }
 
 impl DataError {
-    /// The error's identity, as a caller matches it: `no_workspace`, `policy_invalid` (a digest
-    /// that names no image) or `data`.
+    /// The error's identity, as a caller matches it: `no_workspace` or `data`.
     pub fn code(&self) -> &'static str {
         match self {
             DataError::NoWorkspace { .. } => "no_workspace",
-            DataError::BadDigest(_) => "policy_invalid",
             DataError::NoHome
             | DataError::Workroom(_)
             | DataError::BadStoreId(_)
@@ -81,7 +73,6 @@ impl std::fmt::Display for DataError {
             DataError::BadStoreId(path) => {
                 write!(f, "{} does not hold an id ampoule wrote", path.display())
             }
-            DataError::BadDigest(digest) => write!(f, "{digest} is not an image digest"),
             DataError::Io(error) => write!(f, "{error}"),
         }
     }
@@ -206,24 +197,6 @@ impl Locations {
         Ok(dir)
     }
 
-    /// The folder the disk images of a run's read-only grants are written in: made, for its
-    /// owner only, when first asked for. A run removes its images as it ends.
-    pub fn disks_dir(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
-        let dir = self.product_dir(workspace)?.join(DISKS_FOLDER);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&dir)
-                .map_err(DataError::Io)?;
-        }
-        #[cfg(not(unix))]
-        fs::create_dir_all(&dir).map_err(DataError::Io)?;
-        Ok(dir)
-    }
-
     /// The account of the secret `name` of the workspace in the secret store:
     /// `<id>/secret/<name>`, where the id is that of ampoule's folder of the workspace, made the
     /// first time it is asked for. The id moves with the folder, so a renamed workspace keeps its
@@ -233,24 +206,6 @@ impl Locations {
             "{}/secret/{name}",
             store_id(&self.product_dir(workspace)?)?
         ))
-    }
-
-    /// The folder of the guest image with this digest, as the image's build makes it:
-    /// `<home>/.chrysopoet/ampoule/images/<digest>/rootfs`. It is not per project, so no workspace is
-    /// named. The folder may not exist.
-    pub fn image_dir(&self, digest: &str) -> Result<PathBuf, DataError> {
-        let valid = digest.len() == 64
-            && digest
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        if !valid {
-            return Err(DataError::BadDigest(digest.to_string()));
-        }
-        Ok(workroom_fs::products_root(&self.home)
-            .join(PRODUCT)
-            .join("images")
-            .join(digest)
-            .join("rootfs"))
     }
 }
 
@@ -324,14 +279,8 @@ pub fn cell_beside(exe: &Path) -> PathBuf {
     exe.with_file_name("ampoule-cell")
 }
 
-/// The runner that starts a microVM: the program `ampoule-krun-runner` that is installed beside the
-/// `ampoule` binary `exe`. It is never looked for on the `PATH`.
-pub fn runner_beside(exe: &Path) -> PathBuf {
-    exe.with_file_name("ampoule-krun-runner")
-}
-
-/// The runner of the belljar tier: the program `ampoule-belljar-runner` that is installed beside
-/// the `ampoule` binary `exe` (ADR kk9u). It is never looked for on the `PATH`.
+/// The runner of the VM sandbox: the program `ampoule-belljar-runner` that is installed beside
+/// the `ampoule` binary `exe` (ADR nbn5). It is never looked for on the `PATH`.
 pub fn belljar_runner_beside(exe: &Path) -> PathBuf {
     exe.with_file_name("ampoule-belljar-runner")
 }

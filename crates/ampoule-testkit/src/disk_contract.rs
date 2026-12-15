@@ -79,17 +79,6 @@ macro_rules! disk_contract {
 
             #[test]
             #[cfg(unix)]
-            fn a_folder_is_measured_by_its_files_and_their_sizes() {
-                $crate::disk_contract::a_folder_is_measured_by_its_files_and_their_sizes(&subject());
-            }
-
-            #[test]
-            fn an_unreadable_folder_cannot_be_measured() {
-                $crate::disk_contract::an_unreadable_folder_cannot_be_measured(&subject());
-            }
-
-            #[test]
-            #[cfg(unix)]
             fn an_image_is_readable_by_its_owner_only() {
                 $crate::disk_contract::an_image_is_readable_by_its_owner_only(&subject());
             }
@@ -341,30 +330,6 @@ pub fn an_image_that_is_there_is_replaced(subject: &dyn Subject) {
         made.sidecar_digest,
         sha256_hex(&fs::read(sidecar_path(image)).expect("read"))
     );
-}
-
-/// `measure` counts the regular files at any depth and adds their sizes; links, folders and pipes
-/// are not files.
-#[cfg(unix)]
-pub fn a_folder_is_measured_by_its_files_and_their_sizes(subject: &dyn Subject) {
-    let writer = subject.writer();
-    let source = folder(&[("a.txt", "12345"), ("sub/b.txt", "123"), ("sub/deep/c", "")]);
-    std::os::unix::fs::symlink("a.txt", source.path().join("link")).expect("a link");
-    let stats = writer.measure(source.path()).expect("stats");
-    assert_eq!((stats.files, stats.bytes), (3, 8));
-    let empty = tempfile::tempdir().expect("a folder");
-    let stats = writer.measure(empty.path()).expect("stats");
-    assert_eq!((stats.files, stats.bytes), (0, 0));
-}
-
-/// A folder that is not there is [`Error::GrantImageFailed`].
-pub fn an_unreadable_folder_cannot_be_measured(subject: &dyn Subject) {
-    let writer = subject.writer();
-    let out = tempfile::tempdir().expect("a folder");
-    assert!(matches!(
-        writer.measure(&out.path().join("not-there")),
-        Err(Error::GrantImageFailed(_))
-    ));
 }
 
 /// The image holds a copy of a granted folder, so no other user may read it.

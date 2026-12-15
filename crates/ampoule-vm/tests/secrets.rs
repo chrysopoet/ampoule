@@ -126,14 +126,17 @@ fn a_store_that_refuses_or_is_not_there_keeps_its_code() {
 }
 
 /// A store that refuses while a policy's secret is read is reported as the store's refusal, not as
-/// a policy that is not valid.
-#[cfg(unix)]
+/// a policy that is not valid. The VM sandbox is offered on macOS on Apple silicon only.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[test]
 fn a_refused_secret_read_is_the_stores_error_not_the_policys() {
     let home = home();
+    // The runner's file is there; nothing runs it here.
+    let runner = home.home.join("ampoule-belljar-runner");
+    std::fs::write(&runner, b"").unwrap();
     let vm = ampoule_vm::Vm::new(
         secrets(&home, &FakeSecretStore::refusing()),
-        home.home.join("no-runner"),
+        runner,
         Arc::default(),
     );
     let file = ampoule_policy::PolicyFile {
@@ -143,13 +146,12 @@ fn a_refused_secret_read_is_the_stores_error_not_the_policys() {
         )
         .unwrap()
         .network,
-        ..ampoule_policy::default_file(std::env::consts::ARCH, 2).unwrap()
+        ..ampoule_policy::default_file(2)
     };
     let error = match vm.prepare(
         &home.project,
         file,
         &ampoule_policy::Source::Default,
-        ampoule_sandbox::TierChoice::Auto,
         &|_| {},
     ) {
         Err(error) => error,

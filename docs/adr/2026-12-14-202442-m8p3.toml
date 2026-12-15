@@ -7,24 +7,9 @@ text = "Every case of the disk contract passes for the carboy writer, and its ow
 check = "command cargo test -p ampoule-carboy --test carboy"
 
 [[claim]]
-id = "c2"
-text = "In a real guest, disks written by the carboy writer are mounted read-only at their paths, in the order given, and a write into one fails"
-check = "test crates/ampoule-krun/tests/machine.rs::disks_are_mounted_read_only_at_their_paths_in_the_order_given"
-
-[[claim]]
-id = "c3"
-text = "In a real guest, through the whole sandbox, a read-only grant of many small files is a disk read at its path, named in the receipt with its image's digest, and its image and sidecar are gone when the run ends"
-check = "test crates/ampoule-krun/tests/machine.rs::a_read_only_grant_of_many_small_files_is_a_disk_in_the_guest_and_its_image_is_removed"
-
-[[claim]]
 id = "c4"
 text = "A kept pack whose sidecar changed fails its check, and one whose sidecar is gone is built again"
 check = "test crates/ampoule-potion/tests/packs.rs::a_changed_sidecar_fails_its_check_and_a_missing_one_is_built_again"
-
-[[claim]]
-id = "c5"
-text = "The agent names each disk's sidecar and image in the order attached, and names devices past vdz as Linux does"
-check = "test crates/ampoule-agent/src/init.rs::block_devices_are_named_as_linux_names_them"
 
 [[claim]]
 id = "c6"

@@ -67,9 +67,9 @@ pub struct World {
     /// The folder that is the guest's root. With [`World::root_image`] it is the upper folder of
     /// the root, in overlayfs's form, over that image.
     pub image: PathBuf,
-    /// The carboy image the root lies over, when the root is an image rather than a folder: a
-    /// machine that shows one (the belljar tier) reads the image in place, and writes the world's
-    /// changes to [`World::image`]. `None`: the folder is the whole root.
+    /// The carboy image the root lies over, read in place, with the world's changes written to
+    /// [`World::image`]. A sandbox always gives one; `None`, which a machine's own tests use, makes
+    /// the folder the whole root.
     pub root_image: Option<PathBuf>,
     /// The SHA-256 of the image, in lowercase hex, as the image's build states it. The
     /// receipt records it; ampoule does not check it against the folder.
@@ -557,7 +557,7 @@ pub struct Usage {
     /// On macOS, the sum of the lifetime peak footprints of its group's processes.
     pub group_peak_footprint: Option<u64>,
     /// The most memory the world itself held at once, apart from the process that holds it, when
-    /// its tier reports it: the belljar tier does, over the guest's commands; the microVM does not.
+    /// the machine reports it, over the guest's commands.
     pub world_peak_memory: Option<u64>,
 }
 

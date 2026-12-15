@@ -74,7 +74,7 @@ Three kinds of caller use the VM sandbox of [ADR cz6e](2026-12-04-153039-cz6e-am
 - **A harness as one of ampoule's packs.** It would tie ampoule to each harness's releases, licence and way of being run.
 - **The agent on the host and each of its commands in the guest.** Safety would depend on every tool of the harness being routed into the sandbox.
 - **A command that writes a harness's configuration** (`ampoule vm agent`). Configuring a harness is the harness product's job.
-- **The channel in `ampoule-vm`.** A guest's program would link the VM sandbox's composition, with libkrun's adapter and the relay.
+- **The channel in `ampoule-vm`.** A guest's program would link the VM sandbox's composition, with the machine's adapter and the relay.
 - **The channel in `ampoule-wire`.** The wire is the agent's protocol with the host; the channel is a caller's, though the frame is shared.
 - **tokio-util's `LengthDelimitedCodec`, or ttrpc.** An async runtime, or a protocol with requests and streams, for a channel that carries bytes. Firecracker's vsock leaves message boundaries to the application, the same gap as before.
 - **JSON lines.** No limit before allocation without a reader of its own, and a message cannot hold a newline unescaped.

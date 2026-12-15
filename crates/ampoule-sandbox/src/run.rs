@@ -1,17 +1,13 @@
-//! Running commands in a sandbox: clone the workspace and
-//! the image, check the image, relay, boot, check; then run commands in a sandbox session, one after
-//! another; then stop, record. Every failure after the clone deletes the copies and closes the
-//! relay.
+//! Running commands in a sandbox: clone the workspace, make the world's empty root folder, relay,
+//! boot over the root image, check; then run commands in a sandbox session, one after another; then
+//! stop, record. Every failure after the clone deletes the copies and closes the relay.
 
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
 
 use crate::{
     boot_checked, Applied, Changes, Changeset, CloneCommand, CloneSource, Cloner, CommandRecord,
-    Decision, DiskWriter, Egress, EgressRules, Error, Grant, GrantRecord, GrantTransport, Guest,
-    GuestCommand, GuestOutcome, GuestReport, IgnoreRules, Images, KeepOutcome, Machine, Receipt,
-    Relay, Tier, TierChoice, Usage, Workspace, World,
+    Decision, Egress, EgressRules, Error, Grant, GrantRecord, Guest, GuestCommand, GuestOutcome,
+    GuestReport, IgnoreRules, KeepOutcome, Machine, Receipt, Relay, Usage, Workspace, World,
 };
 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
@@ -67,41 +63,18 @@ pub const NON_INTERACTIVE: &[(&str, &str)] = &[
 /// The ports of a run, each held by reference.
 pub struct Sandbox<'a> {
     cloner: &'a dyn Cloner,
-    image_cloner: Option<&'a dyn Cloner>,
+    root_cloner: Option<&'a dyn Cloner>,
     machine: &'a dyn Machine,
     egress: &'a dyn Egress,
-    images: &'a dyn Images,
     expected_build: String,
-    disks: Option<(&'a dyn DiskWriter, PathBuf)>,
-    belljar: Option<crate::BelljarPorts<'a>>,
-    /// The flag an interruption sets; a disk image being written stops when it is set.
-    interrupted: Arc<AtomicBool>,
 }
 
-/// The disks a run wrote for its read-only grants, by image; each sidecar goes with its image. They
-/// are removed when this is dropped, so a run that ends, fails or is dropped leaves none behind.
-#[derive(Default)]
-struct TempImages(Vec<PathBuf>);
-
-impl Drop for TempImages {
-    fn drop(&mut self) {
-        for image in &self.0 {
-            let _ = std::fs::remove_file(image);
-            let _ = std::fs::remove_file(crate::sidecar_path(image));
-        }
-    }
-}
-
-/// What a run, or a sandbox session, is asked to work in: the folder, the image, the grants and
+/// What a run, or a sandbox session, is asked to work in: the folder, the root, the grants and
 /// the network. The commands are given to [`Sandbox::run`] or [`Session::exec`].
 #[derive(Debug, Clone)]
 pub struct Request {
     /// The folder to copy: the run works on a copy, never on this.
     pub source: PathBuf,
-    /// The folder of the guest's image. A run boots a clone of it, never the folder itself.
-    pub image: PathBuf,
-    /// The image's digest. A run boots nothing when its clone has another.
-    pub image_digest: String,
     /// Folders of the host the guest sees besides the workspace. None may be at `/work`.
     pub grants: Vec<Grant>,
     /// The network rules.
@@ -120,19 +93,14 @@ pub struct Request {
     pub proxy_port: u16,
     /// The host's Unix sockets the guest may reach, each at a loopback port.
     pub sockets: Vec<crate::HostSocket>,
-    /// The tier the session runs on, or [`TierChoice::Auto`] for the core's choice
-    /// ([`crate::choose_tier`]).
-    pub tier: TierChoice,
     /// Whether the session runs a command on a terminal ([`Session::terminal`]).
     pub terminal: bool,
     /// Whether the session's copy must be a layer, as one kept when it ends ([`Run::keep`]) or put
     /// where the caller says.
     pub layer: bool,
-    /// The carboy image a world's root lies over on a tier that reads one in place (the belljar
-    /// tier), such as a userland pack's: such a world boots no clone of [`Request::image`], and
-    /// its root folder starts empty and takes its changes. `None`, or the microVM: the image's
-    /// clone is the root.
-    pub root_image: Option<RootImage>,
+    /// The carboy image the world's root lies over, read in place, such as potion's userland
+    /// pack's. The world's root folder starts empty and takes its changes.
+    pub root_image: RootImage,
 }
 
 /// A carboy image that is a world's root, read in place: its file and the SHA-256 of the file,
@@ -226,13 +194,11 @@ pub struct Session {
 /// What a sandbox session holds while it is open.
 struct Open {
     guest: Box<dyn Guest>,
-    /// The relay, on a tier with a network; the belljar tier has none.
+    /// The relay; every world has one.
     relay: Option<Box<dyn Relay>>,
     links: Vec<Box<dyn crate::PortLink>>,
     image: Box<dyn Workspace>,
     workspace: Changes,
-    /// The grants' images, removed after the guest is stopped.
-    grant_images: TempImages,
 }
 
 /// What a closed sandbox session leaves: the relay's decisions, the copy, and the world's usage.
@@ -252,11 +218,8 @@ impl Open {
             links,
             image,
             workspace,
-            grant_images,
         } = self;
         let stopped = guest.stop();
-        // The guest is stopped, so nothing reads the images any more.
-        drop(grant_images);
         for link in links {
             link.close();
         }
@@ -549,148 +512,33 @@ impl Drop for Session {
 }
 
 impl<'a> Sandbox<'a> {
-    /// A sandbox over these ports. `expected_build` is the agent build the start checks accept.
+    /// A sandbox over these ports. `machine` boots each world over its root image; `expected_build`
+    /// is the build the start checks accept from its guests.
     pub fn new(
         cloner: &'a dyn Cloner,
         machine: &'a dyn Machine,
         egress: &'a dyn Egress,
-        images: &'a dyn Images,
         expected_build: impl Into<String>,
     ) -> Sandbox<'a> {
         Sandbox {
             cloner,
-            image_cloner: None,
+            root_cloner: None,
             machine,
             egress,
-            images,
             expected_build: expected_build.into(),
-            disks: None,
-            belljar: None,
-            interrupted: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    /// This sandbox, also able to run a session on the belljar tier (ADR kk9u), with its ports. A
-    /// request's [`TierChoice`] decides which tier a session runs on ([`crate::choose_tier`]).
-    pub fn with_belljar(mut self, ports: crate::BelljarPorts<'a>) -> Sandbox<'a> {
-        self.belljar = Some(ports);
+    /// This sandbox, making the world's empty root folder with `root_cloner` and the caller's
+    /// folder with the cloner it was made with, which may be a layer's. Without it, both are the
+    /// same.
+    pub fn with_root_cloner(mut self, root_cloner: &'a dyn Cloner) -> Sandbox<'a> {
+        self.root_cloner = Some(root_cloner);
         self
     }
 
-    /// This sandbox, cloning the guest's image with `image_cloner` and the caller's folder with the
-    /// cloner it was made with, which may be a layer's. Without it, both are the same.
-    pub fn with_image_cloner(mut self, image_cloner: &'a dyn Cloner) -> Sandbox<'a> {
-        self.image_cloner = Some(image_cloner);
-        self
-    }
-
-    /// This sandbox, giving a read-only grant of many small files as a disk: `writer`
-    /// measures a grant's folder and, when [`crate::FolderStats::prefers_disk`] says so, writes it as
-    /// an image in `scratch`, a folder only the user can read, which the run empties as it ends. A
-    /// sandbox without this gives every grant as a share.
-    pub fn with_disks(
-        mut self,
-        writer: &'a dyn DiskWriter,
-        scratch: impl Into<PathBuf>,
-    ) -> Sandbox<'a> {
-        self.disks = Some((writer, scratch.into()));
-        self
-    }
-
-    /// This sandbox, stopping a disk image's write when `interrupted` is set: the write
-    /// returns [`Error::Interrupted`]. Without it, nothing is interrupted.
-    pub fn with_interrupt(mut self, interrupted: Arc<AtomicBool>) -> Sandbox<'a> {
-        self.interrupted = interrupted;
-        self
-    }
-
-    /// The request's grants as the guest gets them: each read-only grant whose folder
-    /// prefers a disk is written as an image, and the others stay shares. Returns the shares, the
-    /// disks, the record of each grant for the receipt, and the images to remove.
-    #[allow(clippy::type_complexity)]
-    fn give_grants(
-        &self,
-        request: &Request,
-        tier: Tier,
-    ) -> Result<(Vec<Grant>, Vec<crate::Disk>, Vec<GrantRecord>, TempImages), Error> {
-        // The belljar tier packs a grant's folder into its world's image itself, so a disk
-        // written first would only be read again.
-        let writer = match tier {
-            Tier::MicroVm => self.disks.as_ref(),
-            Tier::Belljar => None,
-        };
-        let mut shares = vec![];
-        let mut disks = vec![];
-        let mut records = vec![];
-        let mut images = TempImages::default();
-        let record = |grant: &Grant, transport, image_digest, skipped| GrantRecord {
-            host: grant.host.clone(),
-            guest: grant.guest.clone(),
-            access: grant.access,
-            transport,
-            image_digest,
-            skipped,
-        };
-        for (n, grant) in request.grants.iter().enumerate() {
-            if let (crate::Access::ReadOnly, Some((writer, scratch))) = (grant.access, writer) {
-                if writer.measure(&grant.host)?.prefers_disk() {
-                    let image = scratch.join(format!("grant-{}-{n}.img", std::process::id()));
-                    // The image is the guest's from here on: it is removed whatever happens next.
-                    images.0.push(image.clone());
-                    let written = writer
-                        .write(&grant.host, &image, &self.interrupted)
-                        .map_err(|error| match error {
-                            Error::GrantEntryUnsupported { entry, .. } => {
-                                Error::GrantEntryUnsupported {
-                                    grant: grant.guest.clone(),
-                                    entry,
-                                }
-                            }
-                            other => other,
-                        })?;
-                    records.push(record(
-                        grant,
-                        GrantTransport::Disk,
-                        Some(written.digest),
-                        written.skipped,
-                    ));
-                    disks.push(crate::Disk::of(image, grant.guest.clone()));
-                    continue;
-                }
-            }
-            shares.push(grant.clone());
-            records.push(record(grant, GrantTransport::Share, None, 0));
-        }
-        Ok((shares, disks, records, images))
-    }
-
-    /// Checks that the request's image has the request's digest, clones it, and checks it again
-    ///. The image was the checked one before and after the clone was made, so the
-    /// clone holds what was checked. On any failure nothing is left behind.
-    fn clone_image(&self, request: &Request) -> Result<Box<dyn Workspace>, Error> {
-        self.check_image(request)?;
-        let image = self
-            .image_cloner
-            .unwrap_or(self.cloner)
-            .clone_workspace(&request.image)
-            .map_err(|error| match error {
-                Error::WorkspaceCloneFailed(source) => {
-                    Error::WorkspaceCloneFailed(std::io::Error::new(
-                        source.kind(),
-                        format!("the image {}: {source}", request.image.display()),
-                    ))
-                }
-                other => other,
-            })?;
-        if let Err(error) = self.check_image(request) {
-            let _ = image.delete();
-            return Err(error);
-        }
-        Ok(image)
-    }
-
-    /// A root folder that starts empty, for a world whose root is an image: a clone, by the image's
-    /// cloner, of an empty folder made for it and removed at once.
+    /// A root folder that starts empty, for the world whose root is an image: a clone, by the
+    /// root's cloner, of an empty folder made for it and removed at once.
     fn empty_root(&self) -> Result<Box<dyn Workspace>, Error> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -701,27 +549,15 @@ impl<'a> Sandbox<'a> {
         ));
         std::fs::create_dir(&empty).map_err(Error::WorkspaceCloneFailed)?;
         let cloned = self
-            .image_cloner
+            .root_cloner
             .unwrap_or(self.cloner)
             .clone_workspace(&empty);
         let _ = std::fs::remove_dir(&empty);
         cloned
     }
 
-    /// Refuses an image whose digest is not the request's.
-    fn check_image(&self, request: &Request) -> Result<(), Error> {
-        let found = self.images.digest(&request.image)?;
-        if found != request.image_digest {
-            return Err(Error::ImageMismatch {
-                expected: request.image_digest.clone(),
-                found,
-            });
-        }
-        Ok(())
-    }
-
-    /// Opens a sandbox session: clones the request's folder, checks and clones the image,
-    /// opens a relay, and boots and checks a guest. On any failure nothing is left behind.
+    /// Opens a sandbox session: clones the request's folder, makes the world's root folder, opens
+    /// a relay, and boots and checks a guest. On any failure nothing is left behind.
     pub fn open(&self, request: Request) -> Result<Session, Error> {
         self.open_with(request, |request, cloner| {
             cloner.clone_workspace(&request.source)
@@ -748,8 +584,8 @@ impl<'a> Sandbox<'a> {
         self.open_with(request, |_, _| kept.open_for_session(id))
     }
 
-    /// Opens a session of `request` on the tier the core chooses, with the workspace that
-    /// `workspace` makes with the sandbox's cloner.
+    /// Opens a session of `request` with the workspace that `workspace` makes with the sandbox's
+    /// cloner.
     fn open_with(
         &self,
         request: Request,
@@ -765,35 +601,29 @@ impl<'a> Sandbox<'a> {
             ));
         }
         check_sockets(&request)?;
-        // The tier is chosen before anything is copied or started, so a refusal leaves nothing.
-        let tier = crate::choose_tier(&request, self.belljar.is_some())?;
-        let (machine, expected_build) = match (tier, &self.belljar) {
-            (Tier::Belljar, Some(belljar)) => (belljar.machine, &belljar.expected_build),
-            _ => (self.machine, &self.expected_build),
-        };
+        let machine = self.machine;
+        let expected_build = &self.expected_build;
         let cloner = self.cloner;
-        // The grants come first: an image that cannot be written stops the request before anything is
-        // copied or started, and the images are removed on every way out of this function.
-        let (shares, grant_disks, mut records, grant_images) = self.give_grants(&request, tier)?;
+        // Every grant is a share: the machine packs a grant's folder into its world's image itself.
+        let mut records: Vec<GrantRecord> = request
+            .grants
+            .iter()
+            .map(|grant| GrantRecord {
+                host: grant.host.clone(),
+                guest: grant.guest.clone(),
+                access: grant.access,
+            })
+            .collect();
         let workspace = workspace(&request, cloner)?;
-        // A root image is read in place on the belljar tier: the guest image is not needed.
-        let root_image = match (tier, &request.root_image) {
-            (Tier::Belljar, Some(root)) => Some(root.clone()),
-            _ => None,
-        };
-        let cloned = match &root_image {
-            Some(_) => self.empty_root(),
-            None => self.clone_image(&request),
-        };
-        let image = match cloned {
+        let root_image = request.root_image.clone();
+        let image = match self.empty_root() {
             Ok(image) => image,
             Err(error) => {
                 let _ = workspace.delete();
                 return Err(error);
             }
         };
-        // Every world gets the relay, on either tier, so a refused host is a decision in the receipt
-        // wherever the command runs.
+        // Every world gets the relay, so a refused host is a decision in the receipt.
         let relay = match self.egress.open(&request.rules) {
             Ok(relay) => Some(relay),
             Err(error) => {
@@ -871,28 +701,21 @@ impl<'a> Sandbox<'a> {
                     host: grant.host.clone(),
                     guest: grant.guest.clone(),
                     access: grant.access,
-                    transport: GrantTransport::Share,
-                    image_digest: None,
-                    skipped: 0,
                 },
             );
         }
         let mut grants = workspace_grants;
-        grants.extend(shares);
+        grants.extend(request.grants.iter().cloned());
         // Each pack is a read-only disk, which the start checks see as a mount like any other.
         let disks: Vec<crate::Disk> = request
             .toolchains
             .iter()
             .map(|pack| crate::Disk::of(pack.image.clone(), pack.guest_path()))
-            .chain(grant_disks)
             .collect();
-        let root_digest = match &root_image {
-            Some(root) => root.image_digest.clone(),
-            None => request.image_digest.clone(),
-        };
+        let root_digest = root_image.image_digest.clone();
         let world = World {
             image: image.root().to_path_buf(),
-            root_image: root_image.map(|root| root.image),
+            root_image: Some(root_image.image),
             image_digest: root_digest.clone(),
             grants,
             disks,
@@ -919,7 +742,6 @@ impl<'a> Sandbox<'a> {
                     links,
                     image,
                     workspace: Changes::new(workspace),
-                    grant_images,
                 }),
                 request,
                 grants: records,

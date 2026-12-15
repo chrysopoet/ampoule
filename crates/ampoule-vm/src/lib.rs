@@ -127,10 +127,9 @@ pub fn init_policy(path: &Path, project: &Path) -> Result<Proposal, VmError> {
     if path.exists() {
         return Err(VmError::PolicyExists(path.to_path_buf()));
     }
-    let arch = std::env::consts::ARCH;
     let proposal = ampoule_policy::propose(project);
     let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let text = ampoule_policy::proposed_text(arch, processors, &proposal)?;
+    let text = ampoule_policy::proposed_text(processors, &proposal);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(data)?;
     }

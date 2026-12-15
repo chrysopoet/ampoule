@@ -2,7 +2,7 @@
 //! against the world's image goes under the read-write grant that holds its path, or else into the
 //! root folder, which is the caller's clone. A change under a read-only grant, or to a grant's own
 //! folder, is dropped. A change under a layer's overlay goes into its upper folder, in the form
-//! overlayfs writes (`ampoule_upper`), so the layer workspace reads it as it reads the microVM's.
+//! overlayfs writes (`ampoule_upper`), which the layer workspace reads.
 
 use std::fs;
 use std::io::{self, Write};

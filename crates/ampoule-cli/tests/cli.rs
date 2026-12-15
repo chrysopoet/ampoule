@@ -240,13 +240,13 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
         .as_array()
         .unwrap()
         .len();
-    // Seven of the command's own, then the sandbox's (among them `image_mismatch`, the two of a
+    // Seven of the command's own, then the sandbox's (among them the two of a
     // grant's image, `socket_path_too_long`, `change_moved`, `kept_copy_busy` and
     // `kept_copy_unknown`, the patch's and the branch's four, `runner_refused` and
     // `runner_mismatch`, and `tier_unsupported` of a machine's tier), the locations' two, the receipt's seven (four of its boundary log),
     // the secret store's two and the toolchains' seven; and `policy_exists`. The sandbox's and the
     // toolchains' `interrupted` is the command's, listed once.
-    assert_eq!(codes, 49);
+    assert_eq!(codes, 48);
 }
 
 /// `ampoule vm run`. The refusals need no machine; the real run is opt-in below.
@@ -254,13 +254,26 @@ mod vm {
     use super::*;
 
     #[cfg(unix)]
-    /// A home of the test's own, with a repository `project` that has a `src` folder, and a policy
-    /// whose image is not there, so a run stops after its workspace is found or made.
+    /// A home of the test's own, with a repository `project` that has a `src` folder, a policy, and
+    /// a copy of the command with no runner beside it, so a run stops after its workspace is found
+    /// or made.
     struct FirstUse {
         _scratch: tempfile::TempDir,
         home: std::path::PathBuf,
         project: std::path::PathBuf,
         policy: std::path::PathBuf,
+        ampoule: std::path::PathBuf,
+    }
+
+    /// How a run with no runner beside the command stops: `sandbox_unavailable` where the VM
+    /// sandbox is offered, `sandbox_unsupported` elsewhere; and its exit code.
+    #[cfg(unix)]
+    fn no_runner() -> (&'static str, i32) {
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            ("sandbox_unavailable", 1)
+        } else {
+            ("sandbox_unsupported", 2)
+        }
     }
 
     #[cfg(unix)]
@@ -271,41 +284,41 @@ mod vm {
         fs::create_dir_all(project.join(".git")).unwrap();
         fs::create_dir_all(project.join("src")).unwrap();
         let policy = home.join("policy.toml");
-        fs::write(
-            &policy,
-            format!(
-                "image_digest = \"{}\"\nmemory_mib = 512\ncpus = 2\n",
-                "0".repeat(64)
-            ),
-        )
-        .unwrap();
+        fs::write(&policy, "memory_mib = 512\ncpus = 2\n").unwrap();
+        fs::create_dir_all(home.join("bin")).unwrap();
+        let ampoule = home.join("bin/ampoule");
+        fs::copy(env!("CARGO_BIN_EXE_ampoule"), &ampoule).unwrap();
         FirstUse {
             _scratch: scratch,
             home,
             project,
             policy,
+            ampoule,
         }
     }
 
-    /// With no policy, `vm session`, and `vm run` on a terminal, take the default policy: standard
-    /// error says so, and the run looks for the base image this build pins.
+    /// Starts the copy of the binary that `first_use` made. On Linux a copy just written can be
+    /// busy for a moment, while a process another test forked still holds the copy's handle until
+    /// it runs its own program, so a start refused as busy is tried again.
+    #[cfg(unix)]
+    fn spawn_copy(command: &mut Command) -> std::process::Child {
+        for _ in 0..100 {
+            match command.spawn() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(std::time::Duration::from_millis(10))
+                }
+                started => return started.unwrap(),
+            }
+        }
+        panic!("the copy of the binary stayed busy")
+    }
+
+    /// With no policy, `vm session`, and `vm run` on a terminal, take the default policy, and
+    /// standard error says so.
     #[cfg(unix)]
     #[test]
-    fn with_no_policy_the_default_names_the_base_image() {
+    fn with_no_policy_the_default_is_said_and_taken() {
         let place = first_use();
-        let lock = include_str!("../../../image/lock");
-        let base = lock
-            .lines()
-            .find(|line| {
-                line.starts_with("image-sha256")
-                    && line.contains(&format!(" base {} ", std::env::consts::ARCH))
-            })
-            .and_then(|line| line.split_whitespace().last());
-        let Some(base) = base else {
-            // No base image for this architecture: the default is refused, which another test
-            // of ampoule-policy checks.
-            return;
-        };
         let project = place.project.to_str().unwrap();
         let cases: [(&[&str], bool); 2] = [
             (
@@ -327,7 +340,7 @@ mod vm {
             ),
         ];
         for (args, terminal) in cases {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_ampoule"));
+            let mut command = Command::new(&place.ampoule);
             command
                 .args(args)
                 .env("HOME", &place.home)
@@ -336,18 +349,16 @@ mod vm {
             if terminal {
                 command.env("AMPOULE_ASSUME_TERMINAL", "1");
             }
-            let output = command.output().unwrap();
+            let output = spawn_copy(command.stdout(Stdio::piped()).stderr(Stdio::piped()))
+                .wait_with_output()
+                .unwrap();
             let err = stderr(&output);
             assert!(
                 err.contains("no policy given: the default"),
                 "{args:?}: {err}"
             );
             let error: Json = serde_json::from_str(err.lines().last().unwrap()).unwrap();
-            assert_eq!(error["error"]["code"], "sandbox_unavailable", "{args:?}");
-            assert!(
-                error["error"]["message"].as_str().unwrap().contains(base),
-                "{args:?}: {err}"
-            );
+            assert_eq!(error["error"]["code"], no_runner().0, "{args:?}");
         }
     }
 
@@ -356,13 +367,17 @@ mod vm {
     #[test]
     fn a_shell_with_no_terminal_is_refused_and_names_vm_session() {
         let place = first_use();
-        let output = Command::new(env!("CARGO_BIN_EXE_ampoule"))
-            .args(["--json", "vm", "shell", "--workspace"])
-            .arg(&place.project)
-            .env("HOME", &place.home)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        let output = spawn_copy(
+            Command::new(&place.ampoule)
+                .args(["--json", "vm", "shell", "--workspace"])
+                .arg(&place.project)
+                .env("HOME", &place.home)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        )
+        .wait_with_output()
+        .unwrap();
         assert_eq!(output.status.code(), Some(2));
         let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
         assert_eq!(error["error"]["code"], "usage");
@@ -379,11 +394,10 @@ mod vm {
             let mut args = vec!["--json", "vm", "run", "--workspace", dir.to_str().unwrap()];
             args.extend_from_slice(extra);
             args.extend_from_slice(&["--", "true"]);
-            let mut command = Command::new(env!("CARGO_BIN_EXE_ampoule"));
+            let mut command = Command::new(&self.ampoule);
             command
                 .args(&args)
                 .env("HOME", &self.home)
-                .env("AMPOULE_TIER", "microvm")
                 .env_remove("AMPOULE_ASSUME_TERMINAL")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
@@ -397,7 +411,7 @@ mod vm {
                     command.stdin(Stdio::null());
                 }
             }
-            let mut child = command.spawn().unwrap();
+            let mut child = spawn_copy(&mut command);
             if let Some(text) = answers {
                 use std::io::Write;
                 child
@@ -459,8 +473,9 @@ mod vm {
         let first = first_use();
         let src = first.project.join("src");
         let output = first.run(&src, &["--init", "--policy", first.policy()], None);
-        // The image is not there, so the run stops after its workspace is made.
-        assert_eq!(last_error(&output, 1), "sandbox_unavailable");
+        // No runner is beside the command, so the run stops after its workspace is made.
+        let (code, exit) = no_runner();
+        assert_eq!(last_error(&output, exit), code);
         let made = first.workspaces();
         assert_eq!(made.len(), 1);
         assert_eq!(made[0].dir, first.project, "the repository root");
@@ -483,7 +498,8 @@ mod vm {
         let first = first_use();
         let src = first.project.join("src");
         let output = first.run(&src, &["--policy", first.policy()], Some(".\nmine\n"));
-        assert_eq!(last_error(&output, 1), "sandbox_unavailable");
+        let (code, exit) = no_runner();
+        assert_eq!(last_error(&output, exit), code);
         let text = stderr(&output);
         assert!(text.contains("Main directory ["), "{text}");
         assert!(text.contains("Workspace name [src]: "), "{text}");
@@ -513,60 +529,6 @@ mod vm {
         assert_eq!(json_error(&output, 2), "usage");
     }
 
-    /// A tier that is not one, from `--tier` or from `AMPOULE_TIER`, is a usage error before
-    /// anything is read or made (ADR kk9u).
-    #[test]
-    fn a_tier_that_is_not_one_is_a_usage_error() {
-        let flag = ampoule(&[
-            "--json",
-            "vm",
-            "run",
-            "--workspace",
-            ".",
-            "--tier",
-            "qemu",
-            "--",
-            "true",
-        ]);
-        assert_eq!(json_error(&flag, 2), "usage");
-        let env = Command::new(env!("CARGO_BIN_EXE_ampoule"))
-            .args([
-                "--json",
-                "vm",
-                "run",
-                "--workspace",
-                "/nonexistent/project",
-                "--",
-                "true",
-            ])
-            .env("AMPOULE_TIER", "qemu")
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
-        assert_eq!(json_error(&env, 2), "usage");
-        assert!(stderr(&env).contains("AMPOULE_TIER"), "{}", stderr(&env));
-        // vm shell reads the tier before it asks for a terminal.
-        let shell = Command::new(env!("CARGO_BIN_EXE_ampoule"))
-            .args(["vm", "shell", "--workspace", ".", "--tier", "qemu"])
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
-        assert_eq!(shell.status.code(), Some(2));
-        assert!(stderr(&shell).contains("not a tier"), "{}", stderr(&shell));
-        let shell = Command::new(env!("CARGO_BIN_EXE_ampoule"))
-            .args(["vm", "shell", "--workspace", "."])
-            .env("AMPOULE_TIER", "qemu")
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
-        assert_eq!(shell.status.code(), Some(2));
-        assert!(
-            stderr(&shell).contains("AMPOULE_TIER"),
-            "{}",
-            stderr(&shell)
-        );
-    }
-
     #[test]
     fn the_vm_run_output_schema_is_part_of_the_document() {
         let document = schema();
@@ -579,8 +541,8 @@ mod vm {
         assert!(codes.iter().any(|code| code == "no_workspace"));
     }
 
-    /// A project, a workspace for it, the image and a policy, on a home folder of the test's own. The
-    /// command runs with that home (`HOME`), so it finds the workspace and the image there.
+    /// A project, a workspace for it, a world's root and a policy, on a home folder of the test's
+    /// own. The command runs with that home (`HOME`), so it finds the workspace and the root there.
     #[cfg(target_os = "macos")]
     struct Real {
         _scratch: tempfile::TempDir,
@@ -591,18 +553,16 @@ mod vm {
 
     #[cfg(target_os = "macos")]
     fn real() -> Real {
-        real_with(Root::GuestImage)
+        real_with(Root::Userland)
     }
 
     /// What a [`Real`] home holds for a world's root.
     #[cfg(target_os = "macos")]
     enum Root {
-        /// The guest image, cloned from `AMPOULE_TEST_IMAGE`.
-        GuestImage,
-        /// No guest image: potion's userland pack and its lock, `root.lock`, cloned from the packs'
-        /// folder `AMPOULE_TEST_TOOLCHAINS`, which a run on the belljar tier filled.
-        UserlandOnly,
-        /// A fresh machine: no guest image and no pack.
+        /// potion's userland pack and its lock, `root.lock`, cloned from the packs' folder
+        /// `AMPOULE_TEST_TOOLCHAINS`, which an earlier run filled.
+        Userland,
+        /// A fresh machine: no pack.
         Nothing,
     }
 
@@ -621,79 +581,33 @@ mod vm {
             home.clone(),
         );
         rooms.create("anvil", &project, false).unwrap();
-        let digest = match root {
-            Root::GuestImage => {
-                // The image, cloned into the place the command looks for it, with its modes,
-                // which its digest counts.
-                let image_source = std::env::var("AMPOULE_TEST_IMAGE").expect("AMPOULE_TEST_IMAGE");
-                let digest = Path::new(&image_source)
-                    .parent()
-                    .unwrap()
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .into_owned();
-                let image = home
-                    .join(".chrysopoet/ampoule/images")
-                    .join(&digest)
-                    .join("rootfs");
-                fs::create_dir_all(image.parent().unwrap()).unwrap();
-                let cloned = Command::new("cp")
-                    .args(["-c", "-R", "-p"])
-                    .arg(&image_source)
-                    .arg(&image)
-                    .status()
-                    .unwrap();
-                assert!(cloned.success());
-                digest
-            }
-            Root::UserlandOnly => {
-                let source = PathBuf::from(
-                    std::env::var("AMPOULE_TEST_TOOLCHAINS").expect("AMPOULE_TEST_TOOLCHAINS"),
-                );
-                let lock = fs::read_to_string(source.join(ampoule_vm::ROOT_LOCK)).unwrap();
-                let pack = lock
-                    .lines()
-                    .find_map(|line| line.strip_prefix("digest = \""))
-                    .and_then(|rest| rest.strip_suffix('"'))
-                    .expect("the root lock names its pack")
-                    .to_string();
-                let into = home.join(".chrysopoet/ampoule/toolchains");
-                fs::create_dir_all(&into).unwrap();
-                fs::write(into.join(ampoule_vm::ROOT_LOCK), &lock).unwrap();
-                let cloned = Command::new("cp")
-                    .args(["-c", "-R", "-p"])
-                    .arg(source.join(&pack))
-                    .arg(into.join(&pack))
-                    .status()
-                    .unwrap();
-                assert!(cloned.success());
-                ampoule_policy::base_image_digest(std::env::consts::ARCH).unwrap()
-            }
-            Root::Nothing => ampoule_policy::base_image_digest(std::env::consts::ARCH).unwrap(),
-        };
-        // The runner, signed with the hypervisor entitlement, as the runner needs. Signed once for
-        // all the tests: a test that signs it while another starts it makes that one fail.
+        if let Root::Userland = root {
+            let source = PathBuf::from(
+                std::env::var("AMPOULE_TEST_TOOLCHAINS").expect("AMPOULE_TEST_TOOLCHAINS"),
+            );
+            let lock = fs::read_to_string(source.join(ampoule_vm::ROOT_LOCK)).unwrap();
+            let pack = lock
+                .lines()
+                .find_map(|line| line.strip_prefix("digest = \""))
+                .and_then(|rest| rest.strip_suffix('"'))
+                .expect("the root lock names its pack")
+                .to_string();
+            let into = home.join(".chrysopoet/ampoule/toolchains");
+            fs::create_dir_all(&into).unwrap();
+            fs::write(into.join(ampoule_vm::ROOT_LOCK), &lock).unwrap();
+            let cloned = Command::new("cp")
+                .args(["-c", "-R", "-p"])
+                .arg(source.join(&pack))
+                .arg(into.join(&pack))
+                .status()
+                .unwrap();
+            assert!(cloned.success());
+        }
+        // The runner beside the binary, signed with the hypervisor entitlement, as it needs.
+        // Signed once for all the tests: a test that signs it while another starts it makes that
+        // one fail.
         static SIGNED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let signed = *SIGNED.get_or_init(|| {
-            let runner =
-                Path::new(env!("CARGO_BIN_EXE_ampoule")).with_file_name("ampoule-krun-runner");
-            let entitlements = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../ampoule-krun/hypervisor.entitlements");
-            Command::new("codesign")
-                .args(["-s", "-", "-f", "--entitlements"])
-                .arg(&entitlements)
-                .arg(&runner)
-                .status()
-                .unwrap()
-                .success()
-        });
-        assert!(signed, "the runner must be built: cargo build --workspace");
-        // The belljar tier's runner too, beside the binary, for the tests that run on it. The
-        // tests of the microVM name it, since with no host the core would choose belljar
-        // (ADR kk9u).
-        static BELLJAR_SIGNED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let signed = *BELLJAR_SIGNED.get_or_init(|| {
             let runner =
                 Path::new(env!("CARGO_BIN_EXE_ampoule")).with_file_name("ampoule-belljar-runner");
             let entitlements = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -706,24 +620,9 @@ mod vm {
                 .unwrap()
                 .success()
         });
-        assert!(
-            signed,
-            "the belljar runner must be built: cargo build --workspace"
-        );
-        // The runner loads ampoule's own libkrun from the home's data folder: the one
-        // `libkrun/build` made for this user, linked into the test's home.
-        let built = std::env::home_dir()
-            .unwrap()
-            .join(".chrysopoet/ampoule/libkrun");
-        assert!(built.is_dir(), "build libkrun first: libkrun/build");
-        fs::create_dir_all(home.join(".chrysopoet/ampoule")).unwrap();
-        std::os::unix::fs::symlink(&built, home.join(".chrysopoet/ampoule/libkrun")).unwrap();
+        assert!(signed, "the runner must be built: cargo build --workspace");
         let policy = home.join("policy.toml");
-        fs::write(
-            &policy,
-            format!("image_digest = \"{digest}\"\nmemory_mib = 512\ncpus = 2\n"),
-        )
-        .unwrap();
+        fs::write(&policy, "memory_mib = 512\ncpus = 2\n").unwrap();
         fs::set_permissions(&policy, fs::Permissions::from_mode(0o600)).unwrap();
         Real {
             _scratch: scratch,
@@ -744,11 +643,22 @@ mod vm {
 
     #[cfg(target_os = "macos")]
     impl Real {
-        /// The image folder the command uses.
-        fn image(&self) -> PathBuf {
-            let images = self.home.join(".chrysopoet/ampoule/images");
-            let digest = fs::read_dir(&images).unwrap().next().unwrap().unwrap();
-            digest.path().join("rootfs")
+        /// The folder of the userland pack, the world's root, as `root.lock` names it.
+        fn root_pack(&self) -> PathBuf {
+            let toolchains = self.home.join(".chrysopoet/ampoule/toolchains");
+            let lock = fs::read_to_string(toolchains.join(ampoule_vm::ROOT_LOCK)).unwrap();
+            let pack = lock
+                .lines()
+                .find_map(|line| line.strip_prefix("digest = \""))
+                .and_then(|rest| rest.strip_suffix('"'))
+                .expect("the root lock names its pack");
+            toolchains.join(pack)
+        }
+
+        /// The SHA-256 of the root image, the first line of its stamp.
+        fn root_digest(&self) -> String {
+            let stamp = fs::read_to_string(self.root_pack().join("pack.img.sha256")).unwrap();
+            stamp.lines().next().unwrap().to_string()
         }
 
         /// The command, as a process, with the test's home and policy and the given tail.
@@ -769,23 +679,23 @@ mod vm {
             command
                 .args(&args)
                 .env("HOME", &self.home)
-                .env("AMPOULE_TIER", "microvm")
                 .stdin(Stdio::null());
             command
         }
     }
 
-    /// A real run through the command, on a Mac with libkrun, the image built by `image/build`, and
-    /// the runner beside the binary.
+    /// A real run through the command, on a Mac with Apple silicon, with the runner beside the
+    /// binary and potion's userland pack, the world's root, in the packs' folder
+    /// `AMPOULE_TEST_TOOLCHAINS`.
     ///
     /// ```sh
     /// cargo build --workspace
-    /// AMPOULE_TEST_IMAGE=~/.chrysopoet/ampoule/images/<digest>/rootfs cargo test -p ampoule-cli -- --ignored --test-threads 1
+    /// AMPOULE_TEST_TOOLCHAINS=~/.chrysopoet/ampoule/toolchains cargo test -p ampoule-cli -- --ignored --test-threads 1
     /// ```
     ///
     /// One thread: each test signs the runner, and two signings of one file at once fail.
     #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
     fn a_real_run_writes_its_copy_and_the_json_matches_its_schema() {
         let real = real();
@@ -813,7 +723,6 @@ mod vm {
         let mut verify = Command::new(env!("CARGO_BIN_EXE_ampoule"))
             .args(["--json", "receipt", "verify"])
             .env("HOME", &real.home)
-            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -844,24 +753,18 @@ mod vm {
         assert!(real.project.join("added.txt").exists());
     }
 
-    /// A real run runs on the belljar tier when neither `--tier` nor `AMPOULE_TIER` names one
-    /// (ADR kk9u): its receipt names the tier's build, its copy is written and applied as on the
-    /// microVM, and a policy with a host runs there too.
-    /// A world on the belljar tier roots in potion's userland pack, with no guest image on the
-    /// machine (ADR kk9u): `sh`, `git` and the userland's C toolchain run, a program it builds runs,
+    /// A world roots in potion's userland pack, with no guest image on the machine (ADR kk9u):
+    /// `sh`, `git` and the userland's C toolchain run, a program it builds runs,
     /// the receipt names the pack's image, and the copy's changes come back.
     #[test]
     #[ignore = "needs the userland pack (AMPOULE_TEST_TOOLCHAINS) and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
     fn a_world_runs_sh_git_and_a_toolchain_with_no_guest_image() {
-        let real = real_with(Root::UserlandOnly);
+        let real = real();
         let script = "cd /work && git init -q && git -c user.email=a@b -c user.name=a commit -q \
                       --allow-empty -m first && git log --format=%s && \
                       printf 'int main(void){return 7;}' > m.c && cc -o m m.c; ./m; echo built $?";
-        let output = real
-            .command(&["--tier", "belljar"], &["sh", "-c", script])
-            .output()
-            .unwrap();
+        let output = real.command(&[], &["sh", "-c", script]).output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
         assert_matches("vm_run", &value);
@@ -899,8 +802,8 @@ mod vm {
         );
     }
 
-    /// A fresh machine, with no guest image and no pack (ADR kk9u): the first run on the belljar
-    /// tier writes potion's bootstrap root, installs the userland pack in a world rooted in it, and
+    /// A fresh machine, with no pack (ADR kk9u): the first run writes potion's bootstrap root,
+    /// installs the userland pack in a world rooted in it, and
     /// roots its own world in that pack; the policy's Rust, Node, Go and Python packs install in
     /// worlds rooted in the userland and run as shared images: a Rust project builds and runs, and
     /// its files come back in the changeset. Needs the network.
@@ -929,9 +832,8 @@ mod vm {
             .arg(&real.project)
             .arg("--policy")
             .arg(&policy)
-            .args(["--tier", "belljar", "--", "sh", "-c", script])
+            .args(["--", "sh", "-c", script])
             .env("HOME", &real.home)
-            .env_remove("AMPOULE_TIER")
             .stdin(Stdio::null())
             .output()
             .unwrap();
@@ -962,53 +864,19 @@ mod vm {
         );
     }
 
-    /// The microVM named boots the guest image alone (ADR kk9u): the run makes no userland pack,
-    /// the root the belljar tier needs, and its receipt names the microVM's build.
+    /// A real run with no host runs, its copy is applied with `--apply`, and a policy with a host
+    /// runs too: its relay is a link of belljar's boundary.
     #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
-    fn the_microvm_named_runs_on_the_guest_image_and_makes_no_userland_pack() {
-        let real = real();
-        let output = real
-            .command(
-                &["--tier", "microvm"],
-                &["sh", "-c", "echo ran > /work/ran.txt"],
-            )
-            .env_remove("AMPOULE_TIER")
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
-        assert_matches("vm_run", &value);
-        let build = value["receipt"]["checks"]["build"].as_str().unwrap();
-        assert!(build.starts_with("ampoule-agent "), "{build}");
-        let added = value["changeset"]["added"].as_array().unwrap();
-        assert!(
-            added.iter().any(|entry| entry["path"] == "ran.txt"),
-            "{added:?}"
-        );
-        let toolchains = real.home.join(".chrysopoet/ampoule/toolchains");
-        assert!(
-            !toolchains.join(ampoule_vm::ROOT_LOCK).exists(),
-            "no userland pack was made for the microVM"
-        );
-    }
-
-    #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
-    #[cfg(target_os = "macos")]
-    fn a_real_run_runs_on_the_belljar_tier_with_or_without_a_host() {
+    fn a_real_run_runs_with_or_without_a_host() {
         let real = real();
         let script = [
             "sh",
             "-c",
             "echo added > /work/added.txt; echo changed > /work/notes.txt",
         ];
-        let output = real
-            .command(&[], &script)
-            .env_remove("AMPOULE_TIER")
-            .output()
-            .unwrap();
+        let output = real.command(&[], &script).output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
         assert_matches("vm_run", &value);
@@ -1019,23 +887,14 @@ mod vm {
             fs::read_to_string(real.project.join("notes.txt")).unwrap(),
             "before"
         );
-        let output = real
-            .command(&["--apply", "--tier", "belljar"], &script)
-            .output()
-            .unwrap();
+        let output = real.command(&["--apply"], &script).output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         assert_eq!(
             fs::read_to_string(real.project.join("notes.txt")).unwrap(),
             "changed\n"
         );
         assert!(real.project.join("added.txt").exists());
-        // The microVM, named, runs the same request on its own build.
-        let output = real.command(&[], &["true"]).output().unwrap();
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
-        let build = value["receipt"]["checks"]["build"].as_str().unwrap();
-        assert!(!build.starts_with("ampoule-belljar"), "{build}");
-        // A host runs on the belljar tier too: its relay is a link of belljar's boundary.
+        // A host runs too.
         let with_host = real.home.join("host.toml");
         let policy = fs::read_to_string(&real.policy).unwrap();
         fs::write(&with_host, format!("{policy}hosts = [\"example.com\"]\n")).unwrap();
@@ -1044,7 +903,7 @@ mod vm {
             .arg(&real.project)
             .arg("--policy")
             .arg(&with_host)
-            .args(["--tier", "belljar", "--", "true"])
+            .args(["--", "true"])
             .env("HOME", &real.home)
             .stdin(Stdio::null())
             .output()
@@ -1059,7 +918,7 @@ mod vm {
     /// file, a line that is not a command is refused and the session goes on, every event matches
     /// its schema, and the finished event's receipt lists every command and verifies.
     #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
     fn a_real_sandbox_session_runs_commands_over_one_copy() {
         let real = real();
@@ -1073,7 +932,6 @@ mod vm {
                 real.policy.to_str().unwrap(),
             ])
             .env("HOME", &real.home)
-            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1143,7 +1001,6 @@ mod vm {
         let mut verify = Command::new(env!("CARGO_BIN_EXE_ampoule"))
             .args(["--json", "receipt", "verify"])
             .env("HOME", &real.home)
-            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -1160,28 +1017,13 @@ mod vm {
         assert_eq!(verify.wait_with_output().unwrap().status.code(), Some(0));
     }
 
-    /// A sandbox session with no policy runs on the base image this build pins. The test
-    /// image must be that image.
+    /// A sandbox session with no policy runs over the userland pack, with no host.
     #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
-    fn a_real_sandbox_session_with_no_policy_uses_the_base_image() {
+    fn a_real_sandbox_session_with_no_policy_runs_over_the_userland_pack() {
         let real = real();
-        let base = real
-            .image()
-            .parent()
-            .unwrap()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
-        let pinned = include_str!("../../../image/lock").lines().any(|line| {
-            line.starts_with("image-sha256") && line.contains(" base ") && line.ends_with(&base)
-        });
-        assert!(
-            pinned,
-            "AMPOULE_TEST_IMAGE must be the base image image/lock pins"
-        );
+        let base = real.root_digest();
         let mut child = Command::new(env!("CARGO_BIN_EXE_ampoule"))
             .args([
                 "vm",
@@ -1190,7 +1032,6 @@ mod vm {
                 real.project.to_str().unwrap(),
             ])
             .env("HOME", &real.home)
-            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1218,7 +1059,7 @@ mod vm {
     /// the guest and in the command's events; with that line in the policy, the next session
     /// reaches the host's relay.
     #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
     fn a_denied_host_names_the_policy_line_that_allows_it() {
         let real = real();
@@ -1233,7 +1074,6 @@ mod vm {
                     policy.to_str().unwrap(),
                 ])
                 .env("HOME", &real.home)
-                .env("AMPOULE_TIER", "microvm")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
@@ -1289,7 +1129,7 @@ mod vm {
     /// each the first time with potion's installer in the install world, locks it beside the policy,
     /// and the receipt names each pack. Needs the network.
     #[test]
-    #[ignore = "needs libkrun, the image, the hypervisor entitlement, and the network"]
+    #[ignore = "needs the runner, the userland pack, the hypervisor entitlement, and the network"]
     #[cfg(target_os = "macos")]
     fn the_toolchain_packs_run_in_a_guest() {
         let real = real();
@@ -1314,7 +1154,6 @@ mod vm {
                 policy.to_str().unwrap(),
             ])
             .env("HOME", &real.home)
-            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1383,7 +1222,7 @@ mod vm {
     /// build script compiles C with `cc` and `ar` from PATH, and cgo builds; no variable is set. Needs
     /// the network, to build the packs.
     #[test]
-    #[ignore = "needs libkrun, the image, the hypervisor entitlement, and the network"]
+    #[ignore = "needs the runner, the userland pack, the hypervisor entitlement, and the network"]
     #[cfg(target_os = "macos")]
     fn the_c_compiler_pack_builds_c_rust_with_c_and_cgo() {
         let real = real();
@@ -1464,7 +1303,7 @@ mod vm {
     /// granted folder cannot be written. The program is a shell script, not a harness: what ampoule
     /// provides is the same for any program.
     #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
     fn a_program_from_a_read_only_grant_runs_in_the_guest_and_writes_only_to_the_workspace() {
         use std::os::unix::fs::PermissionsExt;
@@ -1532,7 +1371,6 @@ mod vm {
                 policy.to_str().unwrap(),
             ])
             .env("HOME", &real.home)
-            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1556,7 +1394,7 @@ mod vm {
     /// `vm shell` on a terminal, driven through `script`, which gives it one: the program
     /// in the guest has a terminal of its own and the caller's TERM, and the report follows.
     #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
     fn a_real_shell_runs_a_program_on_a_terminal() {
         let real = real();
@@ -1576,7 +1414,6 @@ mod vm {
                 "tty; echo TERM=$TERM; echo shell > /work/made.txt",
             ])
             .env("HOME", &real.home)
-            .env("AMPOULE_TIER", "microvm")
             .env("TERM", "xterm-256color")
             .stdin(Stdio::null())
             .output()
@@ -1595,7 +1432,7 @@ mod vm {
     /// Without --json, `vm run` writes the command's output as it comes, to ampoule's own streams
     ///.
     #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
     fn a_real_run_without_json_shows_the_output_on_ampoules_streams() {
         let real = real();
@@ -1609,7 +1446,6 @@ mod vm {
         plain
             .args(args)
             .env("HOME", &real.home)
-            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::null());
         let output = plain.output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
@@ -1617,14 +1453,19 @@ mod vm {
         assert!(stderr(&output).starts_with("err\n"), "{}", stderr(&output));
     }
 
-    /// A command cannot change the image: what it writes outside its grants is lost with the run,
-    /// and the next run starts from the same image.
+    /// A command cannot change the root image: what it writes outside its grants is lost with the
+    /// run, the image's file is untouched, and the next run starts from the same image.
     #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
     fn a_command_cannot_change_the_image() {
         let real = real();
-        let image = real.image();
+        let image = real.root_pack().join("pack.img");
+        let seen = |path: &Path| {
+            let metadata = fs::metadata(path).unwrap();
+            (metadata.len(), metadata.modified().unwrap())
+        };
+        let before = seen(&image);
         let output = real
             .command(
                 &[],
@@ -1633,15 +1474,7 @@ mod vm {
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        assert!(
-            !image.join("etc/evil").exists(),
-            "the guest wrote to the image"
-        );
-        // A link to `/bin/busybox`, which is not on the host: look at the link, not its target.
-        assert!(
-            fs::symlink_metadata(image.join("bin/ls")).is_ok(),
-            "the guest deleted from the image"
-        );
+        assert_eq!(seen(&image), before, "the guest wrote to the image");
         let output = real
             .command(&[], &["sh", "-c", "test ! -e /etc/evil && test -e /bin/ls"])
             .output()
@@ -1654,7 +1487,7 @@ mod vm {
     /// `--timeout` stops a command that runs past it and reports it. Its partial changes are recorded
     /// in the receipt, and the project is unchanged, since the run was not asked to apply them.
     #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
     fn a_command_past_its_timeout_is_stopped_and_reported_and_changes_nothing() {
         let real = real();
@@ -1690,7 +1523,7 @@ mod vm {
 
     /// Ctrl-C (SIGINT) during a long command stops it, exits 130, and leaves the project unchanged.
     #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
     fn ctrl_c_during_a_command_stops_it_exits_130_and_changes_nothing() {
         let real = real();
@@ -1726,7 +1559,7 @@ mod vm {
     /// Ctrl-C during a sandbox session stops its command, deletes its copy, applies nothing and
     /// exits 130.
     #[test]
-    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
     fn ctrl_c_during_a_sandbox_session_deletes_it_and_exits_130() {
         use std::io::{BufRead, BufReader, Write};
@@ -1742,7 +1575,6 @@ mod vm {
                 real.policy.to_str().unwrap(),
             ])
             .env("HOME", &real.home)
-            .env("AMPOULE_TIER", "microvm")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1973,7 +1805,7 @@ mod receipt {
             "image_digest": "a".repeat(64), "grants": [], "hosts": [], "bindings": [],
             "decisions": ampoule_receipt::boundary_log(&decisions, &key).unwrap(),
             "changeset": {"added": [], "changed": [], "deleted": []},
-            "checks": {"build": "ampoule-agent 0.1.0", "interfaces": [], "mounts": []},
+            "checks": {"build": "ampoule-belljar 0.1.0", "interfaces": [], "mounts": []},
             "ignored": {"added": 0, "changed": 0, "deleted": 0},
             "toolchains": [],
             "ports": [],
@@ -2570,11 +2402,8 @@ mod workspace_policy {
         assert_matches("policy_init", &made);
         let path = std::path::PathBuf::from(made["path"].as_str().unwrap());
         assert!(path.starts_with(&place.home) && path.ends_with("ampoule/policy.toml"));
-        let written = ampoule_policy::parse(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(
-            written.image_digest, None,
-            "a saved policy follows the build's image"
-        );
+        ampoule_policy::parse(&fs::read_to_string(&path).unwrap())
+            .expect("the written policy reads");
         let again = run(&place, &["--json", "policy", "init"], false);
         assert_eq!(json_error(&again, 2), "policy_exists");
         let found = run(&place, &["--json", "policy", "path"], false);

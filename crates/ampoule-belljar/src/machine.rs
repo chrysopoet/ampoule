@@ -116,8 +116,13 @@ impl Starter {
 
 impl Machine for BelljarMachine {
     fn boot(&self, world: &World) -> Result<Box<dyn Guest>, Error> {
-        // The relay's authority, trusted in the run's own clone of the root, as on every tier.
+        // The relay's authority, trusted in the world's root folder, over the root image's own
+        // bundle, which is copied up first so that the authority adds to it.
         if let Some(trust) = &world.trust {
+            if let Some(root_image) = &world.root_image {
+                crate::compose::seed_trust_bundle(&world.image, root_image)
+                    .map_err(Error::WorkspaceFailed)?;
+            }
             ampoule_sandbox::trust_in(&world.image, trust).map_err(Error::WorkspaceFailed)?;
         }
         let folder = self.starter.folder()?;

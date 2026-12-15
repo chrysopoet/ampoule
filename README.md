@@ -1,6 +1,6 @@
 # ampoule
 
-ampoule runs a command in a sandbox, so it reaches only the files, hosts and secrets its caller grants: in a Linux microVM over a copy of a project, or under the system's own sandbox. A VM run returns the command's writes as changes to review, with a signed receipt of what the run was allowed to reach and did.
+ampoule runs a command in a sandbox, so it reaches only the files, hosts and secrets its caller grants: in a world with no guest kernel over a copy of a project, or under the system's own sandbox. A VM run returns the command's writes as changes to review, with a signed receipt of what the run was allowed to reach and did.
 
 Part of the [chrysopoet](https://github.com/chrysopoet) family.
 
@@ -16,7 +16,7 @@ Stage: incubating.
 
 ### How it works
 
-A VM run starts a Linux microVM from a pinned guest image. The command sees the project through a copy, so its writes stay apart from the folder, and it reaches only the folders, hosts and secrets its [policy file](crates/ampoule-policy/README.md) grants. Network traffic goes through a host-side relay that allows the policy's hosts and no others. The [VM sandbox](crates/ampoule-vm/README.md) puts the parts together.
+A VM run starts a Linux program in a world of [belljar](https://github.com/chrysopoet/belljar), a process VM with no guest kernel, rooted in potion's userland pack. The command sees the project through a copy, so its writes stay apart from the folder, and it reaches only the folders, hosts and secrets its [policy file](crates/ampoule-policy/README.md) grants. Network traffic goes through a host-side relay that allows the policy's hosts and no others. The [VM sandbox](crates/ampoule-vm/README.md) puts the parts together.
 
 The native sandbox runs one program under the system's own sandbox. Both sandboxes start, watch and stop their programs through [sequester](https://github.com/chrysopoet/sequester), the supervisor, another product. Another product uses ampoule's libraries rather than its command, as its [consumer tests](crates/ampoule-consumer/README.md) show.
 
@@ -24,23 +24,20 @@ The native sandbox runs one program under the system's own sandbox. Both sandbox
 
 ### Install
 
-You need the Rust toolchain (1.89 or later). The VM sandbox is verified in behaviour on macOS on Apple silicon. Linux is built and checked, and its native sandbox needs Linux 6.12 or later. On macOS the VM sandbox also needs Xcode's command line tools and Homebrew, for libkrun.
+You need the Rust toolchain (1.89 or later). The VM sandbox runs on macOS on Apple silicon, where it is verified in behaviour; Linux and Windows do not offer it yet. Linux is built and checked, and its native sandbox needs Linux 6.12 or later.
 
 ```sh
 mkdir chrysopoet && cd chrysopoet
 for p in ampoule workroom sequester spile touchmark potion carboy belljar; do git clone https://github.com/chrysopoet/$p $p/src; done
 cd ampoule/src
 
-brew install lld dtc                     # macOS: libkrun's build tools
-rustup target add aarch64-unknown-none-softfloat   # macOS: belljar's sentry, for the belljar tier
-libkrun/build                            # macOS: ampoule's pinned libkrun, into ~/.chrysopoet/ampoule/libkrun
-cargo build --release -p ampoule-cli -p ampoule-krun -p ampoule-belljar -p ampoule-appsandbox -p ampoule-landlock
-codesign -s - -f --entitlements crates/ampoule-krun/hypervisor.entitlements target/release/ampoule-krun-runner         # macOS only
+rustup target add aarch64-unknown-none-softfloat   # macOS: belljar's sentry, for the VM sandbox
+cargo build --release -p ampoule-cli -p ampoule-belljar -p ampoule-appsandbox -p ampoule-landlock
 codesign -s - -f --entitlements crates/ampoule-belljar/hypervisor.entitlements target/release/ampoule-belljar-runner   # macOS only
 export PATH="$PWD/target/release:$PATH"  # ampoule and its helpers, side by side
 ```
 
-The helpers must stay beside `ampoule`: a run looks for them in the same folder, so a plain `cargo install` of the command is not enough. The guest image is fetched on the first VM run; nothing to build.
+The helpers must stay beside `ampoule`: a run looks for them in the same folder, so a plain `cargo install` of the command is not enough. The first VM run builds potion's userland pack, the root of every world, and keeps it.
 
 ### Use
 

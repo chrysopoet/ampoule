@@ -11,7 +11,7 @@ Depends on [`ampoule-sandbox`](../ampoule-sandbox/README.md), `spile-relay` and 
 | `RelayEgress::new(folder)` | An `Egress`. Each relay and link has a Unix socket in a folder of its own under `folder` |
 | `RelayEgress::with_resolver(folder, f)` | Looks names up with `f`, still refusing a private address |
 | `with_upstream_roots(pem)` | Checks inspected hosts against these roots |
-| `RelayEgress::with_local_resolver(folder, f)` | Does not check the address, for a stand-in in a test. Only with the `test-stand-ins` feature, which the product never enables; the krun tests turn it on |
+| `RelayEgress::with_local_resolver(folder, f)` | Does not check the address, for a stand-in in a test. Only with the `test-stand-ins` feature, which the product never enables; the belljar machine's tests turn it on |
 | `open(rules)` | spile's relay, as a `Relay`. A relay that cannot listen is `egress_failed` |
 | `open_port(port)` | A Unix socket whose every connection is carried, byte for byte, to `127.0.0.1:PORT` on the host, each write sent at once |
 | `open_socket(path)` | The same to the host's Unix socket `path`, connected when each connection comes, so a service that starts again is reached |

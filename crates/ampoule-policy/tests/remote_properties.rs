@@ -55,7 +55,7 @@ fn text_of(remote: GitRemote) -> String {
         git_remote: Some(remote),
         ..Default::default()
     };
-    proposed_text("aarch64", 4, &proposal).unwrap()
+    proposed_text(4, &proposal)
 }
 
 proptest! {

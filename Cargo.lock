@@ -38,15 +38,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
-name = "ampoule-agent"
-version = "0.1.0"
-dependencies = [
- "ampoule-wire",
- "libc",
- "tempfile",
-]
-
-[[package]]
 name = "ampoule-appsandbox"
 version = "0.1.0"
 dependencies = [
@@ -65,7 +56,6 @@ name = "ampoule-belljar"
 version = "0.1.0"
 dependencies = [
  "ampoule-clone",
- "ampoule-krun",
  "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-testkit",
@@ -159,7 +149,6 @@ dependencies = [
  "ampoule-carboy",
  "ampoule-clone",
  "ampoule-data",
- "ampoule-image",
  "ampoule-policy",
  "ampoule-potion",
  "ampoule-receipt",
@@ -192,27 +181,12 @@ dependencies = [
 name = "ampoule-download"
 version = "0.1.0"
 dependencies = [
- "ampoule-image",
  "ampoule-testkit",
+ "potion-apk",
  "rcgen",
  "rustls",
  "tempfile",
  "ureq",
-]
-
-[[package]]
-name = "ampoule-image"
-version = "0.1.0"
-dependencies = [
- "ampoule-sandbox",
- "ampoule-testkit",
- "carboy",
- "carboy-fs",
- "carboy-walk",
- "flate2",
- "sha2 0.11.3",
- "tar",
- "tempfile",
 ]
 
 [[package]]
@@ -244,25 +218,6 @@ dependencies = [
  "libc",
  "security-framework",
  "security-framework-sys",
-]
-
-[[package]]
-name = "ampoule-krun"
-version = "0.1.0"
-dependencies = [
- "ampoule-carboy",
- "ampoule-clone",
- "ampoule-image",
- "ampoule-relay",
- "ampoule-sandbox",
- "ampoule-testkit",
- "ampoule-wire",
- "libc",
- "rcgen",
- "rustls",
- "sequester",
- "sequester-process",
- "tempfile",
 ]
 
 [[package]]
@@ -360,9 +315,9 @@ version = "0.1.0"
 name = "ampoule-testkit"
 version = "0.1.0"
 dependencies = [
- "ampoule-image",
  "ampoule-sandbox",
  "ampoule-secrets",
+ "potion-apk",
  "sequester",
  "sequester-testkit",
  "sha2 0.11.3",
@@ -381,16 +336,13 @@ dependencies = [
 name = "ampoule-vm"
 version = "0.1.0"
 dependencies = [
- "ampoule-agent",
  "ampoule-belljar",
  "ampoule-carboy",
  "ampoule-channel",
  "ampoule-clone",
  "ampoule-data",
  "ampoule-download",
- "ampoule-image",
  "ampoule-keychain",
- "ampoule-krun",
  "ampoule-policy",
  "ampoule-potion",
  "ampoule-receipt",

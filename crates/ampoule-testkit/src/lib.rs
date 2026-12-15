@@ -17,14 +17,12 @@ pub mod secret_store_contract;
 pub mod workspace_contract;
 
 mod disk;
-mod images;
 mod machine;
 mod secrets;
 
 pub use disk::FakeDiskWriter;
 pub use download::{FakeDownload, ServedFiles};
 pub use egress::FakeEgress;
-pub use images::FakeImages;
 pub use machine::{FakeMachine, FAKE_BUILD, FAKE_TIER};
 pub use native::FakeConfiner;
 pub use scripts::write_executable;
@@ -90,7 +88,7 @@ mod fake_download_contract {
     struct Fake;
 
     impl Subject for Fake {
-        fn download(&self, files: crate::ServedFiles) -> Box<dyn ampoule_image::Download> {
+        fn download(&self, files: crate::ServedFiles) -> Box<dyn potion_apk::bootstrap::Fetch> {
             Box::new(FakeDownload {
                 files,
                 ..FakeDownload::default()

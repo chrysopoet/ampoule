@@ -5,7 +5,7 @@
 use carboy::{Entry, Image, Kind};
 use sequester::NotStarted;
 
-/// The `PATH` a command gets unless it sets one: the one the microVM's agent starts with.
+/// The `PATH` a command gets unless it sets one.
 pub const DEFAULT_PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
 /// The `HOME` a command gets unless it sets one.

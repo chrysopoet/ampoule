@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ampoule_clone::{DiskCloner, DiskKept};
-use ampoule_image::{tree_digest, TreeImages};
 use ampoule_sandbox::{
     Change, Changeset, Conflicts, EgressRules, ErrorCode, GuestCommand, GuestExit, KeptCopies,
     PolicyProblem, Request, Sandbox,
@@ -44,8 +43,6 @@ fn place() -> Place {
 fn request(place: &Place) -> Request {
     Request {
         source: place.project.clone(),
-        image: place.image.clone(),
-        image_digest: tree_digest(&place.image).unwrap(),
         grants: vec![],
         rules: EgressRules::new(vec![], vec![], vec![]).unwrap(),
         memory_mib: 256,
@@ -55,8 +52,10 @@ fn request(place: &Place) -> Request {
         ports: vec![],
         proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
         sockets: vec![],
-        tier: ampoule_sandbox::TierChoice::Auto,
-        root_image: None,
+        root_image: ampoule_sandbox::RootImage {
+            image: std::path::PathBuf::from("/root.img"),
+            image_digest: "ab".repeat(32),
+        },
         terminal: false,
         layer: false,
     }
@@ -79,13 +78,7 @@ fn changes_are_applied_from_another_thread_while_a_command_runs_and_a_discard_wa
         copy.keep().unwrap()
     };
     let (machine, egress) = (FakeMachine::default(), FakeEgress::default());
-    let sandbox = Sandbox::new(
-        &cloner,
-        &machine,
-        &egress,
-        &TreeImages,
-        ampoule_testkit::FAKE_BUILD,
-    );
+    let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
     let mut session = sandbox.open_kept(&kept, &id, request(&place)).unwrap();
     assert_eq!(
         session
@@ -160,13 +153,7 @@ fn a_kept_copy_is_opened_by_a_later_session_that_sees_the_earlier_changes() {
     let cloner = DiskCloner::new(&place.copies).with_kept(&place.kept);
     let kept = DiskKept::new(&place.kept);
     let (machine, egress) = (FakeMachine::default(), FakeEgress::default());
-    let sandbox = Sandbox::new(
-        &cloner,
-        &machine,
-        &egress,
-        &TreeImages,
-        ampoule_testkit::FAKE_BUILD,
-    );
+    let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
     let mut session = sandbox.open(request(&place)).unwrap();
     session
         .exec(command(&["write", "/work/first.txt", "one"]))
@@ -212,13 +199,7 @@ fn a_session_opens_a_kept_copy_as_it_was_left_and_takes_in_no_project_change() {
     fs::write(place.project.join("notes.txt"), "after").unwrap();
 
     let (machine, egress) = (FakeMachine::default(), FakeEgress::default());
-    let sandbox = Sandbox::new(
-        &cloner,
-        &machine,
-        &egress,
-        &TreeImages,
-        ampoule_testkit::FAKE_BUILD,
-    );
+    let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
     let mut session = sandbox.open_kept(&kept, &id, request(&place)).unwrap();
     let outcome = session.exec(command(&["cat", "/work/notes.txt"])).unwrap();
     assert_eq!(outcome.stdout, b"before");
@@ -233,13 +214,7 @@ fn a_host_socket_is_checked_before_anything_starts_and_named_in_the_receipt() {
     let place = place();
     let cloner = DiskCloner::new(&place.copies);
     let (machine, egress) = (FakeMachine::default(), FakeEgress::default());
-    let sandbox = Sandbox::new(
-        &cloner,
-        &machine,
-        &egress,
-        &TreeImages,
-        ampoule_testkit::FAKE_BUILD,
-    );
+    let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
     let with = |path: &str, port: u16, ports: Vec<u16>| {
         let mut ask = request(&place);
         ask.ports = ports;

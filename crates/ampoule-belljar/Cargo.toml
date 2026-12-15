@@ -37,8 +37,6 @@ ampoule-clone = { path = "../ampoule-clone" }
 ampoule-relay = { path = "../ampoule-relay", features = ["test-stand-ins"] }
 # The tests of the image and the writes pack images on every system.
 carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }
-# The microVM's machine, which the comparison of examples/tiers.rs boots beside the belljar tier.
-ampoule-krun = { path = "../ampoule-krun" }
 sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
 proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"

@@ -117,11 +117,9 @@ pub(crate) fn commit(changes: &Changeset, from: &Path, to: &Path) -> io::Result<
 /// made, nothing removed. Removals go deepest first, a directory only with `rmdir`; directories are
 /// made parents first; files and links last.
 ///
-/// `to` is a copy a guest may have open through virtio-fs. A file that is there already
-/// is written in place, keeping its inode: a guest that looked at it before sees a file replaced by
-/// a rename as missing for some seconds, until its cache of the entry runs out (measured with
-/// libkrun 1.19.8), while it sees an in-place write, a new file and a removal at once. A file that
-/// is not there is made where it goes, and a link is made after the entry is removed.
+/// A file that is there already in `to` is written in place, keeping its inode, so a reader that
+/// has it open sees the new bytes and never a missing entry. A file that is not there is made where
+/// it goes, and a link is made after the entry is removed.
 pub(crate) fn mirror(paths: &[PathBuf], from: &Path, to: &Path) -> io::Result<()> {
     let wanted: Vec<(&PathBuf, Option<Kind>)> = paths
         .iter()

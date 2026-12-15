@@ -1,5 +1,5 @@
 //! The cost of a turn on the belljar tier, for ADR nbn5's refresh at each command: one guest over a
-//! clone of the guest image with a read-only grant of 100,000 files of 64 bytes at `/data`, a first
+//! clone of a root folder with `/bin/sh` and a read-only grant of 100,000 files of 64 bytes at `/data`, a first
 //! command that is not timed, then five timed commands that each read `/data/turn.txt`. It prints one
 //! JSON document, which `turns.toml` beside it reads with ledgerbook's `observe`.
 //!

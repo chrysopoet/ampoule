@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ampoule_sandbox::{sidecar_path, DiskImage, DiskWriter, Error, FolderStats};
+use ampoule_sandbox::{sidecar_path, DiskImage, DiskWriter, Error};
 use sha2::{Digest, Sha256};
 
 /// A [`DiskWriter`] whose "image" is a text listing of the folder: each entry's path, kind, mode and,
@@ -103,25 +103,6 @@ fn list(
 }
 
 impl DiskWriter for FakeDiskWriter {
-    fn measure(&self, folder: &Path) -> Result<FolderStats, Error> {
-        fn count(dir: &Path, stats: &mut FolderStats) -> io::Result<()> {
-            for child in fs::read_dir(dir)? {
-                let child = child?;
-                let meta = fs::symlink_metadata(child.path())?;
-                if meta.is_dir() {
-                    count(&child.path(), stats)?;
-                } else if meta.is_file() {
-                    stats.files += 1;
-                    stats.bytes += meta.len();
-                }
-            }
-            Ok(())
-        }
-        let mut stats = FolderStats { files: 0, bytes: 0 };
-        count(folder, &mut stats).map_err(Error::GrantImageFailed)?;
-        Ok(stats)
-    }
-
     fn write(&self, source: &Path, image: &Path, cancel: &AtomicBool) -> Result<DiskImage, Error> {
         if self.disk_full {
             return Err(Error::GrantImageFailed(io::Error::other("no space left")));

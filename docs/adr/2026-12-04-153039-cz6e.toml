@@ -76,31 +76,6 @@ text = "The userland's compiler builds C, C++, Rust with C and cgo in a guest"
 check = "test crates/ampoule-cli/tests/cli.rs::the_c_compiler_pack_builds_c_rust_with_c_and_cgo"
 
 [[claim]]
-id = "c16"
-text = "The digest a run checks is the root digest of the image carboy writes of the folder"
-check = "test crates/ampoule-image/tests/digest.rs::the_digest_is_the_root_digest_of_carboys_image_of_the_folder"
-
-[[claim]]
-id = "c17"
-text = "A fetched image keeps its folders' sticky bits and drops set-id bits"
-check = "test crates/ampoule-image/src/fetch.rs::a_folders_sticky_bit_is_kept_and_set_id_bits_are_not"
-
-[[claim]]
 id = "c18"
 text = "ampoule keeps no walk and no tree digest of its own"
 check = "test crates/ampoule-cli/tests/architecture.rs::no_walk_or_tree_digest_of_ampoules_own_is_left"
-
-[[claim]]
-id = "c19"
-text = "The stamped check of the guest image a run makes costs no more after carboy's digest, beyond the noise"
-check = "command ledgerbook compare --measurement ampoule-image-check --observation stamped_ms --a head --b work --require-not-worse work"
-
-[[claim]]
-id = "c20"
-text = "carboy's full digest of the guest image has a median of at most 50 ms"
-check = "command ledgerbook summary --measurement ampoule-image-check --group work --require-median-at-most full_ms=50"
-
-[[claim]]
-id = "c21"
-text = "A socket in the image folder is counted in its digest as a node of its kind, as carboy's image holds one"
-check = "test crates/ampoule-image/tests/digest.rs::a_socket_in_the_tree_is_counted_as_a_node"
