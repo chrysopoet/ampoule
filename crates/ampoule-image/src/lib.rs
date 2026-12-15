@@ -97,7 +97,10 @@ fn io_error(error: BuildError) -> io::Error {
         },
         BuildError::BadName { .. } | BuildError::TooLarge => io::ErrorKind::InvalidData,
         BuildError::Changed { .. } => io::ErrorKind::Interrupted,
-        BuildError::Sink(_) | BuildError::PreviousDamaged => io::ErrorKind::Other,
+        BuildError::Sink(_)
+        | BuildError::PreviousDamaged
+        | BuildError::SharedNotWhole { .. }
+        | BuildError::SharedMismatch { .. } => io::ErrorKind::Other,
     };
     io::Error::new(kind, error)
 }
