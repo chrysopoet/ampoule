@@ -34,12 +34,6 @@ date = 2026-12-14
 digest = "99403a151cae1977625244f8a9b8268608873a30f8f79b1b38408454b35323bf"
 
 [[approval]]
-id = "nbn5"
-date = 2026-12-15
-digest = "2c64dbfb8a3743257031346f8bd627faff0e63a89d4dab4194dc1ad1998a3664"
-
-
-[[approval]]
 id = "kk9u"
 date = 2026-12-15
 digest = "09573e1ae1bcb4cceff682fba6ac2d16e8933b48c99163e6feeb75f811cc9f63"
