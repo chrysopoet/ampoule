@@ -21,8 +21,8 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ampoule_sandbox::{Stream, OUTPUT_LIMIT};
-use ampoule_wire::{write_frame, Request, RunRequest};
-use belljar::{Cancel, Platform, Streams};
+use ampoule_wire::{read_request, write_frame, Request, RunRequest};
+use belljar::{Cancel, Platform, Signaller, Streams, TerminalSignal};
 use carboy::build::{Previous, Refresh, Sink, SinkError};
 use carboy::layer::LayerView;
 use carboy::Kind;
@@ -35,6 +35,7 @@ use crate::protocol::{
     kept_files, read_asked, Answer, Asked, CloneArgs, End, RunnerArgs, ANSWER_LIMIT, EXIT_FAILED,
     OUTPUT_PIECE,
 };
+use crate::terminal::{signal_of, Controller, Pty};
 
 /// Why the runner stopped: the exit code it ends with, and its words for standard error.
 #[derive(Debug)]
@@ -407,6 +408,79 @@ impl WorldState {
         Ok(answer)
     }
 
+    /// Runs one command on a terminal of `rows` and `cols`: its output sent to the host as it
+    /// comes, the host's keys and sizes, which follow its request on the connection, given to the
+    /// terminal, and the interrupt and quit keys sent as signals while the terminal sends them.
+    /// Gives its end; `None` when the host ended the connection first, which cancels the run.
+    fn terminal(
+        &mut self,
+        platform: &mut dyn Platform,
+        request: &RunRequest,
+        (rows, cols): (u16, u16),
+        connection: &UnixStream,
+    ) -> Result<Option<Answer>, Failure> {
+        let ready = match self.prepare(request)? {
+            Ok(ready) => ready,
+            Err(answer) => return Ok(Some(answer)),
+        };
+        let pty = Pty::open(rows, cols).map_err(|e| failed("making a terminal", e))?;
+        let layer = self.args.scratch.join("run.layer");
+        let _ = fs::remove_file(&layer);
+        let cancel = Cancel::new();
+        let signaller = Signaller::new();
+        let sender = Arc::new(Mutex::new(
+            connection
+                .try_clone()
+                .map_err(|e| failed("sending the output", e))?,
+        ));
+        let output = pty
+            .master
+            .try_clone()
+            .map_err(|e| failed("reading the terminal", e))?;
+        let shown = send_output(output, Stream::Stdout, &sender);
+        let streams = {
+            let copy = || {
+                pty.slave
+                    .try_clone()
+                    .map_err(|e| failed("giving the terminal", e))
+            };
+            Streams::new(copy()?, copy()?).with_input(copy()?)
+        };
+        let keys = connection
+            .try_clone()
+            .map_err(|e| failed("reading the keys", e))?;
+        let controller = pty
+            .controller()
+            .map_err(|e| failed("giving the terminal", e))?;
+        forward_keys(keys, controller, signaller.clone(), cancel.clone());
+        let mut world = ready
+            .world(&self.image_path)
+            .layer(&layer)
+            .cancelled_by(&cancel)
+            .streams(streams)
+            .signalled_by(&signaller);
+        if let Some(port) = Loopback::of(&self.args) {
+            world = world.boundary(port);
+        }
+        let result = platform.run(&world);
+        // The terminal's output ends once no copy of the terminal is left: the world's are gone
+        // with it, and the key forwarder holds only the controlling side.
+        drop(world);
+        drop(pty);
+        let _ = shown.join();
+        let answer = match result {
+            Err(belljar::Error::Cancelled) => None,
+            Err(belljar::Error::UnknownCall { nr }) => Some(not_run(End::UnknownCall(nr))),
+            Err(error) => Some(not_run(End::Failed(error.to_string()))),
+            Ok(outcome) => {
+                self.take_layer(&layer)?;
+                Some(not_run(End::Code(outcome.status)))
+            }
+        };
+        let _ = fs::remove_file(&layer);
+        Ok(answer)
+    }
+
     /// Runs one command with no layer until it waits for its standard input, and keeps the world
     /// there, with a link to the image it saw, so the image stays when the world is packed again.
     /// Gives its answer; `None` when the host ended the connection first.
@@ -478,7 +552,7 @@ impl WorldState {
 /// Sends what the command writes on `stream` to the host, a piece at a time, until the pipe ends.
 /// Once the host is gone, the rest is read and dropped, so the command never waits on a full pipe.
 fn send_output(
-    mut reader: io::PipeReader,
+    mut reader: impl Read + Send + 'static,
     stream: Stream,
     sender: &Arc<Mutex<UnixStream>>,
 ) -> thread::JoinHandle<()> {
@@ -504,6 +578,40 @@ fn send_output(
             gone = write_frame(&mut *connection, &piece.encode(), ANSWER_LIMIT).is_err();
         }
     })
+}
+
+/// Gives the host's keys and sizes, read from `connection`, to the terminal: each key written to
+/// it, unless it sends a signal (an interrupt or quit key while the terminal sends signals), and
+/// each size set on it with `SIGWINCH`. Cancels the run when the host ends the connection.
+fn forward_keys(mut connection: UnixStream, pty: Controller, signaller: Signaller, cancel: Cancel) {
+    use std::io::Write;
+    thread::spawn(move || {
+        let mut master = &pty.master;
+        loop {
+            match read_request(&mut connection) {
+                Ok(Some(Request::Input(data))) => {
+                    let keys = pty.keys();
+                    let mut start = 0;
+                    for (at, byte) in data.iter().enumerate() {
+                        if let Some(signal) = signal_of(*byte, keys) {
+                            let _ = master.write_all(&data[start..at]);
+                            signaller.send(signal);
+                            start = at + 1;
+                        }
+                    }
+                    let _ = master.write_all(&data[start..]);
+                }
+                Ok(Some(Request::Resize { rows, cols })) => {
+                    if pty.resize(rows, cols).is_ok() {
+                        signaller.send(TerminalSignal::WindowChanged);
+                    }
+                }
+                Ok(Some(_)) => continue,
+                Ok(None) | Err(_) => break,
+            }
+        }
+        cancel.cancel();
+    });
 }
 
 /// Cancels `cancel` when the host ends `connection`: the host sends nothing after its request, so
@@ -545,8 +653,11 @@ pub fn serve(args: RunnerArgs, platform: &mut dyn Platform) -> Result<(), Failur
             Ok(Some(Asked::Wire(Request::Run(request)))) => {
                 world.run(platform, &request, &connection)?
             }
+            Ok(Some(Asked::Wire(Request::Terminal { run, rows, cols }))) => {
+                world.terminal(platform, &run, (rows, cols), &connection)?
+            }
             Ok(Some(Asked::Keep(request))) => world.keep(platform, &request, &connection)?,
-            // A terminal, a clone, or anything else, is not this runner's: the host asks for none.
+            // A clone, or anything else, is not this runner's: the host asks for none.
             Ok(Some(_)) | Ok(None) | Err(_) => None,
         };
         if let Some(answer) = answer {

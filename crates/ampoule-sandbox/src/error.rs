@@ -56,7 +56,7 @@ codes! {
     GitUnavailable => "git_unavailable", Error::GitUnavailable(io::Error::other("example"));
     BranchExists => "branch_exists", Error::BranchExists { name: "feature".to_string() };
     BranchInvalid => "branch_invalid", Error::BranchInvalid { name: "a..b".to_string() };
-    TierUnsupported => "tier_unsupported", Error::TierUnsupported { tier: "belljar", feature: TierFeature::Terminal };
+    TierUnsupported => "tier_unsupported", Error::TierUnsupported { tier: "belljar", feature: TierFeature::Overlay };
 }
 
 /// What a machine's tier cannot give a world or a command (ADR nbn5). A caller decides on it as
@@ -65,8 +65,6 @@ codes! {
 pub enum TierFeature {
     /// An overlay over a layer's folders.
     Overlay,
-    /// A command on a terminal.
-    Terminal,
     /// A system call the tier does not answer, by its Linux number.
     SystemCall(u64),
     /// Keeping a running world for clones: no clone on the microVM, and on the belljar tier none
@@ -79,7 +77,6 @@ impl TierFeature {
     pub fn as_str(self) -> &'static str {
         match self {
             TierFeature::Overlay => "overlay",
-            TierFeature::Terminal => "terminal",
             TierFeature::SystemCall(_) => "system_call",
             TierFeature::Clones => "clones",
         }

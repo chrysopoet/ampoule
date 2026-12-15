@@ -190,16 +190,13 @@ fn a_world_that_asks_for_nothing_the_belljar_tier_lacks_runs_there() {
     });
 }
 
-/// A world that asks for what the belljar tier lacks runs on the microVM: a terminal, a layer, or a
-/// kept copy. So does every world when the sandbox has no belljar
+/// A world that asks for what the belljar tier lacks runs on the microVM: a layer, or a kept
+/// copy. So does every world when the sandbox has no belljar
 /// tier, and a request that names the microVM.
 #[test]
 fn a_world_that_asks_for_what_the_belljar_tier_lacks_runs_on_the_microvm() {
     let place = place();
     let mut cases: Vec<(&str, Request)> = vec![];
-    let mut terminal = request(&place);
-    terminal.terminal = true;
-    cases.push(("a terminal", terminal));
     let mut layer = request(&place);
     layer.layer = true;
     cases.push(("a layer", layer));
@@ -267,6 +264,21 @@ fn a_world_with_a_host_a_port_or_a_socket_runs_on_the_belljar_tier() {
     }
 }
 
+/// A world with a terminal runs on the belljar tier, whose runner gives the command a terminal of its
+/// own.
+#[test]
+fn a_world_with_a_terminal_runs_on_the_belljar_tier() {
+    let place = place();
+    let mut request = request(&place);
+    request.terminal = true;
+    with_tiers(&place, true, |sandbox, microvm, belljar| {
+        let run = sandbox.open(request).unwrap().finish().unwrap();
+        assert_eq!((microvm.booted(), belljar.booted()), (0, 1));
+        assert_eq!(run.receipt.checks.build, BELLJAR_BUILD);
+        run.workspace.delete().unwrap();
+    });
+}
+
 /// A request that names the belljar tier is refused before anything is copied or started when the
 /// world asks for what the tier lacks, with the feature; and when the sandbox has no belljar tier.
 #[test]
@@ -278,10 +290,8 @@ fn a_request_that_names_the_belljar_tier_is_refused_before_anything_starts() {
         change(&mut request);
         request
     };
-    let cases: Vec<(Request, TierFeature)> = vec![
-        (named(&|r| r.terminal = true), TierFeature::Terminal),
-        (named(&|r| r.layer = true), TierFeature::Overlay),
-    ];
+    let cases: Vec<(Request, TierFeature)> =
+        vec![(named(&|r| r.layer = true), TierFeature::Overlay)];
     for (request, feature) in cases {
         with_tiers(&place, true, |sandbox, microvm, belljar| {
             match sandbox.open(request) {
@@ -325,13 +335,13 @@ fn the_core_names_the_first_thing_the_belljar_tier_lacks() {
     request.terminal = true;
     assert_eq!(
         ampoule_sandbox::belljar_lacks(&request, false),
-        Some(TierFeature::Terminal)
+        None,
+        "a terminal is the runner's"
     );
     request.layer = true;
     assert_eq!(
         ampoule_sandbox::belljar_lacks(&request, false),
-        Some(TierFeature::Terminal),
-        "a terminal comes before a layer"
+        Some(TierFeature::Overlay)
     );
     assert_eq!(
         ampoule_sandbox::choose_tier(&request, false, true).unwrap(),

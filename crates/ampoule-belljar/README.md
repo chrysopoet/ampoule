@@ -13,6 +13,7 @@ The belljar tier: an adapter of the machine port of [`ampoule-sandbox`](../ampou
 | `protocol` | The runner's command line, its requests beside the wire's (`Asked`: `Keep`, `Clone`, with `write_asked` and `read_asked`), and its answers (`Answer`: `Pong`, `Checked`, `Output`, `Ran`, `Kept`), each one frame of the wire's form; a run's output comes in `Output` frames of at most `OUTPUT_PIECE` bytes before its `Ran` |
 | `compose` | The world's image as a carboy `Source`: the root folder with each grant's folder at its guest path |
 | `command` | Finding a program in the image as a shell would, and the environment a command starts with |
+| `terminal` | A terminal command's pseudo-terminal (`Pty`, its `Controller`), and the keys that send signals (`signal_of`) |
 | `apply` | Writing a run's layer changes to the folders they belong to |
 | `runner` | The runner's loops over any belljar `Platform`: a world's (`serve`) and a clone's (`serve_clone`) |
 
@@ -26,13 +27,14 @@ The belljar tier: an adapter of the machine port of [`ampoule-sandbox`](../ampou
 - **A time limit or an interruption** ends the connection; the runner cancels the run, which leaves no layer, so nothing it wrote reaches a folder; the outcome has the output that came before.
 - **A command kept for clones** (`Guest::keep`, [ADR nm3g](../../docs/adr/2026-12-14-230132-nm3g-a-swarm-clones-of-a-kept-command-on-the-belljar-tier-each-it.md)) runs with no layer, its standard error with its output, until it reads its standard input; belljar keeps the world in the runner's scratch folder as `kept-N.state`, beside a link `kept-N.img` to the image it saw. Each clone (`Guest::start_clone`) is a runner of its own, started with `--clone`, which runs the clone with the host's input: its writes fail, its output is both streams together, and its runner's peak is its memory. A command with more than one thread when it waits is `tier_unsupported` with `clones`.
 - **The relay and the host ports at the loopback,** through belljar's boundary port: a connection to `127.0.0.1` at the proxy port goes to the relay's socket, and one at a granted port to that port's socket; any other is refused (`ECONNREFUSED`, `ENETUNREACH`, or `ENOENT` for a Unix path). A command gets the proxy variables of `guest_network_env`, and the relay's certificate is in its trust bundle. A world with neither makes no socket.
-- **No network device and no terminal,** and no ceiling on memory or processors: the world's `memory_mib` and `cpus` are not enforced.
+- **A command on a terminal** (`Guest::terminal`) runs on a pseudo-terminal of the runner's (`terminal::Pty`), of the size asked, given to the world as its three standard streams; what it shows comes back as standard output. The host's keys are written to it, except the interrupt and quit keys while it sends signals, which go to the world as belljar's `Interrupt` and `Quit`; a resize sets its size and sends `WindowChanged`. A program that computes without system calls takes the interrupt at its next call.
+- **No network device,** and no ceiling on memory or processors: the world's `memory_mib` and `cpus` are not enforced.
 
 ## Errors
 
 | Code | When |
 |---|---|
-| `tier_unsupported` | The world asks for what belljar cannot give (`TierFeature`: `overlay`), refused before the runner starts; a terminal; a program that makes a system call belljar does not answer (`system_call`, with its number); a command kept with more than one thread (`clones`) |
+| `tier_unsupported` | The world asks for what belljar cannot give (`TierFeature`: `overlay`), refused before the runner starts; a program that makes a system call belljar does not answer (`system_call`, with its number); a command kept with more than one thread (`clones`) |
 | `sandbox_unavailable` | The runner is not there, or no folder could be made for the guest |
 | `sandbox_unsupported` | The runner exited with `EXIT_NO_PLATFORM`: belljar runs on macOS on Apple silicon. On Windows `boot` says so without a runner |
 | `guest_lost` | The runner ended for another reason, did not answer in time, the connection broke, or belljar failed a run (the detail says how) |
@@ -46,7 +48,7 @@ The belljar tier: an adapter of the machine port of [`ampoule-sandbox`](../ampou
 
 ## Tests
 
-The machine contract of [`ampoule-testkit`](../ampoule-testkit/README.md) runs against real belljar guests, all of its cases but the three ADR nbn5 names, with cases of the tier's own (a read-only grant, writes seen by a later command, the host's edits seen by the next command, a terminal, an unknown system call, a swarm of clones of a kept command). They are ignored by default, because they need macOS on Apple silicon, the image of [`image/`](../../image/README.md) and the entitlement:
+The machine contract of [`ampoule-testkit`](../ampoule-testkit/README.md) runs against real belljar guests, all of its cases but the one ADR nbn5 names, with cases of the tier's own (a read-only grant, writes seen by a later command, the host's edits seen by the next command, an unknown system call, a swarm of clones of a kept command). They are ignored by default, because they need macOS on Apple silicon, the image of [`image/`](../../image/README.md) and the entitlement:
 
 ```sh
 AMPOULE_TEST_IMAGE=PATH/rootfs cargo test -p ampoule-belljar --test machine -- --ignored

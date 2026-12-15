@@ -8,7 +8,7 @@ check = "test crates/ampoule-consumer/tests/tiers.rs::a_world_that_asks_for_noth
 
 [[claim]]
 id = "c2"
-text = "A world with a terminal or a layer runs on the microVM, as does every world when the sandbox has no belljar tier, and a request that names the microVM"
+text = "A world with a layer runs on the microVM, as does every world when the sandbox has no belljar tier, and a request that names the microVM"
 check = "test crates/ampoule-consumer/tests/tiers.rs::a_world_that_asks_for_what_the_belljar_tier_lacks_runs_on_the_microvm"
 
 [[claim]]
@@ -74,3 +74,8 @@ bound = { min_gain_percent = 45 }
 id = "c14"
 text = "A world with a host, a host port or a host socket runs on the belljar tier, with the relay or the ports in the world it boots"
 check = "test crates/ampoule-consumer/tests/tiers.rs::a_world_with_a_host_a_port_or_a_socket_runs_on_the_belljar_tier"
+
+[[claim]]
+id = "c15"
+text = "A world with a terminal runs on the belljar tier"
+check = "test crates/ampoule-consumer/tests/tiers.rs::a_world_with_a_terminal_runs_on_the_belljar_tier"

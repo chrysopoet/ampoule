@@ -206,6 +206,28 @@ impl belljar::Platform for FakePlatform {
                 out(b"first");
                 wait_for_cancel(world)
             }
+            b"term" => {
+                // On a terminal: writes "ready", then "winch" at each window change, and ends with
+                // 130 at an interrupt.
+                let (tx, rx) = std::sync::mpsc::channel();
+                let signals = world
+                    .signals
+                    .as_ref()
+                    .expect("a terminal command takes signals");
+                let _watch = signals.watch(move |s| {
+                    let _ = tx.send(s);
+                });
+                out(b"ready");
+                loop {
+                    match rx.recv_timeout(Duration::from_secs(10)) {
+                        Ok(belljar::TerminalSignal::WindowChanged) => {
+                            out(b"winch");
+                        }
+                        Ok(belljar::TerminalSignal::Interrupt) => return Ok(outcome(130, vec![])),
+                        Ok(_) | Err(_) => return Ok(outcome(1, vec![])),
+                    }
+                }
+            }
             b"cat" => {
                 let mapped = carboy_fs::MappedImage::open(image).unwrap();
                 let image = mapped.image();
@@ -434,6 +456,70 @@ fn the_runner_answers_each_request_of_the_host() {
     );
     drop(stream);
     assert_eq!(ask(&socket, &Request::Ping), Some(Answer::Pong));
+}
+
+/// On a terminal, the runner's pseudo-terminal carries the command's output, a resize is a window
+/// change the world is sent, and the interrupt key an interrupt, not a byte.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_terminal_commands_resize_and_interrupt_key_reach_its_world_as_signals() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("root");
+    executable(&root.join("bin/term"));
+    let socket = serve(dir.path(), &root, vec![]);
+    let ran = |end| {
+        Some(Answer::Ran {
+            end,
+            stdout: vec![],
+            stderr: vec![],
+            truncated: false,
+        })
+    };
+    let mut stream = UnixStream::connect(&socket).unwrap();
+    let terminal = Request::Terminal {
+        run: RunRequest {
+            argv: vec![b"term".to_vec()],
+            dir: None,
+            env: vec![],
+        },
+        rows: 24,
+        cols: 80,
+    };
+    write_request(&mut stream, &terminal).unwrap();
+    let mut shown = String::new();
+    let next = |stream: &mut UnixStream| {
+        Answer::decode(&read_frame(stream, ANSWER_LIMIT).unwrap().unwrap()).unwrap()
+    };
+    while !shown.contains("ready") {
+        match next(&mut stream) {
+            Answer::Output { data, .. } => shown.push_str(&String::from_utf8_lossy(&data)),
+            other => panic!("{other:?}"),
+        }
+    }
+    write_request(
+        &mut stream,
+        &Request::Resize {
+            rows: 40,
+            cols: 100,
+        },
+    )
+    .unwrap();
+    while !shown.contains("winch") {
+        match next(&mut stream) {
+            Answer::Output { data, .. } => shown.push_str(&String::from_utf8_lossy(&data)),
+            other => panic!("{other:?}"),
+        }
+    }
+    write_request(&mut stream, &Request::Input(b"\x03".to_vec())).unwrap();
+    loop {
+        match next(&mut stream) {
+            Answer::Output { .. } => continue,
+            end => {
+                assert_eq!(Some(end), ran(End::Code(130)));
+                break;
+            }
+        }
+    }
 }
 
 /// Starts the runner over the fake platform on `root` with `grants`, and waits for its socket.

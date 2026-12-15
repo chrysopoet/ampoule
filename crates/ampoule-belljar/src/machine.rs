@@ -411,6 +411,42 @@ fn run_request(command: &GuestCommand) -> RunRequest {
     }
 }
 
+impl BelljarGuest {
+    /// Reads a command's output and its end from `stream`, its limit and its interruption watched:
+    /// either ends the connection, and the runner then cancels the run.
+    fn output_and_end(
+        &mut self,
+        stream: &mut UnixStream,
+        command: &GuestCommand,
+    ) -> Result<GuestOutcome, Error> {
+        // The watch ends the connection when the command's limit or interruption passes, and the
+        // runner then cancels the run.
+        let connection = stream.try_clone().map_err(|e| self.lost(e))?;
+        let watch = CommandWatch::start(command, move || {
+            let _ = connection.shutdown(Shutdown::Both);
+        });
+        let mut kept = bare(GuestExit::Code(0));
+        let answer = read_run(stream, command.output.as_ref(), &mut kept);
+        let fired = watch.finish();
+        let end = match (answer, fired) {
+            // The run's own answer came first, so it is the outcome.
+            (Ok(Some(Answer::Ran { end, .. })), _) => end,
+            // Stopped: its output so far is the outcome's.
+            (_, Some(stopped)) => {
+                kept.exit = stopped;
+                return Ok(kept);
+            }
+            (Ok(None), None) => return Err(self.lost("the runner ended before the command did")),
+            (Ok(Some(other)), None) => {
+                return Err(self.lost(format!("the runner answered a run with {other:?}")))
+            }
+            (Err(error), None) => return Err(self.lost(error)),
+        };
+        kept.exit = exit_of(end, |detail| self.lost(detail))?;
+        Ok(kept)
+    }
+}
+
 impl Guest for BelljarGuest {
     fn check(&mut self) -> Result<GuestReport, Error> {
         let mut stream = self.ask(&Request::Check)?;
@@ -431,41 +467,48 @@ impl Guest for BelljarGuest {
 
     fn exec(&mut self, command: &GuestCommand) -> Result<GuestOutcome, Error> {
         let mut stream = self.ask(&Request::Run(run_request(command)))?;
-        // The watch ends the connection when the command's limit or interruption passes, and the
-        // runner then cancels the run.
-        let connection = stream.try_clone().map_err(|e| self.lost(e))?;
-        let watch = CommandWatch::start(command, move || {
-            let _ = connection.shutdown(Shutdown::Both);
-        });
-        let mut kept = bare(GuestExit::Code(0));
-        let answer = read_run(&mut stream, command.output.as_ref(), &mut kept);
-        let fired = watch.finish();
-        let end = match (answer, fired) {
-            // The run's own answer came first, so it is the outcome.
-            (Ok(Some(Answer::Ran { end, .. })), _) => end,
-            // Stopped: its output so far is the outcome's.
-            (_, Some(stopped)) => {
-                kept.exit = stopped;
-                return Ok(kept);
-            }
-            (Ok(None), None) => return Err(self.lost("the runner ended before the command did")),
-            (Ok(Some(other)), None) => {
-                return Err(self.lost(format!("the runner answered a run with {other:?}")))
-            }
-            (Err(error), None) => return Err(self.lost(error)),
-        };
-        kept.exit = exit_of(end, |detail| self.lost(detail))?;
-        Ok(kept)
+        self.output_and_end(&mut stream, command)
     }
 
     fn terminal(
         &mut self,
-        _command: &GuestCommand,
-        _rows: u16,
-        _cols: u16,
-        _events: std::sync::mpsc::Receiver<TerminalEvent>,
+        command: &GuestCommand,
+        rows: u16,
+        cols: u16,
+        events: std::sync::mpsc::Receiver<TerminalEvent>,
     ) -> Result<GuestOutcome, Error> {
-        Err(refused(TierFeature::Terminal))
+        let request = Request::Terminal {
+            run: run_request(command),
+            rows,
+            cols,
+        };
+        let mut stream = self.ask(&request)?;
+        // The caller's keys and sizes go to the runner on the same connection, until the command
+        // ends.
+        let mut forward = stream.try_clone().map_err(|e| self.lost(e))?;
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = done.clone();
+        let forwarder = thread::spawn(move || {
+            use std::sync::atomic::Ordering;
+            use std::sync::mpsc::RecvTimeoutError;
+            while !stop.load(Ordering::SeqCst) {
+                let request = match events.recv_timeout(POLL) {
+                    Ok(TerminalEvent::Input(data)) => Request::Input(data),
+                    Ok(TerminalEvent::Resize { rows, cols }) => Request::Resize { rows, cols },
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                };
+                if write_request(&mut forward, &request).is_err() {
+                    return;
+                }
+            }
+        });
+        let outcome = self.output_and_end(&mut stream, command);
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        // Closing the connection ends the runner's reader of keys.
+        let _ = stream.shutdown(Shutdown::Both);
+        let _ = forwarder.join();
+        outcome
     }
 
     fn keep(&mut self, command: &GuestCommand) -> Result<KeepOutcome, Error> {

@@ -116,10 +116,7 @@ impl Subject for Real {
 }
 
 /// The cases of the contract that do not apply to the tier, each with its reason in ADR nbn5.
-const EXCLUDED: &[&str] = &[
-    "a_read_only_grant_cannot_be_written",
-    "a_command_on_a_terminal_gets_its_input_and_its_size",
-];
+const EXCLUDED: &[&str] = &["a_read_only_grant_cannot_be_written"];
 
 #[test]
 #[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
@@ -254,30 +251,6 @@ fn a_turn_sees_the_hosts_edits_refreshed_by_carboy() {
         .exec(&shell::sh("test -e /vendor/added.txt", &[]))
         .unwrap();
     assert_eq!(gone.exit, GuestExit::Code(1));
-    guest.stop().unwrap();
-}
-
-#[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
-fn a_terminal_is_refused_and_the_guest_goes_on() {
-    let world = Real.world(vec![]);
-    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
-    let (_events, receiver) = std::sync::mpsc::channel();
-    match guest.terminal(&shell::terminal_echo(), 24, 80, receiver) {
-        Err(error) => {
-            assert_eq!(error.code(), ErrorCode::TierUnsupported);
-            assert!(matches!(
-                error,
-                ampoule_sandbox::Error::TierUnsupported {
-                    feature: TierFeature::Terminal,
-                    ..
-                }
-            ));
-        }
-        Ok(_) => panic!("a terminal ran"),
-    }
-    let outcome = guest.exec(&shell::exits(0, "still here", "")).unwrap();
-    assert_eq!(outcome.stdout, b"still here");
     guest.stop().unwrap();
 }
 

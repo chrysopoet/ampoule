@@ -21,6 +21,8 @@ pub mod compose;
 pub mod protocol;
 #[cfg(unix)]
 pub mod runner;
+#[cfg(unix)]
+pub mod terminal;
 
 #[cfg(unix)]
 mod machine;
