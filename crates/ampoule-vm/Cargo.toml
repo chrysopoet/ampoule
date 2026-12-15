@@ -1,6 +1,6 @@
 [package]
 name = "ampoule-vm"
-description = "The VM sandbox of ampoule, composed: the policy found, the image fetched and the packs made ready, the adapters put together, for a command and for another product alike."
+description = "The VM sandbox of ampoule, composed: the policy found, the root and the packs made ready, the adapters put together, for a command and for another product alike."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,13 +23,10 @@ ampoule-keychain = { path = "../ampoule-keychain" }
 # The VM sandbox's platform adapters (Unix, ADR cz6e).
 [target.'cfg(unix)'.dependencies]
 sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
-ampoule-agent = { path = "../ampoule-agent" }
 ampoule-clone = { path = "../ampoule-clone" }
-ampoule-krun = { path = "../ampoule-krun" }
-# The belljar tier, which a session runs on when the core chooses it (ADR kk9u).
+# The machine: belljar's process VM (ADRs nbn5, kk9u).
 ampoule-belljar = { path = "../ampoule-belljar" }
 ampoule-relay = { path = "../ampoule-relay" }
-ampoule-image = { path = "../ampoule-image" }
 ampoule-download = { path = "../ampoule-download" }
 ampoule-carboy = { path = "../ampoule-carboy" }
 

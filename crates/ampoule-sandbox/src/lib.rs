@@ -4,10 +4,9 @@
 //! ([`Changeset::check_applicable`]).
 //!
 //! The workspace: a [`Cloner`] makes a [`Workspace`], a copy of a caller's folder that a command
-//! writes to. The machine: a [`Machine`] boots a [`Guest`] in a [`World`], and [`boot_checked`] lets
-//! no command run in a guest that failed a start check. The image: [`Images`] reads the digest of the
-//! folder a guest boots, and a run boots only the image its request names. The crate depends on
-//! the cores of sequester and spile only, and knows no system.
+//! writes to. The machine: a [`Machine`] boots a [`Guest`] in a [`World`] over its root image
+//! ([`RootImage`]), and [`boot_checked`] lets no command run in a guest that failed a start check.
+//! The crate depends on the cores of sequester and spile only, and knows no system.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
@@ -18,18 +17,14 @@ mod egress;
 mod error;
 mod guest;
 mod ignore;
-mod image;
 mod links;
 mod native;
 mod receipt;
 mod run;
-mod tier;
 mod workspace;
 
 pub use changeset::{relative_text, Change, Changeset, Entry, Kind, Snapshot, Stamp};
-pub use disk::{
-    sidecar_path, DiskImage, DiskWriter, FolderStats, DISK_MAX_AVERAGE_FILE_BYTES, DISK_MIN_FILES,
-};
+pub use disk::{sidecar_path, DiskImage, DiskWriter};
 pub use egress::{
     egress_failed, guest_network_env, is_public, placeholder_for, trust_in, Decision, Egress,
     EgressRules, Host, HostRule, HostSocket, NetworkSection, PortLink, Relay, Secret,
@@ -44,7 +39,6 @@ pub use guest::{
     World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
 };
 pub use ignore::{IgnoreFile, IgnoreRules};
-pub use image::Images;
 pub use links::{is_absolute_text, make_symlink};
 pub use native::{
     check_in_place, check_socket_path, in_place_problem, private_dir, Confiner, GpuGrant,
@@ -57,11 +51,9 @@ pub use workspace::{
 };
 
 pub use receipt::{
-    ChecksRecord, CommandRecord, GrantRecord, GrantTransport, IgnoredCount, Receipt,
-    ToolchainRecord,
+    ChecksRecord, CommandRecord, GrantRecord, IgnoredCount, Receipt, ToolchainRecord,
 };
 pub use run::{
     CloneEnd, PackMount, Request, RootImage, Run, Sandbox, Session, DEFAULT_PATH, NON_INTERACTIVE,
     WORKSPACE_GUEST_PATH,
 };
-pub use tier::{choose_tier, BelljarPorts, Tier, TierChoice};

@@ -166,19 +166,16 @@ fn vm_run_output() -> Json {
                     "peak_footprint_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "macOS: its lifetime peak physical footprint, which counts the guest's memory that resident memory leaves out. Null elsewhere."},
                     "group_peak_memory_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "Linux and Windows: the sum of the peak resident memory of its group's processes at the stop. Null on macOS."},
                     "group_peak_footprint_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "macOS: the sum of the lifetime peak footprints of its group's processes at the stop. Null elsewhere."},
-                    "world_peak_memory_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "The most memory the world itself held at once over its commands, apart from the process that holds it, as the belljar tier reports it. Null on the microVM."}
+                    "world_peak_memory_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "The most memory the world itself held at once over its commands, apart from the process that holds it, as belljar reports it."}
                 }},
             "receipt": {"type": "object", "additionalProperties": false, "properties": {
-                "image_digest": {"type": "string"},
-                "grants": {"type": "array", "description": "The folders the guest had, the workspace first. A read-only grant of many small files is a disk, an image written when the run started; the others are shares.", "items": {"type": "object", "required": ["host", "guest", "access", "transport"], "additionalProperties": false, "properties": {
+                "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the root image the world ran over: potion's userland pack."},
+                "grants": {"type": "array", "description": "The folders the guest had, the workspace first, each a live share.", "items": {"type": "object", "required": ["host", "guest", "access"], "additionalProperties": false, "properties": {
                     "host": {"type": "string"},
                     "guest": {"type": "string"},
-                    "access": {"enum": ["ro", "rw"]},
-                    "transport": {"enum": ["share", "disk"], "description": "share: a live virtio-fs share of the folder. disk: a read-only image of it as it was when the run started."},
-                    "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "A disk's image: the SHA-256 of what the guest saw. A share has none."},
-                    "skipped": {"type": "integer", "minimum": 0, "description": "A disk's entries that the image does not hold: sockets, devices and pipes."}
+                    "access": {"enum": ["ro", "rw"]}
                 }}},
-                "hosts": {"type": "array", "items": {"type": "string"}},
+                "hosts":{"type": "array", "items": {"type": "string"}},
                 "bindings": {"type": "array"},
                 "decisions": boundary_log(),
                 "changeset": {"type": "object"},

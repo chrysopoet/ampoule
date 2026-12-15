@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
-use ampoule_sandbox::{sidecar_path, DiskImage, DiskWriter, Error, FolderStats};
+use ampoule_sandbox::{sidecar_path, DiskImage, DiskWriter, Error};
 use carboy::build::{Source, SourceEntry, SourceError, SourceErrorKind, SourceFile};
 use carboy_walk::DirSource;
 use sha2::{Digest, Sha256};
@@ -173,21 +173,6 @@ fn sha256_of(path: &Path) -> io::Result<(String, u64)> {
     Ok((hex, length))
 }
 
-/// Adds the files under `dir` to `stats`: regular files and their sizes, links not followed.
-fn count(dir: &Path, stats: &mut FolderStats) -> io::Result<()> {
-    for child in fs::read_dir(dir)? {
-        let child = child?;
-        let meta = fs::symlink_metadata(child.path())?;
-        if meta.is_dir() {
-            count(&child.path(), stats)?;
-        } else if meta.is_file() {
-            stats.files += 1;
-            stats.bytes += meta.len();
-        }
-    }
-    Ok(())
-}
-
 fn failed(error: impl std::fmt::Display) -> Error {
     Error::GrantImageFailed(io::Error::other(error.to_string()))
 }
@@ -226,12 +211,6 @@ fn cancelled(cancel: &AtomicBool) -> bool {
 }
 
 impl DiskWriter for CarboyWriter {
-    fn measure(&self, folder: &Path) -> Result<FolderStats, Error> {
-        let mut stats = FolderStats { files: 0, bytes: 0 };
-        count(folder, &mut stats).map_err(Error::GrantImageFailed)?;
-        Ok(stats)
-    }
-
     fn write(&self, source: &Path, image: &Path, cancel: &AtomicBool) -> Result<DiskImage, Error> {
         if cancelled(cancel) {
             return Err(Error::Interrupted);

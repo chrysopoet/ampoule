@@ -76,22 +76,6 @@ fn the_copies_are_in_the_workspace_and_made_when_asked_for() {
 }
 
 #[test]
-fn the_disk_images_of_grants_are_in_the_workspace_for_the_owner_only() {
-    use std::os::unix::fs::PermissionsExt;
-    let home = home();
-    let workspace = create_workspace(&home, &home.project);
-    let disks = locations(&home).disks_dir(&workspace).unwrap();
-    assert!(disks.is_dir());
-    assert!(disks.ends_with("anvil/ampoule/disks"));
-    assert_eq!(
-        fs::metadata(&disks).unwrap().permissions().mode() & 0o077,
-        0
-    );
-    // Asking again is not an error.
-    assert_eq!(locations(&home).disks_dir(&workspace).unwrap(), disks);
-}
-
-#[test]
 fn a_hold_keeps_the_workspace_from_being_deleted() {
     let home = home();
     let workspace = create_workspace(&home, &home.project);
@@ -247,27 +231,7 @@ fn processes_that_make_the_id_at_once_agree_on_one() {
 }
 
 #[test]
-fn the_image_is_in_the_products_own_folder_not_in_a_workspace() {
-    let home = home();
-    let digest = "a".repeat(64);
-    let dir = locations(&home).image_dir(&digest).unwrap();
-    assert_eq!(
-        dir,
-        home.home
-            .join(".chrysopoet/ampoule/images")
-            .join(&digest)
-            .join("rootfs")
-    );
-    assert!(locations(&home).image_dir("A".repeat(64).as_str()).is_err());
-    assert!(locations(&home).image_dir("abc").is_err());
-}
-
-#[test]
 fn the_runner_is_the_one_beside_the_binary() {
-    assert_eq!(
-        ampoule_data::runner_beside(Path::new("/opt/bin/ampoule")),
-        PathBuf::from("/opt/bin/ampoule-krun-runner")
-    );
     assert_eq!(
         ampoule_data::belljar_runner_beside(Path::new("/opt/bin/ampoule")),
         PathBuf::from("/opt/bin/ampoule-belljar-runner")

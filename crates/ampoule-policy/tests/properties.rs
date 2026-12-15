@@ -107,15 +107,6 @@ fn with_folder(document: &Value, folder: &Path) -> Value {
 /// A document near the schema: each key with valid and invalid values, or left out, and sometimes a
 /// key the schema does not know.
 fn document() -> impl Strategy<Value = Value> {
-    let digest = pick(
-        vec![json!(DIGEST)],
-        vec![
-            json!(DIGEST.to_uppercase()),
-            json!(&DIGEST[..63]),
-            json!(format!("{DIGEST}0")),
-            json!(5),
-        ],
-    );
     let memory = pick(
         vec![json!(512), json!(1), json!(4_294_967_295u64)],
         vec![json!(0), json!(-1), json!(4_294_967_296u64), json!("512")],
@@ -286,19 +277,18 @@ fn document() -> impl Strategy<Value = Value> {
             .prop_map(Some),
     ];
     (
-        (digest, memory, cpus, hosts),
+        (memory, cpus, hosts),
         (grants, secrets, review, toolchains, ports, proxy_port),
         (sockets, prop::bool::weighted(0.05)),
     )
         .prop_map(
             |(
-                (digest, memory, cpus, hosts),
+                (memory, cpus, hosts),
                 (grants, secrets, review, toolchains, ports, proxy_port),
                 (sockets, extra),
             )| {
                 let mut document = Map::new();
                 for (key, value) in [
-                    ("image_digest", digest),
                     ("memory_mib", memory),
                     ("cpus", cpus),
                     ("hosts", hosts),
@@ -350,7 +340,7 @@ fn product_accepts(text: &str, place: &Place) -> bool {
     World {
         root_image: None,
         image: place.absolute.clone(),
-        image_digest: policy.image_digest,
+        image_digest: DIGEST.to_string(),
         grants,
         memory_mib: policy.memory_mib,
         cpus: policy.cpus,
@@ -371,12 +361,6 @@ proptest! {
 
     #[test]
     fn the_schema_accepts_exactly_the_files_the_product_accepts(document in document()) {
-        // Without `image_digest` a file runs the image this build pins for the machine,
-        // which the schema cannot see: on an architecture with none, such a file is refused.
-        prop_assume!(
-            document.get("image_digest").is_some()
-                || ampoule_policy::base_image_digest(std::env::consts::ARCH).is_some()
-        );
         let place = place();
         let document = with_folder(&document, &place.absolute);
         let text = toml_text(&document);
@@ -417,8 +401,8 @@ proptest! {
         change in prop_oneof![Just(0u8), Just(1), Just(2)],
         noise in ".{0,12}",
     ) {
-        let text = format!(
-            "image_digest = \"{DIGEST}\"\nmemory_mib = 512\ncpus = 2\nhosts = [\"crates.io\"]\n\n[[grants]]\nhost = \"~/vendor\"\nguest = \"/vendor\"\naccess = \"ro\"\n\n[[secrets]]\nname = \"TOKEN\"\nhosts = [\"crates.io\"]\n"
+        let text = String::from(
+            "memory_mib = 512\ncpus = 2\nhosts = [\"crates.io\"]\n\n[[grants]]\nhost = \"~/vendor\"\nguest = \"/vendor\"\naccess = \"ro\"\n\n[[secrets]]\nname = \"TOKEN\"\nhosts = [\"crates.io\"]\n"
         );
         let mut lines: Vec<String> = text.lines().map(String::from).collect();
         let at = line % lines.len();
@@ -440,12 +424,11 @@ proptest! {
         let place = place();
         let access = if read_only { "ro" } else { "rw" };
         let text = format!(
-            "image_digest = \"{DIGEST}\"\nmemory_mib = {memory}\ncpus = {cpus}\nhosts = [\"{host}\"]\n\n[[grants]]\nhost = \"~/vendor\"\nguest = \"/vendor\"\naccess = \"{access}\"\n"
+            "memory_mib = {memory}\ncpus = {cpus}\nhosts = [\"{host}\"]\n\n[[grants]]\nhost = \"~/vendor\"\nguest = \"/vendor\"\naccess = \"{access}\"\n"
         );
         let secret = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(None) };
         let context = Context { home: &place.home, secret: &secret };
         let policy = Policy::from_file(parse(&text).unwrap(), &context).unwrap();
-        prop_assert_eq!(policy.image_digest, DIGEST);
         prop_assert_eq!(policy.memory_mib, memory);
         prop_assert_eq!(policy.cpus, cpus);
         prop_assert_eq!(policy.grants.len(), 1);

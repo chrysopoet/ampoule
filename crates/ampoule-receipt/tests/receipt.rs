@@ -10,8 +10,8 @@ use ampoule_receipt::{
     receipt_json, signed_bytes, verify, ReceiptKey, ALGORITHM, PUBLIC_KEY_BYTES, SIGNATURE_BYTES,
 };
 use ampoule_sandbox::{
-    Access, Changeset, ChecksRecord, CommandRecord, Decision, GrantRecord, GrantTransport,
-    GuestExit, Host, IgnoredCount, Receipt, SecretBinding, ToolchainRecord,
+    Access, Changeset, ChecksRecord, CommandRecord, Decision, GrantRecord, GuestExit, Host,
+    IgnoredCount, Receipt, SecretBinding, ToolchainRecord,
 };
 use serde_json::{json, Value as Json};
 
@@ -23,17 +23,11 @@ fn receipt() -> Receipt {
                 host: PathBuf::from("/copies/1/root"),
                 guest: "/work".into(),
                 access: Access::ReadWrite,
-                transport: GrantTransport::Share,
-                image_digest: None,
-                skipped: 0,
             },
             GrantRecord {
                 host: PathBuf::from("/home/me/vendor"),
                 guest: "/vendor".into(),
                 access: Access::ReadOnly,
-                transport: GrantTransport::Disk,
-                image_digest: Some("d".repeat(64)),
-                skipped: 2,
             },
         ],
         hosts: vec![ampoule_sandbox::HostRule::Name(
@@ -58,7 +52,7 @@ fn receipt() -> Receipt {
             deleted: vec![],
         },
         checks: ChecksRecord {
-            build: "ampoule-agent 0.1.0".into(),
+            build: "ampoule-belljar 0.1.0".into(),
             interfaces: vec![],
             mounts: vec![("/work".into(), false)],
         },
@@ -161,8 +155,7 @@ fn the_signed_bytes_of_a_receipt_are_pinned() {
     assert_eq!(
         text,
         format!(
-            "ampoule-receipt-19\n{{\"applied\":[],\"bindings\":[{{\"hosts\":[\"crates.io\"],\"name\":\"TOKEN\"}}],\"changeset\":{{\"added\":[{{\"kind\":\"file\",\"path\":\"new.txt\"}}],\"changed\":[],\"deleted\":[]}},\"checks\":{{\"build\":\"ampoule-agent 0.1.0\",\"interfaces\":[],\"mounts\":[{{\"path\":\"/work\",\"read_only\":false}}]}},\"clone_of\":null,\"commands\":[{{\"argv\":[\"make\",\"test\"],\"exit\":{{\"code\":0}}}},{{\"argv\":[\"sleep\",\"9\"],\"exit\":{{\"timed_out\":true}}}}],\"decisions\":{{\"count\":1,\"events\":[{{\"event\":{{\"address\":\"93.184.216.34\",\"allowed\":true,\"allowed_by\":\"crates.io\",\"host\":\"crates.io\",\"path\":\"/api\",\"port\":80,\"substitutions\":1}},\"link\":\"{LINK}\"}}],\"form\":\"touchmark-chain-1\",\"head\":\"{LINK}\",\"seal\":\"SEAL\"}},\"discarded\":[],\"grants\":[{{\"access\":\"rw\",\"guest\":\"/work\",\"host\":\"/copies/1/root\",\"transport\":\"share\"}},{{\"access\":\"ro\",\"guest\":\"/vendor\",\"host\":\"/home/me/vendor\",\"image_digest\":\"{}\",\"skipped\":2,\"transport\":\"disk\"}}],\"hosts\":[\"crates.io\"],\"ignored\":{{\"added\":2305,\"changed\":0,\"deleted\":1}},\"image_digest\":\"{}\",\"policy\":\"workspace\",\"ports\":[11434],\"sockets\":[],\"toolchains\":[{{\"digest\":\"{}\",\"image_digest\":\"{}\",\"tool\":\"go\",\"version\":\"1.27.4\"}}]}}",
-            "d".repeat(64),
+            "ampoule-receipt-20\n{{\"applied\":[],\"bindings\":[{{\"hosts\":[\"crates.io\"],\"name\":\"TOKEN\"}}],\"changeset\":{{\"added\":[{{\"kind\":\"file\",\"path\":\"new.txt\"}}],\"changed\":[],\"deleted\":[]}},\"checks\":{{\"build\":\"ampoule-belljar 0.1.0\",\"interfaces\":[],\"mounts\":[{{\"path\":\"/work\",\"read_only\":false}}]}},\"clone_of\":null,\"commands\":[{{\"argv\":[\"make\",\"test\"],\"exit\":{{\"code\":0}}}},{{\"argv\":[\"sleep\",\"9\"],\"exit\":{{\"timed_out\":true}}}}],\"decisions\":{{\"count\":1,\"events\":[{{\"event\":{{\"address\":\"93.184.216.34\",\"allowed\":true,\"allowed_by\":\"crates.io\",\"host\":\"crates.io\",\"path\":\"/api\",\"port\":80,\"substitutions\":1}},\"link\":\"{LINK}\"}}],\"form\":\"touchmark-chain-1\",\"head\":\"{LINK}\",\"seal\":\"SEAL\"}},\"discarded\":[],\"grants\":[{{\"access\":\"rw\",\"guest\":\"/work\",\"host\":\"/copies/1/root\"}},{{\"access\":\"ro\",\"guest\":\"/vendor\",\"host\":\"/home/me/vendor\"}}],\"hosts\":[\"crates.io\"],\"ignored\":{{\"added\":2305,\"changed\":0,\"deleted\":1}},\"image_digest\":\"{}\",\"policy\":\"workspace\",\"ports\":[11434],\"sockets\":[],\"toolchains\":[{{\"digest\":\"{}\",\"image_digest\":\"{}\",\"tool\":\"go\",\"version\":\"1.27.4\"}}]}}",
             "a".repeat(64),
             "b".repeat(64),
             "c".repeat(64),

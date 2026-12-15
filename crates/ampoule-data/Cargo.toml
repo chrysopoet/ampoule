@@ -1,6 +1,6 @@
 [package]
 name = "ampoule-data"
-description = "Where ampoule keeps its files: the workspace of a project, its copies and secrets, and the guest image on this machine."
+description = "Where ampoule keeps its files: the workspace of a project, its copies, its secrets and its packs on this machine."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

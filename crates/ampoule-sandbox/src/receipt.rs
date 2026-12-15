@@ -6,15 +6,6 @@ use std::path::PathBuf;
 
 use crate::{Access, Changeset, Decision, GuestExit, GuestReport, HostRule, SecretBinding};
 
-/// How a grant reached the guest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GrantTransport {
-    /// A virtio-fs share of the folder itself, live: what the host changes in it, the guest sees.
-    Share,
-    /// A read-only disk image written from the folder when the run started: a snapshot.
-    Disk,
-}
-
 /// The grant a folder of the host was given in a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrantRecord {
@@ -24,13 +15,6 @@ pub struct GrantRecord {
     pub guest: String,
     /// What the guest could do with it.
     pub access: Access,
-    /// How it reached the guest.
-    pub transport: GrantTransport,
-    /// For a disk, the SHA-256 of its image: what the guest saw. A share has none.
-    pub image_digest: Option<String>,
-    /// For a disk, how many entries of the folder the image does not hold (sockets, devices,
-    /// pipes). A share has none.
-    pub skipped: u64,
 }
 
 /// What the start checks found, as the guest reported it before its command ran.

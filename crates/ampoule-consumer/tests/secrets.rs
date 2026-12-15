@@ -30,7 +30,7 @@ fn a_product_keeps_a_secret_and_signs_with_the_kept_key() {
         )
         .unwrap()
         .network,
-        ..ampoule_policy::default_file(std::env::consts::ARCH, 2).unwrap()
+        ..ampoule_policy::default_file(2)
     };
     let read = |name: &str| {
         secrets

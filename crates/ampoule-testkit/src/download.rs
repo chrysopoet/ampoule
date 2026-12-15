@@ -1,20 +1,20 @@
-//! A fake download, and a server of files on the loopback for the real one's tests.
+//! A fake of potion's bootstrap fetch, and a server of files on the loopback for the real one's
+//! tests.
 
 use std::collections::HashMap;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use ampoule_image::Download;
+use potion_apk::bootstrap::{Fetch, FetchFailed};
 
 /// Files by the path of their URL, as a test serves them.
 pub type ServedFiles = Arc<Mutex<HashMap<String, Vec<u8>>>>;
 
-/// A [`Download`] that serves files from memory, by the path of their URL (what follows the host),
-/// and fails on demand. It counts its fetches, so a test can see that a pack was fetched once.
+/// A [`Fetch`] that serves files from memory, by the path of their URL (what follows the host),
+/// and fails on demand. It counts its fetches, so a test can see that a file was fetched once.
 #[derive(Debug, Default, Clone)]
 pub struct FakeDownload {
     /// The files it serves.
@@ -41,23 +41,22 @@ fn path_of(url: &str) -> &str {
     rest.find('/').map_or("/", |at| &rest[at..])
 }
 
-impl Download for FakeDownload {
-    fn fetch(&self, url: &str, to: &Path) -> io::Result<()> {
+impl Fetch for FakeDownload {
+    fn fetch(&self, url: &str) -> Result<Vec<u8>, FetchFailed> {
         self.fetches.fetch_add(1, Ordering::SeqCst);
         if self.unreachable {
-            return Err(io::Error::new(
-                io::ErrorKind::ConnectionRefused,
-                "unreachable",
-            ));
+            return Err(FetchFailed {
+                detail: "unreachable".to_string(),
+            });
         }
-        let body = self
-            .files
+        self.files
             .lock()
             .expect("files")
             .get(path_of(url))
             .cloned()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("404 {url}")))?;
-        std::fs::write(to, body)
+            .ok_or_else(|| FetchFailed {
+                detail: format!("404 {url}"),
+            })
     }
 }
 

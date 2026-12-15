@@ -1,17 +1,15 @@
 //! The download adapter of ampoule: [`HttpDownload`] fetches a file over HTTPS, with the
-//! web's root certificates, following redirects, and writes it to a file. It decides nothing about
-//! what it fetched: the image's fetch checks every download against its pinned digest.
+//! web's root certificates, following redirects, as potion's bootstrap fetch ([`Fetch`]). It
+//! decides nothing about what it fetched: potion checks every package against its pin.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
 
-use std::fs::File;
-use std::io;
-use std::path::Path;
+use std::io::Read;
 
-use ampoule_image::Download;
+pub use potion_apk::bootstrap::{Fetch, FetchFailed};
 
-/// A [`Download`] over HTTP and HTTPS.
+/// A [`Fetch`] over HTTP and HTTPS.
 #[derive(Debug, Clone)]
 pub struct HttpDownload {
     agent: ureq::Agent,
@@ -34,17 +32,23 @@ impl HttpDownload {
     }
 }
 
-impl Download for HttpDownload {
-    fn fetch(&self, url: &str, to: &Path) -> io::Result<()> {
-        let response = self.agent.get(url).call().map_err(io::Error::other)?;
-        let mut body = response
+impl Fetch for HttpDownload {
+    fn fetch(&self, url: &str) -> Result<Vec<u8>, FetchFailed> {
+        let failed = |detail: String| FetchFailed { detail };
+        let response = self
+            .agent
+            .get(url)
+            .call()
+            .map_err(|e| failed(e.to_string()))?;
+        let mut body = vec![];
+        response
             .into_body()
             .into_with_config()
             .limit(u64::MAX)
-            .reader();
-        let mut file = File::create(to)?;
-        io::copy(&mut body, &mut file)?;
-        file.sync_all()
+            .reader()
+            .read_to_end(&mut body)
+            .map_err(|e| failed(e.to_string()))?;
+        Ok(body)
     }
 }
 
@@ -56,7 +60,7 @@ mod tests {
     struct Http;
 
     impl ampoule_testkit::download_contract::Subject for Http {
-        fn download(&self, _files: ampoule_testkit::ServedFiles) -> Box<dyn Download> {
+        fn download(&self, _files: ampoule_testkit::ServedFiles) -> Box<dyn Fetch> {
             Box::new(HttpDownload::new())
         }
     }
@@ -72,12 +76,10 @@ mod tests {
             .unwrap()
             .insert("/file.bin".into(), b"moved here".to_vec());
         let base = ampoule_testkit::download::serve_files(files);
-        let dir = tempfile::tempdir().unwrap();
-        let to = dir.path().join("file");
-        HttpDownload::new()
-            .fetch(&format!("{base}/moved/file.bin"), &to)
+        let got = HttpDownload::new()
+            .fetch(&format!("{base}/moved/file.bin"))
             .unwrap();
-        assert_eq!(std::fs::read(&to).unwrap(), b"moved here");
+        assert_eq!(got, b"moved here");
     }
 
     /// Serves TLS on the loopback, accepting only the post-quantum hybrid group X25519MLKEM768, and
@@ -135,9 +137,8 @@ mod tests {
     #[test]
     fn an_https_download_offers_the_post_quantum_hybrid_key_exchange_first() {
         let (url, seen) = serve_tls_hybrid_only();
-        let dir = tempfile::tempdir().unwrap();
         // The certificate is not trusted, so the download fails; the key exchange came before.
-        let _ = HttpDownload::new().fetch(&url, &dir.path().join("file"));
+        let _ = HttpDownload::new().fetch(&url);
         let (group, kind) = seen
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the server saw a handshake");

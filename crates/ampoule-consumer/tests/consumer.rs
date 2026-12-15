@@ -107,7 +107,6 @@ mod vm_run {
     use std::path::{Path, PathBuf};
 
     use ampoule_clone::DiskCloner;
-    use ampoule_image::{tree_digest, TreeImages};
     use ampoule_sandbox::{
         Access, Changeset, EgressRules, Error, ErrorCode, GuestCommand, GuestExit, Host, Request,
         Sandbox,
@@ -166,8 +165,6 @@ mod vm_run {
     fn world(place: &Place) -> Request {
         Request {
             source: place.project.clone(),
-            image: place.image.clone(),
-            image_digest: tree_digest(&place.image).unwrap(),
             grants: vec![],
             rules: EgressRules::new(
                 vec![ampoule_sandbox::HostRule::Name(
@@ -184,8 +181,10 @@ mod vm_run {
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
-            tier: ampoule_sandbox::TierChoice::Auto,
-            root_image: None,
+            root_image: ampoule_sandbox::RootImage {
+                image: std::path::PathBuf::from("/root.img"),
+                image_digest: "ab".repeat(32),
+            },
             terminal: false,
             layer: false,
         }
@@ -210,13 +209,7 @@ mod vm_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
         let run = run(
             &sandbox,
             request(&place, &["write", "/work/made.txt", "from the run"]),
@@ -233,7 +226,7 @@ mod vm_run {
             run.receipt.changeset.added,
             [ampoule_sandbox::Change::file("made.txt")]
         );
-        assert_eq!(run.receipt.image_digest, tree_digest(&place.image).unwrap());
+        assert_eq!(run.receipt.image_digest, "ab".repeat(32));
         assert_eq!(run.receipt.grants.len(), 1);
         assert_eq!(run.receipt.grants[0].guest, "/work");
         assert_eq!(run.receipt.grants[0].access, Access::ReadWrite);
@@ -276,13 +269,7 @@ mod vm_run {
             },
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
         let ask = request(&place, &["write", "/work/a.txt", "a"]);
         let (_, run) = sandbox.run(ask.request, ask.command).unwrap();
         assert_eq!(run.usage, usage, "a run reports what its guest held");
@@ -306,13 +293,7 @@ mod vm_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
         let run = run(
             &sandbox,
             request(&place, &["write", "/work/notes.txt", "changed"]),
@@ -338,13 +319,7 @@ mod vm_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
         let run = run(&sandbox, request(&place, &["no-such-program"])).unwrap();
         assert!(matches!(run.outcome.exit, GuestExit::NotStarted(_)));
         assert!(run.receipt.changeset.is_empty());
@@ -388,13 +363,7 @@ mod vm_run {
         for (machine, egress, code) in cases {
             let place = place();
             let cloner = DiskCloner::new(&place.copies);
-            let sandbox = Sandbox::new(
-                &cloner,
-                &machine,
-                &egress,
-                &TreeImages,
-                ampoule_testkit::FAKE_BUILD,
-            );
+            let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
             let error: Error = match run(&sandbox, request(&place, &["write", "/work/x", "y"])) {
                 Err(error) => error,
                 Ok(_) => panic!("a run that should fail for {code:?} succeeded"),
@@ -420,13 +389,7 @@ mod vm_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
         let mut bad = request(&place, &["exit", "0"]);
         bad.request.grants = vec![ampoule_sandbox::Grant {
             host: place.project.clone(),
@@ -446,13 +409,7 @@ mod vm_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
         let mut bound = request(&place, &["exit", "0"]);
         bound.request.rules = EgressRules::new(
             vec![ampoule_sandbox::HostRule::Name(
@@ -478,13 +435,7 @@ mod vm_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
         let mut limited = request(&place, &["hang"]);
         limited.command.timeout = Some(std::time::Duration::from_millis(200));
         let started = std::time::Instant::now();
@@ -504,13 +455,7 @@ mod vm_run {
             FakeMachine::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         let mut interrupted = request(&place, &["hang"]);
         interrupted.command.interrupted = Some(flag);
@@ -543,13 +488,7 @@ mod vm_run {
             Recording::default(),
             FakeEgress::default(),
         );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
         let run = run(&sandbox, request(&place, &["exit", "0"])).unwrap();
         let roots = machine.roots.lock().unwrap().clone();
         assert_eq!(roots.len(), 1);
@@ -564,166 +503,10 @@ mod vm_run {
         assert_eq!(entries(&place.copies), 0);
     }
 
-    #[test]
-    fn an_image_that_is_not_the_one_named_is_refused_and_nothing_boots() {
-        let place = place();
-        let (cloner, machine, egress) = (
-            DiskCloner::new(&place.copies),
-            Recording::default(),
-            FakeEgress::default(),
-        );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
-        let named = tree_digest(&place.image).unwrap();
-        fs::write(place.image.join("etc/os-release"), "a changed image").unwrap();
-        let error = match run(&sandbox, request_with_digest(&place, &named)) {
-            Err(error) => error,
-            Ok(_) => panic!("a changed image was booted"),
-        };
-        assert_eq!(error.code(), ErrorCode::ImageMismatch);
-        match error {
-            Error::ImageMismatch { expected, found } => {
-                assert_eq!(expected, named);
-                assert_eq!(found, tree_digest(&place.image).unwrap());
-            }
-            other => panic!("{other:?}"),
-        }
-        assert!(
-            machine.roots.lock().unwrap().is_empty(),
-            "a guest was booted"
-        );
-        assert_eq!(entries(&place.copies), 0, "a copy was left behind");
-    }
-
-    #[test]
-    fn an_image_that_cannot_be_read_boots_nothing_and_leaves_nothing() {
-        let place = place();
-        let (cloner, machine, egress) = (
-            DiskCloner::new(&place.copies),
-            Recording::default(),
-            FakeEgress::default(),
-        );
-        let unreadable = ampoule_testkit::FakeImages::default();
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &unreadable,
-            ampoule_testkit::FAKE_BUILD,
-        );
-        let error = run(&sandbox, request(&place, &["exit", "0"]))
-            .err()
-            .unwrap();
-        assert_eq!(error.code(), ErrorCode::SandboxUnavailable);
-        let mut missing = request(&place, &["exit", "0"]);
-        missing.request.image = place.image.join("no-such-folder");
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
-        let error = run(&sandbox, missing).err().unwrap();
-        assert_eq!(error.code(), ErrorCode::SandboxUnavailable);
-        assert!(machine.roots.lock().unwrap().is_empty());
-        assert_eq!(entries(&place.copies), 0);
-    }
-
-    /// Images that answer the right digest once, then another, as an image changed while it was
-    /// cloned would.
-    struct ChangesWhileCloned {
-        calls: std::sync::atomic::AtomicUsize,
-        first: String,
-    }
-
-    impl ampoule_sandbox::Images for ChangesWhileCloned {
-        fn digest(&self, _image: &Path) -> Result<String, Error> {
-            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(if call == 0 {
-                self.first.clone()
-            } else {
-                "e".repeat(64)
-            })
-        }
-    }
-
-    #[test]
-    fn an_image_that_changes_while_it_is_cloned_is_refused_and_nothing_boots() {
-        let place = place();
-        let (cloner, machine, egress) = (
-            DiskCloner::new(&place.copies),
-            Recording::default(),
-            FakeEgress::default(),
-        );
-        let images = ChangesWhileCloned {
-            calls: Default::default(),
-            first: tree_digest(&place.image).unwrap(),
-        };
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &images,
-            ampoule_testkit::FAKE_BUILD,
-        );
-        let error = run(&sandbox, request(&place, &["exit", "0"]))
-            .err()
-            .unwrap();
-        assert_eq!(error.code(), ErrorCode::ImageMismatch);
-        assert_eq!(
-            images.calls.load(std::sync::atomic::Ordering::SeqCst),
-            2,
-            "checked before and after the clone"
-        );
-        assert!(
-            machine.roots.lock().unwrap().is_empty(),
-            "a guest was booted"
-        );
-        assert_eq!(entries(&place.copies), 0, "a copy was left behind");
-    }
-
-    #[test]
-    fn the_stamped_adapter_gives_a_run_the_same_answer_as_the_hashing_one() {
-        let place = place();
-        let (cloner, machine, egress) = (
-            DiskCloner::new(&place.copies),
-            FakeMachine::default(),
-            FakeEgress::default(),
-        );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &ampoule_image::StampedImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
-        for _ in 0..2 {
-            let run = run(&sandbox, request(&place, &["exit", "0"])).unwrap();
-            run.workspace.delete().unwrap();
-        }
-        fs::write(place.image.join("etc/os-release"), "changed").unwrap();
-        // The stamp was for the image before the change: the adapter sees the change, hashes again,
-        // and a request that names the new digest runs.
-        let run = run(&sandbox, request(&place, &["exit", "0"]));
-        assert!(run.is_ok(), "a stale stamp answered for a changed image");
-    }
-
     /// A sandbox over the real copy and relay, and the fake machine.
     fn with_sandbox<T>(place: &Place, machine: FakeMachine, body: impl FnOnce(&Sandbox) -> T) -> T {
         let (cloner, egress) = (DiskCloner::new(&place.copies), FakeEgress::default());
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
         body(&sandbox)
     }
 
@@ -1058,12 +841,6 @@ mod vm_run {
         assert_eq!(outcome.stdout, b"hello");
         assert_eq!(*seen.lock().unwrap(), b"hello");
     }
-
-    fn request_with_digest(place: &Place, digest: &str) -> Ask {
-        let mut ask = request(place, &["exit", "0"]);
-        ask.request.image_digest = digest.to_string();
-        ask
-    }
 }
 
 /// What a product does to run a program in the native sandbox: a request, one
@@ -1140,364 +917,15 @@ mod native {
     }
 }
 
-/// What a product gets when it asks for a read-only grant of a folder: a folder of many
-/// small files reaches the guest as a disk, written when the run starts and removed when it ends, and
-/// any other grant stays a share. The writer is the fake; the real one is `ampoule-carboy`.
-#[cfg(unix)]
-mod grant_disks {
-    use std::fs;
-    use std::path::{Path, PathBuf};
-
-    use ampoule_clone::DiskCloner;
-    use ampoule_image::{tree_digest, TreeImages};
-    use ampoule_sandbox::{
-        Access, EgressRules, Grant, GrantTransport, GuestCommand, Request, Sandbox,
-    };
-    use ampoule_testkit::{FakeDiskWriter, FakeEgress, FakeMachine};
-
-    struct Place {
-        _dir: tempfile::TempDir,
-        project: PathBuf,
-        image: PathBuf,
-        copies: PathBuf,
-        scratch: PathBuf,
-    }
-
-    fn place() -> Place {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let (project, image, copies, scratch) = (
-            root.join("project"),
-            root.join("image"),
-            root.join("copies"),
-            root.join("scratch"),
-        );
-        fs::create_dir_all(&project).unwrap();
-        fs::create_dir_all(image.join("etc")).unwrap();
-        fs::write(image.join("etc/os-release"), "a test image").unwrap();
-        fs::create_dir_all(&scratch).unwrap();
-        Place {
-            _dir: dir,
-            project,
-            image,
-            copies,
-            scratch,
-        }
-    }
-
-    /// A folder with `count` files of `size` bytes each.
-    fn folder_of(place: &Place, name: &str, count: usize, size: usize) -> PathBuf {
-        let folder = place._dir.path().join(name);
-        fs::create_dir_all(&folder).unwrap();
-        for n in 0..count {
-            fs::write(folder.join(format!("f{n:05}")), vec![b'x'; size]).unwrap();
-        }
-        folder
-    }
-
-    fn grant(host: &Path, guest: &str, access: Access) -> Grant {
-        Grant {
-            host: host.to_path_buf(),
-            guest: guest.to_string(),
-            access,
-        }
-    }
-
-    fn request(place: &Place, grants: Vec<Grant>) -> Request {
-        Request {
-            source: place.project.clone(),
-            image: place.image.clone(),
-            image_digest: tree_digest(&place.image).unwrap(),
-            grants,
-            rules: EgressRules::new(vec![], vec![], vec![]).unwrap(),
-            memory_mib: 256,
-            cpus: 1,
-            review: vec![],
-            toolchains: vec![],
-            ports: vec![],
-            proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
-            sockets: vec![],
-            tier: ampoule_sandbox::TierChoice::Auto,
-            root_image: None,
-            terminal: false,
-            layer: false,
-        }
-    }
-
-    fn entries(dir: &Path) -> usize {
-        fs::read_dir(dir).map(|d| d.count()).unwrap_or(0)
-    }
-
-    #[test]
-    fn a_read_only_grant_of_many_small_files_is_a_disk_and_the_others_are_shares() {
-        let place = place();
-        let many = folder_of(&place, "many", 1200, 20);
-        let few = folder_of(&place, "few", 3, 20);
-        let writable = folder_of(&place, "writable", 1200, 20);
-        let (cloner, machine, egress, writer) = (
-            DiskCloner::new(&place.copies),
-            FakeMachine::default(),
-            FakeEgress::default(),
-            FakeDiskWriter::default(),
-        );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        )
-        .with_disks(&writer, &place.scratch);
-        let request = request(
-            &place,
-            vec![
-                grant(&many, "/vendor", Access::ReadOnly),
-                grant(&few, "/few", Access::ReadOnly),
-                grant(&writable, "/writable", Access::ReadWrite),
-            ],
-        );
-        let (_, run) = sandbox
-            .run(request, GuestCommand::new(["exit", "0"]))
-            .unwrap();
-        let by_guest = |guest: &str| {
-            run.receipt
-                .grants
-                .iter()
-                .find(|g| g.guest == guest)
-                .unwrap_or_else(|| panic!("no grant {guest}"))
-                .clone()
-        };
-        let vendor = by_guest("/vendor");
-        assert_eq!(vendor.transport, GrantTransport::Disk);
-        assert_eq!(vendor.image_digest.as_ref().map(String::len), Some(64));
-        assert_eq!(vendor.skipped, 0);
-        for share in ["/work", "/few", "/writable"] {
-            let record = by_guest(share);
-            assert_eq!(record.transport, GrantTransport::Share, "{share}");
-            assert_eq!(record.image_digest, None, "{share}");
-        }
-        // The guest reports the disk as a read-only mount at the grant's path, which the start checks
-        // required, and the receipt keeps the order of the request.
-        assert!(run
-            .receipt
-            .checks
-            .mounts
-            .iter()
-            .any(|(path, read_only)| path == "/vendor" && *read_only));
-        let order: Vec<&str> = run
-            .receipt
-            .grants
-            .iter()
-            .map(|g| g.guest.as_str())
-            .collect();
-        assert_eq!(order, ["/work", "/vendor", "/few", "/writable"]);
-        assert_eq!(
-            entries(&place.scratch),
-            0,
-            "the image is removed when the run ends"
-        );
-    }
-
-    #[test]
-    fn a_sandbox_without_a_disk_writer_gives_every_grant_as_a_share() {
-        let place = place();
-        let many = folder_of(&place, "many", 1200, 20);
-        let (cloner, machine, egress) = (
-            DiskCloner::new(&place.copies),
-            FakeMachine::default(),
-            FakeEgress::default(),
-        );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
-        let (_, run) = sandbox
-            .run(
-                request(&place, vec![grant(&many, "/vendor", Access::ReadOnly)]),
-                GuestCommand::new(["exit", "0"]),
-            )
-            .unwrap();
-        assert!(run
-            .receipt
-            .grants
-            .iter()
-            .all(|g| g.transport == GrantTransport::Share));
-    }
-
-    #[test]
-    fn the_image_is_removed_when_the_guest_cannot_boot_when_the_session_is_dropped_and_when_it_ends(
-    ) {
-        let place = place();
-        let many = folder_of(&place, "many", 1200, 20);
-        let (cloner, egress, writer) = (
-            DiskCloner::new(&place.copies),
-            FakeEgress::default(),
-            FakeDiskWriter::default(),
-        );
-        let ask = || request(&place, vec![grant(&many, "/vendor", Access::ReadOnly)]);
-
-        // The guest cannot boot: nothing is left, neither an image nor a copy.
-        let broken = FakeMachine {
-            cannot_boot: true,
-            ..FakeMachine::default()
-        };
-        let sandbox = Sandbox::new(
-            &cloner,
-            &broken,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        )
-        .with_disks(&writer, &place.scratch);
-        assert!(sandbox.open(ask()).is_err());
-        assert_eq!(entries(&place.scratch), 0);
-        assert_eq!(entries(&place.copies), 0);
-
-        // A session that is open holds the disk, an image and its sidecar; dropping it removes both.
-        let machine = FakeMachine::default();
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        )
-        .with_disks(&writer, &place.scratch);
-        let session = sandbox.open(ask()).unwrap();
-        assert_eq!(
-            entries(&place.scratch),
-            2,
-            "the guest has its image and its sidecar while it runs"
-        );
-        drop(session);
-        assert_eq!(entries(&place.scratch), 0);
-
-        // A session that is finished removes it too, before the receipt is read.
-        let mut session = sandbox.open(ask()).unwrap();
-        session.exec(GuestCommand::new(["exit", "0"])).unwrap();
-        let _run = session.finish().unwrap();
-        assert_eq!(entries(&place.scratch), 0);
-    }
-
-    #[test]
-    fn an_image_that_cannot_be_written_stops_the_request_before_anything_is_copied() {
-        let place = place();
-        let many = folder_of(&place, "many", 1200, 20);
-        let (cloner, machine, egress) = (
-            DiskCloner::new(&place.copies),
-            FakeMachine::default(),
-            FakeEgress::default(),
-        );
-        let full = FakeDiskWriter { disk_full: true };
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        )
-        .with_disks(&full, &place.scratch);
-        let error = sandbox
-            .open(request(
-                &place,
-                vec![grant(&many, "/vendor", Access::ReadOnly)],
-            ))
-            .err()
-            .expect("an error");
-        assert_eq!(error.code(), ampoule_sandbox::ErrorCode::GrantImageFailed);
-        assert_eq!(entries(&place.copies), 0, "nothing was copied");
-        assert_eq!(entries(&place.scratch), 0);
-    }
-
-    #[test]
-    fn an_interrupt_while_an_image_is_written_stops_the_request_before_anything_is_copied() {
-        let place = place();
-        let many = folder_of(&place, "many", 1200, 20);
-        let (cloner, machine, egress) = (
-            DiskCloner::new(&place.copies),
-            FakeMachine::default(),
-            FakeEgress::default(),
-        );
-        let writer = FakeDiskWriter::default();
-        let interrupted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        )
-        .with_interrupt(interrupted)
-        .with_disks(&writer, &place.scratch);
-        let error = sandbox
-            .open(request(
-                &place,
-                vec![grant(&many, "/vendor", Access::ReadOnly)],
-            ))
-            .err()
-            .expect("an error");
-        assert_eq!(error.code(), ampoule_sandbox::ErrorCode::Interrupted);
-        assert_eq!(entries(&place.copies), 0, "nothing was copied");
-        assert_eq!(entries(&place.scratch), 0, "no image was left");
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn a_name_that_is_not_utf8_refuses_the_run_and_names_the_grant() {
-        use ampoule_sandbox::Error;
-        use std::os::unix::ffi::OsStrExt;
-        let place = place();
-        let many = folder_of(&place, "many", 1200, 20);
-        // Some file systems (APFS) refuse such a name: there is then nothing to refuse.
-        let bad = many.join(std::ffi::OsStr::from_bytes(b"bad-\xff-name"));
-        if fs::write(&bad, "x").is_err() {
-            return;
-        }
-        let (cloner, machine, egress, writer) = (
-            DiskCloner::new(&place.copies),
-            FakeMachine::default(),
-            FakeEgress::default(),
-            FakeDiskWriter::default(),
-        );
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        )
-        .with_disks(&writer, &place.scratch);
-        let error = sandbox
-            .open(request(
-                &place,
-                vec![grant(&many, "/vendor", Access::ReadOnly)],
-            ))
-            .err()
-            .expect("an error");
-        match error {
-            Error::GrantEntryUnsupported { grant, entry } => {
-                assert_eq!(grant, "/vendor");
-                assert!(entry.as_os_str().as_bytes().ends_with(b"bad-\xff-name"));
-            }
-            other => panic!("expected GrantEntryUnsupported, got {other:?}"),
-        }
-        assert_eq!(entries(&place.scratch), 0);
-    }
-}
-
 /// What a product does to give a guest a toolchain: name the pack, let potion's installer build it
 /// in an install world (potion's fake world here; `ampoule-install`'s for real), keep it as a disk
-/// image, lock it beside the policy, and mount it. And how it fetches a guest image.
+/// image, lock it beside the policy, and mount it.
 #[cfg(unix)]
 mod toolchains {
     use std::fs;
-    use std::path::Path;
 
     use ampoule_potion::{lock_path, read_lock, PackRef, Packs};
-    use ampoule_testkit::{FakeDiskWriter, FakeDownload};
+    use ampoule_testkit::FakeDiskWriter;
     use potion_testkit::{Behaviour, FakeWorld};
 
     fn node_files() -> Vec<(String, Vec<u8>)> {
@@ -1562,17 +990,9 @@ mod toolchains {
         let cloner = ampoule_clone::DiskCloner::new(home.path().join("copies"));
         let machine = ampoule_testkit::FakeMachine::default();
         let egress = ampoule_testkit::FakeEgress::default();
-        let sandbox = Sandbox::new(
-            &cloner,
-            &machine,
-            &egress,
-            &ampoule_image::TreeImages,
-            ampoule_testkit::FAKE_BUILD,
-        );
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_testkit::FAKE_BUILD);
         let request = Request {
             source: project,
-            image: image.clone(),
-            image_digest: ampoule_image::tree_digest(&image).unwrap(),
             grants: vec![],
             rules: EgressRules::new(vec![], vec![], vec![]).unwrap(),
             memory_mib: 256,
@@ -1581,8 +1001,10 @@ mod toolchains {
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
-            tier: ampoule_sandbox::TierChoice::Auto,
-            root_image: None,
+            root_image: ampoule_sandbox::RootImage {
+                image: std::path::PathBuf::from("/root.img"),
+                image_digest: "ab".repeat(32),
+            },
             terminal: false,
             layer: false,
             toolchains: vec![ready.mount()],
@@ -1604,64 +1026,5 @@ mod toolchains {
             .any(|(path, read_only)| path == "/toolchains/node" && *read_only));
         assert_eq!(run.receipt.toolchains[0].digest, ready.digest);
         assert_eq!(run.receipt.toolchains[0].image_digest, ready.image_digest);
-    }
-
-    /// A product fetches a guest image: a root archive, its absolute links kept, checked against
-    /// its digest; a wrong archive keeps nothing.
-    #[test]
-    fn an_image_is_fetched_and_checked() {
-        use ampoule_image::{fetch_image, Archive, FetchError};
-        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
-            Vec::new(),
-            flate2::Compression::fast(),
-        ));
-        let mut file = tar::Header::new_gnu();
-        file.set_mode(0o755);
-        file.set_size(2);
-        file.set_entry_type(tar::EntryType::Regular);
-        builder
-            .append_data(&mut file, "./usr/bin/busybox", &b"bb"[..])
-            .unwrap();
-        let mut link = tar::Header::new_gnu();
-        link.set_entry_type(tar::EntryType::Symlink);
-        link.set_size(0);
-        builder
-            .append_link(&mut link, "./usr/bin/sh", "/usr/bin/busybox")
-            .unwrap();
-        let bytes = builder.into_inner().unwrap().finish().unwrap();
-        let sha = {
-            use sha2::Digest;
-            sha2::Sha256::digest(&bytes)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-        };
-        let download = FakeDownload::default();
-        download.serve("/rootfs.tar.gz", bytes);
-        let home = tempfile::tempdir().unwrap();
-        let archive = |sha: &str| Archive {
-            url: "https://example.test/rootfs.tar.gz".into(),
-            sha256: sha.into(),
-        };
-        // The digest of the tree, as image/build pins it.
-        let probe = home.path().join("probe/rootfs");
-        let zero = "0".repeat(64);
-        let error = fetch_image(&archive(&sha), &zero, &probe, &download, &|_| {}).unwrap_err();
-        let digest = match error {
-            FetchError::Mismatch { found, .. } => found,
-            other => panic!("{other:?}"),
-        };
-        assert!(!probe.exists(), "a tree of another digest is not kept");
-        let image = home.path().join("images").join(&digest).join("rootfs");
-        fetch_image(&archive(&sha), &digest, &image, &download, &|_| {}).unwrap();
-        assert_eq!(
-            fs::read_link(image.join("usr/bin/sh")).unwrap(),
-            Path::new("/usr/bin/busybox")
-        );
-        assert_eq!(ampoule_image::tree_digest(&image).unwrap(), digest);
-        let other = home.path().join("other/rootfs");
-        let error = fetch_image(&archive(&zero), &digest, &other, &download, &|_| {}).unwrap_err();
-        assert_eq!(error.code(), "image_mismatch");
-        assert!(!other.exists());
     }
 }

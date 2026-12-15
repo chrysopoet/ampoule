@@ -14,7 +14,6 @@ sequester-process = { path = "../../../../sequester/src/crates/sequester-process
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-relay = { path = "../ampoule-relay" }
-ampoule-image = { path = "../ampoule-image" }
 ampoule-potion = { path = "../ampoule-potion" }
 ampoule-carboy = { path = "../ampoule-carboy" }
 potion = { path = "../../../../potion/src/crates/potion" }

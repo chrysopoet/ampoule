@@ -1,13 +1,14 @@
 [package]
 name = "ampoule-download"
-description = "The download adapter of ampoule: fetches a file over HTTPS, for the guest image."
+description = "The download adapter of ampoule: fetches a file over HTTPS, as potion's bootstrap fetch."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-ampoule-image = { path = "../ampoule-image" }
+# The port it implements: potion's fetch of a bootstrap root's packages.
+potion-apk = { path = "../../../../potion/src/crates/potion-apk" }
 # 3.6 or later: its rustls feature uses the aws-lc-rs provider, whose key exchange offers the
 # post-quantum hybrid X25519MLKEM768 first.
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }

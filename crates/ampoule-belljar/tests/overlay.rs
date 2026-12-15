@@ -1,6 +1,6 @@
-//! A layer on the belljar tier (ADR nbn5): the runner shows the caller's folder under the layer's
+//! A layer on belljar's machine (ADR nbn5): the runner shows the caller's folder under the layer's
 //! upper folder, and writes a run's changes into the upper folder in overlayfs's form, which the
-//! layer workspace reads and applies as it does the microVM's.
+//! layer workspace reads and applies.
 
 #![cfg(target_os = "macos")]
 
@@ -158,7 +158,7 @@ fn a_runs_changes_under_a_layer_reach_its_upper_folder_and_the_layer_workspace_a
     let new = next.find(b"work/new.txt").unwrap().unwrap();
     assert_eq!(new.mode() & 0o777, 0o640);
 
-    // The layer workspace reads the upper folder as it reads the microVM's, and applies it.
+    // The layer workspace reads the upper folder and applies it.
     let mut workspace = workspace;
     let pending = workspace.list().unwrap();
     let changes = workspace.changes().unwrap();

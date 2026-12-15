@@ -141,7 +141,7 @@ impl CliError {
                 | SandboxError::TierUnsupported { .. } => 2,
                 _ => 1,
             },
-            Self::Data(DataError::NoWorkspace { .. } | DataError::BadDigest(_)) => 2,
+            Self::Data(DataError::NoWorkspace { .. }) => 2,
             Self::Data(_) => 1,
             // A receipt that does not verify is exit 3, ampoule's own code: its signature, or its
             // boundary log.
@@ -197,9 +197,6 @@ impl fmt::Display for CliError {
                 write!(f, "{error}; check its name, or give its path")
             }
             Self::Supervisor(error) => write!(f, "{error}"),
-            Self::Sandbox(error @ SandboxError::ImageMismatch { .. }) => {
-                write!(f, "{error}; build the image again with image/build")
-            }
             Self::Sandbox(error) => write!(f, "{error}"),
             Self::Data(DataError::NoWorkspace { dir }) => write!(
                 f,

@@ -1,9 +1,9 @@
-//! The machine contract against real belljar guests. They need a Mac on Apple silicon, ampoule's
-//! guest image built by `image/build`, and the hypervisor entitlement, so they are ignored by
-//! default:
+//! The machine contract against real belljar guests. They need a Mac on Apple silicon, a userland
+//! pack's image, such as potion's, and the hypervisor entitlement, so they are ignored by default:
 //!
 //! ```sh
-//! AMPOULE_TEST_IMAGE=~/.chrysopoet/ampoule/images/<digest>/rootfs cargo test -p ampoule-belljar -- --ignored
+//! AMPOULE_TEST_ROOT_IMAGE=~/.chrysopoet/ampoule/toolchains/<digest>/pack.img cargo test -p ampoule-belljar -- --ignored
+//! ```
 //! ```
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
@@ -44,21 +44,15 @@ fn runner() -> &'static Path {
     })
 }
 
-/// A root for one world: a clone of the image, since the world's writes reach its root.
+/// A root folder for one world, empty: the world lies over the userland pack's image, read in
+/// place, and its writes reach this folder.
 fn root() -> PathBuf {
     static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let source = std::env::var("AMPOULE_TEST_IMAGE")
-        .expect("AMPOULE_TEST_IMAGE names the image folder built by image/build");
     let to = scratch().join(format!(
         "root{}",
         COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     ));
-    let cloned = Command::new("cp")
-        .args(["-c", "-R", "-p", &source])
-        .arg(&to)
-        .status()
-        .unwrap();
-    assert!(cloned.success(), "the image could not be cloned");
+    fs::create_dir(&to).unwrap();
     to
 }
 
@@ -73,7 +67,7 @@ impl Subject for Real {
     }
     fn world(&self, grants: Vec<Grant>) -> World {
         World {
-            root_image: None,
+            root_image: Some(root_image()),
             image: root(),
             image_digest: "0000000000000000000000000000000000000000000000000000000000000000".into(),
             grants,
@@ -117,7 +111,7 @@ impl Subject for Real {
 }
 
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn the_machine_contract_passes_for_the_belljar_tier() {
     let ran = machine_contract::run_all_except(&Real, &[]);
     assert_eq!(ran.len(), machine_contract::CASES.len());
@@ -146,7 +140,7 @@ fn grants() -> (tempfile::TempDir, PathBuf, PathBuf, Vec<Grant>) {
 }
 
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn a_write_under_a_read_only_grant_is_refused_and_never_reaches_its_folder() {
     let (_dir, _rw, ro, grants) = grants();
     fs::write(ro.join("kept.txt"), "the host's").unwrap();
@@ -180,7 +174,7 @@ fn a_write_under_a_read_only_grant_is_refused_and_never_reaches_its_folder() {
 }
 
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn a_later_command_sees_what_an_earlier_one_wrote() {
     let (_dir, rw, _ro, grants) = grants();
     let world = Real.world(grants);
@@ -216,7 +210,7 @@ fn a_later_command_sees_what_an_earlier_one_wrote() {
 }
 
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn a_turn_sees_the_hosts_edits_refreshed_by_carboy() {
     let (_dir, rw, ro, grants) = grants();
     fs::write(ro.join("notes.txt"), "first").unwrap();
@@ -260,7 +254,7 @@ fn a_turn_sees_the_hosts_edits_refreshed_by_carboy() {
 }
 
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn a_system_call_belljar_does_not_answer_is_named_by_its_number() {
     let world = Real.world(vec![]);
     let program = world.image.join("usr/local/bin/unknown-call");
@@ -301,7 +295,7 @@ fn a_system_call_belljar_does_not_answer_is_named_by_its_number() {
 /// each going on from the wait with its own input, seeing what the command read and nothing of the
 /// host's edit made after the keep. A clone cannot write, and its peak is its own.
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn a_swarm_starts_from_clones_of_a_running_world() {
     use ampoule_sandbox::{CloneCommand, KeepOutcome};
     let (_dir, rw, _ro, grants) = grants();
@@ -309,7 +303,7 @@ fn a_swarm_starts_from_clones_of_a_running_world() {
     let world = Real.world(grants);
     let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
     let warm = shell::sh(
-        r#"seen=$(cat /work/task.txt); echo "ready $seen"; read line; if { printf x > /work/clone.txt; } 2>/dev/null; then w=wrote; else w=refused; fi; echo "got $line $seen $w $(cat /work/task.txt)"; exit 3"#,
+        r#"read seen < /work/task.txt; echo "ready $seen"; line=$(head -n 1); if { printf x > /work/clone.txt; } 2>/dev/null; then w=wrote; else w=refused; fi; read now < /work/task.txt; echo "got $line $seen $w $now"; exit 3"#,
         &[],
     );
     let source = match guest.keep(&warm).unwrap() {
@@ -353,7 +347,7 @@ fn a_swarm_starts_from_clones_of_a_running_world() {
 /// path, read-only, packed into the world's image with no folder written out (ADR kk9u). A write
 /// under it is refused, and the next command sees the disk as it was.
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn a_disk_is_seen_at_its_guest_path_and_takes_no_write() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
@@ -365,7 +359,7 @@ fn a_disk_is_seen_at_its_guest_path_and_takes_no_write() {
     let image = dir.path().join("pack.img");
     carboy_fs::snapshot(&carboy_walk::DirSource::new(&pack), &image).unwrap();
     let before = fs::read(&image).unwrap();
-    // A disk has its EROFS sidecar beside it, for the microVM; this tier never reads it.
+    // A disk has its EROFS sidecar beside it, which this machine never reads.
     fs::write(ampoule_sandbox::sidecar_path(&image), b"").unwrap();
     let world = World {
         disks: vec![ampoule_sandbox::Disk::of(
@@ -455,7 +449,7 @@ fn stand_in(
 /// the connection to the relay, and the relay sends an allowed host's request on with the real
 /// secret in place of the placeholder, and refuses any other host. Both are decisions.
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
     use ampoule_relay::RelayEgress;
     use ampoule_sandbox::{Egress, EgressRules, Host, HostRule, Secret, SecretBinding};
@@ -545,7 +539,7 @@ fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
 /// A granted host port is reached at the guest's own 127.0.0.1 and the same port; a port not
 /// granted is refused.
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn a_granted_host_port_is_reached_at_the_guests_loopback() {
     use ampoule_relay::RelayEgress;
     use ampoule_sandbox::Egress;
@@ -602,7 +596,7 @@ fn a_granted_host_port_is_reached_at_the_guests_loopback() {
 /// touches more memory than the world may use is ended by `SIGKILL`, as Linux's out-of-memory
 /// killer ends it; the guest's next command runs.
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn a_world_holds_its_commands_to_its_memory_and_tells_them_its_processors() {
     let world = World {
         memory_mib: 128,
@@ -612,12 +606,13 @@ fn a_world_holds_its_commands_to_its_memory_and_tells_them_its_processors() {
     let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
     let told = guest
         .exec(&shell::sh(
-            "nproc; grep MemTotal /proc/meminfo && free -k >/dev/null",
+            "nproc; while read -r key value rest; do [ \"$key\" = MemTotal: ] && echo \"$key $value\"; done < /proc/meminfo; true",
             &[],
         ))
         .unwrap();
     let text = String::from_utf8_lossy(&told.stdout).into_owned();
-    assert_eq!(told.exit, GuestExit::Code(0), "{text}");
+    let errors = String::from_utf8_lossy(&told.stderr).into_owned();
+    assert_eq!(told.exit, GuestExit::Code(0), "{text}{errors}");
     let mut lines = text.lines();
     assert_eq!(lines.next(), Some("1"), "{text}");
     let total_kib: u64 = lines
@@ -642,7 +637,7 @@ fn a_world_holds_its_commands_to_its_memory_and_tells_them_its_processors() {
 }
 
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn a_layer_shows_the_callers_folder_under_its_upper_folder_and_takes_the_writes_there() {
     use ampoule_sandbox::{Overlay, LAYER_UPPER};
     let dir = tempfile::tempdir().unwrap();
@@ -709,7 +704,7 @@ fn a_layer_shows_the_callers_folder_under_its_upper_folder_and_takes_the_writes_
 /// root folder as a FIFO when the run ends (gap 11 of ADR nbn5, closed in belljar); the guest's
 /// usage has the world's own peak memory (gap 10).
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn a_fifo_made_in_the_world_carries_bytes_and_reaches_the_root_as_a_fifo() {
     use std::os::unix::fs::FileTypeExt;
     let (_dir, _rw, _ro, grants) = grants();
@@ -744,7 +739,7 @@ fn a_fifo_made_in_the_world_carries_bytes_and_reaches_the_root_as_a_fifo() {
 /// A command on a terminal is told its terminal's name, as `tty` prints it (gap 13 of ADR nbn5,
 /// closed in belljar).
 #[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
 fn a_command_on_a_terminal_is_told_its_terminals_name() {
     let (_dir, _rw, _ro, grants) = grants();
     let world = Real.world(grants);
@@ -769,7 +764,7 @@ fn root_image() -> PathBuf {
         .into()
 }
 
-/// A world rooted in an image with no guest image: the root folder starts empty, the image and a
+/// A world rooted in an image: the root folder starts empty, the image and a
 /// pack are read in place, as shared images, a later command sees an earlier one's writes and
 /// removals in the root, and they reach the root folder in overlayfs's form, the image unchanged.
 #[test]
@@ -786,14 +781,13 @@ fn a_world_rooted_in_an_image_keeps_its_changes_in_its_root_folder() {
     fs::set_permissions(&hello, fs::Permissions::from_mode(0o755)).unwrap();
     let pack_image = dir.path().join("pack.img");
     carboy_fs::snapshot(&carboy_walk::DirSource::new(&pack), &pack_image).unwrap();
-    // A disk has its EROFS sidecar beside it, for the microVM; this tier never reads it.
+    // A disk has its EROFS sidecar beside it, which this machine never reads.
     fs::write(ampoule_sandbox::sidecar_path(&pack_image), b"").unwrap();
     let root = dir.path().join("root");
     fs::create_dir(&root).unwrap();
     let data = dir.path().join("data");
     fs::create_dir(&data).unwrap();
     fs::write(data.join("a"), "1").unwrap();
-    // No guest image: the world is made here, not from `Real::world`, which clones one.
     let world = World {
         image: root.clone(),
         root_image: Some(image.clone()),

@@ -9,9 +9,8 @@ use ampoule_sandbox::{Access, Error, ErrorCode, PolicyProblem};
 const DIGEST: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 
 fn full() -> String {
-    format!(
+    String::from(
         r#"
-image_digest = "{DIGEST}"
 memory_mib = 512
 cpus = 2
 hosts = ["crates.io", "static.crates.io"]
@@ -29,7 +28,7 @@ access = "rw"
 [[secrets]]
 name = "CRATES_TOKEN"
 hosts = ["crates.io"]
-"#
+"#,
     )
 }
 
@@ -53,7 +52,6 @@ fn policy(text: &str, secret: SecretSource<'_>) -> Result<Policy, Error> {
 #[test]
 fn a_full_policy_is_read_and_means_what_it_says() {
     let policy = policy(&full(), &value).unwrap();
-    assert_eq!(policy.image_digest, DIGEST);
     assert_eq!((policy.memory_mib, policy.cpus), (512, 2));
     assert_eq!(policy.grants[0].host, Path::new("/home/u/vendor"));
     assert_eq!(policy.grants[0].access, Access::ReadOnly);
@@ -64,7 +62,7 @@ fn a_full_policy_is_read_and_means_what_it_says() {
 
 #[test]
 fn an_empty_policy_grants_nothing() {
-    let text = format!("image_digest = \"{DIGEST}\"\nmemory_mib = 256\ncpus = 1\n");
+    let text = String::from("memory_mib = 256\ncpus = 1\n");
     let policy = policy(&text, &value).unwrap();
     assert!(policy.grants.is_empty());
     assert!(policy.rules.hosts().is_empty());
@@ -211,7 +209,6 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
             "cpus",
             "grants",
             "hosts",
-            "image_digest",
             "memory_mib",
             "ports",
             "proxy_port",
@@ -240,36 +237,18 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
     );
 }
 
-/// The default policy: the lock's base image, the workspace alone, and sizes from the
-/// machine.
+/// The default policy: the workspace alone, and sizes from the machine.
 #[cfg(unix)]
 #[test]
-fn the_default_policy_is_the_locks_base_image_and_nothing_else() {
-    let lock = include_str!("../../../image/lock");
-    let pinned = lock
-        .lines()
-        .find(|line| line.starts_with("image-sha256") && line.contains(" base aarch64 "))
-        .and_then(|line| line.split_whitespace().last())
-        .unwrap();
-    let file = ampoule_policy::default_file("aarch64", 16).unwrap();
-    assert_eq!(file.image_digest, None, "the default follows the build");
-    assert_eq!(
-        ampoule_policy::resolve_image_digest(None, "aarch64").unwrap(),
-        pinned
-    );
+fn the_default_policy_is_the_workspace_alone() {
+    let file = ampoule_policy::default_file(16);
     assert_eq!(file.cpus, 8);
     assert!(file.grants.is_empty() && file.network == ampoule_sandbox::NetworkSection::default());
-    assert_eq!(ampoule_policy::default_file("aarch64", 1).unwrap().cpus, 1);
-    assert_eq!(ampoule_policy::default_file("aarch64", 6).unwrap().cpus, 3);
+    assert_eq!(ampoule_policy::default_file(1).cpus, 1);
+    assert_eq!(ampoule_policy::default_file(6).cpus, 3);
     let home = std::env::temp_dir();
     let policy = Policy::from_file(file, &context(&home, &value)).unwrap();
     assert!(policy.rules.hosts().is_empty());
-}
-
-#[test]
-fn an_architecture_with_no_pinned_base_image_has_no_default() {
-    let error = ampoule_policy::default_file("riscv64", 4).unwrap_err();
-    assert_eq!(error.code(), ampoule_sandbox::ErrorCode::SandboxUnsupported);
 }
 
 /// The toolchains list: exact `KIND@VERSION` references of kinds potion serves, one for each kind.
@@ -598,90 +577,18 @@ fn the_source_of_a_policy_is_the_file_then_standard_input_then_the_workspace_the
 /// The file `policy init` writes reads back as the default policy.
 #[test]
 fn the_default_text_reads_as_the_default_policy() {
-    let text = ampoule_policy::default_text("aarch64", 8).unwrap();
-    assert_eq!(
-        parse(&text).unwrap(),
-        ampoule_policy::default_file("aarch64", 8).unwrap()
-    );
+    let text = ampoule_policy::default_text(8);
+    assert_eq!(parse(&text).unwrap(), ampoule_policy::default_file(8));
     assert!(text.contains("# [[sockets]]"));
 }
 
-/// A policy without `image_digest` runs the base image this build pins, and one that
-/// names a digest runs that one.
+/// A policy names no guest image: the world's root is potion's userland pack, so an
+/// `image_digest` is an unknown key, refused like any other.
 #[test]
-fn a_policy_without_a_digest_runs_the_image_this_build_pins() {
-    let text: String = full()
-        .lines()
-        .filter(|line| !line.starts_with("image_digest"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let file = parse(&text).unwrap();
-    assert_eq!(file.image_digest, None);
-    let policy = Policy::from_file(file, &context(Path::new("/home/u"), &value));
-    match ampoule_policy::base_image_digest(std::env::consts::ARCH) {
-        Some(pinned) => assert_eq!(policy.unwrap().image_digest, pinned),
-        None => assert_eq!(policy.unwrap_err().code(), ErrorCode::SandboxUnsupported),
-    }
-    assert_eq!(policy_digest(&full()), DIGEST);
-}
-
-fn policy_digest(text: &str) -> String {
-    policy(text, &value).unwrap().image_digest
-}
-
-/// An architecture whose lock pins no image refuses a policy that names none, and runs one that
-/// names its own.
-#[test]
-fn an_architecture_with_no_pinned_image_needs_a_digest_in_the_policy() {
-    let error = ampoule_policy::resolve_image_digest(None, "riscv64").unwrap_err();
-    assert_eq!(error.code(), ErrorCode::SandboxUnsupported);
-    assert_eq!(
-        ampoule_policy::resolve_image_digest(Some(DIGEST.into()), "riscv64").unwrap(),
-        DIGEST
-    );
-}
-
-/// The text `policy init` writes names no image, so a saved policy follows a rebuilt image
-///; the digest this build pins is shown in a comment.
-#[test]
-fn the_written_policy_names_no_image_and_shows_the_builds_in_a_comment() {
-    let text = ampoule_policy::default_text("aarch64", 4).unwrap();
-    let pinned = ampoule_policy::base_image_digest("aarch64").unwrap();
-    assert!(
-        !text.lines().any(|line| line.starts_with("image_digest")),
-        "{text}"
-    );
-    assert!(text
-        .lines()
-        .any(|line| line.starts_with("# image_digest") && line.contains(&pinned)));
-}
-
-/// The base image's digest is written in one place in this repository, `image/lock`, so a rebuilt
-/// image needs no other edit. ADRs record history and may name old and current digests.
-#[test]
-fn the_base_digest_is_written_only_in_the_lock() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let pinned = ampoule_policy::base_image_digest("aarch64").unwrap();
-    let mut found = vec![];
-    let mut folders = vec![root.clone()];
-    while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(&folder).unwrap() {
-            let path = entry.unwrap().path();
-            let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            if path.is_dir() {
-                let skipped =
-                    ["target", ".git"].contains(&name.as_str()) || path == root.join("docs/adr");
-                if !skipped {
-                    folders.push(path);
-                }
-            } else if let Ok(text) = std::fs::read_to_string(&path) {
-                if text.contains(&pinned) && path != root.join("image/lock") {
-                    found.push(path);
-                }
-            }
-        }
-    }
-    assert!(found.is_empty(), "the base digest is written in {found:?}");
+fn a_policy_that_names_an_image_is_refused() {
+    let text = format!("image_digest = \"{DIGEST}\"\n{}", full());
+    assert!(parse(&text).is_err());
+    assert!(!ampoule_policy::default_text(4).contains("image_digest"));
 }
 
 /// The text with detected packs reads back with exactly those packs, and with none it is the
@@ -706,7 +613,7 @@ fn the_text_with_detected_toolchains_reads_back_with_them() {
         toolchains: detected.to_vec(),
         ..Default::default()
     };
-    let text = ampoule_policy::proposed_text("aarch64", 4, &proposal).unwrap();
+    let text = ampoule_policy::proposed_text(4, &proposal);
     assert!(
         text.contains("\"go@1.99.0\",   # from go.mod, which pins it"),
         "{text}"
@@ -714,8 +621,8 @@ fn the_text_with_detected_toolchains_reads_back_with_them() {
     let file = ampoule_policy::parse(&text).unwrap();
     assert_eq!(file.toolchains, ["rust@1.100.1", "go@1.99.0"]);
     assert_eq!(
-        ampoule_policy::proposed_text("aarch64", 4, &ampoule_policy::Proposal::default()).unwrap(),
-        ampoule_policy::default_text("aarch64", 4).unwrap()
+        ampoule_policy::proposed_text(4, &ampoule_policy::Proposal::default()),
+        ampoule_policy::default_text(4)
     );
 }
 
@@ -784,7 +691,7 @@ fn the_proposed_hosts_are_written_out_but_not_allowed() {
     );
     assert_eq!(proposal.secrets[0].name, ampoule_policy::GIT_TOKEN);
 
-    let text = ampoule_policy::proposed_text("aarch64", 4, &proposal).unwrap();
+    let text = ampoule_policy::proposed_text(4, &proposal);
     assert!(
         text.contains("in the guest use https://github.com/o/r.git"),
         "{text}"
@@ -826,7 +733,7 @@ fn a_remote_on_another_port_is_named_and_not_proposed() {
     .unwrap();
     let proposal = ampoule_policy::propose(dir.path());
     assert!(proposal.hosts.is_empty() && proposal.secrets.is_empty());
-    let text = ampoule_policy::proposed_text("aarch64", 4, &proposal).unwrap();
+    let text = ampoule_policy::proposed_text(4, &proposal);
     assert!(
         text.contains("on port 8443, which the relay does not carry"),
         "{text}"
@@ -834,8 +741,8 @@ fn a_remote_on_another_port_is_named_and_not_proposed() {
     let empty = tempfile::tempdir().unwrap();
     let proposal = ampoule_policy::propose(empty.path());
     assert_eq!(
-        ampoule_policy::proposed_text("aarch64", 4, &proposal).unwrap(),
-        ampoule_policy::default_text("aarch64", 4).unwrap()
+        ampoule_policy::proposed_text(4, &proposal),
+        ampoule_policy::default_text(4)
     );
 }
 

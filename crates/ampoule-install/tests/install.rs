@@ -1,9 +1,8 @@
-//! potion's install world on the real VM sandbox, which takes the belljar tier as the core chooses
-//! it. Opt-in: they need the release runners of both tiers (`cargo build --release -p ampoule-krun
-//! -p ampoule-belljar`) and the hypervisor entitlement, and no guest image: on the belljar tier a
-//! world roots in the kept userland pack, or potion's bootstrap root, so they are ignored by
-//! default; run them with `cargo test -p ampoule-install -- --ignored`. Only the packs' tests need
-//! the network: a host the policy does not allow is refused, which is the case under test.
+//! potion's install world on the real VM sandbox. Opt-in: they need the release runner (`cargo
+//! build --release -p ampoule-belljar`) and the hypervisor entitlement; a world roots in the kept
+//! userland pack, or potion's bootstrap root, so they are ignored by default; run them with `cargo
+//! test -p ampoule-install -- --ignored`. Only the packs' tests need the network: a host the
+//! policy does not allow is refused, which is the case under test.
 
 #![cfg(unix)]
 
@@ -55,20 +54,12 @@ fn belljar_runner() -> Option<PathBuf> {
         .map(|(_, copy)| copy.clone())
 }
 
+/// The install world on the release runner; a runner that is not there off macOS, or when it is
+/// not built.
 fn world(timeout: Duration) -> VmInstallWorld {
-    let runner =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/release/ampoule-krun-runner");
-    world_with_microvm(runner, timeout)
-}
-
-/// The install world with the microVM's runner at `microvm`, and the belljar tier's.
-fn world_with_microvm(microvm: PathBuf, timeout: Duration) -> VmInstallWorld {
     let secrets = ampoule_vm::Secrets::here().expect("the secret store is here");
-    let vm = ampoule_vm::Vm::new(secrets, microvm, Arc::new(AtomicBool::new(false)));
-    let vm = match belljar_runner() {
-        Some(runner) => vm.with_belljar_runner(runner),
-        None => vm,
-    };
+    let runner = belljar_runner().unwrap_or_else(|| PathBuf::from("no-belljar-runner"));
+    let vm = ampoule_vm::Vm::new(secrets, runner, Arc::new(AtomicBool::new(false)));
     VmInstallWorld::new(vm, timeout)
 }
 
@@ -222,8 +213,8 @@ fn an_install_leaves_no_workspace_behind_whether_it_passes_or_fails() {
 }
 
 /// An install that cannot start, on a home of the test's own with no runner: the workspace it made
-/// for its folder is gone all the same. No VM and no network: the guest image's folder is made
-/// empty, so nothing is fetched, and the missing runner stops the run before a boot.
+/// for its folder is gone all the same. No VM and no network: the missing runner stops the run
+/// before a root is sought or a boot.
 #[test]
 fn an_install_that_cannot_start_leaves_no_workspace_behind() {
     let dir = folder();
@@ -231,9 +222,6 @@ fn an_install_that_cannot_start_leaves_no_workspace_behind() {
     let into = home.with_file_name("into");
     std::fs::create_dir_all(&into).unwrap();
     let locations = ampoule_data::Locations::at(home.clone(), home.clone());
-    let digest = ampoule_policy::base_image_digest(std::env::consts::ARCH)
-        .expect("an image is pinned for this machine");
-    std::fs::create_dir_all(locations.image_dir(&digest).unwrap()).unwrap();
     let store = std::sync::Arc::new(ampoule_testkit::FakeSecretStore::default());
     let secrets = ampoule_vm::Secrets::new(locations, store);
     let vm = ampoule_vm::Vm::new(
@@ -359,7 +347,7 @@ fn a_folder_whose_neighbour_ignores_case_while_it_does_not_is_unavailable() {
 /// terminfo), installed by their own installers in the VM into a folder on a case-sensitive volume,
 /// and kept by potion's store. Needs the network: Wolfi's repository and GitHub.
 #[test]
-#[ignore = "needs the release runners, the hypervisor entitlement, and the network"]
+#[ignore = "needs the release runner, the hypervisor entitlement, and the network"]
 #[cfg(target_os = "macos")]
 fn potions_userland_and_python_packs_install_in_the_vm_with_every_name() {
     use potion::{install_pack, Installer};
@@ -406,21 +394,17 @@ fn potions_userland_and_python_packs_install_in_the_vm_with_every_name() {
     }
 }
 
-/// Rust's, Node's and Go's packs install through the install world on the belljar tier, the core's
-/// choice, with Rust's toolchain written into the world's layer whole, and are kept by potion's
-/// store. The world has no microVM runner, so nothing runs on the microVM. Needs the network: the
+/// Rust's, Node's and Go's packs install through the install world, with Rust's toolchain
+/// written into the world's layer whole, and are kept by potion's store. Needs the network: the
 /// projects' download hosts.
 #[test]
-#[ignore = "needs the release runners, the hypervisor entitlement, and the network"]
+#[ignore = "needs the release runner, the hypervisor entitlement, and the network"]
 #[cfg(target_os = "macos")]
 fn rusts_nodes_and_gos_packs_install_on_the_belljar_tier() {
     use potion::{install_pack, Installer};
     let dir = folder();
     let store = potion_store::FolderStore::new(dir.path().join("store"));
-    let world = world_with_microvm(
-        dir.path().join("no-microvm-runner"),
-        Duration::from_secs(1800),
-    );
+    let world = world(Duration::from_secs(1800));
     let packs: [(&dyn Installer, &str, &str, &str); 3] = [
         (
             &potion_rust::RustInstaller,

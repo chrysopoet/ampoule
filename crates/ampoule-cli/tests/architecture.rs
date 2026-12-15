@@ -6,17 +6,18 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
-/// The ampoule, sequester, touchmark, spile, carboy and belljar crates each crate may depend on in its normal
-/// `[dependencies]` section. sequester is the supervisor, another product: its core is a
+/// The ampoule, sequester, touchmark, spile, carboy and belljar crates each crate may depend on in
+/// its normal `[dependencies]` section. sequester is the supervisor, another product: its core is a
 /// port every crate may use, and its process adapter is taken only where programs are started for
 /// real. touchmark signs records, another product: only the receipt takes it. spile holds
 /// the network rules and the relay, another product: its core is a port every crate may use,
 /// as sequester's is, its relay is taken only by `ampoule-relay`, and its parser of the policy's
 /// network section only by `ampoule-policy`. carboy reads folders, another product: its walk lists
-/// the workspace's folders, its digest checks the guest image (ADRs 494k and cz6e), and its image
-/// and sidecar are the disks (ADR m8p3), so only those three adapters take it. belljar runs a program in a process VM, another product: only the
-/// belljar tier takes it, with carboy's image and layer (ADR nbn5). The form of a layer's upper
-/// folder is one crate, read by the layer workspace and read and written by the belljar tier.
+/// the workspace's folders (ADR 494k), and its image and sidecar are the disks (ADR m8p3), so only
+/// those adapters take it. belljar runs a program in a process VM, another product: only the
+/// machine of the VM sandbox takes it, with carboy's image and layer (ADR nbn5). The form of a
+/// layer's upper folder is one crate, read by the layer workspace and read and written by the
+/// machine.
 fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
         "ampoule-testkit" => &[
@@ -24,19 +25,16 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "sequester-testkit",
             "ampoule-sandbox",
             "ampoule-secrets",
-            "ampoule-image",
         ],
         // The core of the sandbox knows no adapter, and an adapter knows only the core.
         "ampoule-sandbox" => &["sequester", "spile"],
         "ampoule-clone" => &["ampoule-sandbox", "ampoule-upper", "carboy", "carboy-walk"],
         "ampoule-upper" => &[],
         "ampoule-wire" => &[],
-        "ampoule-agent" => &["ampoule-wire"],
         // ADR 34ff: the typed channel frames as the wire does, and knows nothing else, so a program
         // in a guest links it alone.
         "ampoule-channel" => &["ampoule-wire"],
-        "ampoule-krun" => &["sequester", "ampoule-sandbox", "ampoule-wire"],
-        // ADR nbn5: the belljar tier, an adapter of the machine port beside the microVM's.
+        // ADR nbn5: the machine of the VM sandbox, an adapter of the machine port.
         "ampoule-belljar" => &[
             "sequester",
             "ampoule-sandbox",
@@ -50,8 +48,6 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         ],
         // The adapter of the core's `Egress` port, over spile's relay.
         "ampoule-relay" => &["ampoule-sandbox", "spile-relay"],
-        // The image's digest, the adapter of the core's `Images` port, and the image's fetch.
-        "ampoule-image" => &["ampoule-sandbox", "carboy", "carboy-walk"],
         // The native sandbox on macOS starts every process through the supervisor's port.
         "ampoule-appsandbox" => &["sequester", "ampoule-sandbox"],
         // The native sandbox on Linux, the same shape as on macOS.
@@ -75,8 +71,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-policy" => &["ampoule-sandbox", "ampoule-potion", "spile-toml"],
         // Toolchain packs from potion's installers, kept as disk images (ADR cz6e).
         "ampoule-potion" => &["ampoule-sandbox"],
-        // The adapter of the image's `Download` port.
-        "ampoule-download" => &["ampoule-image"],
+        // potion's bootstrap fetch over HTTPS; potion is not one of the crates this rule reads.
+        "ampoule-download" => &[],
         // The adapter of the core's `DiskWriter` port: a carboy image and its EROFS sidecar.
         "ampoule-carboy" => &[
             "ampoule-sandbox",
@@ -96,12 +92,9 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-keychain",
             "ampoule-potion",
             "sequester-process",
-            "ampoule-agent",
             "ampoule-clone",
-            "ampoule-krun",
             "ampoule-belljar",
             "ampoule-relay",
-            "ampoule-image",
             "ampoule-download",
             "ampoule-carboy",
             "ampoule-channel",
@@ -181,7 +174,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 25, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 22, "every crate in crates/ must have a rule");
 }
 
 /// Whether a source file uses `unsafe` code, as a block, a function or an implementation.
@@ -211,14 +204,9 @@ fn only_the_platform_adapters_have_unsafe_code() {
             if !matches!(
                 name.as_str(),
                 // The Keychain adapter reads the user's record to find the login keychain, the
-                // belljar tier maps a run's layer file (ADR nbn5), and the upper folder's form
+                // machine maps a run's layer file (ADR nbn5), and the upper folder's form
                 // reads and writes extended attributes, which the clone's copies did before it.
-                "ampoule-clone"
-                    | "ampoule-upper"
-                    | "ampoule-agent"
-                    | "ampoule-krun"
-                    | "ampoule-keychain"
-                    | "ampoule-belljar"
+                "ampoule-clone" | "ampoule-upper" | "ampoule-keychain" | "ampoule-belljar"
             ) {
                 assert!(!uses_unsafe(&text), "{} has unsafe code", path.display());
             }
@@ -248,9 +236,9 @@ fn no_toolchain_catalog_is_left() {
     }
 }
 
-/// ADRs 494k and cz6e: ampoule has no walk or tree digest of its own. The workspace's folders are
-/// listed by carboy's walk and the guest image is checked by carboy's digest, so no crate of a walk
-/// is left and no manifest names one.
+/// ADR 494k: ampoule has no walk or tree digest of its own. The workspace's folders are listed by
+/// carboy's walk, so no crate of a walk is left, no manifest names one, and no source writes the
+/// old tree digest's form.
 #[test]
 fn no_walk_or_tree_digest_of_ampoules_own_is_left() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -266,13 +254,41 @@ fn no_walk_or_tree_digest_of_ampoules_own_is_left() {
                 dir.display()
             );
         }
+        for source in fs::read_dir(dir.join("src")).into_iter().flatten() {
+            let text = fs::read_to_string(source.unwrap().path()).unwrap_or_default();
+            assert!(!text.contains("ampoule-tree-digest-1"));
+        }
     }
-    let image = fs::read_to_string(root.join("crates/ampoule-image/src/lib.rs"))
-        .expect("read the image adapter");
-    assert!(!image.contains("ampoule-tree-digest-1"));
-    assert!(image.contains("carboy::build::snapshot"));
 }
 
+/// ADR kk9u: the microVM and its guest image are gone. The VM sandbox has one machine, belljar's,
+/// over potion's userland pack, so no guest image, libkrun build, microVM runner, guest agent or
+/// image adapter is left, and neither the workspace nor a manifest names one.
+#[test]
+fn no_guest_image_or_microvm_is_left() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for gone in ["image", "libkrun"] {
+        assert!(!root.join(gone).exists(), "{gone}/ is left");
+    }
+    let crates = ["ampoule-krun", "ampoule-agent", "ampoule-image"];
+    let workspace = fs::read_to_string(root.join("Cargo.toml")).expect("read the workspace");
+    for name in crates {
+        assert!(!root.join("crates").join(name).exists(), "{name} is left");
+        assert!(!workspace.contains(name), "the workspace names {name}");
+    }
+    for entry in fs::read_dir(root.join("crates")).expect("read crates/") {
+        let dir = entry.expect("crate directory").path();
+        if let Ok(text) = fs::read_to_string(dir.join("Cargo.toml")) {
+            for name in crates.iter().chain(&["krun", "libkrun"]) {
+                assert!(
+                    !text.contains(&format!("{name} ")) && !text.contains(&format!("\"{name}\"")),
+                    "{} names {name}",
+                    dir.display()
+                );
+            }
+        }
+    }
+}
 /// ADR m8p3: a read-only grant or a pack is a carboy image and its sidecar, so ampoule has no erofs
 /// writer of its own: no crate of one is left, no manifest names one, and the lock holds no erofs
 /// library.

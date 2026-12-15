@@ -18,8 +18,6 @@ use ampoule_sandbox::{Decision, GuestCommand, GuestExit, OutputSink, Receipt, St
 use ampoule_vm::{Event, Prepared, Vm};
 use serde_json::{json, Value as Json};
 
-use ampoule_sandbox::TierChoice;
-
 use crate::error::CliError;
 use crate::output::Answer;
 use crate::session::{output_event, parse_line, refused_event, Utf8Pieces};
@@ -36,8 +34,6 @@ pub struct Args {
     pub timeout: Option<Duration>,
     /// Whether to apply the copy's changes to the project.
     pub apply: bool,
-    /// The tier the command runs on.
-    pub tier: TierChoice,
     /// The command and its arguments.
     pub argv: Vec<OsString>,
 }
@@ -55,13 +51,10 @@ fn read_policy(path: &Path) -> Result<String, CliError> {
 /// The default policy, said on standard error so the user knows what the run was given.
 fn default_policy() -> Result<PolicyFile, CliError> {
     let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let arch = std::env::consts::ARCH;
-    let file = ampoule_policy::default_file(arch, processors)?;
-    let digest = ampoule_policy::resolve_image_digest(None, arch)?;
+    let file = ampoule_policy::default_file(processors);
     let _ = writeln!(
         io::stderr(),
-        "ampoule: no policy given: the default, the workspace alone with no host, on the base image {}",
-        &digest[..12]
+        "ampoule: no policy given: the default, the workspace alone with no host",
     );
     Ok(file)
 }
@@ -166,7 +159,6 @@ fn say_created(workspace: &Workspace) {
 /// Shows a step of the preparation on standard error.
 fn progress(event: Event<'_>) {
     let _ = match event {
-        Event::Image(line) => writeln!(io::stderr(), "ampoule: fetching the guest image, {line}"),
         Event::Pack(line) => writeln!(io::stderr(), "ampoule: {line}"),
     };
 }
@@ -180,13 +172,12 @@ fn prepare(
     init: bool,
     file: PolicyFile,
     source: &Source,
-    tier: TierChoice,
 ) -> Result<Prepared, CliError> {
     vm.packs(&file)?;
     let project = fs::canonicalize(dir)
         .map_err(|error| CliError::Usage(format!("{} cannot be used ({error})", dir.display())))?;
     workspace(vm.locations(), &project, init)?;
-    Ok(vm.prepare(&project, file, source, tier, &progress)?)
+    Ok(vm.prepare(&project, file, source, &progress)?)
 }
 
 /// A sink that writes a command's output to ampoule's own streams as it comes.
@@ -214,7 +205,7 @@ pub fn here(interrupted: Arc<AtomicBool>) -> Result<Vm, CliError> {
 pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<Answer, CliError> {
     let vm = here(interrupted.clone())?;
     let (source, file) = run_policy(&vm, &args.policy, &args.workspace)?;
-    let prepared = prepare(&vm, &args.workspace, args.init, file, &source, args.tier)?;
+    let prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
     let command = GuestCommand {
         argv: args.argv,
         timeout: args.timeout,
@@ -327,8 +318,6 @@ pub struct SessionArgs {
     pub keep: bool,
     /// The kept copy to open on, in place of a new copy.
     pub kept: Option<String>,
-    /// The tier the sandbox session runs on.
-    pub tier: TierChoice,
 }
 
 /// Writes one event as one line of standard output.
@@ -356,7 +345,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
         None => None,
     };
     let (source, file) = session_policy(&vm, &args.policy, &args.workspace)?;
-    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source, args.tier)?;
+    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
     if args.keep {
         prepared.keep_copy();
     }
@@ -571,8 +560,6 @@ pub struct ShellArgs {
     pub policy: Option<PathBuf>,
     /// Whether to apply the changes at the end.
     pub apply: bool,
-    /// The tier the program runs on.
-    pub tier: TierChoice,
     /// The program and its arguments; `sh` when empty.
     pub argv: Vec<OsString>,
 }
@@ -627,7 +614,7 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
     }
     let vm = here(interrupted.clone())?;
     let (source, file) = session_policy(&vm, &args.policy, &args.workspace)?;
-    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source, args.tier)?;
+    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
     prepared.use_terminal();
     let argv = if args.argv.is_empty() {
         vec![OsString::from("sh")]

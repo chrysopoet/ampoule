@@ -32,10 +32,6 @@ use serde::Deserialize;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyFile {
-    /// The digest of the guest image, 64 lowercase hex digits. `None` is the `base` image this
-    /// build's lock pins, resolved by [`resolve_image_digest`].
-    #[serde(default)]
-    pub image_digest: Option<String>,
     /// The guest's memory, in MiB.
     pub memory_mib: u32,
     /// The guest's processors.
@@ -122,8 +118,6 @@ pub fn parse(text: &str) -> Result<PolicyFile, Error> {
 /// A policy that the sandbox's rules accept: what a run is given.
 #[derive(Debug)]
 pub struct Policy {
-    /// The digest of the image: the one the file names, else the one this build pins.
-    pub image_digest: String,
     /// The guest's memory, in MiB.
     pub memory_mib: u32,
     /// The guest's processors.
@@ -164,7 +158,6 @@ impl Policy {
     /// has no value.
     pub fn from_file(file: PolicyFile, context: &Context<'_>) -> Result<Policy, Error> {
         let invalid = |problem| Err(Error::PolicyInvalid(problem));
-        let image_digest = resolve_image_digest(file.image_digest, std::env::consts::ARCH)?;
         if file.memory_mib == 0 {
             return invalid(PolicyProblem::NoMemory);
         }
@@ -248,7 +241,6 @@ impl Policy {
             proxy_port,
             toolchains,
             review: file.review,
-            image_digest,
             memory_mib: file.memory_mib,
             cpus: file.cpus,
             grants,
@@ -275,70 +267,8 @@ pub fn toolchains_of(list: &[String]) -> Result<Vec<PackRef>, Error> {
     Ok(refs)
 }
 
-/// The lock of the guest images this build was made with: its `image-sha256` lines name
-/// the `base` image of each architecture.
-const IMAGE_LOCK: &str = include_str!("../../../image/lock");
-
 /// The memory of the default policy's guest, in MiB.
 pub const DEFAULT_MEMORY_MIB: u32 = 2048;
-
-/// The digest of the `base` image that this build's lock pins for `arch` (as Rust names it, such as
-/// `aarch64`), or `None` when it pins none.
-pub fn base_image_digest(arch: &str) -> Option<String> {
-    IMAGE_LOCK.lines().find_map(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        match fields.as_slice() {
-            ["image-sha256", "base", lock_arch, digest] if *lock_arch == arch => {
-                Some(digest.to_string())
-            }
-            _ => None,
-        }
-    })
-}
-
-/// The digest of the image a policy runs: the one it names in `pinned`, else the `base`
-/// image this build's lock pins for `arch`. With neither, `sandbox_unsupported`: the build has no
-/// image for this architecture.
-pub fn resolve_image_digest(pinned: Option<String>, arch: &str) -> Result<String, Error> {
-    match pinned {
-        Some(digest) => Ok(digest),
-        None => base_image_digest(arch).ok_or(Error::SandboxUnsupported {
-            reason: "no base image is pinned for this architecture, so a policy must name one",
-        }),
-    }
-}
-
-/// The archive of a base image that this build's lock pins: what a run fetches when the
-/// machine has no image.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImageAsset {
-    /// The image's tree digest, which the fetched tree must have.
-    pub digest: String,
-    /// Where the archive is fetched from.
-    pub url: String,
-    /// The archive's SHA-256.
-    pub sha256: String,
-}
-
-/// The archive of the `base` image this build's lock pins for `arch`, with the image's digest, or
-/// `None` when it pins none.
-pub fn base_image_asset(arch: &str) -> Option<ImageAsset> {
-    let digest = base_image_digest(arch)?;
-    IMAGE_LOCK.lines().find_map(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        match fields.as_slice() {
-            ["image-asset", "base", lock_arch, url, sha] if *lock_arch == arch => {
-                Some(ImageAsset {
-                    digest: digest.clone(),
-                    url: url.to_string(),
-                    sha256: sha.to_string(),
-                })
-            }
-            _ => None,
-        }
-    })
-}
-
 /// Where a run's policy comes from, as a caller finds it: the file it was given, a
 /// policy on standard input, the workspace's own, or the default.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -398,21 +328,20 @@ impl Source {
 /// The default policy as a file for a person to edit: the default's values, then every
 /// other field written out as a comment that says what it does. [`parse`] reads it as
 /// [`default_file`].
-pub fn default_text(arch: &str, processors: usize) -> Result<String, Error> {
-    proposed_text(arch, processors, &Proposal::default())
+pub fn default_text(processors: usize) -> String {
+    proposed_text(processors, &Proposal::default())
 }
 
 /// The default policy's text, as [`default_text`], with what `proposal` holds: `toolchains` naming
 /// its packs, each with a comment on the file that showed it, and its hosts and secrets
 /// written commented out, each with what showed it, so the user allows them by removing a `#`
 ///. An empty proposal gives [`default_text`].
-pub fn proposed_text(arch: &str, processors: usize, proposal: &Proposal) -> Result<String, Error> {
-    let file = default_file(arch, processors)?;
-    Ok(format!(
+pub fn proposed_text(processors: usize, proposal: &Proposal) -> String {
+    let file = default_file(processors);
+    format!(
         r#"# The policy of this workspace's runs in ampoule's VM sandbox. Every field is
 # described by `ampoule schema`, under input.
 
-# image_digest = "{digest}"   # absent: the base image this build pins, which is this one now
 memory_mib = {memory}            # the guest's memory
 cpus = {cpus}                     # the guest's processors
 
@@ -430,13 +359,12 @@ cpus = {cpus}                     # the guest's processors
 # path = "~/.local/run/db.sock"   # a host Unix socket
 # port = 7000                     # reached in the guest at 127.0.0.1:7000
 "#,
-        digest = resolve_image_digest(file.image_digest, arch)?,
         memory = file.memory_mib,
         cpus = file.cpus,
         hosts = hosts_lines(proposal),
         toolchains = toolchains_lines(&proposal.toolchains),
         secrets = secrets_lines(&proposal.secrets),
-    ))
+    )
 }
 
 /// The `hosts` line of a policy's text: an example when nothing is proposed, else every proposed
@@ -536,18 +464,10 @@ fn toolchains_lines(detected: &[Detected]) -> String {
     text
 }
 
-/// The default policy: the workspace alone, no host, no secret, no `image_digest`, so
-/// the `base` image this build pins for `arch`, [`DEFAULT_MEMORY_MIB`] of memory, and
-/// half of `processors`, at least 1 and at most 8. An architecture with no pinned base image has no
-/// default: `sandbox_unsupported`.
-pub fn default_file(arch: &str, processors: usize) -> Result<PolicyFile, Error> {
-    if base_image_digest(arch).is_none() {
-        return Err(Error::SandboxUnsupported {
-            reason: "no base image is pinned for this architecture, so there is no default policy",
-        });
-    }
-    Ok(PolicyFile {
-        image_digest: None,
+/// The default policy: the workspace alone, no host, no secret, [`DEFAULT_MEMORY_MIB`] of memory,
+/// and half of `processors`, at least 1 and at most 8.
+pub fn default_file(processors: usize) -> PolicyFile {
+    PolicyFile {
         memory_mib: DEFAULT_MEMORY_MIB,
         cpus: (processors / 2).clamp(1, 8) as u8,
         grants: vec![],
@@ -557,7 +477,7 @@ pub fn default_file(arch: &str, processors: usize) -> Result<PolicyFile, Error> 
         ports: vec![],
         proxy_port: None,
         sockets: vec![],
-    })
+    }
 }
 
 /// A folder as the policy means it: absolute, or `~/` followed by a path under the home directory.
@@ -590,11 +510,6 @@ pub fn schema() -> serde_json::Value {
         "if": {"not": {"required": ["proxy_port"]}},
         "then": {"properties": {"ports": {"not": {"contains": {"const": default_proxy}}}}},
         "properties": {
-            "image_digest": {
-                "type": "string",
-                "pattern": "^[0-9a-f]{64}$",
-                "description": "The digest of the guest image, as its build states it. Absent: the base image this build of ampoule pins for the machine's architecture, which follows ampoule when it is rebuilt; an architecture with none is refused with sandbox_unsupported."
-            },
             "memory_mib": {"type": "integer", "minimum": 1, "maximum": 4_294_967_295u64, "description": "The guest's memory, in MiB."},
             "cpus": {"type": "integer", "minimum": 1, "maximum": 255, "description": "The guest's processors."},
             "grants": {

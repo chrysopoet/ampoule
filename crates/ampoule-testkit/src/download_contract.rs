@@ -1,10 +1,10 @@
-//! The contract of the [`Download`] port: the cases every adapter passes. The files are served on the
+//! The contract of potion's bootstrap fetch, [`Fetch`]: the cases every adapter passes. The files are served on the
 //! loopback by [`crate::download::serve_files`]; a fake that does not use the network serves the same
 //! files by their paths.
 
 use std::sync::{Arc, Mutex};
 
-use ampoule_image::Download;
+use potion_apk::bootstrap::Fetch;
 
 use crate::download::{serve_files, ServedFiles};
 
@@ -12,7 +12,7 @@ use crate::download::{serve_files, ServedFiles};
 pub trait Subject {
     /// The download under test. `files` are the files the cases serve, by path: a real adapter
     /// fetches them from the loopback server that serves them, a fake reads them from the map.
-    fn download(&self, files: ServedFiles) -> Box<dyn Download>;
+    fn download(&self, files: ServedFiles) -> Box<dyn Fetch>;
 }
 
 /// Writes one `#[test]` for each case of the contract, in a module `download_contract`.
@@ -47,7 +47,7 @@ macro_rules! download_contract {
 
 /// The files the cases serve, and the base URL they are served at. A fake reads them by path, so it
 /// is given the same map.
-fn served(subject: &dyn Subject) -> (Box<dyn Download>, String, ServedFiles) {
+fn served(subject: &dyn Subject) -> (Box<dyn Fetch>, String, ServedFiles) {
     let files: ServedFiles = Arc::new(Mutex::new(Default::default()));
     let download = subject.download(files.clone());
     let base = serve_files(files.clone());
@@ -62,10 +62,8 @@ fn put(files: &ServedFiles, path: &str, body: Vec<u8>) {
 pub fn a_file_arrives_byte_for_byte(subject: &dyn Subject) {
     let (download, base, files) = served(subject);
     put(&files, "/small.bin", b"hello\x00\xff".to_vec());
-    let dir = tempfile::tempdir().unwrap();
-    let to = dir.path().join("small");
-    download.fetch(&format!("{base}/small.bin"), &to).unwrap();
-    assert_eq!(std::fs::read(&to).unwrap(), b"hello\x00\xff");
+    let got = download.fetch(&format!("{base}/small.bin")).unwrap();
+    assert_eq!(got, b"hello\x00\xff");
 }
 
 /// A file of several megabytes arrives whole: no limit cuts it.
@@ -73,16 +71,12 @@ pub fn a_large_file_arrives_whole(subject: &dyn Subject) {
     let (download, base, files) = served(subject);
     let body: Vec<u8> = (0..(12u32 << 20)).map(|i| (i % 251) as u8).collect();
     put(&files, "/large.bin", body.clone());
-    let dir = tempfile::tempdir().unwrap();
-    let to = dir.path().join("large");
-    download.fetch(&format!("{base}/large.bin"), &to).unwrap();
-    assert_eq!(std::fs::read(&to).unwrap(), body);
+    let got = download.fetch(&format!("{base}/large.bin")).unwrap();
+    assert_eq!(got, body);
 }
 
 /// A path the server does not have is an error, not an empty file.
 pub fn a_missing_file_is_an_error(subject: &dyn Subject) {
     let (download, base, _files) = served(subject);
-    let dir = tempfile::tempdir().unwrap();
-    let to = dir.path().join("missing");
-    assert!(download.fetch(&format!("{base}/missing.bin"), &to).is_err());
+    assert!(download.fetch(&format!("{base}/missing.bin")).is_err());
 }

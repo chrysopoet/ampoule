@@ -62,9 +62,8 @@ pub fn lock(args: LockArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliE
     let vm = crate::vm::here(interrupted)?;
     let source = ampoule_policy::Source::File(policy);
     let say = |event: Event<'_>| {
-        if let Event::Pack(line) = event {
-            let _ = writeln!(io::stderr(), "ampoule: {line}");
-        }
+        let Event::Pack(line) = event;
+        let _ = writeln!(io::stderr(), "ampoule: {line}");
     };
     let mut packs = vec![];
     let mut text = String::new();
