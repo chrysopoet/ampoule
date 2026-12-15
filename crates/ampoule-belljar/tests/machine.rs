@@ -639,3 +639,67 @@ fn a_world_holds_its_commands_to_its_memory_and_tells_them_its_processors() {
     assert_eq!(after.stdout, b"on\n");
     guest.stop().unwrap();
 }
+
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_layer_shows_the_callers_folder_under_its_upper_folder_and_takes_the_writes_there() {
+    use ampoule_sandbox::{Overlay, LAYER_UPPER};
+    let dir = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(dir.path()).unwrap();
+    let (lower, layer) = (base.join("project"), base.join("layer"));
+    fs::create_dir_all(lower.join("src")).unwrap();
+    fs::write(lower.join("src/main.rs"), "fn main() {}").unwrap();
+    fs::write(lower.join("old.txt"), "old").unwrap();
+    fs::create_dir_all(layer.join(LAYER_UPPER)).unwrap();
+    let world = World {
+        overlay: Some(Overlay {
+            target: "/work".into(),
+            lower: "/.ampoule/lower".into(),
+            upper: format!("/.ampoule/layer/{LAYER_UPPER}"),
+            work: "/.ampoule/layer/work".into(),
+        }),
+        ..Real.world(vec![
+            Grant {
+                host: lower.clone(),
+                guest: "/.ampoule/lower".into(),
+                access: Access::ReadOnly,
+            },
+            Grant {
+                host: layer.clone(),
+                guest: "/.ampoule/layer".into(),
+                access: Access::ReadWrite,
+            },
+        ])
+    };
+    let (mut guest, report) =
+        boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    assert!(report
+        .mounts
+        .iter()
+        .any(|mount| mount.path == "/work" && !mount.read_only));
+    let first = guest
+        .exec(&shell::sh(
+            "cat /work/src/main.rs && printf new > /work/new.txt && rm /work/old.txt",
+            &[],
+        ))
+        .unwrap();
+    assert_eq!(first.exit, GuestExit::Code(0), "{first:?}");
+    assert_eq!(first.stdout, b"fn main() {}");
+    let second = guest
+        .exec(&shell::sh("ls /work; cat /work/new.txt", &[]))
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&second.stdout), "new.txt\nsrc\nnew");
+    guest.stop().unwrap();
+    // The caller's folder is never written; the changes are in the upper folder, in overlayfs's
+    // form.
+    assert_eq!(fs::read_to_string(lower.join("old.txt")).unwrap(), "old");
+    assert!(!lower.join("new.txt").exists());
+    let upper = layer.join(LAYER_UPPER);
+    assert_eq!(fs::read_to_string(upper.join("new.txt")).unwrap(), "new");
+    assert_eq!(
+        ampoule_upper::classify(&upper.join("old.txt"))
+            .unwrap()
+            .map(|(kind, _)| kind),
+        Some(ampoule_upper::Upper::Whiteout)
+    );
+}

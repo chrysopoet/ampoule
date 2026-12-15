@@ -341,6 +341,7 @@ fn the_runner_answers_each_request_of_the_host() {
         relay: None,
         proxy_port: 27631,
         ports: vec![],
+        overlay: None,
         memory_mib: Some(512),
         cpus: Some(2),
     };
@@ -558,6 +559,7 @@ fn serve(dir: &Path, root: &Path, grants: Vec<GrantArg>) -> PathBuf {
         relay: None,
         proxy_port: 27631,
         ports: vec![],
+        overlay: None,
         memory_mib: None,
         cpus: None,
     };

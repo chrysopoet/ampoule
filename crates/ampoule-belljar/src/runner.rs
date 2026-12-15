@@ -31,10 +31,10 @@ use sequester::NotStarted;
 
 use crate::apply::{write_changes, Target};
 use crate::command::{environment, find_program, lookup, path_of};
-use crate::compose::{Composed, ImageBytes, ImageSource, Place};
+use crate::compose::{Composed, ImageBytes, ImageSource, OverlaySource, Place};
 use crate::protocol::{
-    kept_files, read_asked, Answer, Asked, CloneArgs, End, RunnerArgs, ANSWER_LIMIT, EXIT_FAILED,
-    OUTPUT_PIECE,
+    kept_files, read_asked, Answer, Asked, CloneArgs, End, GrantArg, OverlayArg, RunnerArgs,
+    ANSWER_LIMIT, EXIT_FAILED, OUTPUT_PIECE,
 };
 use crate::terminal::{signal_of, Controller, Pty};
 
@@ -103,6 +103,8 @@ impl belljar::boundary::Boundary for Loopback {
 struct WorldState {
     args: RunnerArgs,
     targets: Vec<Target>,
+    /// The layer's overlay: its target, and its lower and upper folders on the host.
+    overlay: Option<(String, PathBuf, PathBuf)>,
     /// Each disk's image, mapped once, by its guest path.
     disks: Vec<(String, ImageBytes)>,
     image_path: PathBuf,
@@ -203,18 +205,92 @@ fn map_disk(path: &Path) -> Result<ImageBytes, Failure> {
     Ok(std::sync::Arc::new(map))
 }
 
+/// Whether the guest path `path` is `at` or under it.
+fn is_under(path: &str, at: &str) -> bool {
+    path == at
+        || path
+            .strip_prefix(at)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// The grants the world shows: all but those that hold an overlay's lower and upper folders, which
+/// the world sees only through the overlay.
+fn shown<'g>(
+    grants: &'g [GrantArg],
+    overlay: Option<&'g OverlayArg>,
+) -> impl Iterator<Item = &'g GrantArg> {
+    grants.iter().filter(move |grant| {
+        overlay.is_none_or(|overlay| {
+            !is_under(&overlay.lower, &grant.guest) && !is_under(&overlay.upper, &grant.guest)
+        })
+    })
+}
+
+/// The host folder at the guest path `guest`: under the deepest grant that holds it.
+fn host_of<'g>(grants: &'g [GrantArg], guest: &str) -> Option<&'g GrantArg> {
+    grants
+        .iter()
+        .filter(|grant| is_under(guest, &grant.guest))
+        .max_by_key(|grant| grant.guest.len())
+}
+
+/// An overlay's target, and its lower and upper folders on the host, found under the grants; the
+/// upper folder is made if it is not there yet.
+fn overlay_folders(
+    grants: &[GrantArg],
+    overlay: &OverlayArg,
+) -> Result<(String, PathBuf, PathBuf), Failure> {
+    let folder = |guest: &str| -> Result<(PathBuf, bool), Failure> {
+        let grant = host_of(grants, guest).ok_or_else(|| {
+            failed(
+                "finding the overlay's folders",
+                format!("no grant holds {guest}"),
+            )
+        })?;
+        let rest = &guest[grant.guest.len()..];
+        Ok((
+            grant.host.join(rest.trim_start_matches('/')),
+            grant.read_only,
+        ))
+    };
+    let (lower, _) = folder(&overlay.lower)?;
+    let (upper, read_only) = folder(&overlay.upper)?;
+    if read_only {
+        return Err(failed(
+            "finding the overlay's folders",
+            format!("{} is under a read-only grant", overlay.upper),
+        ));
+    }
+    fs::create_dir_all(&upper).map_err(|e| failed("making the overlay's upper folder", e))?;
+    Ok((overlay.target.clone(), lower, upper))
+}
+
 impl WorldState {
     fn new(args: RunnerArgs) -> Result<WorldState, Failure> {
         let mut targets = vec![Target {
             at: vec![],
             host: args.root.clone(),
             writable: true,
+            lower: None,
         }];
-        for grant in &args.grants {
+        let overlay = match &args.overlay {
+            Some(overlay) => Some(overlay_folders(&args.grants, overlay)?),
+            None => None,
+        };
+        for grant in shown(&args.grants, args.overlay.as_ref()) {
             targets.push(Target {
                 at: Place::new(&grant.guest, &grant.host).at,
                 host: grant.host.clone(),
                 writable: !grant.read_only,
+                lower: None,
+            });
+        }
+        if let Some((guest, lower, upper)) = &overlay {
+            targets.push(Target {
+                at: Place::new(guest, upper).at,
+                host: upper.clone(),
+                writable: true,
+                lower: Some(lower.clone()),
             });
         }
         let mut disks = vec![];
@@ -229,12 +305,14 @@ impl WorldState {
                 at: Place::new(&disk.guest, &disk.image).at,
                 host: disk.image.clone(),
                 writable: false,
+                lower: None,
             });
             disks.push((disk.guest.clone(), bytes));
         }
         Ok(WorldState {
             image_path: PathBuf::new(),
             targets,
+            overlay,
             disks,
             args,
             packs: 0,
@@ -245,21 +323,24 @@ impl WorldState {
         })
     }
 
-    /// The root, the grants and the disks, as one source.
+    /// The root, the grants, the disks and the overlay, as one source.
     fn composed(&self) -> Composed {
-        let places = self
-            .args
-            .grants
-            .iter()
+        let places = shown(&self.args.grants, self.args.overlay.as_ref())
             .map(|grant| Place::new(&grant.guest, &grant.host))
             .collect();
-        self.disks.iter().fold(
+        let composed = self.disks.iter().fold(
             Composed::new(&self.args.root, places),
             |composed, (guest, bytes)| {
                 let image = ImageSource::new(bytes.clone()).expect("checked when mapped");
                 composed.with_image(guest, image)
             },
-        )
+        );
+        match &self.overlay {
+            Some((guest, lower, upper)) => {
+                composed.with_overlay(guest, lower, OverlaySource::new(lower, upper))
+            }
+            None => composed,
+        }
     }
 
     /// Packs the root and the grants into a new image, and drops the one before it.
@@ -335,6 +416,12 @@ impl WorldState {
                         .disks
                         .iter()
                         .map(|disk| (disk.guest.clone(), true)),
+                )
+                .chain(
+                    self.args
+                        .overlay
+                        .iter()
+                        .map(|overlay| (overlay.target.clone(), false)),
                 )
                 .collect(),
         }

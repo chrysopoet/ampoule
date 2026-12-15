@@ -123,11 +123,10 @@ pub struct Request {
     /// The tier the session runs on, or [`TierChoice::Auto`] for the core's choice
     /// ([`crate::choose_tier`]).
     pub tier: TierChoice,
-    /// Whether the session runs a command on a terminal ([`Session::terminal`]), which the belljar
-    /// tier cannot give.
+    /// Whether the session runs a command on a terminal ([`Session::terminal`]).
     pub terminal: bool,
     /// Whether the session's copy must be a layer, as one kept when it ends ([`Run::keep`]) or put
-    /// where the caller says: the belljar tier mounts none.
+    /// where the caller says.
     pub layer: bool,
 }
 
@@ -688,7 +687,7 @@ impl<'a> Sandbox<'a> {
     /// Opens a sandbox session: clones the request's folder, checks and clones the image,
     /// opens a relay, and boots and checks a guest. On any failure nothing is left behind.
     pub fn open(&self, request: Request) -> Result<Session, Error> {
-        self.open_with(request, false, |request, cloner| {
+        self.open_with(request, |request, cloner| {
             cloner.clone_workspace(&request.source)
         })
     }
@@ -710,15 +709,14 @@ impl<'a> Sandbox<'a> {
                 crate::PolicyProblem::KeptSourceDiffers(request.source.clone()),
             ));
         }
-        self.open_with(request, true, |_, _| kept.open_for_session(id))
+        self.open_with(request, |_, _| kept.open_for_session(id))
     }
 
-    /// Opens a session of `request` on the tier the core chooses, `kept` when it opens on a kept
-    /// copy, with the workspace that `workspace` makes with the tier's cloner.
+    /// Opens a session of `request` on the tier the core chooses, with the workspace that
+    /// `workspace` makes with the sandbox's cloner.
     fn open_with(
         &self,
         request: Request,
-        kept: bool,
         workspace: impl FnOnce(&Request, &dyn Cloner) -> Result<Box<dyn Workspace>, Error>,
     ) -> Result<Session, Error> {
         if let Some(grant) = request.grants.iter().find(|grant| {
@@ -732,13 +730,12 @@ impl<'a> Sandbox<'a> {
         }
         check_sockets(&request)?;
         // The tier is chosen before anything is copied or started, so a refusal leaves nothing.
-        let tier = crate::choose_tier(&request, kept, self.belljar.is_some())?;
-        let (machine, cloner, expected_build) = match (tier, &self.belljar) {
-            (Tier::Belljar, Some(belljar)) => {
-                (belljar.machine, belljar.cloner, &belljar.expected_build)
-            }
-            _ => (self.machine, self.cloner, &self.expected_build),
+        let tier = crate::choose_tier(&request, self.belljar.is_some())?;
+        let (machine, expected_build) = match (tier, &self.belljar) {
+            (Tier::Belljar, Some(belljar)) => (belljar.machine, &belljar.expected_build),
+            _ => (self.machine, &self.expected_build),
         };
+        let cloner = self.cloner;
         // The grants come first: an image that cannot be written stops the request before anything is
         // copied or started, and the images are removed on every way out of this function.
         let (shares, grant_disks, mut records, grant_images) = self.give_grants(&request, tier)?;

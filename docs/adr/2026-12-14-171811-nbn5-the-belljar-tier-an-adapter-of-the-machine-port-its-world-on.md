@@ -47,6 +47,12 @@ carboy's `Source` port builds an image from any tree, `LayerView::changes` reads
 - **A write under a read-only grant or a disk is refused in the world with `EROFS`,** as under a folder mounted read-only: the runner gives belljar their guest paths as paths that take no write (belljar's `World::read_only`), so the program sees the refusal, and nothing under them reaches the layer.
 - **The next run sees them,** in the image packed again before it.
 
+### A layer's overlay
+
+- **The world shows a layer as overlayfs shows it.** The world names an overlay of three guest paths, its target, the lower folder and the upper folder, each under a grant; the runner takes them as `--overlay TARGET LOWER UPPER` and finds their host folders under the grants. It packs at the target the lower folder under the upper one: an entry of the upper folder hides the lower one, a whiteout hides it and shows nothing, an opaque folder hides every lower entry under it, and an entry's mode is the guest's, from its attribute. The two grants that hold the folders are not packed; `check` reports them and the target, read-write, as the microVM's agent mounts them.
+- **A run's changes under the target go into the upper folder, in overlayfs's form,** as the microVM's guest writes it through the file-sharing server: a removed path that the lower folder has becomes a whiteout, the folders a change lies in are copied up with the lower folder's mode, and a folder made where a path was removed, or over a lower entry that is no folder, is marked opaque. The caller's folder is never written, and the layer workspace reads and applies the changes as it does the microVM's.
+- **The form is one crate,** `ampoule-upper`: what each entry of an upper folder is, and its marks, read and written. The layer workspace reads it and the runner reads and writes it, so the marks are kept in one place.
+
 ### What a turn costs
 
 Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`) on a world of the guest image with a read-only grant of 100,000 files of 64 bytes, five commands of one guest each, against the runner that packed the world again only after a write:
@@ -62,7 +68,7 @@ Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`) on a world
 
 ### What the tier refuses
 
-- **`tier_unsupported`, a code of the core,** with what the tier cannot give as data (`TierFeature`): an overlay, a system call belljar does not answer (with its number), and a command kept for clones with more than one thread. A world is refused before the runner starts.
+- **`tier_unsupported`, a code of the core,** with what the tier cannot give as data (`TierFeature`): a system call belljar does not answer (with its number), and a command kept for clones with more than one thread. Both are known only once a command runs; the tier refuses no world at `boot`.
 - **The world's memory and processors are belljar's ceilings:** the runner takes `--memory-mib` and `--cpus` and gives them to each run's world. A command past the memory ends with `SIGKILL`, as Linux's out-of-memory killer ends a process, and its run leaves no change. The processors are what the command is told of (`nproc`, `sched_getaffinity`), not a hold on how many threads run at once.
 
 ### The machine contract
@@ -89,9 +95,11 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 - The tier's writes are carboy's changes, read from the layer's index, not from a file server.
 - What belljar cannot give is named by one code and a value, never a silent difference.
 - A command sees the host's edits to the root and the grants made before it started, and nothing changes under it while it runs.
+- A layer, kept or not, runs on the tier, and a layer kept on one tier opens on the other.
 
 **Negative**
 
+- A layer's lower folder is packed whole into the world's image, as a grant's folder is, where the microVM's guest reads it through a share.
 - Packing costs time at `boot`, and again before a command that follows any change, a run's write or a host's edit, in proportion to the bytes of the root and the grants, not to what changed: for a root of a toolchain, its boot is slower than the microVM's. A pack in proportion to the change needs belljar to map an image over its base, or carboy to refresh into a whole image.
 - Each command pays carboy's walk of the root and the grants, in time and in the runner's memory, in proportion to their entries (claims c21 and c22).
 - A session's writes are written to the host folders after every run, and the root is a folder the caller clones, as for the microVM.
@@ -104,6 +112,8 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 
 ## Alternatives considered
 
+- **Refusing a world with an overlay,** so a layer ran on the microVM alone: the solution until the runner composed the overlay. A layer kept on the microVM could not run on the belljar tier. Rejected for the overlay composed by the runner, in the form the layer workspace already read.
+- **A run's changes under a layer written as a carboy layer of the workspace's own.** The layer workspace would read two forms, and a copy kept on one tier would not open on the other. Rejected for overlayfs's form.
 - **Dropping a write under a read-only grant when the run ends.** The program saw its write succeed and read it back in the run, and one case of the machine contract could not run. Rejected for the refusal in the world, as Linux gives it under a read-only mount.
 - **No network on the tier, and a world with a host sent to the microVM.** The solution before belljar's boundary port. Rejected now that belljar carries a connection: a world with a host would boot a guest kernel for nothing.
 

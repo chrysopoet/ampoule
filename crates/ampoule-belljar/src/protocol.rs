@@ -18,7 +18,7 @@ use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 6;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -137,13 +137,15 @@ pub fn help() -> String {
          \n\
          Usage: ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --scratch DIR --root DIR\n\
          \x20                             [--grant HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
-         \x20                             [--memory-mib MIB] [--cpus N]\n\
+         \x20                             [--overlay TARGET LOWER UPPER] [--memory-mib MIB] [--cpus N]\n\
          \x20      ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --clone STATE --image IMAGE\n\
          \n\
          It packs the root folder, each grant at its guest path, and the contents of each disk's\n\
          carboy image IMAGE at its guest path, read-only, into one carboy image in DIR,\n\
          then answers the host on the Unix socket PATH, a command at a time; a command it is asked to\n\
-         keep is kept in DIR. A world uses at most MIB MiB of memory, and is told of at most N\n\
+         keep is kept in DIR. With --overlay the world sees at TARGET the grant at LOWER under the\n\
+         folder UPPER, a guest path under a read-write grant, and its changes there are written to\n\
+         UPPER in overlayfs's form; the grants that hold LOWER and UPPER are not shown. A world uses at most MIB MiB of memory, and is told of at most N\n\
          processors. With --clone it runs one clone of the command kept in STATE, over the\n\
          carboy image IMAGE it was kept with, when the host sends its input. It must be signed with\n\
          the hypervisor entitlement on macOS.\n\
@@ -164,6 +166,17 @@ pub struct GrantArg {
     pub guest: String,
     /// Whether the guest's writes to it are refused.
     pub read_only: bool,
+}
+
+/// A layer's overlay as the runner takes it: three guest paths, each a grant's or under one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlayArg {
+    /// Where the world sees it.
+    pub target: String,
+    /// The guest path of the read-only folder under it.
+    pub lower: String,
+    /// The guest path of the folder its changes are written to.
+    pub upper: String,
 }
 
 /// A disk as the runner takes it: a carboy image whose contents the world sees, read-only, at a
@@ -196,6 +209,8 @@ pub struct RunnerArgs {
     pub proxy_port: u16,
     /// The host ports the guest reaches at its loopback, each with its link's Unix socket.
     pub ports: Vec<(u16, PathBuf)>,
+    /// The overlay of a layer, if the world has one.
+    pub overlay: Option<OverlayArg>,
     /// The most memory the world may use, in MiB; the machine's when `None`.
     pub memory_mib: Option<u32>,
     /// The most processors the world is told of, 1 or more; belljar's count when `None`.
@@ -229,6 +244,11 @@ impl RunnerArgs {
             relay: world.relay.clone(),
             proxy_port: world.proxy_port,
             ports: world.ports.clone(),
+            overlay: world.overlay.as_ref().map(|overlay| OverlayArg {
+                target: overlay.target.clone(),
+                lower: overlay.lower.clone(),
+                upper: overlay.upper.clone(),
+            }),
             memory_mib: Some(world.memory_mib),
             cpus: Some(world.cpus),
         }
@@ -268,6 +288,12 @@ impl RunnerArgs {
             words.push(port.to_string().into());
             words.push(link.clone().into());
         }
+        if let Some(overlay) = &self.overlay {
+            words.push("--overlay".into());
+            for path in [&overlay.target, &overlay.lower, &overlay.upper] {
+                words.push(path.clone().into());
+            }
+        }
         if let Some(mib) = self.memory_mib {
             words.push("--memory-mib".into());
             words.push(mib.to_string().into());
@@ -288,6 +314,7 @@ impl RunnerArgs {
         let mut grants = vec![];
         let mut disks = vec![];
         let mut ports = vec![];
+        let mut overlay: Option<OverlayArg> = None;
         let port_of = |v: std::ffi::OsString| {
             v.to_str()
                 .and_then(|t| t.parse::<u16>().ok())
@@ -361,6 +388,22 @@ impl RunnerArgs {
                     });
                     at += 2;
                 }
+                "--overlay" => {
+                    let path = |n: usize| {
+                        value(at + n)?
+                            .into_string()
+                            .map_err(|_| "a guest path is text".to_string())
+                    };
+                    let given = OverlayArg {
+                        target: path(1)?,
+                        lower: path(2)?,
+                        upper: path(3)?,
+                    };
+                    if overlay.replace(given).is_some() {
+                        return Err("--overlay twice".to_string());
+                    }
+                    at += 2;
+                }
                 "--disk" => {
                     let guest = value(at + 2)?
                         .into_string()
@@ -384,6 +427,7 @@ impl RunnerArgs {
             relay,
             proxy_port: proxy_port.unwrap_or(ampoule_sandbox::DEFAULT_PROXY_PORT),
             ports,
+            overlay,
             memory_mib,
             cpus,
         })
@@ -789,6 +833,11 @@ mod tests {
             relay: None,
             proxy_port: 27631,
             ports: vec![],
+            overlay: Some(OverlayArg {
+                target: "/work".into(),
+                lower: "/.ampoule/lower".into(),
+                upper: "/.ampoule/layer/upper".into(),
+            }),
             memory_mib: Some(2048),
             cpus: Some(4),
         };
@@ -820,6 +869,14 @@ mod tests {
         assert!(parse(&["--cpus", "1", "--cpus", "2"])
             .unwrap_err()
             .contains("twice"));
+        assert!(parse(&["--overlay", "/w", "/l"])
+            .unwrap_err()
+            .contains("value"));
+        assert!(
+            parse(&["--overlay", "/w", "/l", "/u", "--overlay", "/w", "/l", "/u"])
+                .unwrap_err()
+                .contains("twice")
+        );
         assert!(parse(&["--other"]).unwrap_err().contains("unknown"));
         assert!(parse(&["--socket"]).unwrap_err().contains("value"));
     }
@@ -838,6 +895,7 @@ mod tests {
                 (8080, "/tmp/p8080.sock".into()),
                 (9000, "/tmp/p9000.sock".into()),
             ],
+            overlay: None,
             memory_mib: None,
             cpus: None,
         };

@@ -28,8 +28,8 @@ check = "test crates/ampoule-belljar/tests/machine.rs::a_system_call_belljar_doe
 
 [[claim]]
 id = "c6"
-text = "A world with a relay, host ports, an overlay or a trust certificate is refused with its feature before a runner starts"
-check = "test crates/ampoule-belljar/tests/refusals.rs::each_feature_the_tier_cannot_give_is_refused_before_a_runner_starts"
+text = "On a real belljar guest a layer shows the caller's folder under its upper folder, reported read-write at its target, and a run's writes reach the upper folder in overlayfs's form while the caller's folder is never written"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_layer_shows_the_callers_folder_under_its_upper_folder_and_takes_the_writes_there"
 
 [[claim]]
 id = "c7"
@@ -163,3 +163,13 @@ check = "test crates/ampoule-belljar/tests/machine.rs::a_world_holds_its_command
 id = "c31"
 text = "The runner gives each world the memory, the processors and the read-only paths of its command line, and a world past its memory ends as out of memory"
 check = "test crates/ampoule-belljar/tests/runner.rs::the_runner_answers_each_request_of_the_host"
+
+[[claim]]
+id = "c32"
+text = "An overlay packs the lower folder under the upper one as overlayfs shows them: an upper entry hides the lower one with the guest's mode, a whiteout and an opaque folder hide what is below"
+check = "test crates/ampoule-belljar/src/compose.rs::an_overlay_shows_the_lower_folder_under_the_upper_one_as_overlayfs_does"
+
+[[claim]]
+id = "c33"
+text = "The runner's command line refuses an overlay given twice or without its three paths"
+check = "test crates/ampoule-belljar/src/protocol.rs::a_wrong_command_line_says_what_is_wrong"

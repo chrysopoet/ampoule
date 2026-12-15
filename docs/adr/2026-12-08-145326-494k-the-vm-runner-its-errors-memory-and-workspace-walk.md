@@ -53,7 +53,7 @@ The machine adapter starts each guest in a runner process, `ampoule-krun-runner`
 - The patch is ampoule's: libkrun upstream does not have it, and it rests on how XNU charges a page mapped by both a VM and its process. A runner built against an earlier libkrun refuses to start until it is rebuilt with this one.
 - The removal of a large copy still costs time at the end of each run.
 - A copy's snapshot is read on one thread. On macOS the bulk call makes that cheaper than the parallel walk it replaced (claim c4); on Linux and Windows carboy's walk reads each entry with a call of its own, on one thread, and its speed there is not measured.
-- The layer's reading is ampoule's own, since carboy reads no overlayfs folder; a guest that writes into a carboy layer (the belljar tier) would give its changes as carboy's.
+- The layer's reading is ampoule's own, in `ampoule-upper`, since carboy reads no overlayfs folder; the belljar tier writes a run's carboy changes into the upper folder in the same form (ADR nbn5).
 
 ## Alternatives considered
 

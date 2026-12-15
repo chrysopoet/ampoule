@@ -545,6 +545,26 @@ mod vm {
             .unwrap();
         assert_eq!(json_error(&env, 2), "usage");
         assert!(stderr(&env).contains("AMPOULE_TIER"), "{}", stderr(&env));
+        // vm shell reads the tier before it asks for a terminal.
+        let shell = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args(["vm", "shell", "--workspace", ".", "--tier", "qemu"])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(shell.status.code(), Some(2));
+        assert!(stderr(&shell).contains("not a tier"), "{}", stderr(&shell));
+        let shell = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args(["vm", "shell", "--workspace", "."])
+            .env("AMPOULE_TIER", "qemu")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(shell.status.code(), Some(2));
+        assert!(
+            stderr(&shell).contains("AMPOULE_TIER"),
+            "{}",
+            stderr(&shell)
+        );
     }
 
     #[test]

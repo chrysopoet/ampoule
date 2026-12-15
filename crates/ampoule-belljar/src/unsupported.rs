@@ -17,10 +17,7 @@ impl BelljarMachine {
 }
 
 impl Machine for BelljarMachine {
-    fn boot(&self, world: &World) -> Result<Box<dyn Guest>, Error> {
-        if let Some(feature) = crate::unsupported(world) {
-            return Err(crate::refused(feature));
-        }
+    fn boot(&self, _world: &World) -> Result<Box<dyn Guest>, Error> {
         Err(Error::SandboxUnsupported {
             reason: "belljar runs on macOS on Apple silicon",
         })

@@ -229,6 +229,12 @@ impl VmInstallWorld {
             .prepare(into, file, &source, &|_| {})
             .map_err(unavailable)?;
         prepared.place_layer_in(layer);
+        // On the belljar tier the userland's installer makes a node (`mknodat`, which belljar does
+        // not answer) and Go's runs out of room in a world's layer, so an install runs on the
+        // microVM until the belljar tier answers both (ADR kk9u).
+        prepared.choose_tier(ampoule_sandbox::TierChoice::Only(
+            ampoule_sandbox::Tier::MicroVm,
+        ));
         let mut session = self.vm.open(prepared).map_err(unavailable)?;
         let mut command = GuestCommand::new(plan.program.iter().map(OsString::from));
         command.timeout = Some(self.timeout);

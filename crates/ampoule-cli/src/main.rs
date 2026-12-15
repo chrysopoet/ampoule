@@ -327,8 +327,8 @@ enum VmCommand {
         #[arg(long)]
         apply: bool,
         /// The tier the command runs on: auto, microvm or belljar. auto, the default, takes belljar
-        /// when the policy allows no host, port or socket and ampoule-belljar-runner is beside
-        /// ampoule, and microvm otherwise. Without it, AMPOULE_TIER, then auto.
+        /// when ampoule-belljar-runner is beside ampoule, and microvm otherwise. Without it,
+        /// AMPOULE_TIER, then auto.
         #[arg(long, value_name = "TIER", value_parser = parse_tier)]
         tier: Option<TierChoice>,
         /// The command, then its arguments, after --. It runs with no shell.
@@ -354,6 +354,11 @@ enum VmCommand {
         /// the project meanwhile is left out and named (exit code 2); the others are applied.
         #[arg(long)]
         apply: bool,
+        /// The tier the program runs on: auto, microvm or belljar. auto, the default, takes belljar
+        /// when ampoule-belljar-runner is beside ampoule, and microvm otherwise. Without it,
+        /// AMPOULE_TIER, then auto.
+        #[arg(long, value_name = "TIER", value_parser = parse_tier)]
+        tier: Option<TierChoice>,
         /// The program, then its arguments, after --. Without it, sh.
         #[arg(last = true, value_name = "PROGRAM")]
         argv: Vec<OsString>,
@@ -388,8 +393,8 @@ enum VmCommand {
         #[arg(long, value_name = "ID")]
         kept: Option<String>,
         /// The tier the sandbox session runs on: auto, microvm or belljar. auto, the default, takes belljar
-        /// when the policy allows no host, port or socket and ampoule-belljar-runner is beside
-        /// ampoule, and microvm otherwise. Without it, AMPOULE_TIER, then auto.
+        /// when ampoule-belljar-runner is beside ampoule, and microvm otherwise. Without it,
+        /// AMPOULE_TIER, then auto.
         #[arg(long, value_name = "TIER", value_parser = parse_tier)]
         tier: Option<TierChoice>,
     },
@@ -651,9 +656,12 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     init,
                     policy,
                     apply,
+                    tier,
                     argv,
                 },
         } => {
+            // A tier that is not one is a usage error on every system.
+            let tier = tier_of(tier)?;
             #[cfg(unix)]
             {
                 vm::shell(
@@ -662,6 +670,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                         init,
                         policy,
                         apply,
+                        tier,
                         argv,
                     },
                     interrupt_flag(),
@@ -669,7 +678,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             }
             #[cfg(not(unix))]
             {
-                let _ = (workspace, init, policy, apply, argv);
+                let _ = (workspace, init, policy, apply, tier, argv);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR p34v)",

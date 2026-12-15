@@ -1,7 +1,8 @@
 //! A run's changes written to the folders they belong to (ADR nbn5): each change of the run's layer
 //! against the world's image goes under the read-write grant that holds its path, or else into the
 //! root folder, which is the caller's clone. A change under a read-only grant, or to a grant's own
-//! folder, is dropped.
+//! folder, is dropped. A change under a layer's overlay goes into its upper folder, in the form
+//! overlayfs writes (`ampoule_upper`), so the layer workspace reads it as it reads the microVM's.
 
 use std::fs;
 use std::io::{self, Write};
@@ -19,19 +20,34 @@ pub struct Target {
     pub host: PathBuf,
     /// Whether the world's writes reach it.
     pub writable: bool,
+    /// The lower folder, when `host` is the upper folder of a layer's overlay.
+    pub lower: Option<PathBuf>,
+}
+
+/// Where a change under an overlay lies: the upper and lower folders, and its path in both.
+struct Overlaid {
+    upper: PathBuf,
+    lower: PathBuf,
+    rest: PathBuf,
 }
 
 /// One change, owned, with the host path it goes to.
-enum Step {
-    Remove(PathBuf),
-    Folder(PathBuf, u32),
+enum Edit {
+    Remove,
+    Folder(u32),
     File {
-        host: PathBuf,
         path: Vec<u8>,
         mode: u32,
         modified: i64,
     },
-    Symlink(PathBuf, Vec<u8>),
+    Symlink(Vec<u8>),
+}
+
+/// A change and where it goes.
+struct Step {
+    host: PathBuf,
+    change: Edit,
+    overlaid: Option<Overlaid>,
 }
 
 /// The target that holds `path`: the deepest one it lies in, and the path inside it.
@@ -101,50 +117,93 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
                 return;
             }
         };
-        steps.push(match change {
-            Change::Removed => Step::Remove(host),
-            Change::Folder { mode, .. } => Step::Folder(host, mode),
-            Change::File { mode, modified, .. } => Step::File {
-                host,
+        let overlaid = target.lower.as_ref().map(|lower| Overlaid {
+            upper: target.host.clone(),
+            lower: lower.clone(),
+            rest: host
+                .strip_prefix(&target.host)
+                .expect("made under it")
+                .to_path_buf(),
+        });
+        let change = match change {
+            Change::Removed => Edit::Remove,
+            Change::Folder { mode, .. } => Edit::Folder(mode),
+            Change::File { mode, modified, .. } => Edit::File {
                 path: path.to_vec(),
                 mode,
                 modified,
             },
-            Change::Symlink { target, .. } => Step::Symlink(host, target.to_vec()),
+            Change::Symlink { target, .. } => Edit::Symlink(target.to_vec()),
+        };
+        steps.push(Step {
+            host,
+            change,
+            overlaid,
         });
     })
     .map_err(|error| io::Error::other(format!("the run's layer cannot be read: {error:?}")))?;
     if let Some(error) = failure {
         return Err(error);
     }
-    let order = |step: &Step| match step {
-        Step::Remove(host) => (0, usize::MAX - depth(host)),
-        Step::Folder(host, _) => (1, depth(host)),
-        Step::File { .. } | Step::Symlink(..) => (2, 0),
+    let order = |step: &Step| match step.change {
+        Edit::Remove => (0, usize::MAX - depth(&step.host)),
+        Edit::Folder(_) => (1, depth(&step.host)),
+        Edit::File { .. } | Edit::Symlink(..) => (2, 0),
     };
     steps.sort_by_key(order);
     let count = steps.len();
-    for step in steps {
-        match step {
-            Step::Remove(host) => remove(&host)?,
-            Step::Folder(host, mode) => {
-                match fs::symlink_metadata(&host) {
-                    Ok(meta) if meta.is_dir() => {}
+    for Step {
+        host,
+        change,
+        overlaid,
+    } in steps
+    {
+        if let Some(overlaid) = &overlaid {
+            copy_up_parents(overlaid)?;
+        }
+        match change {
+            Edit::Remove => {
+                remove(&host)?;
+                // A path the lower folder has is hidden by a whiteout; one it lacks is gone.
+                if let Some(overlaid) = &overlaid {
+                    if fs::symlink_metadata(overlaid.lower.join(&overlaid.rest)).is_ok() {
+                        ampoule_upper::write_whiteout(&host)?;
+                    }
+                }
+            }
+            Edit::Folder(mode) => {
+                let replaced = match fs::symlink_metadata(&host) {
+                    Ok(meta) if meta.is_dir() => false,
                     Ok(_) => {
                         fs::remove_file(&host)?;
                         fs::create_dir(&host)?;
+                        true
                     }
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => fs::create_dir(&host)?,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                        fs::create_dir(&host)?;
+                        false
+                    }
                     Err(error) => return Err(error),
+                };
+                // A folder made where a path was deleted, or over a lower entry that is no folder,
+                // hides the lower folder's entries, as overlayfs marks it.
+                if let Some(overlaid) = &overlaid {
+                    let lower = fs::symlink_metadata(overlaid.lower.join(&overlaid.rest));
+                    if replaced || lower.is_ok_and(|meta| !meta.is_dir()) {
+                        ampoule_upper::set_opaque(&host)?;
+                    }
                 }
                 set_mode(&host, mode)?;
             }
-            Step::File {
-                host,
+            Edit::File {
                 path,
                 mode,
                 modified,
             } => {
+                // In an upper folder an entry may carry the form's marks, which a new file drops.
+                if overlaid.is_some() {
+                    remove(&host)?;
+                }
                 clear_for_file(&host)?;
                 let mut file = fs::File::create(&host)?;
                 match view.find_image_bytes(&path) {
@@ -156,7 +215,10 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
                 drop(file);
                 set_mode(&host, mode)?;
             }
-            Step::Symlink(host, target) => {
+            Edit::Symlink(target) => {
+                if overlaid.is_some() {
+                    remove(&host)?;
+                }
                 clear_for_file(&host)?;
                 let target = std::str::from_utf8(&target)
                     .map_err(|_| io::Error::other("a link's target that is not UTF-8"))?;
@@ -165,6 +227,36 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
         }
     }
     Ok(count)
+}
+
+/// Makes the folders that hold a change under an overlay in its upper folder, each with the mode of
+/// the lower folder at its path, as overlayfs copies a folder up.
+fn copy_up_parents(overlaid: &Overlaid) -> io::Result<()> {
+    let Some(parent) = overlaid.rest.parent() else {
+        return Ok(());
+    };
+    let mut at = PathBuf::new();
+    for part in parent.components() {
+        at.push(part);
+        let upper = overlaid.upper.join(&at);
+        let replaced = match fs::symlink_metadata(&upper) {
+            Ok(meta) if meta.is_dir() => continue,
+            Ok(_) => {
+                fs::remove_file(&upper)?;
+                true
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error),
+        };
+        fs::create_dir(&upper)?;
+        if replaced {
+            ampoule_upper::set_opaque(&upper)?;
+        }
+        if let Ok(meta) = fs::metadata(overlaid.lower.join(&at)) {
+            set_mode(&upper, ampoule_upper::host_permissions(&meta))?;
+        }
+    }
+    Ok(())
 }
 
 fn copy_from_layer(
@@ -282,16 +374,19 @@ mod tests {
                 at: vec![],
                 host: root.clone(),
                 writable: true,
+                lower: None,
             },
             Target {
                 at: b"work".to_vec(),
                 host: work.clone(),
                 writable: true,
+                lower: None,
             },
             Target {
                 at: b"vendor".to_vec(),
                 host: vendor.clone(),
                 writable: false,
+                lower: None,
             },
         ];
         write_changes(&view, &targets).unwrap();

@@ -22,7 +22,7 @@ use crate::protocol::{
     kept_files, protocol_of_runner, write_asked, Answer, Asked, CloneArgs, End, RunnerArgs,
     ANSWER_LIMIT, EXIT_NO_PLATFORM, EXIT_PROTOCOL, EXIT_USAGE, PROTOCOL,
 };
-use crate::{refused, unsupported};
+use crate::refused;
 
 /// How long a runner has to pack the world and answer after it starts. Packing takes time in
 /// proportion to the bytes of the root and the grants.
@@ -116,9 +116,6 @@ impl Starter {
 
 impl Machine for BelljarMachine {
     fn boot(&self, world: &World) -> Result<Box<dyn Guest>, Error> {
-        if let Some(feature) = unsupported(world) {
-            return Err(refused(feature));
-        }
         // The relay's authority, trusted in the run's own clone of the root, as on every tier.
         if let Some(trust) = &world.trust {
             ampoule_sandbox::trust_in(&world.image, trust).map_err(Error::WorkspaceFailed)?;

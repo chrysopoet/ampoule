@@ -64,4 +64,4 @@ pub use run::{
     CloneEnd, PackMount, Request, Run, Sandbox, Session, DEFAULT_PATH, NON_INTERACTIVE,
     WORKSPACE_GUEST_PATH,
 };
-pub use tier::{belljar_lacks, choose_tier, BelljarPorts, Tier, TierChoice};
+pub use tier::{choose_tier, BelljarPorts, Tier, TierChoice};
