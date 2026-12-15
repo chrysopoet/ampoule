@@ -78,18 +78,13 @@ fn depth(path: &Path) -> usize {
     path.components().count()
 }
 
-/// Writes every change of `view` to the target it belongs to, leaving out the paths of `skip`.
-/// Gives how many changes were written. Removals go first, deepest first, then folders, shallowest
+/// Writes every change of `view` to the target it belongs to. Gives how many changes were written. Removals go first, deepest first, then folders, shallowest
 /// first, then files and links, so each change finds its folder there.
-pub fn write_changes(
-    view: &LayerView<'_, '_, '_>,
-    targets: &[Target],
-    skip: &[&[u8]],
-) -> io::Result<usize> {
+pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Result<usize> {
     let mut steps: Vec<Step> = vec![];
     let mut failure: Option<io::Error> = None;
     view.changes(&mut |path, change| {
-        if failure.is_some() || skip.contains(&path) {
+        if failure.is_some() {
             return;
         }
         let Some((target, rest)) = target_of(targets, path) else {
@@ -281,12 +276,6 @@ mod tests {
         layer.write(b"tmp/scratch", 0, b"root's", NS).unwrap();
         layer.create_file(b"vendor/sneaked.txt", 0o644, NS).unwrap();
         layer.write(b"vendor/lib.txt", 0, b"VENDOR", NS).unwrap();
-        layer
-            .create_file(b".ampoule-belljar-stderr", 0o644, NS)
-            .unwrap();
-        layer
-            .write(b".ampoule-belljar-stderr", 0, b"err", NS)
-            .unwrap();
         let view = layer.view();
         let targets = [
             Target {
@@ -305,7 +294,7 @@ mod tests {
                 writable: false,
             },
         ];
-        write_changes(&view, &targets, &[crate::command::STDERR_FILE]).unwrap();
+        write_changes(&view, &targets).unwrap();
         let text = |path: PathBuf| fs::read_to_string(path).unwrap();
         assert_eq!(text(work.join("new.txt")), "from the run");
         assert_eq!(text(work.join("old.txt")), "OLD");
@@ -321,10 +310,9 @@ mod tests {
         );
         assert!(!work.join("gone").exists());
         assert_eq!(text(root.join("tmp/scratch")), "root's");
-        // The read-only grant takes nothing, and the run's standard error stays out.
+        // The read-only grant takes nothing.
         assert!(!vendor.join("sneaked.txt").exists());
         assert_eq!(text(vendor.join("lib.txt")), "vendor");
-        assert!(!root.join(".ampoule-belljar-stderr").exists());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

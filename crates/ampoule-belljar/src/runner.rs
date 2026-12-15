@@ -7,29 +7,33 @@
 //! platform; a test gives it a fake one.
 //!
 //! belljar's VM belongs to the thread that made it, so every run happens on the thread that calls
-//! [`serve`]. A second thread for each run only watches the host's connection: the host closes it at
-//! a time limit or an interruption, and the run is then cancelled.
+//! [`serve`]. A command's standard output and error are pipes of the runner's, and a thread for each
+//! sends what the command writes to the host as it comes. A thread for each run watches the host's
+//! connection: the host closes it at a time limit or an interruption, and the run is then
+//! cancelled, its output so far already sent.
 
 use std::fs;
 use std::io::{self, Read};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ampoule_sandbox::OUTPUT_LIMIT;
+use ampoule_sandbox::{Stream, OUTPUT_LIMIT};
 use ampoule_wire::{write_frame, Request, RunRequest};
-use belljar::{Cancel, Platform};
+use belljar::{Cancel, Platform, Streams};
 use carboy::build::{Previous, Refresh, Sink, SinkError};
 use carboy::layer::LayerView;
 use carboy::Kind;
 use sequester::NotStarted;
 
 use crate::apply::{write_changes, Target};
-use crate::command::{find_program, lookup, path_of, shell_line, ErrorStream, SHELL, STDERR_FILE};
+use crate::command::{environment, find_program, lookup, path_of};
 use crate::compose::{Composed, ImageBytes, ImageSource, Place};
 use crate::protocol::{
     kept_files, read_asked, Answer, Asked, CloneArgs, End, RunnerArgs, ANSWER_LIMIT, EXIT_FAILED,
+    OUTPUT_PIECE,
 };
 
 /// Why the runner stopped: the exit code it ends with, and its words for standard error.
@@ -112,10 +116,24 @@ struct WorldState {
     kept: u32,
 }
 
-/// A command ready to run: the image's shell and the arguments that make it the command.
+/// A command ready to run: its program's path in the image, its arguments, its environment and its
+/// folder.
 struct Ready {
-    program: Vec<u8>,
+    path: Vec<u8>,
     args: Vec<Vec<u8>>,
+    env: Vec<Vec<u8>>,
+    dir: Vec<u8>,
+}
+
+impl Ready {
+    /// The world that runs the command over the image at `image`.
+    fn world(self, image: &Path) -> belljar::World {
+        belljar::World::at(self.path)
+            .args(self.args)
+            .env(self.env)
+            .dir(self.dir)
+            .image(image)
+    }
 }
 
 /// What a run gives when nothing ran.
@@ -287,33 +305,25 @@ impl WorldState {
         }
     }
 
-    /// Brings the image up to date and makes `request` ready to run: its shell found, its folder
-    /// and its program found in the image, and its shell line made; or the answer of a command
-    /// that cannot start.
-    fn prepare(
-        &mut self,
-        request: &RunRequest,
-        stderr: ErrorStream,
-    ) -> Result<Result<Ready, Answer>, Failure> {
+    /// Brings the image up to date and makes `request` ready to run: its folder and its program
+    /// found in the image, and its environment made; or the answer of a command that cannot start.
+    fn prepare(&mut self, request: &RunRequest) -> Result<Result<Ready, Answer>, Failure> {
         self.refresh()?;
         let image = self.mapped().image();
         let dir = request.dir.clone().unwrap_or_else(|| b"/".to_vec());
         let Some(name) = request.argv.first() else {
             return Ok(Err(not_run(End::NotStarted(NotStarted::Other))));
         };
-        let shell = match lookup(&image, b"/", SHELL) {
-            Some(entry) if entry.kind() == Kind::File && entry.mode() & 0o111 != 0 => entry,
-            _ => return Ok(Err(not_run(End::NoShell))),
-        };
         if !lookup(&image, b"/", &dir).is_some_and(|entry| entry.kind() == Kind::Folder) {
             return Ok(Err(not_run(End::NotStarted(NotStarted::NotFound))));
         }
-        if let Err(reason) = find_program(&image, &dir, &path_of(&request.env), name) {
-            return Ok(Err(not_run(End::NotStarted(reason))));
-        }
+        let path = match find_program(&image, &dir, &path_of(&request.env), name) {
+            Ok(path) => path,
+            Err(reason) => return Ok(Err(not_run(End::NotStarted(reason)))),
+        };
         // The network's environment first, as on every tier; the command's own comes after it.
         let ports: Vec<u16> = self.args.ports.iter().map(|(port, _)| *port).collect();
-        let mut env: Vec<(Vec<u8>, Vec<u8>)> = ampoule_sandbox::guest_network_env(
+        let network: Vec<(Vec<u8>, Vec<u8>)> = ampoule_sandbox::guest_network_env(
             self.args.relay.is_some(),
             self.args.proxy_port,
             &ports,
@@ -321,30 +331,33 @@ impl WorldState {
         .into_iter()
         .map(|(name, value)| (name.into_bytes(), value.into_bytes()))
         .collect();
-        env.extend(request.env.iter().cloned());
-        let line = match shell_line(&env, &dir, stderr) {
-            Ok(line) => line,
+        let env = match environment(&network, &request.env) {
+            Ok(env) => env,
             Err(reason) => return Ok(Err(not_run(End::NotStarted(reason)))),
         };
-        let program = image
-            .content(&shell)
-            .map_err(|e| failed("reading the shell", e))?
-            .to_vec();
-        let mut args = vec![b"sh".to_vec(), b"-c".to_vec(), line, b"sh".to_vec()];
-        args.extend(request.argv.iter().cloned());
-        Ok(Ok(Ready { program, args }))
+        // A folder that is not absolute is the root's, as the folder was looked up.
+        let dir = if dir.first() == Some(&b'/') {
+            dir
+        } else {
+            [b"/", dir.as_slice()].concat()
+        };
+        Ok(Ok(Ready {
+            path,
+            args: request.argv.clone(),
+            env,
+            dir,
+        }))
     }
 
-    /// Runs one command, and gives its answer; `None` when the host ended the connection first,
-    /// which cancels the run.
+    /// Runs one command, its output sent to the host as it comes, and gives its end; `None` when
+    /// the host ended the connection first, which cancels the run.
     fn run(
         &mut self,
         platform: &mut dyn Platform,
         request: &RunRequest,
         connection: &UnixStream,
     ) -> Result<Option<Answer>, Failure> {
-        let ran = not_run;
-        let Ready { program, args } = match self.prepare(request, ErrorStream::Apart)? {
+        let ready = match self.prepare(request)? {
             Ok(ready) => ready,
             Err(answer) => return Ok(Some(answer)),
         };
@@ -352,32 +365,42 @@ impl WorldState {
         let _ = fs::remove_file(&layer);
         let cancel = Cancel::new();
         watch_connection(connection, &cancel)?;
-        let mut world = belljar::World::new(program)
-            .args(args)
-            .image(&self.image_path)
+        let (out_reader, out_writer) = io::pipe().map_err(|e| failed("making a pipe", e))?;
+        let (err_reader, err_writer) = io::pipe().map_err(|e| failed("making a pipe", e))?;
+        let sender = Arc::new(Mutex::new(
+            connection
+                .try_clone()
+                .map_err(|e| failed("sending the output", e))?,
+        ));
+        let senders = [
+            send_output(out_reader, Stream::Stdout, &sender),
+            send_output(err_reader, Stream::Stderr, &sender),
+        ];
+        let mut world = ready
+            .world(&self.image_path)
             .layer(&layer)
-            .cancelled_by(&cancel);
+            .cancelled_by(&cancel)
+            .streams(Streams::new(
+                std::os::fd::OwnedFd::from(out_writer),
+                std::os::fd::OwnedFd::from(err_writer),
+            ));
         if let Some(port) = Loopback::of(&self.args) {
             world = world.boundary(port);
         }
         let result = platform.run(&world);
+        // The pipes end once the world's ends of them are gone, and every piece is sent before the
+        // answer.
+        drop(world);
+        for sender in senders {
+            let _ = sender.join();
+        }
         let answer = match result {
             Err(belljar::Error::Cancelled) => None,
-            Err(belljar::Error::UnknownCall { nr }) => Some(ran(End::UnknownCall(nr))),
-            Err(error) => Some(ran(End::Failed(error.to_string()))),
+            Err(belljar::Error::UnknownCall { nr }) => Some(not_run(End::UnknownCall(nr))),
+            Err(error) => Some(not_run(End::Failed(error.to_string()))),
             Ok(outcome) => {
-                let stderr = self.take_layer(&layer)?;
-                let mut stdout = outcome.output;
-                let truncated = stdout.len() > OUTPUT_LIMIT || stderr.len() > OUTPUT_LIMIT;
-                stdout.truncate(OUTPUT_LIMIT);
-                let mut stderr = stderr;
-                stderr.truncate(OUTPUT_LIMIT);
-                Some(Answer::Ran {
-                    end: End::Code(outcome.status),
-                    stdout,
-                    stderr,
-                    truncated,
-                })
+                self.take_layer(&layer)?;
+                Some(not_run(End::Code(outcome.status)))
             }
         };
         let _ = fs::remove_file(&layer);
@@ -393,7 +416,7 @@ impl WorldState {
         request: &RunRequest,
         connection: &UnixStream,
     ) -> Result<Option<Answer>, Failure> {
-        let Ready { program, args } = match self.prepare(request, ErrorStream::WithOutput)? {
+        let ready = match self.prepare(request)? {
             Ok(ready) => ready,
             Err(answer) => return Ok(Some(answer)),
         };
@@ -403,10 +426,7 @@ impl WorldState {
         fs::hard_link(&self.image_path, &image).map_err(|e| failed("keeping the image", e))?;
         let cancel = Cancel::new();
         watch_connection(connection, &cancel)?;
-        let world = belljar::World::new(program)
-            .args(args)
-            .image(&image)
-            .cancelled_by(&cancel);
+        let world = ready.world(&image).cancelled_by(&cancel);
         let answer = match platform.snapshot(&world, &state) {
             Ok(snapshot) => {
                 let mut output = snapshot.output;
@@ -430,12 +450,12 @@ impl WorldState {
         Ok(answer)
     }
 
-    /// Reads the run's layer: its standard error, and its changes, written to their folders. A run
-    /// that left no layer changed nothing.
-    fn take_layer(&mut self, layer: &Path) -> Result<Vec<u8>, Failure> {
+    /// Writes the run's changes, read from its layer, to their folders. A run that left no layer
+    /// changed nothing.
+    fn take_layer(&mut self, layer: &Path) -> Result<(), Failure> {
         let file = match fs::File::open(layer) {
             Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(failed("opening the run's layer", error)),
         };
         // SAFETY: the layer file is this runner's own, in its scratch folder, and the run that
@@ -448,26 +468,42 @@ impl WorldState {
             LayerView::open(&map, &image).map_err(|e| failed("reading the run's layer", e))?;
         view.verify()
             .map_err(|e| failed("checking the run's layer", e))?;
-        let stderr = read_stream(&view, STDERR_FILE);
-        let written = write_changes(&view, &self.targets, &[STDERR_FILE])
+        let written = write_changes(&view, &self.targets)
             .map_err(|e| failed("writing the run's changes", e))?;
         self.dirty |= written > 0;
-        Ok(stderr)
+        Ok(())
     }
 }
 
-/// The bytes of the file `path` through the layer, at most one past [`OUTPUT_LIMIT`] so a cut shows.
-fn read_stream(view: &LayerView<'_, '_, '_>, path: &[u8]) -> Vec<u8> {
-    let mut out = vec![];
-    let mut buf = vec![0u8; 1 << 16];
-    while out.len() <= OUTPUT_LIMIT {
-        match view.read_at(path, out.len() as u64, &mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => out.extend_from_slice(&buf[..n]),
+/// Sends what the command writes on `stream` to the host, a piece at a time, until the pipe ends.
+/// Once the host is gone, the rest is read and dropped, so the command never waits on a full pipe.
+fn send_output(
+    mut reader: io::PipeReader,
+    stream: Stream,
+    sender: &Arc<Mutex<UnixStream>>,
+) -> thread::JoinHandle<()> {
+    let sender = Arc::clone(sender);
+    thread::spawn(move || {
+        let mut buf = vec![0u8; OUTPUT_PIECE];
+        let mut gone = false;
+        loop {
+            let n = match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            if gone {
+                continue;
+            }
+            let piece = Answer::Output {
+                stream,
+                data: buf[..n].to_vec(),
+            };
+            let mut connection = sender.lock().unwrap_or_else(|e| e.into_inner());
+            gone = write_frame(&mut *connection, &piece.encode(), ANSWER_LIMIT).is_err();
         }
-    }
-    out.truncate(OUTPUT_LIMIT + 1);
-    out
+    })
 }
 
 /// Cancels `cancel` when the host ends `connection`: the host sends nothing after its request, so

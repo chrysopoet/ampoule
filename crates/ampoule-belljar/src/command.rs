@@ -1,7 +1,6 @@
-//! A command in a belljar world: its program found in the image, and the shell line that gives it
-//! its environment, its folder and a standard error of its own (ADR nbn5). belljar starts a program
-//! with an empty environment, at the root, with descriptors 1 and 2 together, so the command runs
-//! through the image's `/bin/sh`, which sets all three and replaces itself with the program.
+//! A command in a belljar world: its program found in the image as a shell finds it, and the
+//! environment it starts with (ADR nbn5). belljar starts the program at its path with that
+//! environment, in the command's folder, with the runner's pipes as its standard streams.
 
 use carboy::{Entry, Image, Kind};
 use sequester::NotStarted;
@@ -11,13 +10,6 @@ pub const DEFAULT_PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
 /// The `HOME` a command gets unless it sets one.
 pub const DEFAULT_HOME: &str = "/root";
-
-/// The shell each command runs through.
-pub const SHELL: &[u8] = b"/bin/sh";
-
-/// Where a run's standard error is written, in its layer. It is read back, and never reaches a
-/// folder of the host.
-pub const STDERR_FILE: &[u8] = b".ampoule-belljar-stderr";
 
 /// How many links a lookup follows before it gives up, as Linux does.
 const LINK_LIMIT: usize = 40;
@@ -85,28 +77,30 @@ fn runnable(entry: &Entry<'_>) -> Result<(), NotStarted> {
     Ok(())
 }
 
-/// Finds the program a command names, as a shell would: a name with a `/` from `dir`, any other
-/// name in each folder of `path`. A name found nowhere is [`NotStarted::NotFound`]; a name found
-/// only as something that cannot be run is [`NotStarted::NotAllowed`].
+/// Finds the program a command names, as a shell would, and gives the path belljar starts it at: a
+/// name with a `/` from `dir`, any other name in each folder of `path`. A name found nowhere is
+/// [`NotStarted::NotFound`]; a name found only as something that cannot be run is
+/// [`NotStarted::NotAllowed`].
 pub fn find_program(
     image: &Image<'_>,
     dir: &[u8],
     path: &[u8],
     name: &[u8],
-) -> Result<(), NotStarted> {
+) -> Result<Vec<u8>, NotStarted> {
     if name.is_empty() {
         return Err(NotStarted::NotFound);
     }
     if name.contains(&b'/') {
         let entry = lookup(image, dir, name).ok_or(NotStarted::NotFound)?;
-        return runnable(&entry);
+        return runnable(&entry).map(|()| name.to_vec());
     }
     let mut found = Err(NotStarted::NotFound);
     for folder in path.split(|b| *b == b':') {
         let folder = if folder.is_empty() { dir } else { folder };
-        if let Some(entry) = lookup(image, dir, &[folder, b"/", name].concat()) {
+        let candidate = [folder, b"/", name].concat();
+        if let Some(entry) = lookup(image, dir, &candidate) {
             match runnable(&entry) {
-                Ok(()) => return Ok(()),
+                Ok(()) => return Ok(candidate),
                 Err(reason) => found = Err(reason),
             }
         }
@@ -114,69 +108,32 @@ pub fn find_program(
     found
 }
 
-/// Whether `name` may be set with `export`: a shell variable's name.
-fn exportable(name: &[u8]) -> bool {
-    !name.is_empty()
-        && !name[0].is_ascii_digit()
-        && name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
-}
-
-/// `value` in single quotes, as a shell reads it back byte for byte.
-fn quoted(value: &[u8]) -> Vec<u8> {
-    let mut out = vec![b'\''];
-    for b in value {
-        if *b == b'\'' {
-            out.extend_from_slice(b"'\\''");
-        } else {
-            out.push(*b);
-        }
-    }
-    out.push(b'\'');
-    out
-}
-
-/// Where a command's standard error goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ErrorStream {
-    /// To [`STDERR_FILE`] in the run's layer, so it comes back apart from the output.
-    Apart,
-    /// With the output, as belljar gives descriptors 1 and 2: for a command kept for clones, whose
-    /// world has no layer.
-    WithOutput,
-}
-
-/// The shell line a command runs through: its standard error to [`STDERR_FILE`] when `stderr` is
-/// [`ErrorStream::Apart`], its environment set on top of `HOME` and `PATH`, its folder, then the
-/// program in the shell's place with the arguments that follow the line. A variable whose name a
-/// shell cannot set is [`NotStarted::Other`].
-pub fn shell_line(
+/// The environment a command starts with, each entry `NAME=value`: `HOME` and `PATH`, then
+/// `first`, then the command's own `env`, a later value of a name replacing an earlier one in its
+/// place. A name that is empty or holds `=`, or a name or value that holds a zero byte, cannot be
+/// given to a program, and is [`NotStarted::Other`].
+pub fn environment(
+    first: &[(Vec<u8>, Vec<u8>)],
     env: &[(Vec<u8>, Vec<u8>)],
-    dir: &[u8],
-    stderr: ErrorStream,
-) -> Result<Vec<u8>, NotStarted> {
-    let mut line = vec![];
-    if stderr == ErrorStream::Apart {
-        line.extend_from_slice(b"exec 2>/");
-        line.extend_from_slice(STDERR_FILE);
-        line.extend_from_slice(b" || exit 126; ");
-    }
-    line.extend_from_slice(b"export HOME=");
-    line.extend_from_slice(&quoted(DEFAULT_HOME.as_bytes()));
-    line.extend_from_slice(b" PATH=");
-    line.extend_from_slice(&quoted(DEFAULT_PATH.as_bytes()));
-    for (name, value) in env {
-        if !exportable(name) {
+) -> Result<Vec<Vec<u8>>, NotStarted> {
+    let defaults = [
+        (b"HOME".to_vec(), DEFAULT_HOME.as_bytes().to_vec()),
+        (b"PATH".to_vec(), DEFAULT_PATH.as_bytes().to_vec()),
+    ];
+    let mut set: Vec<(&[u8], &[u8])> = vec![];
+    for (name, value) in defaults.iter().chain(first).chain(env) {
+        if name.is_empty() || name.contains(&b'=') || name.contains(&0) || value.contains(&0) {
             return Err(NotStarted::Other);
         }
-        line.extend_from_slice(b"; export ");
-        line.extend_from_slice(name);
-        line.push(b'=');
-        line.extend_from_slice(&quoted(value));
+        match set.iter_mut().find(|(n, _)| *n == name.as_slice()) {
+            Some(entry) => entry.1 = value,
+            None => set.push((name, value)),
+        }
     }
-    line.extend_from_slice(b"; cd ");
-    line.extend_from_slice(&quoted(dir));
-    line.extend_from_slice(b" || exit 126; exec \"$@\"");
-    Ok(line)
+    Ok(set
+        .into_iter()
+        .map(|(name, value)| [name, b"=", value].concat())
+        .collect())
 }
 
 /// The `PATH` of a command's environment, or the default.
@@ -225,10 +182,13 @@ mod tests {
             fs::create_dir_all(root.join("work")).unwrap();
         });
         let image = mapped.image();
-        let entry = lookup(&image, b"/", SHELL).expect("sh through two links");
+        let entry = lookup(&image, b"/", b"/bin/sh").expect("sh through two links");
         assert_eq!(entry.path(), b"usr/bin/busybox");
         assert!(lookup(&image, b"/work", b"../bin/sh").is_some());
-        assert_eq!(find_program(&image, b"/", b"/bin", b"sh"), Ok(()));
+        assert_eq!(
+            find_program(&image, b"/", b"/bin", b"sh"),
+            Ok(b"/bin/sh".to_vec())
+        );
         assert_eq!(
             find_program(&image, b"/", b"/bin", b"nothing"),
             Err(NotStarted::NotFound)
@@ -245,7 +205,10 @@ mod tests {
             find_program(&image, b"/", b"/bin", b"work"),
             Err(NotStarted::NotFound)
         );
-        assert_eq!(find_program(&image, b"/usr", b"", b"bin/sh"), Ok(()));
+        assert_eq!(
+            find_program(&image, b"/usr", b"", b"bin/sh"),
+            Ok(b"bin/sh".to_vec())
+        );
     }
 
     #[cfg(unix)]
@@ -259,29 +222,32 @@ mod tests {
     }
 
     #[test]
-    fn the_shell_line_quotes_every_value_and_refuses_a_name_a_shell_cannot_set() {
-        let env = [(b"A".to_vec(), b"it's $HOME".to_vec())];
-        let line = shell_line(&env, b"/work dir", ErrorStream::Apart).unwrap();
-        let text = String::from_utf8(line).unwrap();
-        assert!(text.starts_with("exec 2>/.ampoule-belljar-stderr"));
-        let kept = shell_line(&env, b"/work dir", ErrorStream::WithOutput).unwrap();
-        let kept = String::from_utf8(kept).unwrap();
-        assert!(kept.starts_with("export HOME="), "{kept}");
+    fn the_environment_starts_with_home_and_path_and_takes_the_last_value_of_a_name() {
+        let first = [(b"HTTP_PROXY".to_vec(), b"http://p".to_vec())];
+        let env = [
+            (b"A".to_vec(), b"it's $HOME".to_vec()),
+            (b"PATH".to_vec(), b"/x".to_vec()),
+            (b"A-B".to_vec(), b"dash".to_vec()),
+        ];
+        let text: Vec<String> = environment(&first, &env)
+            .unwrap()
+            .into_iter()
+            .map(|e| String::from_utf8(e).unwrap())
+            .collect();
         assert_eq!(
-            text.split_once("export HOME=").unwrap().1,
-            kept.split_once("export HOME=").unwrap().1
+            text,
+            [
+                "HOME=/root",
+                "PATH=/x",
+                "HTTP_PROXY=http://p",
+                "A=it's $HOME",
+                "A-B=dash"
+            ]
         );
-        assert!(text.contains("export A='it'\\''s $HOME'"), "{text}");
-        assert!(text.contains("cd '/work dir'"), "{text}");
-        assert!(text.ends_with("exec \"$@\""));
-        assert_eq!(
-            shell_line(
-                &[(b"A-B".to_vec(), b"x".to_vec())],
-                b"/",
-                ErrorStream::Apart
-            ),
-            Err(NotStarted::Other)
-        );
+        for (name, value) in [("", "x"), ("A=B", "x"), ("A\0", "x"), ("A", "x\0y")] {
+            let env = [(name.as_bytes().to_vec(), value.as_bytes().to_vec())];
+            assert_eq!(environment(&[], &env), Err(NotStarted::Other), "{name:?}");
+        }
         assert_eq!(
             path_of(&[(b"PATH".to_vec(), b"/x".to_vec())]),
             b"/x".to_vec()

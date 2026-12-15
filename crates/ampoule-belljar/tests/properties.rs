@@ -2,6 +2,7 @@
 //! never panics.
 
 use ampoule_belljar::protocol::{Answer, End};
+use ampoule_sandbox::Stream;
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
 use sequester::NotStarted;
@@ -16,7 +17,6 @@ fn end() -> impl Strategy<Value = End> {
         ]
         .prop_map(End::NotStarted),
         any::<u64>().prop_map(End::UnknownCall),
-        Just(End::NoShell),
         ".{0,40}".prop_map(End::Failed),
         Just(End::KeepRefused),
     ]
@@ -38,6 +38,10 @@ fn answer() -> impl Strategy<Value = Answer> {
                 stderr,
                 truncated,
             }
+        }),
+        (any::<bool>(), bytes()).prop_map(|(err, data)| Answer::Output {
+            stream: if err { Stream::Stderr } else { Stream::Stdout },
+            data,
         }),
         (any::<u32>(), any::<[u8; 32]>(), any::<u64>(), bytes()).prop_map(
             |(number, digest, memory, output)| Answer::Kept {

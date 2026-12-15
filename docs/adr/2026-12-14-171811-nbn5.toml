@@ -3,7 +3,7 @@ needs = ["cz6e", "494k"]
 
 [[claim]]
 id = "c1"
-text = "Every case of the machine contract except the three this ADR names passes on the belljar tier"
+text = "Every case of the machine contract except the two this ADR names passes on the belljar tier, output reaching the sink before the command ends among them"
 check = "test crates/ampoule-belljar/tests/machine.rs::the_machine_contract_passes_for_the_belljar_tier"
 
 [[claim]]
@@ -133,3 +133,13 @@ check = "test crates/ampoule-belljar/tests/machine.rs::a_granted_host_port_is_re
 id = "c25"
 text = "A world's relay, proxy port and host ports reach the runner's command line and read back, and a port that is not 1 to 65535 is refused"
 check = "test crates/ampoule-belljar/src/protocol.rs::a_worlds_relay_and_ports_read_back_and_a_bad_port_is_refused"
+
+[[claim]]
+id = "c26"
+text = "The runner starts a command at the path found in the image with its folder and its environment, a later value of a name in the first's place, refuses a name a program cannot be given, gives standard error apart, and sends output to the host while the command runs"
+check = "test crates/ampoule-belljar/tests/runner.rs::the_runner_answers_each_request_of_the_host"
+
+[[claim]]
+id = "c27"
+text = "A command's environment starts with HOME and PATH, a later value of a name replaces an earlier one in its place, and a name that is empty or holds = or a zero byte is refused"
+check = "test crates/ampoule-belljar/src/command.rs::the_environment_starts_with_home_and_path_and_takes_the_last_value_of_a_name"

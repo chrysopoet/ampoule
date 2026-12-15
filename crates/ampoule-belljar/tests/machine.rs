@@ -118,7 +118,6 @@ impl Subject for Real {
 /// The cases of the contract that do not apply to the tier, each with its reason in ADR nbn5.
 const EXCLUDED: &[&str] = &[
     "a_read_only_grant_cannot_be_written",
-    "output_reaches_the_sink_before_the_command_ends",
     "a_command_on_a_terminal_gets_its_input_and_its_size",
 ];
 

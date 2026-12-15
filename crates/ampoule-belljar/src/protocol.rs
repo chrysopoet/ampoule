@@ -3,21 +3,22 @@
 //!
 //! The host asks with the wire's requests (`Ping`, `Check`, `Run`) over the guest's Unix socket,
 //! and with two of the runner's own ([`Asked`]): keep a command for clones, and run a clone. The
-//! runner answers each in one frame of the wire's form: a kind byte, then the kind's fields.
+//! runner answers each in one frame of the wire's form: a kind byte, then the kind's fields. A run's
+//! output comes first, in [`Answer::Output`] frames as the command writes it, then its end.
 //!
 //! A runner holds a world (`--root`), or one clone of a kept command (`--clone`), as its command
 //! line says ([`RunnerLine`]).
 
 use std::path::PathBuf;
 
-use ampoule_sandbox::{Access, World, OUTPUT_LIMIT};
+use ampoule_sandbox::{Access, Stream, World, OUTPUT_LIMIT};
 #[cfg(unix)]
 use ampoule_wire::{read_frame, read_request, write_frame, write_request, Request, RunRequest};
 use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -29,6 +30,9 @@ pub const EXIT_PROTOCOL: i32 = 5;
 
 /// The most bytes of one answer: both streams at their limit, and room for the rest.
 pub const ANSWER_LIMIT: usize = 2 * OUTPUT_LIMIT + (64 << 10);
+
+/// The most bytes of one [`Answer::Output`].
+pub const OUTPUT_PIECE: usize = 64 << 10;
 
 /// The most bytes of a clone's standard input.
 pub const INPUT_LIMIT: usize = 16 << 20;
@@ -422,8 +426,6 @@ pub enum End {
     NotStarted(NotStarted),
     /// The program made a system call belljar does not answer, by its number.
     UnknownCall(u64),
-    /// The world has no `/bin/sh`, which a command runs through.
-    NoShell,
     /// The run failed for a reason of the platform or the host; the detail is for people.
     Failed(String),
     /// The command waited, but belljar cannot keep its world there, as with more than one thread.
@@ -443,11 +445,20 @@ pub enum Answer {
         /// Each grant's guest path, and whether the world's writes to it are dropped.
         mounts: Vec<(String, bool)>,
     },
-    /// The answer to `Run`.
+    /// A piece of a running command's output, as it wrote it on one stream: a run's output comes
+    /// in these, before its [`Answer::Ran`]. At most [`OUTPUT_PIECE`] bytes.
+    Output {
+        /// The stream it was written on.
+        stream: Stream,
+        /// The bytes.
+        data: Vec<u8>,
+    },
+    /// The answer to `Run`, after its output.
     Ran {
         /// How it ended.
         end: End,
-        /// Its standard output, at most `OUTPUT_LIMIT` bytes.
+        /// Its standard output, at most `OUTPUT_LIMIT` bytes: empty for a run, whose output came in
+        /// [`Answer::Output`] frames.
         stdout: Vec<u8>,
         /// Its standard error, at most `OUTPUT_LIMIT` bytes.
         stderr: Vec<u8>,
@@ -489,10 +500,12 @@ const PONG: u8 = 0;
 const RAN: u8 = 1;
 const CHECKED: u8 = 2;
 const KEPT: u8 = 3;
+const OUTPUT: u8 = 4;
+const STDOUT: u8 = 1;
+const STDERR: u8 = 2;
 const END_CODE: u8 = 0;
 const END_NOT_STARTED: u8 = 1;
 const END_UNKNOWN_CALL: u8 = 2;
-const END_NO_SHELL: u8 = 3;
 const END_FAILED: u8 = 4;
 const END_KEEP_REFUSED: u8 = 5;
 
@@ -524,6 +537,14 @@ impl Answer {
                     out.push(u8::from(*read_only));
                 }
             }
+            Answer::Output { stream, data } => {
+                out.push(OUTPUT);
+                out.push(match stream {
+                    Stream::Stdout => STDOUT,
+                    Stream::Stderr => STDERR,
+                });
+                put_bytes(&mut out, data);
+            }
             Answer::Ran {
                 end,
                 stdout,
@@ -544,7 +565,6 @@ impl Answer {
                         out.push(END_UNKNOWN_CALL);
                         out.extend_from_slice(&nr.to_be_bytes());
                     }
-                    End::NoShell => out.push(END_NO_SHELL),
                     End::Failed(detail) => {
                         out.push(END_FAILED);
                         put_bytes(&mut out, detail.as_bytes());
@@ -609,7 +629,6 @@ impl Answer {
                         _ => return Err(AnswerError::Malformed),
                     }),
                     END_UNKNOWN_CALL => End::UnknownCall(u64::from_be_bytes(reader.array()?)),
-                    END_NO_SHELL => End::NoShell,
                     END_FAILED => End::Failed(
                         String::from_utf8(reader.bytes()?.to_vec())
                             .map_err(|_| AnswerError::Malformed)?,
@@ -633,6 +652,18 @@ impl Answer {
                     stderr,
                     truncated,
                 }
+            }
+            OUTPUT => {
+                let stream = match reader.byte()? {
+                    STDOUT => Stream::Stdout,
+                    STDERR => Stream::Stderr,
+                    _ => return Err(AnswerError::Malformed),
+                };
+                let data = reader.bytes()?.to_vec();
+                if data.len() > OUTPUT_PIECE {
+                    return Err(AnswerError::Malformed);
+                }
+                Answer::Output { stream, data }
             }
             KEPT => {
                 let number = u32::from_be_bytes(reader.array()?);

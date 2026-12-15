@@ -67,8 +67,6 @@ pub enum TierFeature {
     Overlay,
     /// A command on a terminal.
     Terminal,
-    /// A shell at `/bin/sh` in the world, which the tier runs each command through.
-    Shell,
     /// A system call the tier does not answer, by its Linux number.
     SystemCall(u64),
     /// Keeping a running world for clones: no clone on the microVM, and on the belljar tier none
@@ -82,7 +80,6 @@ impl TierFeature {
         match self {
             TierFeature::Overlay => "overlay",
             TierFeature::Terminal => "terminal",
-            TierFeature::Shell => "shell",
             TierFeature::SystemCall(_) => "system_call",
             TierFeature::Clones => "clones",
         }

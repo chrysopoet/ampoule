@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use ampoule_sandbox::{
     CloneCommand, CloneRun, CloneSource, CommandWatch, Error, Guest, GuestCommand, GuestExit,
-    GuestOutcome, GuestReport, KeepOutcome, Machine, Mount, Stream, TerminalEvent, TierFeature,
-    Usage, World,
+    GuestOutcome, GuestReport, KeepOutcome, Machine, Mount, OutputSink, Stream, TerminalEvent,
+    TierFeature, Usage, World, OUTPUT_LIMIT,
 };
 use ampoule_wire::{read_frame, write_request, Request, RunRequest, WireError};
 use sequester::{Program, Service, ServiceState, Start, Stderr};
@@ -189,6 +189,36 @@ fn read_answer(stream: &mut UnixStream) -> Result<Option<Answer>, WireError> {
     }
 }
 
+/// Reads a run's output until its end: each piece to the sink as it comes, and into `kept` up to
+/// [`OUTPUT_LIMIT`] per stream. Gives the end, or the answer that is not one; `None` when the
+/// runner ended the connection first.
+fn read_run(
+    stream: &mut UnixStream,
+    sink: Option<&OutputSink>,
+    kept: &mut GuestOutcome,
+) -> Result<Option<Answer>, WireError> {
+    loop {
+        match read_answer(stream)? {
+            Some(Answer::Output {
+                stream: which,
+                data,
+            }) => {
+                if let Some(sink) = sink {
+                    sink.write(which, &data);
+                }
+                let into = match which {
+                    Stream::Stdout => &mut kept.stdout,
+                    Stream::Stderr => &mut kept.stderr,
+                };
+                let room = OUTPUT_LIMIT - into.len();
+                kept.truncated |= data.len() > room;
+                into.extend_from_slice(&data[..data.len().min(room)]);
+            }
+            other => return Ok(other),
+        }
+    }
+}
+
 /// The error for a runner that ended before it answered. The exit codes the runner documents are
 /// cases of their own: no belljar platform, a command line it refused, another protocol.
 fn runner_ended(service: &mut dyn Service, code: Option<i32>) -> Error {
@@ -305,7 +335,6 @@ fn exit_of(end: End, lost: impl FnOnce(String) -> Error) -> Result<GuestExit, Er
         End::Code(code) => Ok(GuestExit::Code(code)),
         End::NotStarted(reason) => Ok(GuestExit::NotStarted(reason)),
         End::UnknownCall(nr) => Err(refused(TierFeature::SystemCall(nr))),
-        End::NoShell => Err(refused(TierFeature::Shell)),
         End::KeepRefused => Err(refused(TierFeature::Clones)),
         End::Failed(detail) => Err(lost(format!("the run failed: {detail}"))),
     }
@@ -408,26 +437,16 @@ impl Guest for BelljarGuest {
         let watch = CommandWatch::start(command, move || {
             let _ = connection.shutdown(Shutdown::Both);
         });
-        let answer = read_answer(&mut stream);
+        let mut kept = bare(GuestExit::Code(0));
+        let answer = read_run(&mut stream, command.output.as_ref(), &mut kept);
         let fired = watch.finish();
-        let (end, stdout, stderr, truncated) = match (answer, fired) {
+        let end = match (answer, fired) {
             // The run's own answer came first, so it is the outcome.
-            (
-                Ok(Some(Answer::Ran {
-                    end,
-                    stdout,
-                    stderr,
-                    truncated,
-                })),
-                _,
-            ) => (end, stdout, stderr, truncated),
+            (Ok(Some(Answer::Ran { end, .. })), _) => end,
+            // Stopped: its output so far is the outcome's.
             (_, Some(stopped)) => {
-                return Ok(GuestOutcome {
-                    exit: stopped,
-                    stdout: vec![],
-                    stderr: vec![],
-                    truncated: false,
-                })
+                kept.exit = stopped;
+                return Ok(kept);
             }
             (Ok(None), None) => return Err(self.lost("the runner ended before the command did")),
             (Ok(Some(other)), None) => {
@@ -435,23 +454,8 @@ impl Guest for BelljarGuest {
             }
             (Err(error), None) => return Err(self.lost(error)),
         };
-        let exit = exit_of(end, |detail| self.lost(detail))?;
-        // belljar gives the output when the run ends, so the sink gets it then, standard output
-        // first.
-        if let Some(sink) = &command.output {
-            if !stdout.is_empty() {
-                sink.write(Stream::Stdout, &stdout);
-            }
-            if !stderr.is_empty() {
-                sink.write(Stream::Stderr, &stderr);
-            }
-        }
-        Ok(GuestOutcome {
-            exit,
-            stdout,
-            stderr,
-            truncated,
-        })
+        kept.exit = exit_of(end, |detail| self.lost(detail))?;
+        Ok(kept)
     }
 
     fn terminal(
