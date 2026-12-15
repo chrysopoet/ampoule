@@ -141,7 +141,6 @@ mod sys {
 mod sys {
     use std::fs::File;
     use std::io;
-    use std::os::fd::OwnedFd;
 
     use super::{Keys, Pty};
 
