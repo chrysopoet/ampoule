@@ -38,6 +38,12 @@ Measured with ledgerbook (`crates/ampoule-vm/examples/tier-choice.toml`, measure
 - **A run ends sooner on the core's choice:** at least 25 % for a command that does nothing (claim c10) and at least 15 % for the read (claim c12).
 - **Its world holds less:** a peak footprint at least 60 % lower for a command that does nothing (claim c11) and at least 45 % lower for the read (claim c13).
 
+### The microVM
+
+- **The microVM stays as the fallback and the comparison baseline, not as a tier chosen by default.** Until belljar closes the gaps of [ADR nbn5](2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md) (its item `belljar-tier-needs`), `Auto` still takes the microVM for a world that needs what the belljar tier lacks. The measurement `ampoule-tier-choice` keeps the microVM named as the baseline of each claim above.
+- **It is removed when all of these hold:** every gap is closed in belljar; `ampoule-tier-choice` shows the belljar tier at or above each bound on every world the microVM ran, with its spread; no tier boots the guest image. Then the guest image and its runner are deleted in one change.
+- **It stays easy to add back:** its adapter and build recipe stay in version control, so restoring it is one adapter behind the machine port ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)), not a redesign.
+
 ## Consequences
 
 **Positive**
@@ -59,6 +65,7 @@ Measured with ledgerbook (`crates/ampoule-vm/examples/tier-choice.toml`, measure
 
 ## Alternatives considered
 
+- **Drop the microVM now.** A world that needs a host, a host port, a terminal or a layer would fail until belljar closes those gaps. Rejected; its removal waits for the criteria above.
 - **The caller chooses, with the microVM as the default.** Nothing would change for a user who does not know the tiers, and every caller would repeat the rule of what the tier lacks. Rejected for the core's choice with a name to override it.
 - **The tier in the policy file.** A policy says what a world may reach, not what runs it, and the same policy runs on either tier. Not taken; a flag and an environment variable name it for one run.
 - **The choice from the workload as well,** taking the microVM where the belljar tier is slower, such as a large root. A request does not show its workload, and the start and the read are faster on the belljar tier, with its peak lower on every workload measured. Rejected for the world's needs alone, with the microVM named where a caller knows better.
