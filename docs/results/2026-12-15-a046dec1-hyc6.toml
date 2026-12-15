@@ -1,0 +1,6 @@
+commit = "a046dec1d5e0a8509f6deaa1240a0068f6be60f8"
+date = 2026-12-15
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/runner.rs::each_way_a_runner_ends_before_it_answers_has_its_own_code"
+verdict = "pass"
