@@ -99,3 +99,8 @@ check = "command ledgerbook compare --measurement ampoule-image-check --observat
 id = "c20"
 text = "carboy's full digest of the guest image has a median of at most 50 ms"
 check = "command ledgerbook summary --measurement ampoule-image-check --group work --require-median-at-most full_ms=50"
+
+[[claim]]
+id = "c21"
+text = "A socket in the image folder is counted in its digest as a node of its kind, as carboy's image holds one"
+check = "test crates/ampoule-image/tests/digest.rs::a_socket_in_the_tree_is_counted_as_a_node"

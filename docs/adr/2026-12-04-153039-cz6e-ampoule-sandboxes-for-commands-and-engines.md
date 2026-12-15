@@ -24,7 +24,7 @@ ampoule confines what a program may touch: its files, its network and its hardwa
 ### Shared parts
 
 - **One base image,** pinned in `image/lock` for each architecture by its digest, built reproducibly, and checked for its digest before any boot. Languages and tools come as **packs** (below).
-  - **The digest is carboy's root digest of the image folder,** worked out without writing an image. The build pins it with a digest program over carboy, and a run checks it, so the two cannot disagree. A device, a socket or a pipe in the folder is refused, since an image holds none.
+  - **The digest is carboy's root digest of the image folder,** worked out without writing an image. The build pins it with a digest program over carboy, and a run checks it, so the two cannot disagree. A pipe or a socket is counted as a node of its kind, as carboy's image holds one; a device in the folder is refused, since an image holds none.
   - **A stamp keeps a run from hashing the image each time:** beside the folder, it holds the digest and a fingerprint of the folder's metadata, and is believed while the fingerprint holds. A stamp of an earlier form of the digest is not believed.
   - **`ampoule-image` fetches the image when the machine has none:** its archive checked against its SHA-256, unpacked as a root with its modes less set-id bits (a folder keeps its sticky bit, as `/tmp` has it), and its tree checked against its digest.
 - **Workspaces** are found and created through workroom. A run holds its workspace while it runs.
