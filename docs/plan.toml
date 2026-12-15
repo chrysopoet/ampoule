@@ -66,15 +66,6 @@ The owner's: publishing. The lock pins the image ba14752efb19 (ADR m8p3's agent)
 '''
 
 [[item]]
-id = "tier-choice-again"
-horizon = "next"
-title = "The read's footprint on the belljar tier, and a kept copy's world in `ampoule-tier-choice`"
-adr = ["kk9u"]
-design = '''
-Measured again with the world rooted in potion's userland pack (batch 20261215T125352-c749): c10, c11, c12 and c21 meet their bounds, c13 does not: the read's peak footprint is 42 % lower than the microVM's, against at least 45 % (it was 54 % over the guest image's clone; the world's image now holds the userland's tables). Find what the rest of the read's footprint is (the world image's tables, the read files packed, the runner's maps), measured with ledgerbook, and lower it, or rewrite c13 by a decision. A kept copy's world (`vm session --keep`, then `--kept`) is not in the spec: its events are lines of `vm session`, which the spec's pointers do not read; it needs a workload that prints one JSON document. `remove-guest-image` needs the bounds on every world the microVM ran.
-'''
-
-[[item]]
 id = "agent-connection-test-timing"
 horizon = "next"
 title = "`a_command_whose_connection_ends_is_stopped` depends on timing"
@@ -253,4 +244,13 @@ title = "A real test that runs a toolchain pack's program through `vm run` on th
 adr = ["kk9u", "nbn5"]
 design = '''
 A pack reaches the belljar tier as its carboy image, packed into the world's image at its guest path (ADR kk9u). That is covered by the machine-level disk test and by composition tests with fake machines, but no real run builds a project with a pack's toolchain on the belljar tier. A real test (ignored, Local 5 min group, `AMPOULE_TEST_IMAGE`) runs `ampoule vm run --tier belljar` with a toolchain pack, such as Rust's, and checks the build's exit and changeset, as `the_c_compiler_pack_builds_c_rust_with_c_and_cgo` does on the microVM.
+'''
+
+[[item]]
+id = "userland-exec-footprint"
+horizon = "later"
+title = "A program of the userland that holds less on the belljar tier"
+adr = ["kk9u"]
+design = '''
+Each program a world starts from potion's userland holds more than the guest image's busybox did: GNU coreutils loads five libraries more (libselinux, libpcre2, libcrypto, libacl, libattr), and belljar gives the writable pages of each library a block of memory of its own. One `cat` holds 6 MiB more of world memory, the read of `tier-choice.toml` 17 MiB more (ledgerbook `ampoule-userland-root-read`, batch 20261215T131232-0fd4), so ADR kk9u's read bound is 40 % where it was 45 %. Needs belljar to take a library's pages from a smaller unit than a block where file pages lie (an item for belljar's plan that does not exist yet); then measure `tier-choice.toml` again and raise c13, c24 and c25 to what it shows.
 '''

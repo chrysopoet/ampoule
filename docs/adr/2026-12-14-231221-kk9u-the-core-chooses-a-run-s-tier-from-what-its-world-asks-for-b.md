@@ -37,16 +37,18 @@ The belljar tier shows a layer's overlay, the caller's folder under the layer's 
 
 ### What the choice gives
 
-Measured with ledgerbook (`crates/ampoule-vm/examples/tier-choice.toml`, measurement `ampoule-tier-choice`): `ampoule vm run` of a policy with no host, as a user runs it, the core's choice (`auto`, which took belljar) against the microVM named, for a command that does nothing, a read of 2,000 files of 4 KiB from the project, and a write of as many into it, through the layer every run's copy is. The belljar tier's world roots in the userland pack. Each run is the whole command, from the policy read to the receipt.
+Measured with ledgerbook (`crates/ampoule-vm/examples/tier-choice.toml`, measurement `ampoule-tier-choice-userland`): `ampoule vm run` of a policy with no host, as a user runs it, the core's choice (`auto`, which took belljar) against the microVM named, for a command that does nothing, a read of 2,000 files of 4 KiB from the project, and a write of as many into it, through the layer every run's copy is. The belljar tier's world roots in the userland pack. Each run is the whole command, from the policy read to the receipt.
 
 - **A run ends sooner on the core's choice:** at least 25 % for a command that does nothing (claim c10) and at least 15 % for the read (claim c12).
-- **Its world holds less:** a peak footprint at least 60 % lower for a command that does nothing (claim c11) and at least 45 % lower for the read (claim c13).
+- **Its world holds less:** a peak footprint at least 60 % lower for a command that does nothing (claim c11), and at least 40 % lower for the read (claim c13) and 35 % for the write (claim c25).
 - **A write of many files ends sooner:** at least 50 % for the write of 2,000 files (claim c21).
+- **A kept copy's world gains as much:** `ampoule vm session --kept` of the same read (`tier-choice-kept.toml`, measurement `ampoule-tier-choice-userland-kept`) ends at least 50 % sooner (claim c23) with a process tree's peak footprint at least 35 % lower (claim c24).
+- **Each program the world starts costs more on the userland root than on the guest image's.** The read's bound was 45 % on the guest image's root and is 40 % on the userland's. The read starts two programs of the userland's GNU coreutils, which loads five libraries more than the guest image's busybox (`libselinux`, `libpcre2`, `libcrypto`, `libacl`, `libattr`), and belljar gives the writable pages of each library its own block of memory. Measured on the belljar tier alone, guest image root against userland root (ledgerbook `ampoule-userland-root-read`): a command that starts no program holds the same, one `cat` holds 6 MiB more of world memory, and the read 17 MiB more, about 5 MB of the process's footprint. A smaller block where a library's pages lie is belljar's to give; the root stays the userland pack, so that a world has no guest image.
 
 ### The microVM
 
-- **The microVM stays in the product as the fallback and the comparison baseline, not as a tier chosen by default.** `Auto` takes it only where the sandbox has no belljar tier: a system without a belljar platform, or no runner beside the binary. The measurement `ampoule-tier-choice` keeps the microVM named as the baseline of each claim above.
-- **It is removed when all of these hold:** every gap is closed in belljar; `ampoule-tier-choice` shows the belljar tier at or above each bound on every world the microVM ran, with its spread; no tier boots the guest image, the install world's included. Then the guest image and its runner are deleted in one change.
+- **The microVM stays in the product as the fallback and the comparison baseline, not as a tier chosen by default.** `Auto` takes it only where the sandbox has no belljar tier: a system without a belljar platform, or no runner beside the binary. The measurement `ampoule-tier-choice-userland` keeps the microVM named as the baseline of each claim above. Named, it boots the guest image alone and makes no userland pack (claim c26).
+- **It is removed when all of these hold:** every gap is closed in belljar; `ampoule-tier-choice-userland` shows the belljar tier at or above each bound on every world the microVM ran, with its spread; no tier boots the guest image, the install world's included. Then the guest image and its runner are deleted in one change.
 - **Its adapter stays in the product, behind the machine port** ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)), so the comparison can run it, and a comparison names it.
 
 ## Consequences

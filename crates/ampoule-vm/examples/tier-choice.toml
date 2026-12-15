@@ -22,7 +22,7 @@
 #   ledgerbook spec run crates/ampoule-vm/examples/tier-choice.toml
 # The run's receipt key is kept in the Keychain for TIER_HOME; remove it after.
 spec = 1
-measurement = "ampoule-tier-choice"
+measurement = "ampoule-tier-choice-userland"
 command = ["sh", "-c", '''
 case $1 in auto) tier=auto ;; *) tier=microvm ;; esac
 case $2 in

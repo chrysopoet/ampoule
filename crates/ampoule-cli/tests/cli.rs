@@ -895,6 +895,38 @@ mod vm {
         );
     }
 
+    /// The microVM named boots the guest image alone (ADR kk9u): the run makes no userland pack,
+    /// the root the belljar tier needs, and its receipt names the microVM's build.
+    #[test]
+    #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn the_microvm_named_runs_on_the_guest_image_and_makes_no_userland_pack() {
+        let real = real();
+        let output = real
+            .command(
+                &["--tier", "microvm"],
+                &["sh", "-c", "echo ran > /work/ran.txt"],
+            )
+            .env_remove("AMPOULE_TIER")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
+        assert_matches("vm_run", &value);
+        let build = value["receipt"]["checks"]["build"].as_str().unwrap();
+        assert!(build.starts_with("ampoule-agent "), "{build}");
+        let added = value["changeset"]["added"].as_array().unwrap();
+        assert!(
+            added.iter().any(|entry| entry["path"] == "ran.txt"),
+            "{added:?}"
+        );
+        let toolchains = real.home.join(".chrysopoet/ampoule/toolchains");
+        assert!(
+            !toolchains.join(ampoule_vm::ROOT_LOCK).exists(),
+            "no userland pack was made for the microVM"
+        );
+    }
+
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
