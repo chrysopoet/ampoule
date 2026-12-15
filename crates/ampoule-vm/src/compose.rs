@@ -209,13 +209,6 @@ impl Vm {
             }
             .into());
         }
-        if !self.runner.is_file() {
-            return Err(SandboxError::SandboxUnavailable {
-                missing: format!("the runner {}", self.runner.display()),
-                source: io::Error::from(io::ErrorKind::NotFound),
-            }
-            .into());
-        }
         // The key is read, or made, now, so a key that cannot be used costs no run.
         self.secrets.receipt_key()?;
         let ready = self.ensure_packs(&packs, source, progress)?;
@@ -282,6 +275,15 @@ impl Vm {
             let path = self.belljar_runner.clone().unwrap_or_default();
             return Err(SandboxError::SandboxUnavailable {
                 missing: format!("the runner {}", path.display()),
+                source: io::Error::from(io::ErrorKind::NotFound),
+            }
+            .into());
+        }
+        // The microVM's runner is needed only when the core takes the microVM.
+        let tier = ampoule_sandbox::choose_tier(&request, belljar_runner.is_some())?;
+        if tier == Tier::MicroVm && !self.runner.is_file() {
+            return Err(SandboxError::SandboxUnavailable {
+                missing: format!("the runner {}", self.runner.display()),
                 source: io::Error::from(io::ErrorKind::NotFound),
             }
             .into());
