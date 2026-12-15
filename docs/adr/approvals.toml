@@ -35,11 +35,11 @@ date = 2026-12-15
 digest = "d9ccea52f87f041c33d4757f8fa0286a28377b627d3c7908d7632eba3746baa2"
 
 [[approval]]
-id = "kk9u"
-date = 2026-12-15
-digest = "06d583cbdbccb7213331cb18b74c769f01d021f0d841856e7c8396ee13cad213"
-
-[[approval]]
 id = "nbn5"
 date = 2026-12-15
 digest = "bb21468c3e880f8c3acc488fe3d5a4ca155b184a2593382adf148688ac63d878"
+
+[[approval]]
+id = "kk9u"
+date = 2026-12-15
+digest = "3bdbc1e40d5edaca9845134afa5610c02cdf19aa90369797dbd575f6b4dc36d8"
