@@ -192,3 +192,12 @@ adr = ["kk9u"]
 design = '''
 Each program a world starts from potion's userland holds more than the guest image's busybox did: GNU coreutils loads five libraries more (libselinux, libpcre2, libcrypto, libacl, libattr), and belljar gives the writable pages of each library a block of memory of its own. One `cat` held 6 MiB more of world memory, a read of 2,000 files 17 MiB more (ledgerbook `ampoule-userland-root-read`, batch 20261215T131232-0fd4). Needs belljar to take a library's pages from a smaller unit than a block where file pages lie (an item for belljar's plan that does not exist yet); then measure the read again with a spec of `ampoule vm run` and record it with ledgerbook.
 '''
+
+[[item]]
+id = "start-path"
+horizon = "later"
+title = "What the other 35 ms of a world run's start is, and a comparison that can tell a 5 % gain"
+adr = ["kk9u"]
+design = '''
+A run of a command that does nothing is 62 ms at the median since ADR 9n8d (83 ms before). `boot_checked` is 15 to 19 ms of it (a one-off ledgerbook measurement `ampoule-boot` over a pack image, 50 runs per cell, 2026-12-15, its program not kept); the rest, about 40 ms, is the CLI's start, the project's preparation, the exec, the receipt and the finish, and nothing yet splits it. Tried and not kept: the world's first image written without a sync, and the runner looked for at doubling waits from 250 µs. It gave about 4 ms (63.1 to 59.2 ms, 50 runs each), which ledgerbook's compare calls within the noise because the ranges of the two groups overlap, so no claim could be checked. Needs a split of the 40 ms by phase, with ledgerbook, and ledgerbook's compare to say a median's difference over many runs (a rank test), which is an item for ledgerbook's plan, not this one. Until then a gain under about 15 % cannot be claimed here.
+'''
