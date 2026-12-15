@@ -196,8 +196,17 @@ Each program a world starts from potion's userland holds more than the guest ima
 [[item]]
 id = "start-path"
 horizon = "later"
-title = "What the other 35 ms of a world run's start is, and a comparison that can tell a 5 % gain"
+title = "What the other 35 ms of a world run's start is"
 adr = ["kk9u"]
 design = '''
-A run of a command that does nothing is 62 ms at the median since ADR 9n8d (83 ms before). `boot_checked` is 15 to 19 ms of it (a one-off ledgerbook measurement `ampoule-boot` over a pack image, 50 runs per cell, 2026-12-15, its program not kept); the rest, about 40 ms, is the CLI's start, the project's preparation, the exec, the receipt and the finish, and nothing yet splits it. Tried and not kept: the world's first image written without a sync, and the runner looked for at doubling waits from 250 µs. It gave about 4 ms (63.1 to 59.2 ms, 50 runs each), which ledgerbook's compare calls within the noise because the ranges of the two groups overlap, so no claim could be checked. Needs a split of the 40 ms by phase, with ledgerbook, and ledgerbook's compare to say a median's difference over many runs (a rank test), which is an item for ledgerbook's plan, not this one. Until then a gain under about 15 % cannot be claimed here.
+A run of a command that does nothing is 62 ms at the median since ADR 9n8d (83 ms before). `boot_checked` is 15 to 19 ms of it (a one-off ledgerbook measurement `ampoule-boot` over a pack image, 50 runs per cell, 2026-12-15, its program not kept); the rest, about 40 ms, is the CLI's start, the project's preparation, the exec, the receipt and the finish, and nothing yet splits it. Needs a split of the 40 ms by phase, with ledgerbook. Ledgerbook's compare now has a rank test (ADR j3at), so a gain of about 5 % over many runs can be claimed; `first-image-no-sync` is the first change to judge by it.
+'''
+
+[[item]]
+id = "first-image-no-sync"
+horizon = "later"
+title = "Measure again the world's first image written without a sync, and the runner looked for at doubling waits"
+adr = ["9n8d"]
+design = '''
+Tried in the loop of 2026-12-15 and not kept: the two together gave about 4 ms (63.1 to 59.2 ms, 50 runs each), which ledgerbook's compare then called within the noise because the ranges overlap. Its compare now says a median's difference by a rank test, so measure both groups again over 50 or more runs with ledgerbook, on the same machine and input, and keep the change only if the difference is beyond the noise. Judge the two changes apart, since the first-image write without a sync trades durability of a throwaway image and needs its own test. Needs nothing else.
 '''
