@@ -24,16 +24,21 @@ fn in_a_workspace(dir: &std::path::Path) -> bool {
     }
 }
 
-/// The belljar tier's release runner, copied and signed with the hypervisor entitlement, once.
-fn belljar_runner() -> PathBuf {
-    static RUNNER: std::sync::OnceLock<(tempfile::TempDir, PathBuf)> = std::sync::OnceLock::new();
+/// The belljar tier's release runner, copied and signed with the hypervisor entitlement, once; none
+/// off macOS, where belljar has no platform, or when it is not built.
+fn belljar_runner() -> Option<PathBuf> {
+    static RUNNER: std::sync::OnceLock<Option<(tempfile::TempDir, PathBuf)>> =
+        std::sync::OnceLock::new();
     RUNNER
         .get_or_init(|| {
-            let target = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/release");
+            let built = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target/release/ampoule-belljar-runner");
+            if !cfg!(target_os = "macos") || !built.is_file() {
+                return None;
+            }
             let dir = tempfile::tempdir().unwrap();
             let copy = dir.path().join("ampoule-belljar-runner");
-            std::fs::copy(target.join("ampoule-belljar-runner"), &copy)
-                .expect("the belljar runner, built with --release");
+            std::fs::copy(&built, &copy).unwrap();
             let entitlements = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../ampoule-belljar/hypervisor.entitlements");
             let signed = std::process::Command::new("codesign")
@@ -43,10 +48,10 @@ fn belljar_runner() -> PathBuf {
                 .status()
                 .expect("codesign");
             assert!(signed.success(), "the belljar runner could not be signed");
-            (dir, copy)
+            Some((dir, copy))
         })
-        .1
-        .clone()
+        .as_ref()
+        .map(|(_, copy)| copy.clone())
 }
 
 fn world(timeout: Duration) -> VmInstallWorld {
@@ -58,8 +63,11 @@ fn world(timeout: Duration) -> VmInstallWorld {
 /// The install world with the microVM's runner at `microvm`, and the belljar tier's.
 fn world_with_microvm(microvm: PathBuf, timeout: Duration) -> VmInstallWorld {
     let secrets = ampoule_vm::Secrets::here().expect("the secret store is here");
-    let vm = ampoule_vm::Vm::new(secrets, microvm, Arc::new(AtomicBool::new(false)))
-        .with_belljar_runner(belljar_runner());
+    let vm = ampoule_vm::Vm::new(secrets, microvm, Arc::new(AtomicBool::new(false)));
+    let vm = match belljar_runner() {
+        Some(runner) => vm.with_belljar_runner(runner),
+        None => vm,
+    };
     VmInstallWorld::new(vm, timeout)
 }
 
