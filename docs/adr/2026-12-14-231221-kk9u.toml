@@ -23,7 +23,7 @@ check = "test crates/ampoule-consumer/tests/tiers.rs::the_core_names_the_first_t
 
 [[claim]]
 id = "c5"
-text = "On a real belljar guest a disk's carboy image is seen at its guest path, reported as a read-only mount, runs its program, and takes no write; its image is unchanged"
+text = "On a real belljar guest a disk's carboy image is seen at its guest path, reported as a read-only mount, runs its program, and refuses a write in the world; its image is unchanged"
 check = "test crates/ampoule-belljar/tests/machine.rs::a_disk_is_seen_at_its_guest_path_and_takes_no_write"
 
 [[claim]]

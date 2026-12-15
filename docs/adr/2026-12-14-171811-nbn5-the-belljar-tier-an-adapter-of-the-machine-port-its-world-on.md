@@ -29,7 +29,7 @@ carboy's `Source` port builds an image from any tree, `LayerView::changes` reads
 
 - **The root folder and each grant's folder are packed into one carboy image** at `boot`: the grant's folder at its guest path, over what the root has there, and any folder on the way made. The image is kept in the guest's own scratch folder and deleted with it.
 - **`check` is answered by the runner:** its build, `ampoule-belljar <version>`, and each grant it packed as a mount with its access. It reports no network interface, since belljar gives a world no device. A runner of another build fails the start checks, as a stale agent does on the microVM.
-- **A disk is its carboy image,** a pack's or a read-only grant's ([ADR m8p3](2026-12-14-202442-m8p3-read-only-disks-are-carboy-images-with-an-erofs-sidecar.md)): the runner maps it and packs its contents into the world's image at its guest path, read from the image with no folder written out, and reports it to `check` as a read-only mount. Its EROFS sidecar is not read. A write under it is dropped, as under a read-only grant. The core gives this tier a read-only grant as a folder, never as a disk ([ADR kk9u](2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)).
+- **A disk is its carboy image,** a pack's or a read-only grant's ([ADR m8p3](2026-12-14-202442-m8p3-read-only-disks-are-carboy-images-with-an-erofs-sidecar.md)): the runner maps it and packs its contents into the world's image at its guest path, read from the image with no folder written out, and reports it to `check` as a read-only mount. Its EROFS sidecar is not read. A write under it is refused in the world, as under a read-only grant. The core gives this tier a read-only grant as a folder, never as a disk ([ADR kk9u](2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)).
 - **The image is refreshed before each command, a turn.** carboy's refresh against the image walks the root and the grants and reads no file whose size, times and inode are unchanged; a file modified within carboy's two seconds before the image was last checked is read again. When nothing differs, the image stays and its check moves to the refresh's start. When anything differs, the root and the grants are packed again whole, since a belljar world maps one image and a refreshed image needs its base. After a run that wrote, the walk is skipped and the world packed. So a command sees the root and the grants as the host has them when it starts, and its image does not change while it runs.
 
 ### A command
@@ -43,7 +43,8 @@ carboy's `Source` port builds an image from any tree, `LayerView::changes` reads
 
 ### Writes
 
-- **Each run's changes are written to the folders they belong to** when it ends, in the order the layer gives them: under a read-write grant into the grant's folder, and elsewhere into the root folder, which is the caller's clone, as the microVM writes its root. A change under a read-only grant, or to a grant's own folder, is dropped.
+- **Each run's changes are written to the folders they belong to** when it ends, in the order the layer gives them: under a read-write grant into the grant's folder, and elsewhere into the root folder, which is the caller's clone, as the microVM writes its root. A change to a grant's own folder is dropped.
+- **A write under a read-only grant or a disk is refused in the world with `EROFS`,** as under a folder mounted read-only: the runner gives belljar their guest paths as paths that take no write (belljar's `World::read_only`), so the program sees the refusal, and nothing under them reaches the layer.
 - **The next run sees them,** in the image packed again before it.
 
 ### What a turn costs
@@ -66,11 +67,7 @@ Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`) on a world
 
 ### The machine contract
 
-Fourteen of the fifteen cases of `ampoule-testkit`'s `machine_contract` run for the tier, by `run_all_except`, which runs every case of the contract's table except the one named, with its own check:
-
-| Case | Why it does not apply | What the tier does instead |
-|---|---|---|
-| `a_read_only_grant_cannot_be_written` | belljar has one layer over the whole image, so a write under a read-only grant succeeds in the run | The write never reaches the grant's folder |
+Every case of `ampoule-testkit`'s `machine_contract` runs for the tier, by `run_all_except` with no case left out.
 
 ### Against the microVM
 
@@ -98,7 +95,6 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 - Packing costs time at `boot`, and again before a command that follows any change, a run's write or a host's edit, in proportion to the bytes of the root and the grants, not to what changed: for a root of a toolchain, its boot is slower than the microVM's. A pack in proportion to the change needs belljar to map an image over its base, or carboy to refresh into a whole image.
 - Each command pays carboy's walk of the root and the grants, in time and in the runner's memory, in proportion to their entries (claims c21 and c22).
 - A session's writes are written to the host folders after every run, and the root is a folder the caller clones, as for the microVM.
-- Inside a run, a read-only grant is writable; only the host is protected.
 - Standard error and standard output are not ordered against each other: each is its own pipe, as on the microVM.
 - A world asks for memory and processors that the tier does not limit.
 - The interrupt key reaches a program that computes without system calls only at its next call; a time limit or the host's interruption still ends it.
@@ -108,6 +104,7 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 
 ## Alternatives considered
 
+- **Dropping a write under a read-only grant when the run ends.** The program saw its write succeed and read it back in the run, and one case of the machine contract could not run. Rejected for the refusal in the world, as Linux gives it under a read-only mount.
 - **No network on the tier, and a world with a host sent to the microVM.** The solution before belljar's boundary port. Rejected now that belljar carries a connection: a world with a host would boot a guest kernel for nothing.
 
 - **A tier beside the VM sandbox, at the sandbox's level,** with a run of its own. It would repeat the composition of the policy, the workspace, the start checks and the receipt for a second run type. Rejected for an adapter of the port.

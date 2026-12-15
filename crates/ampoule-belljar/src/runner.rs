@@ -124,6 +124,8 @@ struct Ready {
     args: Vec<Vec<u8>>,
     env: Vec<Vec<u8>>,
     dir: Vec<u8>,
+    /// The world's paths that take no write: its read-only grants and its disks.
+    read_only: Vec<Vec<u8>>,
 }
 
 impl Ready {
@@ -133,6 +135,7 @@ impl Ready {
             .args(self.args)
             .env(self.env)
             .dir(self.dir)
+            .read_only(self.read_only)
             .image(image)
     }
 }
@@ -199,8 +202,8 @@ impl WorldState {
             // The image is checked once here, so every later read of it can open it.
             ImageSource::new(bytes.clone())
                 .map_err(|e| failed(&format!("the disk {}", disk.image.display()), e.detail))?;
-            // A disk takes no write: the world's writes under it are dropped, as a read-only
-            // grant's are.
+            // A disk takes no write: the world refuses a write under it, as under a read-only
+            // grant.
             targets.push(Target {
                 at: Place::new(&disk.guest, &disk.image).at,
                 host: disk.image.clone(),
@@ -288,6 +291,16 @@ impl WorldState {
             .expect("packed before the first answer")
     }
 
+    /// The world's paths that take no write, absolute: a write under a read-only grant or a disk
+    /// is refused in the world, as under a folder mounted read-only.
+    fn read_only(&self) -> Vec<Vec<u8>> {
+        self.targets
+            .iter()
+            .filter(|target| !target.writable)
+            .map(|target| [b"/".as_slice(), &target.at].concat())
+            .collect()
+    }
+
     fn checked(&self) -> Answer {
         Answer::Checked {
             build: crate::build(),
@@ -347,6 +360,7 @@ impl WorldState {
             args: request.argv.clone(),
             env,
             dir,
+            read_only: self.read_only(),
         }))
     }
 

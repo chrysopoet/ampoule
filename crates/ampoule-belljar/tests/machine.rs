@@ -115,14 +115,11 @@ impl Subject for Real {
     }
 }
 
-/// The cases of the contract that do not apply to the tier, each with its reason in ADR nbn5.
-const EXCLUDED: &[&str] = &["a_read_only_grant_cannot_be_written"];
-
 #[test]
 #[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
 fn the_machine_contract_passes_for_the_belljar_tier() {
-    let ran = machine_contract::run_all_except(&Real, EXCLUDED);
-    assert_eq!(ran.len(), machine_contract::CASES.len() - EXCLUDED.len());
+    let ran = machine_contract::run_all_except(&Real, &[]);
+    assert_eq!(ran.len(), machine_contract::CASES.len());
 }
 
 /// Two folders, one read-write at `/work` and one read-only at `/vendor`, as grants.
@@ -149,19 +146,26 @@ fn grants() -> (tempfile::TempDir, PathBuf, PathBuf, Vec<Grant>) {
 
 #[test]
 #[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
-fn a_write_under_a_read_only_grant_never_reaches_its_folder() {
+fn a_write_under_a_read_only_grant_is_refused_and_never_reaches_its_folder() {
     let (_dir, _rw, ro, grants) = grants();
     fs::write(ro.join("kept.txt"), "the host's").unwrap();
     let world = Real.world(grants);
     let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
-    let script = r#"printf no > /vendor/made.txt; printf changed > /vendor/kept.txt; rm -f /vendor/kept.txt; mkdir /vendor/folder"#;
-    let outcome = guest.exec(&shell::sh(script, &[])).unwrap();
-    assert_eq!(
-        outcome.exit,
-        GuestExit::Code(0),
-        "{}",
-        String::from_utf8_lossy(&outcome.stderr)
-    );
+    for script in [
+        "printf no > /vendor/made.txt",
+        "printf changed > /vendor/kept.txt",
+        "rm /vendor/kept.txt",
+        "mkdir /vendor/folder",
+        "mv /work/../vendor/kept.txt /work/taken.txt",
+    ] {
+        let outcome = guest.exec(&shell::sh(script, &[])).unwrap();
+        let stderr = String::from_utf8_lossy(&outcome.stderr);
+        assert_ne!(outcome.exit, GuestExit::Code(0), "{script}: {stderr}");
+        assert!(
+            stderr.contains("Read-only file system"),
+            "{script}: {stderr}"
+        );
+    }
     // The next command sees the grant as the host has it, too.
     let after = guest.exec(&command(&["cat", "/vendor/kept.txt"])).unwrap();
     assert_eq!(after.stdout, b"the host's");
@@ -346,7 +350,7 @@ fn a_swarm_starts_from_clones_of_a_running_world() {
 
 /// A disk, such as a toolchain pack, is its carboy image: the world sees its contents at its guest
 /// path, read-only, packed into the world's image with no folder written out (ADR kk9u). A write
-/// under it never reaches the image, and the next command sees the disk as it was.
+/// under it is refused, and the next command sees the disk as it was.
 #[test]
 #[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
 fn a_disk_is_seen_at_its_guest_path_and_takes_no_write() {
@@ -386,13 +390,13 @@ fn a_disk_is_seen_at_its_guest_path_and_takes_no_write() {
         String::from_utf8_lossy(&ran.stderr)
     );
     assert_eq!(ran.stdout, b"hi from the pack\n");
-    let write = guest
-        .exec(&shell::sh(
-            "printf x > /toolchains/tool/new.txt; rm -f /toolchains/tool/bin/hello",
-            &[],
-        ))
-        .unwrap();
-    assert_eq!(write.exit, GuestExit::Code(0));
+    for script in [
+        "printf x > /toolchains/tool/new.txt",
+        "rm /toolchains/tool/bin/hello",
+    ] {
+        let write = guest.exec(&shell::sh(script, &[])).unwrap();
+        assert_ne!(write.exit, GuestExit::Code(0), "{script} is refused");
+    }
     let after = guest
         .exec(&shell::sh("ls /toolchains/tool /toolchains/tool/bin", &[]))
         .unwrap();

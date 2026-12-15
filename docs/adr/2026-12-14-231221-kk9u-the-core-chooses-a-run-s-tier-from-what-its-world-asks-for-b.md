@@ -22,7 +22,7 @@ The belljar tier gives no overlay, and sets no ceiling on memory or processors. 
 - **The relay is opened and the ports linked on either tier,** so a refused host is a decision in the receipt wherever a command runs.
 - **The project is a copy of its own,** from the tier's cloner, since the tier mounts no layer.
 - **Every grant is a share.** The tier packs a grant's folder into its world's image itself, so a disk written first would only be read again.
-- **A pack reaches the tier as its carboy image.** A pack is kept on the machine as a carboy image with an EROFS sidecar ([ADR m8p3](2026-12-14-202442-m8p3-read-only-disks-are-carboy-images-with-an-erofs-sidecar.md)). The world carries it as a disk, and the runner maps the image and packs its contents into the world's image at its guest path, read from the image with no folder written out; it reports it to `check` as a read-only mount, never reads the sidecar, and drops a write under it, as under a read-only grant. The runner takes it as `--disk IMAGE GUEST`, so the tier no longer refuses disks.
+- **A pack reaches the tier as its carboy image.** A pack is kept on the machine as a carboy image with an EROFS sidecar ([ADR m8p3](2026-12-14-202442-m8p3-read-only-disks-are-carboy-images-with-an-erofs-sidecar.md)). The world carries it as a disk, and the runner maps the image and packs its contents into the world's image at its guest path, read from the image with no folder written out; it reports it to `check` as a read-only mount, never reads the sidecar, and the world refuses a write under it, as under a read-only grant. The runner takes it as `--disk IMAGE GUEST`, so the tier no longer refuses disks.
 - **The receipt names the tier** through its start checks' build: `ampoule-belljar <version>` or the microVM's agent.
 
 ### The composition and the command
@@ -57,7 +57,6 @@ Measured with ledgerbook (`crates/ampoule-vm/examples/tier-choice.toml`, measure
 
 - A world on the belljar tier has no memory or processor ceiling, though its policy states one; it waits for belljar (gap (8) of ADR nbn5).
 - A run on the belljar tier copies the project, where the microVM reads it through a layer, and packs it, its grants and its packs into one image at the start, in proportion to their bytes: a large project or a large pack boots slower than on the microVM. A pack is shared between worlds only once belljar maps an image over a base.
-- Inside a run on the belljar tier a read-only grant or a pack is writable; only the host is protected (ADR nbn5).
 - A runner beside `ampoule` that is not signed fails every run the core gives the tier, until it is signed or removed.
 - The command links the belljar tier and belljar's crates: what `ampoule` ships grows by five crates, from 143 to 148 (`cargo tree -p ampoule-cli -e normal`).
 - A caller that needs the microVM for a reason the request cannot show (a command that uses a system call belljar does not answer, a toolchain with many threads) names it.

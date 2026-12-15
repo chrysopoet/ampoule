@@ -160,7 +160,7 @@ pub struct GrantArg {
     pub host: PathBuf,
     /// Its guest path.
     pub guest: String,
-    /// Whether the guest's writes to it are dropped.
+    /// Whether the guest's writes to it are refused.
     pub read_only: bool,
 }
 
@@ -442,7 +442,7 @@ pub enum Answer {
     Checked {
         /// The runner's build.
         build: String,
-        /// Each grant's guest path, and whether the world's writes to it are dropped.
+        /// Each grant's guest path, and whether the world's writes to it are refused.
         mounts: Vec<(String, bool)>,
     },
     /// A piece of a running command's output, as it wrote it on one stream: a run's output comes

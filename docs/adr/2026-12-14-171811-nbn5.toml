@@ -3,13 +3,13 @@ needs = ["cz6e", "494k"]
 
 [[claim]]
 id = "c1"
-text = "Every case of the machine contract except the one this ADR names passes on the belljar tier, output reaching the sink before the command ends and a command on a terminal getting its input and its size among them"
+text = "Every case of the machine contract passes on the belljar tier, a read-only grant that cannot be written, output reaching the sink before the command ends and a command on a terminal getting its input and its size among them"
 check = "test crates/ampoule-belljar/tests/machine.rs::the_machine_contract_passes_for_the_belljar_tier"
 
 [[claim]]
 id = "c2"
-text = "A write under a read-only grant never reaches the grant's folder"
-check = "test crates/ampoule-belljar/tests/machine.rs::a_write_under_a_read_only_grant_never_reaches_its_folder"
+text = "A write, a removal, a folder made or a rename under a read-only grant is refused in the world as a read-only file system, and never reaches the grant's folder"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_write_under_a_read_only_grant_is_refused_and_never_reaches_its_folder"
 
 [[claim]]
 id = "c3"
