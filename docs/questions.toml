@@ -69,7 +69,9 @@ text = '''
 [[question]]
 id = "Q24"
 adr = "494k"
-state = "open"
+state = "answered"
+answered = 2026-12-15
+answer_in = "kk9u"
 text = '''
 **Whether to offer the libkrun patch upstream.** The patch would serve every user of libkrun's replace mode on macOS. (From ADR 494k.)
 '''

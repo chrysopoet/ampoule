@@ -207,3 +207,8 @@ check = "test crates/ampoule-belljar/tests/machine.rs::a_fifo_made_in_the_world_
 id = "c40"
 text = "On a real belljar guest a command on a terminal is told its terminal's name, /dev/pts/0"
 check = "test crates/ampoule-belljar/tests/machine.rs::a_command_on_a_terminal_is_told_its_terminals_name"
+
+[[claim]]
+id = "c41"
+text = "The relay's authority is added to a copy of the root image's trust bundle in the world's root folder, not in its place, and a bundle the folder has is kept"
+check = "test crates/ampoule-belljar/src/compose.rs::the_relays_authority_is_added_to_the_root_images_bundle_not_in_its_place"

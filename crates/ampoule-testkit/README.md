@@ -1,6 +1,6 @@
 # ampoule-testkit
 
-Test support for the sandbox of ampoule: fakes of its ports that fail on demand, and the contract each adapter passes. It depends on `ampoule-sandbox`, `ampoule-secrets` and `ampoule-image` (for the `Download` port), and on [`sequester`](https://github.com/chrysopoet/sequester)'s core and testkit: the fake program and the `Program` contract are sequester's, and `FakeConfiner` runs sequester's fake program.
+Test support for the sandbox of ampoule: fakes of its ports that fail on demand, and the contract each adapter passes. It depends on `ampoule-sandbox`, `ampoule-secrets` and `potion-apk` (for potion's bootstrap `Fetch`, the port a downloader implements), and on [`sequester`](https://github.com/chrysopoet/sequester)'s core and testkit: the fake program and the `Program` contract are sequester's, and `FakeConfiner` runs sequester's fake program.
 
 ## The workspace contract
 
@@ -16,7 +16,7 @@ The egress contract also has a case for `open_port`: bytes written to a link rea
 
 ## The download contract
 
-`download_contract::Subject` gives a `Download` for one adapter, and `download_contract!(subject)` writes one test for each case: a file arrives byte for byte, a file of twelve megabytes arrives whole, and a missing file is an error. The files are served on the loopback by `download::serve_files`. `FakeDownload` passes it: it serves files from memory, fails on demand (`unreachable`) and counts its fetches.
+`download_contract::Subject` gives a `Fetch` for one adapter, and `download_contract!(subject)` writes one test for each case: a file arrives byte for byte, a file of twelve megabytes arrives whole, and a missing file is an error. The files are served on the loopback by `download::serve_files`. `FakeDownload` passes it: it serves files from memory, fails on demand (`unreachable`) and counts its fetches.
 
 ## The secret store contract
 
@@ -37,7 +37,5 @@ The egress contract also has a case for `open_port`: bytes written to a link rea
 ## The native contract
 
 `native::Subject` says how to make a `Confiner` and a request for one adapter, and `native_contract!(subject)` writes one test for each case (an attribute such as `#[ignore = "..."]` as a second argument goes on the cases that start programs): a program runs until it is stopped; programs dropped one after another never run out of places; a request that breaks a rule is refused with `policy_invalid`; a socket's path is given only for a socket; a program's standard error is in the caller's file while it runs; a program serves on its socket, through the path given, until it is stopped, and the path goes with it (`Subject::serving`, `None` for a fake, whose program serves nothing). `sleeping_program(dir)` makes a request whose program is a script that waits, written by `write_executable(path, text)`, which a test uses for any script it runs: a `cp` process writes it, so no test holds it open for writing (a script open in another test's child cannot be run, `ETXTBSY`). `FakeConfiner` checks the request by the core's rules and runs a fake service, with a socket's path under `FAKE_SOCKETS` where nothing listens; it can fail to start (`cannot_start`), and answers `can_withhold_gpu` with `withholds_gpu` and `can_withhold_socket` with `withholds_socket`.
-
-`FakeImages` is an `Images` that answers one digest for every folder (`FakeImages::answering`), or, by default, fails as an unreadable image does (`sandbox_unavailable`).
 
 `FakeMachine` passes it, and fails on demand: a network interface, an extra mount, another build, a machine that cannot boot, a guest lost at its first command. Its guest's `stop` returns the machine's `usage`. Its programs are `exit`, `write`, `cat`, `env` (writes its variables), `flood`, `hang` (runs until its limit or interruption), `speak` (writes `first` to the output sink, then hangs) and `late` (hangs for a time, then writes a file); on a terminal, `terminal-echo` (reads a line, writes it back and the terminal's size). Its guest keeps `wait-input` for clones (`keep`); a clone writes `got:` and its input and exits 0, exits N with the input `exit N`, and is lost with `lose`. With `no_clones` it refuses to keep with `tier_unsupported` and the tier `FAKE_TIER`.

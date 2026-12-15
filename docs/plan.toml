@@ -44,7 +44,7 @@ horizon = "next"
 title = "Automate the real-VM checks: vm run --apply with a refused path, and the revert test"
 adr = ["cz6e"]
 design = '''
-Exit 2 of vm run --apply with a refused path was checked by hand, with a user's edit made while the guest ran. The real-VM revert test was not run. Both need a VM and an image that the real-VM tests do not yet run here.
+Exit 2 of vm run --apply with a refused path was checked by hand on the microVM, with a user's edit made while the guest ran, and the real-VM revert test was never run. Both now run on the belljar machine over potion's userland pack (ADR kk9u), with `AMPOULE_TEST_TOOLCHAINS` set as the command's other real tests are.
 '''
 
 [[item]]
@@ -53,24 +53,7 @@ horizon = "next"
 title = "Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack"
 adr = ["cz6e", "p34v"]
 design = '''
-cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). The Rust toolchain is potion's Rust pack with the userland's linker, built through the install world and kept as a disk image (ADR cz6e). Measured with ledgerbook.
-'''
-
-[[item]]
-id = "image-release"
-horizon = "next"
-title = "Upload the guest image's archive as the release the lock names"
-adr = ["m8p3", "cz6e"]
-design = '''
-The owner's: publishing. The lock pins the image ba14752efb19 (ADR m8p3's agent) and its archive `rootfs-aarch64.tar.gz` (SHA-256 ef9881f7...), as the asset of the release `image-ba14752efb19`, which does not exist yet. `image/build` writes the archive beside the image, the same bytes on every build. Until it is uploaded, a machine without the image builds it with `image/build`; the fetch from the release URL is not verified.
-'''
-
-[[item]]
-id = "agent-connection-test-timing"
-horizon = "next"
-title = "`a_command_whose_connection_ends_is_stopped` depends on timing"
-design = '''
-The test of `ampoule-agent` closes the connection 200 ms into a command that writes a file after 1 s, then waits 1.5 s and looks for the file. Under load (the whole workspace's tests at once) the command can start late and the test fails now and then. Make it wait on what the agent does instead of sleeps: a command that signals that it started, and the agent's own report that it stopped the command.
+cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). The Rust toolchain is potion's Rust pack with the userland's linker, built through the install world and placed in the world as a shared image (ADR kk9u). Measured with ledgerbook.
 '''
 
 # --------------------------------------------------------------- later
@@ -81,25 +64,16 @@ horizon = "later"
 title = "Run the contract tests and the change-time check on a real Windows machine"
 adr = ["cz6e"]
 design = '''
-Whether the contract tests pass on Windows, and whether NTFS moves its change time when a write time is set through a handle, are not checked. The likely way is over SSH to a Windows x86-64 machine with Windows Hypervisor Platform on, which the owner would provide. Until then a changeset on Windows may miss a change whose times were put back.
+Whether the contract tests pass on Windows, and whether NTFS moves its change time when a write time is set through a handle, are not checked. The likely way is over SSH to a Windows x86-64 machine, which the owner would provide. Until then a changeset on Windows may miss a change whose times were put back. The VM sandbox there waits for a belljar platform for Windows (belljar's plan); until then it is `sandbox_unsupported`.
 '''
 
 [[item]]
 id = "linux-host"
 horizon = "later"
 title = "Linux steps of the plan"
-adr = ["cz6e", "494k"]
+adr = ["cz6e", "494k", "kk9u"]
 design = '''
-Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 requires. Not verified: whether the file-sharing server there writes the same attribute or a real character device, whether it needs a privilege, how a Linux host charges a world, whether it gives memory back with the default mode, and what a copy's snapshot costs with carboy's walk there, which reads each entry with a call of its own on one thread (ADR 494k; measured with ledgerbook's `ampoule-changeset` spec).
-'''
-
-[[item]]
-id = "x86-64-digest-and-packs"
-horizon = "later"
-title = "x86-64 guest image and its digest"
-adr = ["cz6e"]
-design = '''
-The guest image is aarch64 only so far. The x86-64 digest needs a build on that architecture, or under emulation, to put in the lock. The packs for x86-64 are potion's (its item `x86-64-installs`). Dropped if the guest image is removed first (item `remove-guest-image`).
+Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 requires. The VM sandbox on Linux waits for a belljar platform for Linux (belljar's plan); until then it is `sandbox_unsupported` there (ADR kk9u). Then: the runner's build and its tests on Linux, how a Linux host charges a world, and what a copy's snapshot costs with carboy's walk there, which reads each entry with a call of its own on one thread (ADR 494k; measured with ledgerbook's `ampoule-changeset` spec).
 '''
 
 [[item]]
@@ -148,15 +122,6 @@ These are reviewed as files now. A changeset as a branch is where they may find 
 '''
 
 [[item]]
-id = "remove-guest-image"
-horizon = "later"
-title = "Delete the guest base image `image/` once no tier boots it"
-adr = ["cz6e", "kk9u"]
-design = '''
-Removed once the criteria of ADR kk9u hold. A world on the belljar tier roots in potion's userland pack (claim c19), and potion's install world roots in the kept userland pack or in potion's bootstrap root (claims c27, c28), so on a Mac nothing of the belljar tier needs the guest image. What still uses `image/`: (1) the microVM tier (`ampoule-krun`, its runner, `ampoule-agent`, libkrun, the `--tier microvm` path), taken when named, on a system with no belljar platform, or when the root pack cannot be made (`root_pack` falls back to the guest image); (2) the policy's `image_digest`, which every policy names and the belljar tier ignores, with `ampoule_policy::base_image_digest` and `base_image_asset`; (3) `ampoule-image` (the image's fetch, `image_dir`, the stamp) and `ampoule-download`'s image archive, with the item `image-release`; note that the `Download` port the bootstrap fetch uses lives in `ampoule-image`, so it moves with the fetch; (4) the tests that set `AMPOULE_TEST_IMAGE` (the machine tests of both tiers, the command's real tests with `Root::GuestImage`, the consumer tests) and the real tests that need the microVM; (5) the claims of the project's ADR db9u that run with `AMPOULE_TEST_IMAGE` (c6, c10, c11), and ampoule's claims measured against the microVM named (kk9u c10 to c13, c21, c23 to c26); (6) items `x86-64-digest-and-packs`, `real-vm-revert-test`, `microvm-turn-refresh` and `image-release`, which go with it. Delivers row 10 for the project item `base-image-removal`.
-'''
-
-[[item]]
 id = "section-text-from-spile"
 horizon = "later"
 title = "Write a first policy's network section with a writer of spile's, not by hand"
@@ -171,7 +136,7 @@ horizon = "later"
 title = "A pack's first use, faster"
 adr = ["cz6e"]
 design = '''
-A pack's first use builds it with potion's installer in a VM of its own, which took longer than the catalog's download of reviewed archives (ledgerbook measurement `ampoule-catalog-vs-potion`, 2026-12-14). Find where the time goes (the install VM's start, the download in the guest, the tree written back, the disk image) and whether several packs of one run can share one install session, measured with ledgerbook before any change. A kept pack is not affected.
+A pack's first use builds it with potion's installer in a VM of its own, which took longer than the catalog's download of reviewed archives (ledgerbook measurement `ampoule-catalog-vs-potion`, 2026-12-14). Find where the time goes (the install world's start, the download in the guest, the tree written back, the pack's image) and whether several packs of one run can share one install session, measured with ledgerbook before any change. A kept pack is not affected.
 '''
 
 [[item]]
@@ -181,24 +146,6 @@ title = "Two runs that build case-sensitive packs at once"
 adr = ["cz6e"]
 design = '''
 On macOS a pack whose names differ only in case (the userland, Python) is made on the sparse disk image `case.sparseimage` in the packs' folder, attached while the pack is made. Two runs building such packs at the same moment would attach the same image twice; what `hdiutil` does then is not tested. Needs a test first, then a lock or an image per build if the second attach is refused.
-'''
-
-[[item]]
-id = "microvm-turn-refresh"
-horizon = "later"
-title = "A turn on the microVM sees the host's edits"
-adr = ["cz6e", "kk9u"]
-design = '''
-On the microVM a command reads the workspace and the shares through the file server, which may show a host's edit only once the guest's cache of it expires, and its disks stay as the session started (ADR cz6e). Whether a command sees a host's edit made just before it is not tested. A refresh at each turn there needs the guest to forget its cache of the changed paths before each command (a step ampoule removed earlier, about 0.1 s on the first command after a change), and a disk changed while the machine runs, which libkrun does not do: a new disk means a new guest. Needed while the microVM is the fallback (ADR kk9u).
-'''
-
-[[item]]
-id = "belljar-tier-needs"
-horizon = "later"
-title = "Close what the belljar tier still lacks, as belljar and carboy add it"
-adr = ["nbn5", "kk9u"]
-design = '''
-Gaps 1, 9 to 13 of ADR nbn5 are closed for the root and the grants: a turn refreshes the world over its base (the resumed layer was rejected, ADR nbn5), the runner reports the world's own peak, a FIFO and a socket node work, the layer holds 4 GiB, and a terminal is named `/dev/pts/0`. Left: (a) `mount` (system call 40), which the userland's `apk` calls when potion installs it, so that install falls back to the microVM: an item for belljar's plan (its `tier-needs` is closed), answering it as Linux refuses an unprivileged mount or as a no-op, whichever `apk` accepts; (b) a pack shared between worlds: a pack lies at its guest path, and carboy's refresh keeps a base only for the same paths, so it needs carboy to place a base image at a path (an item for carboy's plan that does not exist yet), then the runner gives the pack as the world's base. Each closes in `ampoule-belljar`.
 '''
 
 [[item]]
@@ -231,17 +178,17 @@ A swarm is reached only through the libraries (`Session::keep`, `Session::swarm`
 [[item]]
 id = "belljar-runner-signature"
 horizon = "later"
-title = "Say when the belljar tier's runner is there but not signed"
+title = "Say when the belljar runner is there but not signed"
 adr = ["kk9u"]
 design = '''
-The core gives the belljar tier every world that lacks nothing, so a runner beside `ampoule` that is not signed with the hypervisor entitlement fails each such run, where the microVM would have run it (ADR kk9u). The runner could say at its start that the system refused the hypervisor, with its own exit code, so `boot` gives `sandbox_unavailable` naming the signature; or the composition could offer the tier only to a signed runner. Needs a test with an unsigned copy of the runner.
+A runner beside `ampoule` that is not signed with the hypervisor entitlement fails every run with an error that does not name the signature (ADR kk9u). The runner could say at its start that the system refused the hypervisor, with its own exit code, so `boot` gives `sandbox_unavailable` naming the signature. Needs a test with an unsigned copy of the runner.
 '''
 
 [[item]]
 id = "userland-exec-footprint"
 horizon = "later"
-title = "A program of the userland that holds less on the belljar tier"
+title = "A program of the userland that holds less in a world"
 adr = ["kk9u"]
 design = '''
-Each program a world starts from potion's userland holds more than the guest image's busybox did: GNU coreutils loads five libraries more (libselinux, libpcre2, libcrypto, libacl, libattr), and belljar gives the writable pages of each library a block of memory of its own. One `cat` holds 6 MiB more of world memory, the read of `tier-choice.toml` 17 MiB more (ledgerbook `ampoule-userland-root-read`, batch 20261215T131232-0fd4), so ADR kk9u's read bound is 40 % where it was 45 %. Needs belljar to take a library's pages from a smaller unit than a block where file pages lie (an item for belljar's plan that does not exist yet); then measure `tier-choice.toml` again and raise c13, c24 and c25 to what it shows.
+Each program a world starts from potion's userland holds more than the guest image's busybox did: GNU coreutils loads five libraries more (libselinux, libpcre2, libcrypto, libacl, libattr), and belljar gives the writable pages of each library a block of memory of its own. One `cat` held 6 MiB more of world memory, a read of 2,000 files 17 MiB more (ledgerbook `ampoule-userland-root-read`, batch 20261215T131232-0fd4). Needs belljar to take a library's pages from a smaller unit than a block where file pages lie (an item for belljar's plan that does not exist yet); then measure the read again with a spec of `ampoule vm run` and record it with ledgerbook.
 '''

@@ -2,7 +2,7 @@
 
 ## Context
 
-ampoule's runner port is `Machine` and `Guest` in `ampoule-sandbox` ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): `boot` makes a guest of a `World` (a root folder, grants, disks, an overlay, a relay, host ports, memory and processors), and the guest answers `check`, runs many commands with `exec`, runs one on a `terminal`, and gives its memory at `stop`. The microVM's adapter, `ampoule-krun`, does it with an agent in the guest ([ADR 494k](2026-12-08-145326-494k-the-vm-runner-its-errors-memory-and-workspace-walk.md)).
+ampoule's runner port is `Machine` and `Guest` in `ampoule-sandbox` ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): `boot` makes a guest of a `World` (a root folder, grants, disks, an overlay, a relay, host ports, memory and processors), and the guest answers `check`, runs many commands with `exec`, runs one on a `terminal`, and gives its memory at `stop`. The microVM's adapter did it with an agent in the guest, until it was removed ([ADR kk9u](2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)); belljar's adapter is now the only one.
 
 belljar, another product, runs a Linux program in a process VM with no guest kernel. Read at its commit `693a9b1` on 2026-12-14, its port is `Platform::run(&World) -> Outcome`:
 
@@ -13,15 +13,15 @@ belljar, another product, runs a Linux program in a process VM with no guest ker
 - **A `Cancel` ends a run from outside;** a cancelled run leaves no layer file.
 - **One VM for each process,** which needs the hypervisor entitlement. It runs on macOS on Apple silicon; elsewhere the platform is `NoPlatform`.
 
-carboy's `Source` port builds an image from any tree, `LayerView::changes` reads a layer's changes against its image, and its refresh makes the next image of a folder from the one before it, reading no file whose size and times are unchanged, and says when nothing changed. A refreshed image keeps its unchanged bytes in a base, the image before it. potion keeps a pack as a carboy image. The project's ADR db9u puts belljar behind the runner port as a tier, in a new crate `ampoule-belljar`, with the microVM kept beside it, and has each turn see the host's edits, refreshed by carboy ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md) says what a turn is).
+carboy's `Source` port builds an image from any tree, `LayerView::changes` reads a layer's changes against its image, and its refresh makes the next image of a folder from the one before it, reading no file whose size and times are unchanged, and says when nothing changed. A refreshed image keeps its unchanged bytes in a base, the image before it. potion keeps a pack as a carboy image. The project's ADR db9u puts belljar behind the runner port as a tier, in a new crate `ampoule-belljar`, and has each turn see the host's edits, refreshed by carboy ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md) says what a turn is).
 
 ## Decision
 
 ### Where the tier sits
 
-- **`ampoule-belljar` is an adapter of `Machine`.** Each `Guest::exec` is one belljar run. `boot_checked`, the sessions, the workspaces and the receipt of the VM sandbox stay as they are, the machine contract applies to it as to the microVM, and a tier is replaced by changing one adapter.
+- **`ampoule-belljar` is an adapter of `Machine`.** Each `Guest::exec` is one belljar run. `boot_checked`, the sessions, the workspaces and the receipt of the VM sandbox stay as they are, the machine contract applies to it, and a machine is replaced, or another added for another system, by one adapter.
 - **A runner process for each guest,** `ampoule-belljar-runner`, signed with the hypervisor entitlement (`hypervisor.entitlements` beside the crate). Only one VM fits in a process, and a product that uses ampoule then needs no entitlement, as [ADR 494k](2026-12-08-145326-494k-the-vm-runner-its-errors-memory-and-workspace-walk.md) decided for the microVM's runner. It is started through sequester, so `stop` gives the runner's peak memory as `Usage`.
-- **The runner's command line starts with `--protocol N`,** as the microVM's does. Its exit codes: 2 for a command line it refuses (`runner_refused`), 5 with its own number for another protocol (`runner_mismatch`), and 3 when the system has no belljar platform (`sandbox_unsupported`).
+- **The runner's command line starts with `--protocol N`,**. Its exit codes: 2 for a command line it refuses (`runner_refused`), 5 with its own number for another protocol (`runner_mismatch`), and 3 when the system has no belljar platform (`sandbox_unsupported`).
 - **The library asks with the wire's requests** (`Ping`, `Check`, `Run`) over the guest's Unix socket, and the runner gives one answer for each in a frame of its own; for a run, the exit, both streams, and whether they were cut at `OUTPUT_LIMIT`.
 - **The runner maps each run's layer file** to read its changes, checked in full first, since its bytes come from the guest's side. So `ampoule-belljar` is one of the platform adapters that may hold `unsafe` code, in that one module ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)).
 
@@ -35,7 +35,7 @@ carboy's `Source` port builds an image from any tree, `LayerView::changes` reads
 
 ### A command
 
-- **The program is found in the image** by the command's `PATH`, or `/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, as the microVM's agent starts with. A program not there is `NotStarted(NotFound)`, a file without an execute bit `NotStarted(NotAllowed)`, and a working folder not there `NotStarted(NotFound)`.
+- **The program is found in the image** by the command's `PATH`, or `/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, the usual search path of a Linux shell. A program not there is `NotStarted(NotFound)`, a file without an execute bit `NotStarted(NotAllowed)`, and a working folder not there `NotStarted(NotFound)`.
 - **belljar starts the program at the path found,** a script by its interpreter, so the image needs no shell. Its environment is `HOME=/root` and the `PATH` above, then the network's, then the command's own, a later value of a name replacing an earlier one in its place; a name that is empty or holds `=`, or a zero byte in a name or a value, is `NotStarted(Other)`. It starts in the command's folder.
 - **Its standard output and error are two pipes of the runner's.** The runner sends each piece the program writes to the host as an answer of its own, `Output`, before the run's end, and the host gives it to the command's sink as it comes and keeps up to the output limit of each stream in the outcome.
 - **A command on a terminal runs on a pseudo-terminal of the runner's,** of the size the host asks: the world gets it as its three standard streams, and what it shows goes to the host as standard output, in `Output` frames. The host's keys are written to it, except the interrupt and quit keys while it sends signals (`ISIG`), which the runner sends to the world as belljar's signals; a resize sets its size and sends a window change.
@@ -44,33 +44,33 @@ carboy's `Source` port builds an image from any tree, `LayerView::changes` reads
 
 ### Writes
 
-- **Each run's changes are written to the folders they belong to** when it ends, in the order the layer gives them: under a read-write grant into the grant's folder, and elsewhere into the root folder, which is the caller's clone, as the microVM writes its root. A change to a grant's own folder is dropped.
+- **Each run's changes are written to the folders they belong to** when it ends, in the order the layer gives them: under a read-write grant into the grant's folder, and elsewhere into the root folder, the world's own. A change to a grant's own folder is dropped.
 - **A write under a read-only grant or a disk is refused in the world with `EROFS`,** as under a folder mounted read-only: the runner gives belljar their guest paths as paths that take no write (belljar's `World::read_only`), so the program sees the refusal, and nothing under them reaches the layer.
 - **The next run sees them,** in the image refreshed before it. It starts a layer of its own: the run's writes are in the folders and in that image, so an earlier run's layer would hold them twice.
-- **A FIFO or a socket node the run made** is made at its path as a node of its kind with its mode, under an overlay in its upper folder, as overlayfs keeps one. A changeset leaves it out, as it leaves out a socket on the microVM.
+- **A FIFO or a socket node the run made** is made at its path as a node of its kind with its mode, under an overlay in its upper folder, as overlayfs keeps one. A changeset leaves it out.
 
 ### A layer's overlay
 
 - **The world shows a layer as overlayfs shows it.** The world names an overlay of three guest paths, its target, the lower folder and the upper folder, each under a grant; the runner takes them as `--overlay TARGET LOWER UPPER` and finds their host folders under the grants. It packs at the target the lower folder under the upper one: an entry of the upper folder hides the lower one, a whiteout hides it and shows nothing, an opaque folder hides every lower entry under it, and an entry's mode is the guest's, from its attribute. The two grants that hold the folders are not packed; `check` reports them and the target, read-write, as the microVM's agent mounts them.
-- **A run's changes under the target go into the upper folder, in overlayfs's form,** as the microVM's guest writes it through the file-sharing server: a removed path that the lower folder has becomes a whiteout, the folders a change lies in are copied up with the lower folder's mode, and a folder made where a path was removed, or over a lower entry that is no folder, is marked opaque. The caller's folder is never written, and the layer workspace reads and applies the changes as it does the microVM's.
+- **A run's changes under the target go into the upper folder, in overlayfs's form,** as a Linux kernel writes it: a removed path that the lower folder has becomes a whiteout, the folders a change lies in are copied up with the lower folder's mode, and a folder made where a path was removed, or over a lower entry that is no folder, is marked opaque. The caller's folder is never written, and the layer workspace reads and applies the changes in that form.
 - **The form is one crate,** `ampoule-upper`: what each entry of an upper folder is, and its marks, read and written. The layer workspace reads it and the runner reads and writes it, so the marks are kept in one place.
 
 ### What a turn costs
 
-Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`, measurement `ampoule-turns`) on a world of the guest image with a read-only grant of 100,000 files of 64 bytes, five commands of one guest each:
+Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`, measurement `ampoule-turns`) on a world of a root folder (the guest image's, when it was measured) with a read-only grant of 100,000 files of 64 bytes, five commands of one guest each:
 
 - **A command after a host's edit, or after a run that wrote, costs less** with the refreshed image over its base than with the world packed again whole, the spreads apart (claims c20 and c34). A command when nothing changed costs the same with both (claim c35).
 - **Each command pays carboy's walk:** before the refresh at each turn, a command when nothing changed cost no walk (claim c21), and the walk's tables raise the runner's peak footprint (claim c22).
 
 ### The world's footprint
 
-- **After each run the runner sends the most memory the world held at once,** belljar's own count, in a `Peak` answer before the run's end, and `stop` gives the largest over the guest's commands as `Usage::world_peak_memory`, apart from the runner's peaks; `vm run --json` prints it as `world_peak_memory_bytes`, null on the microVM (claim c36). The comparison of the tiers keeps the runner's peak footprint, since the microVM's is its whole VM's.
+- **After each run the runner sends the most memory the world held at once,** belljar's own count, in a `Peak` answer before the run's end, and `stop` gives the largest over the guest's commands as `Usage::world_peak_memory`, apart from the runner's peaks; `vm run --json` prints it as `world_peak_memory_bytes` (claim c36). The comparison with the microVM, before its removal, kept the runner's peak footprint, since the microVM's was its whole VM's.
 
 ### The network
 
 - **The relay and the host ports are links of belljar's boundary port.** The runner gives belljar a port when the world has a relay or a host port: a connection to the loopback at the guest's proxy port goes to the relay's Unix socket, and one to the loopback at a granted port to that port's socket. Another loopback port is refused with `ECONNREFUSED`, any other address with `ENETUNREACH`, and a Unix path with `ENOENT`. A world with neither gets no port, so its programs make no socket.
-- **A command gets the microVM's variables** (`guest_network_env` in the core): the proxy at `http://127.0.0.1:<proxy port>` for HTTP and HTTPS, and `no_proxy` for the loopback when a port is granted, before the request's own environment.
-- **The relay's certificate is added to the world's trust bundle** in the run's clone of the root (`trust_in` in the core), as on the microVM, before the image is packed.
+- **A command gets the network variables** (`guest_network_env` in the core): the proxy at `http://127.0.0.1:<proxy port>` for HTTP and HTTPS, and `no_proxy` for the loopback when a port is granted, before the request's own environment.
+- **The relay's certificate is added to the world's trust bundle** in its root folder (`trust_in` in the core), before the image is packed: the root image's bundle is copied up into the folder first (`seed_trust_bundle`), so the certificate adds to the image's roots and does not hide them (claim c41).
 
 ### What the tier refuses
 
@@ -83,38 +83,38 @@ Every case of `ampoule-testkit`'s `machine_contract` runs for the tier, by `run_
 
 ### Against the microVM
 
-ampoule's benchmarks run for both tiers through the machine port, with ledgerbook (`examples/tiers.rs`, `examples/tiers.toml`): a guest's start, the read of 100,000 files of 64 bytes from a read-only grant, and a cold `cargo build` of a project in a root of potion's packs, each from the boot to the stop, with the runner's peak footprint.
+ampoule's benchmarks ran for both tiers through the machine port, with ledgerbook, before the microVM's removal (measurement `ampoule-tiers`; the program went with the microVM): a guest's start, the read of 100,000 files of 64 bytes from a read-only grant, and a cold `cargo build` of a project in a root of potion's packs, each from the boot to the stop, with the runner's peak footprint.
 
 - **The belljar tier is the faster and the smaller** on the start (at least 40 % sooner, a peak at least 50 % lower), the read (at least 50 % sooner with its boot, a peak at least 50 % lower) and the build's run (at least 25 % sooner, a peak at least 30 % lower).
-- **The gap is its boot of a large root,** which it packs first: the microVM boots the build root sooner, and the build's whole guest life, boot included, is within the noise of the microVM's. The packing is in proportion to the root's bytes, so a root of a few megabytes, as the guest image, boots sooner on belljar.
+- **The gap is its boot of a large root,** which it packs first: the microVM booted the build root sooner, and the build's whole guest life, boot included, was within the noise of the microVM's. The packing is in proportion to the root's bytes, so a root of a few megabytes booted sooner on belljar. A world now boots over the userland pack as a shared image, which it does not pack.
 
 ### Systems
 
 - **On a system without a belljar platform** the runner exits 3 before it opens its socket, and `boot` is `sandbox_unsupported`. Windows has no Unix socket in the library, so there `boot` says so without starting the runner.
-- **The tests that need the hypervisor and ampoule's guest image are opt-in,** in the local 5-minute group, as the microVM's are: `AMPOULE_TEST_IMAGE=PATH/rootfs cargo test -p ampoule-belljar -- --ignored`.
+- **The tests that need the hypervisor and a userland pack's image as the root are opt-in,** in the local 5-minute group: `AMPOULE_TEST_ROOT_IMAGE=~/.chrysopoet/ampoule/toolchains/<digest>/pack.img cargo test -p ampoule-belljar -- --ignored`.
 
 ## Consequences
 
 **Positive**
 
-- A command runs with no guest kernel and no file server, through the same port, start checks and session as on the microVM.
+- A command runs with no guest kernel and no file server, through the machine port, the start checks and the session the microVM used.
 - The tier's writes are carboy's changes, read from the layer's index, not from a file server.
 - What belljar cannot give is named by one code and a value, never a silent difference.
 - A command sees the host's edits to the root and the grants made before it started, and nothing changes under it while it runs.
-- A layer, kept or not, runs on the tier, and a layer kept on one tier opens on the other.
+- A layer, kept or not, runs on the tier, in overlayfs's form, so a copy kept before the microVM's removal still opens.
 
 **Negative**
 
-- A layer's lower folder is packed whole into the world's image, as a grant's folder is, where the microVM's guest reads it through a share.
-- Packing costs time at `boot`, in proportion to the bytes of the root and the grants: for a root of a toolchain, its boot is slower than the microVM's. A turn after a change costs in proportion to what changed, and the base stays on disk beside the image.
+- A layer's lower folder is packed whole into the world's image, as a grant's folder is.
+- Packing costs time at `boot`, in proportion to the bytes of the grants; the root and the packs are shared images, read in place. A turn after a change costs in proportion to what changed, and the base stays on disk beside the image.
 - Each command pays carboy's walk of the root and the grants, in time and in the runner's memory, in proportion to their entries (claims c21 and c22).
-- A session's writes are written to the host folders after every run, and the root is a folder the caller clones, as for the microVM.
-- Standard error and standard output are not ordered against each other: each is its own pipe, as on the microVM.
-- A command past its memory ends whole, with no change of its run kept, where Linux in a microVM ends one process and keeps what was written before. A world's threads run on as many cores as the host gives, whatever processors it is told of.
+- A session's writes are written to the host folders after every run.
+- Standard error and standard output are not ordered against each other: each is its own pipe.
+- A command past its memory ends whole, with no change of its run kept, where a Linux kernel would end one process and keep what was written before. A world's threads run on as many cores as the host gives, whatever processors it is told of.
 - The interrupt key reaches a program that computes without system calls only at its next call; a time limit or the host's interruption still ends it.
-- A connection goes through the runner's process for each byte, as the relay's does on the microVM; a world reaches only the relay and the granted ports, by their loopback addresses.
+- A connection goes through the runner's process for each byte; a world reaches only the relay and the granted ports, by their loopback addresses.
 - The build of ampoule needs belljar's: the sentry's target (`aarch64-unknown-none-softfloat`) and `ld.lld` on macOS.
-- Not verified: Linux and Windows, where only the refusal is built and tested.
+- Not verified: Linux and Windows, where only the refusal (`sandbox_unsupported`) is built and tested.
 
 ## Alternatives considered
 

@@ -10,7 +10,6 @@ A stand-in for a product that starts programs. It has no code: its tests are the
 4. Run a real sandbox session through `ampoule-vm` alone: prepare, open, run, finish, apply, sign (`tests/vm_library.rs`, ignored by default).
 5. Talk to its own program in a real guest over a typed channel: a listener granted with `add_channel`, the channel's guest example, messages whole and in order, and two in a row not held back by Nagle's algorithm (`tests/vm_library.rs`, ignored by default, ADR 34ff).
 6. Keep a workspace's secret and the receipt key through `ampoule-vm`'s `Secrets`, with the secret store the product composes: the secret reaches the policy's rules, and a receipt signed with the kept key verifies (`tests/secrets.rs`).
-7. Run on the tier the core chooses, with both tiers' fake machines: the belljar tier for a world that asks for nothing it lacks, with no relay, its own copy and shares only; the microVM for a host, a port, a socket, a terminal or a layer; and a request that names the belljar tier with a need it lacks refused before anything starts (`tests/tiers.rs`, ADR kk9u).
-8. Name no image: the product's own policy text and the first policy ampoule writes leave `image_digest` out, and the checked policy carries the digest this build pins (`tests/image.rs`).
+7. Boot a world over its root image with a fake machine: the relay, the sandbox's copy and every grant a share, and a world with a host, a port or a socket with the relay and its links (`tests/world.rs`, ADR kk9u).
 
 It is also the shortest example of how a product uses ampoule: read `tests/consumer.rs`.

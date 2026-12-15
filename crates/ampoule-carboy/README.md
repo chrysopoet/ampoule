@@ -32,8 +32,8 @@ println!("{} bytes, sha256 {}; sidecar {} bytes", disk.bytes, disk.digest, disk.
 
 ## Tests
 
-`tests/carboy.rs`: the contract of the port from [`ampoule-testkit`](../ampoule-testkit/README.md), which every writer passes, and cases of its own that read the image back with carboy's reader (contents, modes, a symlink, no time, a hard link) and check that the sidecar is the one `carboy-erofs` makes from the image. A name that is not UTF-8 cannot be made on APFS, so that case is checked on Linux only. A real guest mounting the disks is tested in [`ampoule-krun`](../ampoule-krun/README.md).
+`tests/carboy.rs`: the contract of the port from [`ampoule-testkit`](../ampoule-testkit/README.md), which every writer passes, and cases of its own that read the image back with carboy's reader (contents, modes, a symlink, no time, a hard link) and check that the sidecar is the one `carboy-erofs` makes from the image. A name that is not UTF-8 cannot be made on APFS, so that case is checked on Linux only. A real world seeing a disk at its guest path is tested in [`ampoule-belljar`](../ampoule-belljar/README.md).
 
 ## Measurements
 
-`ampoule-krun`'s example `disks` writes a folder as a disk, boots a guest with it and reads it whole; its ledgerbook spec is beside it (measurement `ampoule-grant-disks`). The figures are the evidence of ADR m8p3.
+The ledgerbook measurement `ampoule-grant-disks` (a folder written as a disk, booted in a microVM guest and read whole, before the microVM was removed) is the evidence of ADR m8p3; the example that ran it went with the microVM.

@@ -11,12 +11,10 @@ Where ampoule keeps its files ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-
 | Make it on first use, asking the user | `create_workspace_asking(dir, input, output)`: workroom's questions (the main directory when the repository root is not `dir`, then the name), then the workspace created. The caller asks only on a terminal |
 | Delete a workspace a run made for itself | `delete_workspace(&workspace)`: through workroom, with every product's data; its main directory is not touched, and a held workspace is refused |
 | Hold the workspace while a run works | `Locations::hold(&workspace)`: `rename` and `delete` are refused while the hold lives |
-| Where are the disk images of a run's read-only grants? | `disks_dir(&workspace)`: `~/.chrysopoet/workspaces/<name>/ampoule/disks/`, made for its owner only when first asked for |
 | Where are a run's copies? | `copies_dir(&workspace)`: `~/.chrysopoet/workspaces/<name>/ampoule/copies/`, made when first asked for |
 | Under which account is a secret kept in the secret store? | `secret_account(&workspace, name)`: `<id>/secret/<NAME>`, the id that of ampoule's folder of the workspace, in its file `store-id`. The id moves with the folder, so a renamed workspace keeps its secrets, and a new one of an old name has none of the old one's |
 | Under which account is the receipt key kept? | `receipt_key_account()`: `<id>/receipt-key`, the id that of ampoule's own folder, `~/.chrysopoet/ampoule/store-id`. Not per project |
-| Where is the guest image? | `image_dir(digest)`: `~/.chrysopoet/ampoule/images/<digest>/rootfs`. Not per project, so no workspace is named |
-| Where is the runner? | `runner_beside(exe)`: `ampoule-krun-runner` beside the `ampoule` binary, never on the `PATH`; `belljar_runner_beside(exe)`: the belljar tier's `ampoule-belljar-runner`, the same way |
+| Where is the runner? | `belljar_runner_beside(exe)`: `ampoule-belljar-runner` beside the `ampoule` binary, never on the `PATH` |
 
 No environment variable names a location.
 
