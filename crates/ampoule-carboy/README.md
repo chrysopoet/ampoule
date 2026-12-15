@@ -12,7 +12,8 @@ It depends on `ampoule-sandbox` and on carboy, another product: `carboy-walk` li
 | Folder | Kept, with its permission bits |
 | Symlink | Kept, with its target as written |
 | Hard-linked file | A file under each of its names |
-| Socket, device, pipe | Left out, and counted in `DiskImage::skipped` |
+| Pipe, socket | Kept as a node of its kind, with its permission bits, and written into the sidecar as the kernel's FIFO or socket inode |
+| Device | Left out, and counted in `DiskImage::skipped` |
 | A name or a symlink's target that is not UTF-8 | Refused: `Error::GrantEntryUnsupported`, naming the entry. Windows cannot name it, so the rule is the same on every system |
 
 No entry has an owner, a time or a host inode, so the same contents give the same bytes. The sidecar is beside the image at `sidecar_path(image)` (the image's name with `.sidecar` added). It is a function of the image: `DiskImage::digest` (the image's SHA-256) names the disk, and `DiskImage::sidecar_digest` lets a kept disk's sidecar be checked. Both files are written in a folder of their own beside the image, readable by its owner only (mode 0600, since they hold a copy of a granted folder), and renamed into place. A failure (`Error::GrantImageFailed`) or a set interruption flag (`Error::Interrupted`) leaves nothing at either path. `measure` counts the regular files of a folder and their sizes, which the core's rule for a read-only grant needs.

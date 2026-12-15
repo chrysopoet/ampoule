@@ -30,7 +30,8 @@ The belljar tier shows a layer's overlay, the caller's folder under the layer's 
 - **The runner is `ampoule-belljar-runner` beside `ampoule`,** found as the microVM's runner is (`belljar_runner_beside`) and signed with its crate's `hypervisor.entitlements`. `Vm::here` finds it; the composition offers the tier to the core's choice only on a system with a belljar platform (macOS on Apple silicon) and while the file is there, and its copies go in the workspace's copies folder. The tier named on another system is `sandbox_unsupported`; named with no runner, `sandbox_unavailable`, naming the file.
 - **A caller tells the composition what the request cannot show:** `Prepared::choose_tier`, `use_terminal` (`vm shell`), and `keep_copy` (`vm session --keep`). `place_layer_in` asks for a layer too. None of them changes the tier.
 - **The command takes `--tier auto|microvm|belljar` on `vm run`, `vm session` and `vm shell`,** else `AMPOULE_TIER`, else `auto`. A value that is not one is `usage`.
-- **potion's install world names the microVM.** On the belljar tier Node's and Go's toolchains install, but Rust's toolchain writes more than a world's layer holds, 512 MiB of data (`No space left on device`).
+- **potion's install world takes the core's choice,** so Rust's, Node's and Go's packs install on the belljar tier, whose world's layer holds 4 GiB of data (claim c17). A plan whose program makes a system call the belljar tier does not answer runs again on the microVM, as a caller that knows it: the userland's `apk` calls `mount` (system call 40).
+- **The microVM's runner is needed only when the core takes the microVM;** with the belljar tier, a missing one stops nothing (claim c18).
 
 ### What the choice gives
 
@@ -57,7 +58,7 @@ Measured with ledgerbook (`crates/ampoule-vm/examples/tier-choice.toml`, measure
 
 **Negative**
 
-- A run on the belljar tier packs the project under its layer, its grants and its packs into one image at the start, in proportion to their bytes, where the microVM reads them through shares: a large project or a large pack boots slower than on the microVM. A pack is shared between worlds only once belljar maps an image over a base.
+- A run on the belljar tier packs the project under its layer, its grants and its packs into one image at the start, in proportion to their bytes, where the microVM reads them through shares: a large project or a large pack boots slower than on the microVM. A pack is not shared between worlds: carboy's refresh keeps a base only for the same paths, and a pack lies at its guest path, so sharing it needs carboy to place a base image at a path.
 - A runner beside `ampoule` that is not signed fails every run the core gives the tier, until it is signed or removed.
 - The command links the belljar tier and belljar's crates: what `ampoule` ships grows by five crates, from 143 to 148 (`cargo tree -p ampoule-cli -e normal`).
 - A command that uses a system call belljar does not answer fails with `tier_unsupported` on the core's choice; a caller that knows it names the microVM.

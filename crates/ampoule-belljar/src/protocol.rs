@@ -18,7 +18,7 @@ use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 6;
+pub const PROTOCOL: u32 = 7;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -550,6 +550,12 @@ pub enum Answer {
         /// Whether either was cut at the limit.
         truncated: bool,
     },
+    /// Before a run's `Ran`, when its world ran: the most memory the world held at once, in bytes,
+    /// as belljar reports it, apart from the runner's own.
+    Peak {
+        /// The bytes.
+        memory: u64,
+    },
     /// The answer to a keep: the world is kept in the runner's scratch folder, as `kept-N.state`
     /// with the image it saw as `kept-N.img`.
     Kept {
@@ -586,6 +592,7 @@ const RAN: u8 = 1;
 const CHECKED: u8 = 2;
 const KEPT: u8 = 3;
 const OUTPUT: u8 = 4;
+const PEAK: u8 = 5;
 const STDOUT: u8 = 1;
 const STDERR: u8 = 2;
 const END_CODE: u8 = 0;
@@ -661,6 +668,10 @@ impl Answer {
                 out.push(u8::from(*truncated));
                 put_bytes(&mut out, stdout);
                 put_bytes(&mut out, stderr);
+            }
+            Answer::Peak { memory } => {
+                out.push(PEAK);
+                out.extend_from_slice(&memory.to_be_bytes());
             }
             Answer::Kept {
                 number,
@@ -753,6 +764,9 @@ impl Answer {
                 }
                 Answer::Output { stream, data }
             }
+            PEAK => Answer::Peak {
+                memory: u64::from_be_bytes(reader.array()?),
+            },
             KEPT => {
                 let number = u32::from_be_bytes(reader.array()?);
                 let digest = reader.array()?;

@@ -265,6 +265,7 @@ mod vm_run {
             peak_footprint: Some(520 << 20),
             group_peak_memory: None,
             group_peak_footprint: Some(530 << 20),
+            world_peak_memory: Some(40 << 20),
         };
         let (cloner, machine, egress) = (
             DiskCloner::new(&place.copies),

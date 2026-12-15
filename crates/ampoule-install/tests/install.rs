@@ -1,7 +1,8 @@
-//! potion's install world on the real VM sandbox. Opt-in: they need the VM (macOS with
-//! libkrun and the runner built beside the command), so they are ignored by default; run them with
-//! `cargo test -p ampoule-install -- --ignored`. None needs the network: a host the policy does
-//! not allow is refused, which is the case under test.
+//! potion's install world on the real VM sandbox, which takes the belljar tier as the core chooses
+//! it. Opt-in: they need the release runners of both tiers (`cargo build --release -p ampoule-krun
+//! -p ampoule-belljar`), the guest image and the hypervisor entitlement, so they are ignored by
+//! default; run them with `cargo test -p ampoule-install -- --ignored`. Only the packs' tests need
+//! the network: a host the policy does not allow is refused, which is the case under test.
 
 #![cfg(unix)]
 
@@ -23,11 +24,50 @@ fn in_a_workspace(dir: &std::path::Path) -> bool {
     }
 }
 
+/// The belljar tier's release runner, copied and signed with the hypervisor entitlement, once; none
+/// off macOS, where belljar has no platform, or when it is not built.
+fn belljar_runner() -> Option<PathBuf> {
+    static RUNNER: std::sync::OnceLock<Option<(tempfile::TempDir, PathBuf)>> =
+        std::sync::OnceLock::new();
+    RUNNER
+        .get_or_init(|| {
+            let built = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target/release/ampoule-belljar-runner");
+            if !cfg!(target_os = "macos") || !built.is_file() {
+                return None;
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let copy = dir.path().join("ampoule-belljar-runner");
+            std::fs::copy(&built, &copy).unwrap();
+            let entitlements = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../ampoule-belljar/hypervisor.entitlements");
+            let signed = std::process::Command::new("codesign")
+                .args(["-s", "-", "-f", "--entitlements"])
+                .arg(entitlements)
+                .arg(&copy)
+                .status()
+                .expect("codesign");
+            assert!(signed.success(), "the belljar runner could not be signed");
+            Some((dir, copy))
+        })
+        .as_ref()
+        .map(|(_, copy)| copy.clone())
+}
+
 fn world(timeout: Duration) -> VmInstallWorld {
     let runner =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/release/ampoule-krun-runner");
+    world_with_microvm(runner, timeout)
+}
+
+/// The install world with the microVM's runner at `microvm`, and the belljar tier's.
+fn world_with_microvm(microvm: PathBuf, timeout: Duration) -> VmInstallWorld {
     let secrets = ampoule_vm::Secrets::here().expect("the secret store is here");
-    let vm = ampoule_vm::Vm::new(secrets, runner, Arc::new(AtomicBool::new(false)));
+    let vm = ampoule_vm::Vm::new(secrets, microvm, Arc::new(AtomicBool::new(false)));
+    let vm = match belljar_runner() {
+        Some(runner) => vm.with_belljar_runner(runner),
+        None => vm,
+    };
     VmInstallWorld::new(vm, timeout)
 }
 
@@ -360,6 +400,49 @@ fn potions_userland_and_python_packs_install_in_the_vm_with_every_name() {
         for path in both {
             assert!(scratch.join(path).exists(), "{name}: {path} is missing");
         }
+        assert!(!in_a_workspace(&scratch), "{name}: a workspace was left");
+        potion::Store::check(&store, &pack.digest).expect("the pack is kept whole");
+    }
+}
+
+/// Rust's, Node's and Go's packs install through the install world on the belljar tier, the core's
+/// choice, with Rust's toolchain written into the world's layer whole, and are kept by potion's
+/// store. The world has no microVM runner, so nothing runs on the microVM. Needs the network: the
+/// projects' download hosts.
+#[test]
+#[ignore = "needs the release runners, the image, the hypervisor entitlement, and the network"]
+#[cfg(target_os = "macos")]
+fn rusts_nodes_and_gos_packs_install_on_the_belljar_tier() {
+    use potion::{install_pack, Installer};
+    let dir = folder();
+    let store = potion_store::FolderStore::new(dir.path().join("store"));
+    let world = world_with_microvm(
+        dir.path().join("no-microvm-runner"),
+        Duration::from_secs(1800),
+    );
+    let packs: [(&dyn Installer, &str, &str, &str); 3] = [
+        (
+            &potion_rust::RustInstaller,
+            "1.100.1",
+            "rust",
+            "rustup/toolchains",
+        ),
+        (&potion_node::NodeInstaller, "26.14.0", "node", "bin/node"),
+        (&potion_go::GoInstaller, "1.27.4", "go", "go/bin/go"),
+    ];
+    for (installer, version, name, path) in packs {
+        let scratch = dir.path().join(name);
+        std::fs::create_dir(&scratch).unwrap();
+        let pack = install_pack(
+            installer,
+            &world,
+            &store,
+            version,
+            std::env::consts::ARCH,
+            &scratch,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert!(scratch.join(path).exists(), "{name}: {path} is missing");
         assert!(!in_a_workspace(&scratch), "{name}: a workspace was left");
         potion::Store::check(&store, &pack.digest).expect("the pack is kept whole");
     }

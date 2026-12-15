@@ -43,6 +43,7 @@ fn answer() -> impl Strategy<Value = Answer> {
             stream: if err { Stream::Stderr } else { Stream::Stdout },
             data,
         }),
+        any::<u64>().prop_map(|memory| Answer::Peak { memory }),
         (any::<u32>(), any::<[u8; 32]>(), any::<u64>(), bytes()).prop_map(
             |(number, digest, memory, output)| Answer::Kept {
                 number,

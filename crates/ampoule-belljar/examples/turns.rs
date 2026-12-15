@@ -68,10 +68,11 @@ fn word(n: usize) -> String {
 
 fn run(words: &[String]) -> Result<(), String> {
     let workload = flag(words, "--workload")?;
-    let edit = match workload.as_str() {
-        "still" => false,
-        "edit" => true,
-        other => return Err(format!("--workload is still or edit, not {other}")),
+    let (edit, write) = match workload.as_str() {
+        "still" => (false, false),
+        "edit" => (true, false),
+        "write" => (false, true),
+        other => return Err(format!("--workload is still, edit or write, not {other}")),
     };
     let scratch = PathBuf::from(flag(words, "--scratch")?);
     std::fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
@@ -125,9 +126,17 @@ fn run(words: &[String]) -> Result<(), String> {
             std::fs::write(&turn, &expected).map_err(|e| e.to_string())?;
         }
         let started = Instant::now();
-        let outcome = guest
-            .exec(&GuestCommand::new(["cat", "/data/turn.txt"]))
-            .map_err(|e| e.to_string())?;
+        // A writing command leaves a file in the root, so the next command's world holds it.
+        let command = if write {
+            GuestCommand::new([
+                "sh".to_string(),
+                "-c".to_string(),
+                format!("echo {n} > /tmp/written; cat /data/turn.txt"),
+            ])
+        } else {
+            GuestCommand::new(["cat", "/data/turn.txt"])
+        };
+        let outcome = guest.exec(&command).map_err(|e| e.to_string())?;
         total += started.elapsed().as_secs_f64() * 1000.0;
         let seen = outcome.exit == GuestExit::Code(0) && outcome.stdout == expected.as_bytes();
         if !seen {

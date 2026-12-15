@@ -41,6 +41,8 @@ enum Edit {
         modified: i64,
     },
     Symlink(Vec<u8>),
+    /// A FIFO or a socket node, with its mode.
+    Node(carboy::Kind, u32),
 }
 
 /// A change and where it goes.
@@ -134,6 +136,7 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
                 modified,
             },
             Change::Symlink { target, .. } => Edit::Symlink(target.to_vec()),
+            Change::Node { kind, mode, .. } => Edit::Node(kind, mode),
         };
         steps.push(Step {
             host,
@@ -148,7 +151,7 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
     let order = |step: &Step| match step.change {
         Edit::Remove => (0, usize::MAX - depth(&step.host)),
         Edit::Folder(_) => (1, depth(&step.host)),
-        Edit::File { .. } | Edit::Symlink(..) => (2, 0),
+        Edit::File { .. } | Edit::Symlink(..) | Edit::Node(..) => (2, 0),
     };
     steps.sort_by_key(order);
     let count = steps.len();
@@ -224,9 +227,46 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
                     .map_err(|_| io::Error::other("a link's target that is not UTF-8"))?;
                 ampoule_sandbox::make_symlink(Path::new(target), &host)?;
             }
+            Edit::Node(kind, mode) => {
+                if overlaid.is_some() {
+                    remove(&host)?;
+                }
+                clear_for_file(&host)?;
+                make_node(&host, kind)?;
+                set_mode(&host, mode)?;
+            }
         }
     }
     Ok(count)
+}
+
+/// Makes a FIFO or a socket node at `host`, as overlayfs keeps one in an upper folder: a FIFO with
+/// `mkfifo`, a socket node by binding a socket there, which leaves the node when it closes.
+#[cfg(unix)]
+fn make_node(host: &Path, kind: carboy::Kind) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    match kind {
+        carboy::Kind::Socket => std::os::unix::net::UnixListener::bind(host).map(drop),
+        _ => {
+            let path = std::ffi::CString::new(host.as_os_str().as_bytes())
+                .map_err(|_| io::Error::other("a path with a NUL byte"))?;
+            // SAFETY: `path` is a NUL-terminated string that lives through the call.
+            if unsafe { libc::mkfifo(path.as_ptr(), 0o600) } == 0 {
+                Ok(())
+            } else {
+                Err(io::Error::last_os_error())
+            }
+        }
+    }
+}
+
+/// No system without a belljar platform runs this tier, and it has no FIFO to make.
+#[cfg(not(unix))]
+fn make_node(_host: &Path, _kind: carboy::Kind) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "a FIFO or a socket node on this system",
+    ))
 }
 
 /// Makes the folders that hold a change under an overlay in its upper folder, each with the mode of
@@ -415,6 +455,77 @@ mod tests {
             assert_eq!(mode(work.join("new.txt")), 0o640);
             assert_eq!(mode(work.join("made")), 0o750);
         }
+    }
+
+    /// A FIFO and a socket node the run made reach the root folder as nodes of their kind, with
+    /// their modes, and under an overlay into its upper folder.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_and_a_socket_node_reach_their_folder_as_nodes() {
+        use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+        let dir = tempfile::tempdir().unwrap();
+        let (root, upper, lower) = (
+            dir.path().join("root"),
+            dir.path().join("upper"),
+            dir.path().join("lower"),
+        );
+        for folder in [&root, &upper, &lower] {
+            fs::create_dir(folder).unwrap();
+        }
+        fs::create_dir(root.join("run")).unwrap();
+        fs::create_dir(lower.join("sub")).unwrap();
+        let composed = crate::compose::Composed::new(
+            &root,
+            vec![crate::compose::Place::new("/project", &lower)],
+        );
+        let image_path = dir.path().join("world.img");
+        carboy_fs::snapshot(&composed, &image_path).unwrap();
+        let mapped = carboy_fs::MappedImage::open(&image_path).unwrap();
+        let image = mapped.image();
+        let capacity = Capacity {
+            entries: 64,
+            path_bytes: 4096,
+            extents: 64,
+            data_pages: 64,
+        };
+        let total = carboy::layer::LayerLayout::new(capacity).unwrap().total as usize;
+        let mut mem = vec![0u8; total];
+        let mut layer = Layer::new(&mut mem, &image, capacity, 64).unwrap();
+        layer.make_fifo(b"run/pipe", 0o640, NS).unwrap();
+        layer.make_socket(b"run/sock", 0o600, NS).unwrap();
+        layer.make_fifo(b"project/sub/pipe", 0o644, NS).unwrap();
+        let view = layer.view();
+        let targets = [
+            Target {
+                at: vec![],
+                host: root.clone(),
+                writable: true,
+                lower: None,
+            },
+            Target {
+                at: b"project".to_vec(),
+                host: upper.clone(),
+                writable: true,
+                lower: Some(lower.clone()),
+            },
+        ];
+        assert_eq!(write_changes(&view, &targets).unwrap(), 3);
+        let meta = |p: PathBuf| fs::symlink_metadata(p).unwrap();
+        assert!(meta(root.join("run/pipe")).file_type().is_fifo());
+        assert_eq!(
+            meta(root.join("run/pipe")).permissions().mode() & 0o777,
+            0o640
+        );
+        assert!(meta(root.join("run/sock")).file_type().is_socket());
+        assert_eq!(
+            meta(root.join("run/sock")).permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(meta(upper.join("sub/pipe")).file_type().is_fifo());
+        assert!(
+            fs::symlink_metadata(lower.join("sub/pipe")).is_err(),
+            "the lower folder is unchanged"
+        );
     }
 
     #[test]

@@ -7,7 +7,7 @@ ampoule's runner port is `Machine` and `Guest` in `ampoule-sandbox` ([ADR cz6e](
 belljar, another product, runs a Linux program in a process VM with no guest kernel. Read at its commit `693a9b1` on 2026-12-14, its port is `Platform::run(&World) -> Outcome`:
 
 - **One program for each run,** given as its bytes or, read again at its commit `3368631` on 2026-12-15, as its path in the image, which belljar finds as `execve` does, a `#!` script by its interpreter. The caller gives its arguments, its environment and its working folder.
-- **Its files are one carboy image,** mapped read-only, and its writes go to a carboy layer file made new for the run. A run cannot start from an earlier layer, and a world has one image.
+- **Its files are one carboy image,** mapped read-only, and its writes go to a carboy layer file made new for the run. Read again at its commit `8c70d02` on 2026-12-15: the image may keep its unchanged files' data in a base, the image carboy refreshed it from, which the world maps with it (`World::base`); a run may go on from an earlier run's layer over the same image (`World::resume_layer`); a world's layer holds 4 GiB of data; and a run reports the most memory its world held at once (`Outcome::peak_memory`). Read again at its commit `4641deb`: a FIFO or a socket node made with `mknodat` works in the world, a FIFO opened at its path joins a pipe of the world, and a terminal the caller gives is named `/dev/pts/0`.
 - **Its standard streams are the caller's,** when it gives them: each write reaches the stream as the program makes it, and a cancelled run has given its output so far. Without them, descriptors 1 and 2 are kept together and given when the run ends.
 - **A ceiling on memory, and the processors a world is told of.** Read again at its commit `3146946` on 2026-12-15: a world uses at most the memory its caller gives, which `sysinfo` and `/proc/meminfo` report, and a fault past it ends the run as out of memory; it is told of at most the processors its caller gives, and its threads are not held to that many. Read again at its commit `d33e47d` on 2026-12-15: its boundary port carries each outbound stream connection of a world to a port of the caller, which links it to a stream of the host or refuses it with an errno, and a world with no port makes no socket. A process's real-time timer (`setitimer`) is answered. Read again at its commit `a8a3f14` on 2026-12-15: a terminal the caller gives answers Linux's terminal calls on the host's, and a `Signaller` sends a terminal's interrupt, quit and window change into the world.
 - **A `Cancel` ends a run from outside;** a cancelled run leaves no layer file.
@@ -30,7 +30,7 @@ carboy's `Source` port builds an image from any tree, `LayerView::changes` reads
 - **The root folder and each grant's folder are packed into one carboy image** at `boot`: the grant's folder at its guest path, over what the root has there, and any folder on the way made. The image is kept in the guest's own scratch folder and deleted with it.
 - **`check` is answered by the runner:** its build, `ampoule-belljar <version>`, and each grant it packed as a mount with its access. It reports no network interface, since belljar gives a world no device. A runner of another build fails the start checks, as a stale agent does on the microVM.
 - **A disk is its carboy image,** a pack's or a read-only grant's ([ADR m8p3](2026-12-14-202442-m8p3-read-only-disks-are-carboy-images-with-an-erofs-sidecar.md)): the runner maps it and packs its contents into the world's image at its guest path, read from the image with no folder written out, and reports it to `check` as a read-only mount. Its EROFS sidecar is not read. A write under it is refused in the world, as under a read-only grant. The core gives this tier a read-only grant as a folder, never as a disk ([ADR kk9u](2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)).
-- **The image is refreshed before each command, a turn.** carboy's refresh against the image walks the root and the grants and reads no file whose size, times and inode are unchanged; a file modified within carboy's two seconds before the image was last checked is read again. When nothing differs, the image stays and its check moves to the refresh's start. When anything differs, the root and the grants are packed again whole, since a belljar world maps one image and a refreshed image needs its base. After a run that wrote, the walk is skipped and the world packed. So a command sees the root and the grants as the host has them when it starts, and its image does not change while it runs.
+- **The image is refreshed before each command, a turn.** carboy's refresh against the image walks the root and the grants and reads no file whose size, times and inode are unchanged; a file modified within carboy's two seconds before the image was last checked is read again. When nothing differs, the image stays and its check moves to the refresh's start. When anything differs, a host's edit or the last run's write, the refresh writes an image of only what changed, and keeps every unchanged file's data in the line's base: the image packed whole at the start, or whenever carboy writes the line's image whole again because its base holds more dead bytes than live ones. The world maps the image over its base, and the runner keeps only the two. A command kept for clones gets an image packed whole, since a clone's runner maps one image. So a command sees the root and the grants as the host has them when it starts, and its image does not change while it runs.
 
 ### A command
 
@@ -45,7 +45,8 @@ carboy's `Source` port builds an image from any tree, `LayerView::changes` reads
 
 - **Each run's changes are written to the folders they belong to** when it ends, in the order the layer gives them: under a read-write grant into the grant's folder, and elsewhere into the root folder, which is the caller's clone, as the microVM writes its root. A change to a grant's own folder is dropped.
 - **A write under a read-only grant or a disk is refused in the world with `EROFS`,** as under a folder mounted read-only: the runner gives belljar their guest paths as paths that take no write (belljar's `World::read_only`), so the program sees the refusal, and nothing under them reaches the layer.
-- **The next run sees them,** in the image packed again before it.
+- **The next run sees them,** in the image refreshed before it. It starts a layer of its own: the run's writes are in the folders and in that image, so an earlier run's layer would hold them twice.
+- **A FIFO or a socket node the run made** is made at its path as a node of its kind with its mode, under an overlay in its upper folder, as overlayfs keeps one. A changeset leaves it out, as it leaves out a socket on the microVM.
 
 ### A layer's overlay
 
@@ -55,10 +56,14 @@ carboy's `Source` port builds an image from any tree, `LayerView::changes` reads
 
 ### What a turn costs
 
-Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`) on a world of the guest image with a read-only grant of 100,000 files of 64 bytes, five commands of one guest each, against the runner that packed the world again only after a write:
+Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`, measurement `ampoule-turns`) on a world of the guest image with a read-only grant of 100,000 files of 64 bytes, five commands of one guest each:
 
-- **A command when nothing changed costs a walk,** at least 80 % less than a command after a host's edit, which packs the world again (claim c20).
-- **The gap:** the walk is paid at every command, so such a command is slower than before the refresh, which did nothing between commands (claim c21), and the walk's tables raise the runner's peak footprint (claim c22).
+- **A command after a host's edit, or after a run that wrote, costs less** with the refreshed image over its base than with the world packed again whole, the spreads apart (claims c20 and c34). A command when nothing changed costs the same with both (claim c35).
+- **Each command pays carboy's walk:** before the refresh at each turn, a command when nothing changed cost no walk (claim c21), and the walk's tables raise the runner's peak footprint (claim c22).
+
+### The world's footprint
+
+- **After each run the runner sends the most memory the world held at once,** belljar's own count, in a `Peak` answer before the run's end, and `stop` gives the largest over the guest's commands as `Usage::world_peak_memory`, apart from the runner's peaks; `vm run --json` prints it as `world_peak_memory_bytes`, null on the microVM (claim c36). The comparison of the tiers keeps the runner's peak footprint, since the microVM's is its whole VM's.
 
 ### The network
 
@@ -100,7 +105,7 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 **Negative**
 
 - A layer's lower folder is packed whole into the world's image, as a grant's folder is, where the microVM's guest reads it through a share.
-- Packing costs time at `boot`, and again before a command that follows any change, a run's write or a host's edit, in proportion to the bytes of the root and the grants, not to what changed: for a root of a toolchain, its boot is slower than the microVM's. A pack in proportion to the change needs belljar to map an image over its base, or carboy to refresh into a whole image.
+- Packing costs time at `boot`, in proportion to the bytes of the root and the grants: for a root of a toolchain, its boot is slower than the microVM's. A turn after a change costs in proportion to what changed, and the base stays on disk beside the image.
 - Each command pays carboy's walk of the root and the grants, in time and in the runner's memory, in proportion to their entries (claims c21 and c22).
 - A session's writes are written to the host folders after every run, and the root is a folder the caller clones, as for the microVM.
 - Standard error and standard output are not ordered against each other: each is its own pipe, as on the microVM.
@@ -126,5 +131,6 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 - **A layer folded into the next image** (an image of the old image and its layer) **instead of the writes reaching the folders.** The root and the read-write grants would differ from what the command wrote until the session ends, unlike the microVM, and it packs the same bytes. Rejected.
 - **A pack as a read-only grant of potion's tree,** packed with the rest. A pack is kept on the machine as its carboy image, not as a tree, and an image read in place needs no tree written out. Rejected for the image's contents in the world's image.
 - **The image packed again only after a run that wrote,** the solution before the refresh. A command cost no walk, but a host's edit to the root or a grant between two commands was not seen until a run of the guest wrote. Rejected for the refresh at each turn.
-- **carboy's refreshed image, over its base, as the world's image.** It would write only what changed, but belljar maps one image with no base. Not possible until belljar maps a base, or carboy refreshes into a whole image.
+- **The world packed again whole after any change,** the solution while belljar mapped one image with no base. A turn after a change cost in proportion to the world, not to the change (claims c20 and c34). Rejected once belljar maps an image over its base.
+- **A run that goes on from the earlier run's layer** (belljar's `World::resume_layer`), so a run's writes are not written to the folders and refreshed before the next command. The folders are the copy every caller reads between commands (the session's changes), so the writes reach them at each run's end; a layer over the old image would then hold them a second time, and a resumed run is right only while nothing but the run changed the folders, which needs a change journal for the root and each grant to know. It would save the write's refresh, less than the walk every command pays (claims c34 and c35). Not taken.
 - **The change journal's hint in place of the walk** (carboy's refresh from a journal). It lists only the folders that changed, but needs a journal and its token for the root and for each grant, and a journal is a hint that falls back to the walk. Not taken while the walk costs tens of milliseconds for a world of 100,000 files (claim c21).

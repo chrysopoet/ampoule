@@ -37,6 +37,19 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// Whether an entry is a pipe or a socket, which an image keeps as a node.
+#[cfg(unix)]
+fn is_node(kind: &fs::FileType) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    kind.is_fifo() || kind.is_socket()
+}
+
+/// No system other than Unix lists a pipe or a socket in a folder.
+#[cfg(not(unix))]
+fn is_node(_kind: &fs::FileType) -> bool {
+    false
+}
+
 fn list(
     root: &Path,
     dir: &Path,
@@ -79,6 +92,9 @@ fn list(
                 bytes.len(),
                 sha256_hex(&bytes)
             ));
+        } else if is_node(&kind) {
+            // A pipe or a socket is a node of its kind, as carboy's image keeps one.
+            lines.push(format!("n {name} {mode:o}"));
         } else {
             *skipped += 1;
         }

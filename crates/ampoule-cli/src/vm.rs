@@ -549,6 +549,7 @@ fn usage_json(usage: &ampoule_sandbox::Usage) -> Json {
         "peak_footprint_bytes": usage.peak_footprint,
         "group_peak_memory_bytes": usage.group_peak_memory,
         "group_peak_footprint_bytes": usage.group_peak_footprint,
+        "world_peak_memory_bytes": usage.world_peak_memory,
     })
 }
 
@@ -851,6 +852,7 @@ mod apply_tests {
         let usage = ampoule_sandbox::Usage::default();
         assert_eq!(usage_text(&usage), "world peak memory unknown");
         assert!(usage_json(&usage)["peak_memory_bytes"].is_null());
+        assert!(usage_json(&usage)["world_peak_memory_bytes"].is_null());
         let given = ampoule_sandbox::Usage {
             peak_memory: Some(3 << 20),
             ..usage

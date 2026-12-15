@@ -26,7 +26,7 @@ let digest = ampoule_image::tree_digest(std::path::Path::new("rootfs"))?;
 carboy's root digest of the folder, worked out without writing an image (carboy's core README has the format): each file's SHA-256, each link's target, and for each folder the kind, mode, name and digest of every entry, up to the root.
 
 - Owners and times are not counted. A link's mode is not counted, and neither is the folder's own.
-- A device, a socket or a pipe is refused, and so is a path that is not a folder (a link to a folder too).
+- A pipe or a socket is counted as a node of its kind; a device is refused, and so is a path that is not a folder (a link to a folder too).
 - carboy reads the files on one thread per processor; the digest does not depend on how they are shared.
 - The stamp (`rootfs.checked`, format `ampoule-image-stamp-2`) holds the digest and the folder's fingerprint, read by one thread: a guest image is a few hundred entries. A stamp of format 1 held the digest before carboy's and is not believed.
 - Unix only: on Windows, which has no VM sandbox, every digest is refused.

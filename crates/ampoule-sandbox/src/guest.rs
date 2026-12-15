@@ -551,6 +551,9 @@ pub struct Usage {
     pub group_peak_memory: Option<u64>,
     /// On macOS, the sum of the lifetime peak footprints of its group's processes.
     pub group_peak_footprint: Option<u64>,
+    /// The most memory the world itself held at once, apart from the process that holds it, when
+    /// its tier reports it: the belljar tier does, over the guest's commands; the microVM does not.
+    pub world_peak_memory: Option<u64>,
 }
 
 impl From<sequester::Stopped> for Usage {
@@ -560,6 +563,7 @@ impl From<sequester::Stopped> for Usage {
             peak_footprint: stopped.peak_footprint,
             group_peak_memory: stopped.group_peak_memory,
             group_peak_footprint: stopped.group_peak_footprint,
+            world_peak_memory: None,
         }
     }
 }

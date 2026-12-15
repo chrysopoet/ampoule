@@ -150,6 +150,7 @@ fn outcome(status: i32, output: Vec<u8>) -> belljar::Outcome {
         spills: 0,
         spilled_bytes: 0,
         counts: None,
+        peak_memory: 3 << 20,
     }
 }
 
@@ -229,7 +230,10 @@ impl belljar::Platform for FakePlatform {
                 }
             }
             b"cat" => {
-                let mapped = carboy_fs::MappedImage::open(image).unwrap();
+                let mapped = match &world.base {
+                    Some(base) => carboy_fs::MappedImage::open_on(image, base).unwrap(),
+                    None => carboy_fs::MappedImage::open(image).unwrap(),
+                };
                 let image = mapped.image();
                 let path = words[1].strip_prefix(b"/").unwrap_or(&words[1]);
                 Ok(match image.find(path).unwrap() {
@@ -237,6 +241,12 @@ impl belljar::Platform for FakePlatform {
                     None => outcome(1, vec![]),
                 })
             }
+            b"base" => Ok(outcome(
+                0,
+                out(world.base.as_ref().map_or(b"none".as_slice(), |base| {
+                    base.file_name().unwrap().as_encoded_bytes()
+                })),
+            )),
             b"image" => Ok(outcome(
                 0,
                 out(image.file_name().unwrap().as_encoded_bytes()),
@@ -266,9 +276,15 @@ impl belljar::Platform for FakePlatform {
 
 /// Asks the runner, and gives its answer, a run's output pieces put into its end's streams.
 fn ask(socket: &Path, request: &Request) -> Option<Answer> {
+    ask_with_peak(socket, request).0
+}
+
+/// [`ask`], and the world's peak memory the runner sent before the run's end.
+fn ask_with_peak(socket: &Path, request: &Request) -> (Option<Answer>, Option<u64>) {
     let mut stream = UnixStream::connect(socket).unwrap();
     write_request(&mut stream, request).unwrap();
     let (mut out, mut err) = (vec![], vec![]);
+    let mut peak = None;
     loop {
         let answer = read_frame(&mut stream, ANSWER_LIMIT)
             .unwrap()
@@ -278,6 +294,7 @@ fn ask(socket: &Path, request: &Request) -> Option<Answer> {
                 ampoule_sandbox::Stream::Stdout => out.extend(data),
                 ampoule_sandbox::Stream::Stderr => err.extend(data),
             },
+            Some(Answer::Peak { memory }) => peak = Some(memory),
             Some(Answer::Ran {
                 end,
                 stdout,
@@ -286,14 +303,15 @@ fn ask(socket: &Path, request: &Request) -> Option<Answer> {
             }) => {
                 out.extend(stdout);
                 err.extend(stderr);
-                return Some(Answer::Ran {
+                let ran = Answer::Ran {
                     end,
                     stdout: out,
                     stderr: err,
                     truncated,
-                });
+                };
+                return (Some(ran), peak);
             }
-            other => return other,
+            other => return (other, peak),
         }
     }
 }
@@ -536,7 +554,7 @@ fn a_terminal_commands_resize_and_interrupt_key_reach_its_world_as_signals() {
     write_request(&mut stream, &Request::Input(b"\x03".to_vec())).unwrap();
     loop {
         match next(&mut stream) {
-            Answer::Output { .. } => continue,
+            Answer::Output { .. } | Answer::Peak { .. } => continue,
             end => {
                 assert_eq!(Some(end), ran(End::Code(130)));
                 break;
@@ -627,6 +645,58 @@ fn each_command_sees_the_folders_as_the_host_has_them_when_it_starts() {
             ..
         })
     ));
+}
+
+/// A change to a large world refreshes it into an image of only what changed, over the image packed
+/// whole as its base: the next command maps both and sees every file, and the scratch folder holds
+/// only the image and its base.
+#[test]
+fn a_change_is_refreshed_into_an_image_over_the_line_base() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, docs) = (dir.path().join("root"), dir.path().join("docs"));
+    for name in ["cat", "image", "base"] {
+        executable(&root.join("bin").join(name));
+    }
+    fs::create_dir_all(&docs).unwrap();
+    fs::write(docs.join("large.bin"), vec![7u8; 4 << 20]).unwrap();
+    fs::write(docs.join("notes.txt"), "first").unwrap();
+    let socket = serve(
+        dir.path(),
+        &root,
+        vec![GrantArg {
+            host: docs.clone(),
+            guest: "/docs".into(),
+            read_only: true,
+        }],
+    );
+    let say = |argv: &[&str]| stdout_of(ask(&socket, &run(argv)));
+    assert_eq!(say(&["base"]), b"none", "the first image is packed whole");
+    // The world's own peak memory comes before the run's end.
+    assert_eq!(ask_with_peak(&socket, &run(&["base"])).1, Some(3 << 20));
+    let whole = say(&["image"]);
+    fs::write(docs.join("notes.txt"), "again").unwrap();
+    assert_eq!(say(&["cat", "/docs/notes.txt"]), b"again");
+    assert_eq!(say(&["base"]), whole, "the whole image is the base");
+    assert_eq!(say(&["cat", "/docs/large.bin"]).len(), 4 << 20);
+    fs::write(docs.join("notes.txt"), "third").unwrap();
+    assert_eq!(say(&["cat", "/docs/notes.txt"]), b"third");
+    assert_eq!(
+        say(&["base"]),
+        whole,
+        "a later refresh keeps the line's base"
+    );
+    let mut left: Vec<_> = fs::read_dir(dir.path().join("s"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".img"))
+        .collect();
+    left.sort();
+    let mut want = vec![
+        String::from_utf8(whole).unwrap(),
+        String::from_utf8(say(&["image"])).unwrap(),
+    ];
+    want.sort();
+    assert_eq!(left, want, "only the image and its base are kept");
 }
 
 /// A command the host asks the runner to keep runs with no layer until it waits; the world is kept

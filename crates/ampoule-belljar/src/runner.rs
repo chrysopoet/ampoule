@@ -24,7 +24,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ampoule_sandbox::{Stream, OUTPUT_LIMIT};
 use ampoule_wire::{read_request, write_frame, Request, RunRequest};
 use belljar::{Cancel, Platform, Signaller, Streams, TerminalSignal};
-use carboy::build::{Previous, Refresh, Sink, SinkError};
+use carboy::build::{Previous, Refresh};
 use carboy::layer::LayerView;
 use carboy::Kind;
 use sequester::NotStarted;
@@ -108,14 +108,16 @@ struct WorldState {
     /// Each disk's image, mapped once, by its guest path.
     disks: Vec<(String, ImageBytes)>,
     image_path: PathBuf,
+    /// The base the image keeps its unchanged files' data in, when a refresh made it: the image
+    /// that was packed whole, which every later refresh of the line keeps as its base until carboy
+    /// writes the line's next image whole again.
+    base_path: Option<PathBuf>,
     packs: u64,
     mapped: Option<carboy_fs::MappedImage>,
     /// When the image was last known to hold the folders: the start of the pack that made it, or
     /// of a later refresh that found nothing changed. carboy reads a file modified just before it
     /// again, since its time may not show the change.
     checked: (i64, u32),
-    /// Whether a run wrote to the folders since the image was packed.
-    dirty: bool,
     /// How many worlds were kept for clones.
     kept: u32,
 }
@@ -135,8 +137,8 @@ struct Ready {
 }
 
 impl Ready {
-    /// The world that runs the command over the image at `image`.
-    fn world(self, image: &Path) -> belljar::World {
+    /// The world that runs the command over the image at `image`, on its base if it has one.
+    fn world(self, image: &Path, base: Option<&Path>) -> belljar::World {
         let world = belljar::World::at(self.path)
             .args(self.args)
             .env(self.env)
@@ -150,7 +152,10 @@ impl Ready {
             Some(cpus) => world.cpus(cpus),
             None => world,
         };
-        world.image(image)
+        match base {
+            Some(base) => world.image(image).base(base),
+            None => world.image(image),
+        }
     }
 }
 
@@ -179,20 +184,6 @@ fn now() -> (i64, u32) {
         .duration_since(UNIX_EPOCH)
         .map(|d| (d.as_secs() as i64, d.subsec_nanos()))
         .unwrap_or((0, 0))
-}
-
-/// A sink that keeps nothing: a refresh only says whether anything changed, since belljar maps
-/// one image with no base, which carboy's refreshed image is not.
-struct Nowhere;
-
-impl Sink for Nowhere {
-    fn set_len(&self, _: u64) -> Result<(), SinkError> {
-        Ok(())
-    }
-
-    fn write_at(&self, _: u64, _: &[u8]) -> Result<(), SinkError> {
-        Ok(())
-    }
 }
 
 /// The carboy image at `path`, mapped read-only.
@@ -311,6 +302,7 @@ impl WorldState {
         }
         Ok(WorldState {
             image_path: PathBuf::new(),
+            base_path: None,
             targets,
             overlay,
             disks,
@@ -318,7 +310,6 @@ impl WorldState {
             packs: 0,
             mapped: None,
             checked: (0, 0),
-            dirty: true,
             kept: 0,
         })
     }
@@ -343,7 +334,8 @@ impl WorldState {
         }
     }
 
-    /// Packs the root and the grants into a new image, and drops the one before it.
+    /// Packs the root and the grants into a new image, whole, and drops the one before it and its
+    /// base.
     fn pack(&mut self) -> Result<(), Failure> {
         self.packs += 1;
         let started = now();
@@ -356,35 +348,84 @@ impl WorldState {
         if !self.image_path.as_os_str().is_empty() {
             let _ = fs::remove_file(&self.image_path);
         }
+        if let Some(base) = self.base_path.take() {
+            let _ = fs::remove_file(base);
+        }
         self.image_path = path;
         self.checked = started;
-        self.dirty = false;
         Ok(())
     }
 
-    /// Brings the image up to date before a command: after a run that wrote it is packed again;
-    /// otherwise carboy's refresh against it walks the root and the grants, reading no file whose
-    /// size and times are unchanged, and the world is packed again only when anything differs.
+    /// Brings the image up to date before a command, with carboy's refresh against it: a walk of
+    /// the root and the grants that reads no file whose size and times are unchanged. When nothing
+    /// differs the image stays. When anything does, a host's edit or the last run's write, the new
+    /// image holds only what changed and keeps the rest in the line's base, which the world maps
+    /// with it, so a turn costs in proportion to the change, not to the world.
     fn refresh(&mut self) -> Result<(), Failure> {
-        if self.dirty {
-            return self.pack();
-        }
         let started = now();
         let composed = self.composed();
-        let image = self.mapped().image();
-        let previous = Previous {
-            image: &image,
-            written: self.checked,
+        self.packs += 1;
+        let path = self.args.scratch.join(format!("world-{}.img", self.packs));
+        let made = {
+            let file = fs::File::create(&path).map_err(|e| failed("refreshing the world", e))?;
+            let image = self.mapped().image();
+            let previous = Previous {
+                image: &image,
+                written: self.checked,
+            };
+            carboy::build::refresh(previous, &composed, &carboy_fs::FileSink::new(file))
         };
-        match carboy::build::refresh(previous, &composed, &Nowhere) {
+        match made {
             Ok(Refresh::Unchanged) => {
+                let _ = fs::remove_file(&path);
                 self.checked = started;
                 Ok(())
             }
-            // A change, or a file that changed while it was read: the pack reads it all again,
-            // and fails as a pack does.
-            Ok(Refresh::Made(_)) | Err(_) => self.pack(),
+            Ok(Refresh::Made(snapshot)) => {
+                self.take_refreshed(path, snapshot.base.is_some(), started)
+            }
+            // A file that changed while it was read: the pack reads it all again, and fails as a
+            // pack does.
+            Err(_) => {
+                let _ = fs::remove_file(&path);
+                self.pack()
+            }
         }
+    }
+
+    /// Maps the image a refresh wrote at `path`. Its base, when it has one, is the line's: the
+    /// previous image's base, or the previous image itself when that one was whole. The previous
+    /// image, and a base no longer used, are removed.
+    fn take_refreshed(
+        &mut self,
+        path: PathBuf,
+        has_base: bool,
+        started: (i64, u32),
+    ) -> Result<(), Failure> {
+        let base = has_base.then(|| {
+            self.base_path
+                .clone()
+                .unwrap_or_else(|| self.image_path.clone())
+        });
+        // This process wrote the image from its base, so only their headers are checked.
+        let mapped = match &base {
+            Some(base) => carboy_fs::MappedImage::open_on_unchecked(&path, base),
+            None => carboy_fs::MappedImage::open_unchecked(&path),
+        }
+        .map_err(|e| failed("mapping the world", e))?;
+        self.mapped = Some(mapped);
+        if base.as_ref() != Some(&self.image_path) {
+            let _ = fs::remove_file(&self.image_path);
+        }
+        if let Some(old) = self.base_path.take() {
+            if base.as_ref() != Some(&old) {
+                let _ = fs::remove_file(old);
+            }
+        }
+        self.base_path = base;
+        self.image_path = path;
+        self.checked = started;
+        Ok(())
     }
 
     fn mapped(&self) -> &carboy_fs::MappedImage {
@@ -502,7 +543,7 @@ impl WorldState {
             send_output(err_reader, Stream::Stderr, &sender),
         ];
         let mut world = ready
-            .world(&self.image_path)
+            .world(&self.image_path, self.base_path.as_deref())
             .layer(&layer)
             .cancelled_by(&cancel)
             .streams(Streams::new(
@@ -524,6 +565,7 @@ impl WorldState {
             Err(error) => Some(not_run(end_of(error))),
             Ok(outcome) => {
                 self.take_layer(&layer)?;
+                send_peak(&sender, outcome.peak_memory);
                 Some(not_run(End::Code(outcome.status)))
             }
         };
@@ -577,7 +619,7 @@ impl WorldState {
             .map_err(|e| failed("giving the terminal", e))?;
         forward_keys(keys, controller, signaller.clone(), cancel.clone());
         let mut world = ready
-            .world(&self.image_path)
+            .world(&self.image_path, self.base_path.as_deref())
             .layer(&layer)
             .cancelled_by(&cancel)
             .streams(streams)
@@ -596,6 +638,7 @@ impl WorldState {
             Err(error) => Some(not_run(end_of(error))),
             Ok(outcome) => {
                 self.take_layer(&layer)?;
+                send_peak(&sender, outcome.peak_memory);
                 Some(not_run(End::Code(outcome.status)))
             }
         };
@@ -616,13 +659,17 @@ impl WorldState {
             Ok(ready) => ready,
             Err(answer) => return Ok(Some(answer)),
         };
+        // A clone's runner is given one image, so a kept world's image is whole.
+        if self.base_path.is_some() {
+            self.pack()?;
+        }
         self.kept += 1;
         let number = self.kept;
         let (state, image) = kept_files(&self.args.scratch, number);
         fs::hard_link(&self.image_path, &image).map_err(|e| failed("keeping the image", e))?;
         let cancel = Cancel::new();
         watch_connection(connection, &cancel)?;
-        let world = ready.world(&image).cancelled_by(&cancel);
+        let world = ready.world(&image, None).cancelled_by(&cancel);
         let answer = match platform.snapshot(&world, &state) {
             Ok(snapshot) => {
                 let mut output = snapshot.output;
@@ -663,10 +710,17 @@ impl WorldState {
             LayerView::open(&map, &image).map_err(|e| failed("reading the run's layer", e))?;
         view.verify()
             .map_err(|e| failed("checking the run's layer", e))?;
-        let written = write_changes(&view, &self.targets)
-            .map_err(|e| failed("writing the run's changes", e))?;
-        self.dirty |= written > 0;
+        write_changes(&view, &self.targets).map_err(|e| failed("writing the run's changes", e))?;
         Ok(())
+    }
+}
+
+/// Sends the most memory the world held to the host, before the run's end. A host gone already
+/// is the connection's watcher's to see.
+fn send_peak(sender: &Mutex<UnixStream>, memory: u64) {
+    let frame = Answer::Peak { memory }.encode();
+    if let Ok(mut connection) = sender.lock() {
+        let _ = write_frame(&mut *connection, &frame, ANSWER_LIMIT);
     }
 }
 

@@ -28,7 +28,7 @@ pub(crate) fn take(root: &Path) -> io::Result<Snapshot> {
                 Some(carboy::Kind::File) => Kind::File,
                 Some(carboy::Kind::Symlink) => Kind::Symlink,
                 Some(carboy::Kind::Folder) => Kind::Directory,
-                None => continue,
+                Some(carboy::Kind::Fifo | carboy::Kind::Socket) | None => continue,
             };
             let mut path = folder.clone();
             if !path.is_empty() {
@@ -150,6 +150,22 @@ mod tests {
 
     use super::take;
 
+    /// A FIFO, which carboy's walk now lists as a node, is left out as a socket is.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("f"), "").unwrap();
+        let fifo = std::ffi::CString::new(dir.path().join("pipe").to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o644) }, 0);
+        let snapshot = take(dir.path()).unwrap();
+        let found: Vec<_> = snapshot
+            .iter()
+            .map(|(path, _)| path.to_path_buf())
+            .collect();
+        assert_eq!(found, [PathBuf::from("f")]);
+    }
+
     #[test]
     fn every_file_and_folder_of_a_deep_and_wide_tree_is_found_once() {
         let dir = tempfile::tempdir().unwrap();
@@ -221,7 +237,6 @@ mod tests {
         std::fs::create_dir(dir.path().join("target")).unwrap();
         std::fs::write(dir.path().join("target/inside"), "").unwrap();
         std::os::unix::fs::symlink("target", dir.path().join("link")).unwrap();
-        let _socket = std::os::unix::net::UnixListener::bind(dir.path().join("sock")).unwrap();
         let snapshot = take(dir.path()).unwrap();
         let found: Vec<(String, Kind)> = snapshot
             .iter()

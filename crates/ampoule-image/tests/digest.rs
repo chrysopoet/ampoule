@@ -168,13 +168,15 @@ fn a_path_that_is_not_a_folder_is_refused() {
     );
 }
 
+/// A socket is counted as a node, as carboy's image holds one: the digest changes with it.
 #[test]
-fn a_socket_in_the_tree_is_refused() {
+fn a_socket_in_the_tree_is_counted_as_a_node() {
     let dir = tempfile::tempdir().unwrap();
     tree(dir.path());
+    let without = tree_digest(dir.path()).unwrap();
     let _socket = std::os::unix::net::UnixListener::bind(dir.path().join("sock")).unwrap();
-    let error = tree_digest(dir.path()).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    let with = tree_digest(dir.path()).unwrap();
+    assert_ne!(with, without);
 }
 
 #[test]

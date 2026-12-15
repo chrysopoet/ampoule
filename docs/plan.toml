@@ -68,10 +68,10 @@ The owner's: publishing. The lock pins the image ba14752efb19 (ADR m8p3's agent)
 [[item]]
 id = "tier-choice-again"
 horizon = "next"
-title = "Measure `ampoule-tier-choice` again, with the belljar tier's overlay and cloner"
+title = "Measure `ampoule-tier-choice` again, with the belljar tier's overlay, cloner and base line"
 adr = ["kk9u"]
 design = '''
-ADR kk9u's claims c10 to c13 rest on results recorded before the belljar tier took the sandbox's cloner and composed the overlay itself (ADR nbn5). Run `crates/ampoule-vm/examples/tier-choice.toml` again through ledgerbook, record c10 to c13 from it, and add a world with a layer and one with a kept copy, which only the microVM ran before. `remove-guest-image` needs the bounds on every world the microVM ran.
+ADR kk9u's claims c10 to c13 rest on results recorded before the belljar tier took the sandbox's cloner and composed the overlay itself (ADR nbn5), and before a turn refreshed the world over its base (runner protocol 7). Run `crates/ampoule-vm/examples/tier-choice.toml` again through ledgerbook, record c10 to c13 from it, and add a world with a layer and one with a kept copy, which only the microVM ran before. Keep the runner's peak footprint as the observation, since the microVM's is its whole VM's; the world's own peak (`usage.world_peak_memory_bytes`) is null on the microVM. `remove-guest-image` needs the bounds on every world the microVM ran.
 '''
 
 [[item]]
@@ -162,7 +162,7 @@ horizon = "later"
 title = "Delete the guest base image `image/` once no tier boots it"
 adr = ["cz6e", "kk9u"]
 design = '''
-A world runs `sh`, `git` and a toolchain with no guest image. Removed once the criteria of ADR kk9u hold (every belljar gap closed, the belljar tier at or above the microVM's bounds in `ampoule-tier-choice`, no tier boots the image). Until then the core chooses the microVM for every world the belljar tier cannot give. Delivers row 10 for the project item `base-image-removal`.
+A world runs `sh`, `git` and a toolchain with no guest image. Removed once the criteria of ADR kk9u hold (every belljar gap closed, the belljar tier at or above the microVM's bounds in `ampoule-tier-choice`, no tier boots the image). Until then the core chooses the microVM for every world the belljar tier cannot give. What is left: the belljar tier's root is still a clone of `image/`'s folder, so a world's root must come from potion's userland pack instead (belljar's own tests run its coreutils and bash as a root; its git and gcc are not run there yet). The pack's carboy image could be the line's base of the world's image, so it is shared and not packed into each world, as the base line keeps a refreshed image's unchanged bytes (ADR nbn5). The install world falls back to the microVM while the userland's `apk` calls `mount` (item `belljar-tier-needs`). Delivers row 10 for the project item `base-image-removal`.
 '''
 
 [[item]]
@@ -193,15 +193,6 @@ On macOS a pack whose names differ only in case (the userland, Python) is made o
 '''
 
 [[item]]
-id = "belljar-tier-repack"
-horizon = "later"
-title = "Pack the belljar tier's image again in proportion to what changed"
-adr = ["nbn5"]
-design = '''
-Before each command the tier refreshes its image with carboy, and after any change, a host's edit or a run's write, packs the root and the grants again whole (ADR nbn5, claims c20 to c22; measurement `ampoule-turns`). carboy's refreshed image keeps its unchanged bytes in a base, which belljar does not map. Needs belljar to map an image over a base (gap (9) of item `belljar-tier-needs`), or carboy to refresh into a whole image whose unchanged bytes are copied, not read and hashed again (an item for carboy's plan that does not exist yet). The walk at each command, and the memory its tables take, could shrink with a hint from carboy's change journal, with a token for the root and for each grant. Measured with ledgerbook (`examples/turns.toml`, and a session of many writing commands) before and after.
-'''
-
-[[item]]
 id = "microvm-turn-refresh"
 horizon = "later"
 title = "A turn on the microVM sees the host's edits"
@@ -213,10 +204,10 @@ On the microVM a command reads the workspace and the shares through the file ser
 [[item]]
 id = "belljar-tier-needs"
 horizon = "later"
-title = "Close the belljar tier's gaps as belljar adds what they need"
+title = "Close what the belljar tier still lacks, as belljar and carboy add it"
 adr = ["nbn5", "kk9u"]
 design = '''
-Each gap of ADR nbn5's tier waits for belljar, and each closes in `ampoule-belljar` once belljar has it: (1) a run that starts from an earlier run's layer, so a session's writes need not be written to the host and packed again before the next command; (9) an image with a base, so a pack's image is shared between worlds rather than packed into each, as ADR kk9u packs it now; (10) a footprint of one world, where the runner's peak is the guest's now; (11) every system call the workloads make, each now `tier_unsupported` with its number: belljar answers `mknodat` for a regular file and refuses a device, but a FIFO or a socket node goes to the host, as a carboy layer holds files, folders and links alone (carboy's item `carboy-special-nodes`, through belljar's item `tier-needs`); (12) a layer with room for a toolchain's unpack: its rows hold Go's tree moved into place, but Rust's toolchain writes more than the layer's 512 MiB of data (`No space left on device`; belljar's item `layer-room`); (13) `tty` on a terminal, which says `not a tty` on the belljar tier, as the terminal has no path under `/dev/pts`. Until (12), `ampoule-install` names the microVM (ADR kk9u). The network and the host ports, once gap (7), are links of belljar's boundary port, and the command's environment, folder, standard error and streamed output, once gaps (3) to (5), are belljar's start of a first program, a command on a terminal, once gap (6), runs on the runner's pseudo-terminal with belljar's terminal calls and signals, and a write under a read-only grant or a disk, once gap (2), is refused in the world by belljar's paths that take no write, the world's `memory_mib` and `cpus`, once gap (8), are belljar's ceilings, and a layer or a kept copy is an overlay the runner composes and writes in overlayfs's form (ADR nbn5). The core's choice takes the belljar tier for every world whenever the sandbox has it (ADR kk9u).
+Gaps 1, 9 to 13 of ADR nbn5 are closed for the root and the grants: a turn refreshes the world over its base (the resumed layer was rejected, ADR nbn5), the runner reports the world's own peak, a FIFO and a socket node work, the layer holds 4 GiB, and a terminal is named `/dev/pts/0`. Left: (a) `mount` (system call 40), which the userland's `apk` calls when potion installs it, so that install falls back to the microVM: an item for belljar's plan (its `tier-needs` is closed), answering it as Linux refuses an unprivileged mount or as a no-op, whichever `apk` accepts; (b) a pack shared between worlds: a pack lies at its guest path, and carboy's refresh keeps a base only for the same paths, so it needs carboy to place a base image at a path (an item for carboy's plan that does not exist yet), then the runner gives the pack as the world's base. Each closes in `ampoule-belljar`.
 '''
 
 [[item]]

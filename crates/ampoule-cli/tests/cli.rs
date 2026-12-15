@@ -1799,7 +1799,8 @@ mod receipt {
                 "peak_memory_bytes": 1048576,
                 "peak_footprint_bytes": null,
                 "group_peak_memory_bytes": null,
-                "group_peak_footprint_bytes": null
+                "group_peak_footprint_bytes": null,
+                "world_peak_memory_bytes": null
             },
         })
     }

@@ -1,10 +1,10 @@
 # ADR nbn5: the cost of a turn on the belljar tier (examples/turns.rs): one guest over a clone of the
 # guest image with a read-only grant of 100,000 files of 64 bytes, then five timed commands, each
 # reading /data/turn.txt, with nothing changed between them (`still`) or a host's edit of the file
-# before each (`edit`). The cells are two builds of the runner: `before`, which packs the world again
-# only after a run that wrote, and `after`, which refreshes it with carboy before each command. A run
-# passes only when every command read what the file held, so `before-edit` fails: it does not see the
-# edit. The cells run shuffled, round after round.
+# before each (`edit`), or with each command writing a file of the root (`write`). The cells are
+# two builds of the runner: `before`, which packs the world again whole when anything changed, and
+# `after`, which refreshes it into an image of only what changed, over the line's base. A run passes
+# only when every command read what the file held. The cells run shuffled, round after round.
 #
 # Run from ampoule's root, after
 #   cargo build --release -p ampoule-belljar --example turns
@@ -25,7 +25,7 @@ timeout = "5m"
 repeat = 10
 warmup = 1
 order = "shuffled"
-seed = 20261214
+seed = 20261215
 observe = [
   { name = "turn_ms", pointer = "/turn_ms", unit = "ms", better = "lower" },
   { name = "ok", pointer = "/ok", kind = "flag", equals = true },
@@ -38,14 +38,14 @@ what = "ADR nbn5: the mean of five commands of one belljar guest, each reading a
 world = "a clone of the guest image, with 100,000 files of 64 bytes in 1,000 folders as a read-only grant at /data"
 
 [grid]
-workload = ["still", "edit"]
+workload = ["still", "edit", "write"]
 
 [[cell]]
 name = "before"
 [cell.conditions]
-runner = "packs the world again only after a run that wrote"
+runner = "packs the world again whole when anything changed"
 
 [[cell]]
 name = "after"
 [cell.conditions]
-runner = "refreshes the world with carboy before each command"
+runner = "refreshes the world into an image of only what changed, over the line's base"
