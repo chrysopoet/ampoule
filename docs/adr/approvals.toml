@@ -37,3 +37,8 @@ digest = "99403a151cae1977625244f8a9b8268608873a30f8f79b1b38408454b35323bf"
 id = "kk9u"
 date = 2026-12-15
 digest = "09573e1ae1bcb4cceff682fba6ac2d16e8933b48c99163e6feeb75f811cc9f63"
+
+[[approval]]
+id = "nbn5"
+date = 2026-12-15
+digest = "a2866c87fcbabda8e43ea742fbd329b504fd11d4222e9181538cb76f74e40c04"
