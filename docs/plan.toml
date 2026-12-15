@@ -145,7 +145,7 @@ horizon = "later"
 title = "Delete the guest base image `image/` once no tier boots it"
 adr = ["cz6e", "kk9u"]
 design = '''
-A world runs `sh`, `git` and a toolchain with no guest image. Only if the owner drops the microVM tier (the project's Q6); until then the core chooses the microVM for every world the belljar tier cannot give (ADR kk9u). Delivers row 10 for the project item `base-image-removal`.
+A world runs `sh`, `git` and a toolchain with no guest image. Removed once the criteria of ADR kk9u hold (every belljar gap closed, the belljar tier at or above the microVM's bounds in `ampoule-tier-choice`, no tier boots the image). Until then the core chooses the microVM for every world the belljar tier cannot give. Delivers row 10 for the project item `base-image-removal`.
 '''
 
 [[item]]
@@ -188,9 +188,9 @@ Before each command the tier refreshes its image with carboy, and after any chan
 id = "microvm-turn-refresh"
 horizon = "later"
 title = "A turn on the microVM sees the host's edits"
-adr = ["cz6e"]
+adr = ["cz6e", "kk9u"]
 design = '''
-On the microVM a command reads the workspace and the shares through the file server, which may show a host's edit only once the guest's cache of it expires, and its disks stay as the session started (ADR cz6e). Whether a command sees a host's edit made just before it is not tested. A refresh at each turn there needs the guest to forget its cache of the changed paths before each command (a step ampoule removed earlier, about 0.1 s on the first command after a change), and a disk changed while the machine runs, which libkrun does not do: a new disk means a new guest. Only if the owner keeps the microVM tier (the project's Q6).
+On the microVM a command reads the workspace and the shares through the file server, which may show a host's edit only once the guest's cache of it expires, and its disks stay as the session started (ADR cz6e). Whether a command sees a host's edit made just before it is not tested. A refresh at each turn there needs the guest to forget its cache of the changed paths before each command (a step ampoule removed earlier, about 0.1 s on the first command after a change), and a disk changed while the machine runs, which libkrun does not do: a new disk means a new guest. Needed while the microVM is the fallback (ADR kk9u).
 '''
 
 [[item]]
