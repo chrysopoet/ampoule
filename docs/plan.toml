@@ -68,10 +68,10 @@ The owner's: publishing. The lock pins the image ba14752efb19 (ADR m8p3's agent)
 [[item]]
 id = "tier-choice-again"
 horizon = "next"
-title = "Measure `ampoule-tier-choice` again, with the belljar tier's overlay, cloner and base line"
+title = "The read's footprint on the belljar tier, and a kept copy's world in `ampoule-tier-choice`"
 adr = ["kk9u"]
 design = '''
-ADR kk9u's claims c10 to c13 rest on results recorded before the belljar tier took the sandbox's cloner and composed the overlay itself (ADR nbn5), and before a turn refreshed the world over its base (runner protocol 7). Run `crates/ampoule-vm/examples/tier-choice.toml` again through ledgerbook, record c10 to c13 from it, and add a world with a layer and one with a kept copy, which only the microVM ran before. Keep the runner's peak footprint as the observation, since the microVM's is its whole VM's; the world's own peak (`usage.world_peak_memory_bytes`) is null on the microVM. `remove-guest-image` needs the bounds on every world the microVM ran.
+Measured again with the world rooted in potion's userland pack (batch 20261215T125352-c749): c10, c11, c12 and c21 meet their bounds, c13 does not: the read's peak footprint is 42 % lower than the microVM's, against at least 45 % (it was 54 % over the guest image's clone; the world's image now holds the userland's tables). Find what the rest of the read's footprint is (the world image's tables, the read files packed, the runner's maps), measured with ledgerbook, and lower it, or rewrite c13 by a decision. A kept copy's world (`vm session --keep`, then `--kept`) is not in the spec: its events are lines of `vm session`, which the spec's pointers do not read; it needs a workload that prints one JSON document. `remove-guest-image` needs the bounds on every world the microVM ran.
 '''
 
 [[item]]
@@ -162,7 +162,7 @@ horizon = "later"
 title = "Delete the guest base image `image/` once no tier boots it"
 adr = ["cz6e", "kk9u"]
 design = '''
-A world runs `sh`, `git` and a toolchain with no guest image. Removed once the criteria of ADR kk9u hold (every belljar gap closed, the belljar tier at or above the microVM's bounds in `ampoule-tier-choice`, no tier boots the image). Until then the core chooses the microVM for every world the belljar tier cannot give. What is left: the belljar tier's root is still a clone of `image/`'s folder, so a world's root must come from potion's userland pack instead (belljar's own tests run its coreutils and bash as a root; its git and gcc are not run there yet). The pack's carboy image could be the line's base of the world's image, so it is shared and not packed into each world, as the base line keeps a refreshed image's unchanged bytes (ADR nbn5). The install world falls back to the microVM while the userland's `apk` calls `mount` (item `belljar-tier-needs`). Delivers row 10 for the project item `base-image-removal`.
+Removed once the criteria of ADR kk9u hold. A world on the belljar tier roots in potion's userland pack and needs no guest image (ADR kk9u, claim c19). What still boots `image/`: (1) the microVM tier (`ampoule-krun`, its runner, `ampoule-agent`, libkrun), taken when named, on a system with no belljar platform, or when the root pack cannot be made; (2) potion's install world (`ampoule-install`, `Vm::with_image_root`), since potion's plans run busybox's `wget`, `tar`, `awk`, `gzip` and `cmp`, which the userland lacks: it needs those in potion's userland set or a set of its own (an item for potion's plan that does not exist yet), and then the userland pack built by a world rooted in an earlier one; (3) the policy's `image_digest`, which every policy names and the belljar tier ignores; (4) the tests that set `AMPOULE_TEST_IMAGE` (the machine tests of both tiers, the command's real tests, the consumer tests); (5) `ampoule-image`'s fetch and `ampoule-download`'s image archive, with the item `image-release`; (6) the claims of the project's ADR db9u that run with `AMPOULE_TEST_IMAGE` (c6, c10, c11). Delivers row 10 for the project item `base-image-removal`.
 '''
 
 [[item]]

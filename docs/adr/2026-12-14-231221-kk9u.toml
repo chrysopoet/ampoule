@@ -94,3 +94,24 @@ check = "command cargo build --release -p ampoule-belljar --bin ampoule-belljar-
 id = "c18"
 text = "A missing microVM runner does not stop prepare, and a request that names the microVM is sandbox_unavailable naming it"
 check = "test crates/ampoule-vm/tests/image.rs::a_missing_microvm_runner_is_refused_only_when_the_microvm_is_chosen"
+
+[[claim]]
+id = "c19"
+text = "A world on the belljar tier runs sh, git and the userland's C toolchain with no guest image on the machine, rooted in potion's userland pack, whose image the receipt names"
+check = "test crates/ampoule-cli/tests/cli.rs::a_world_runs_sh_git_and_a_toolchain_with_no_guest_image"
+
+[[claim]]
+id = "c20"
+text = "A world rooted in an image takes its writes and removals in its root folder in overlayfs's form, reads the image and a pack in place, and sees the host's edits in a grant at the next command"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_world_rooted_in_an_image_keeps_its_changes_in_its_root_folder"
+
+[[claim]]
+id = "c21"
+text = "vm run of a write of 2,000 files into the project ends at least 50 % sooner on the core's choice than on the microVM named"
+check = "measurement ampoule-tier-choice wall_time auto-write microvm-write"
+bound = { min_gain_percent = 50 }
+
+[[claim]]
+id = "c22"
+text = "A pack that passed its check is read again only once its files change, and an image changed in place fails its next check"
+check = "test crates/ampoule-potion/tests/packs.rs::a_checked_pack_is_read_again_only_once_changed"
