@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 
 use potion::{Installer, Kind, LockError};
 
+pub mod bootstrap;
 mod case;
 mod lock;
 mod scripts;

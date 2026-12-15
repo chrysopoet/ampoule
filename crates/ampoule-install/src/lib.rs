@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use ampoule_policy::PolicyFile;
 use ampoule_sandbox::{
-    Error as SandboxError, GuestCommand, GuestExit, HostRule, NetworkSection, Tier, TierChoice,
+    Error as SandboxError, GuestCommand, GuestExit, HostRule, NetworkSection, TierChoice,
 };
 use ampoule_vm::{Vm, VmError};
 use potion::{InstallError, InstallWorld, Plan};
@@ -25,12 +25,12 @@ pub struct VmInstallWorld {
 }
 
 impl VmInstallWorld {
-    /// The install world over `vm`, stopping each plan at `timeout`. Its worlds root in the guest
-    /// image ([`Vm::with_image_root`]).
+    /// The install world over `vm`, stopping each plan at `timeout`. On the belljar tier its worlds
+    /// root in the userland pack this machine keeps, or potion's bootstrap root when it keeps none
+    /// ([`Vm::with_install_root`]).
     pub fn new(vm: Vm, timeout: Duration) -> VmInstallWorld {
-        // A plan runs busybox's tools, which only the guest image holds.
         VmInstallWorld {
-            vm: vm.with_image_root(),
+            vm: vm.with_install_root(),
             timeout,
         }
     }
@@ -45,30 +45,6 @@ impl VmInstallWorld {
 fn unavailable(e: VmError) -> InstallError {
     InstallError::Unavailable {
         detail: e.to_string(),
-    }
-}
-
-/// How a run of the plan on one tier failed: as an install fails, or on a system call the belljar
-/// tier does not answer, which the microVM may run.
-enum Run {
-    Install(InstallError),
-    TierUnsupported,
-}
-
-impl From<InstallError> for Run {
-    fn from(error: InstallError) -> Run {
-        Run::Install(error)
-    }
-}
-
-impl Run {
-    fn into_install(self) -> InstallError {
-        match self {
-            Run::Install(error) => error,
-            Run::TierUnsupported => InstallError::Unavailable {
-                detail: "the microVM refused a system call as the belljar tier does".to_string(),
-            },
-        }
     }
 }
 
@@ -236,20 +212,7 @@ impl InstallWorld for VmInstallWorld {
             locations,
             workspace: created.then_some(workspace),
         };
-        // A program that makes a system call the belljar tier does not answer is run again on the
-        // microVM, as a caller that knows it names the microVM (ADR kk9u).
-        let outcome = match self.run(plan, into, file.clone(), &layer.path, TierChoice::Auto) {
-            Err(Run::TierUnsupported) => self
-                .run(
-                    plan,
-                    into,
-                    file,
-                    &layer.path,
-                    TierChoice::Only(Tier::MicroVm),
-                )
-                .map_err(Run::into_install),
-            other => other.map_err(Run::into_install),
-        };
+        let outcome = self.run(plan, into, file, &layer.path);
         let deleted = made.delete();
         drop(layer);
         outcome.and(deleted)
@@ -266,22 +229,17 @@ impl VmInstallWorld {
         into: &Path,
         file: PolicyFile,
         layer: &Path,
-        tier: TierChoice,
-    ) -> Result<(), Run> {
+    ) -> Result<(), InstallError> {
         let source = ampoule_policy::Source::Default;
         let mut prepared = self
             .vm
-            .prepare(into, file, &source, tier, &|_| {})
+            .prepare(into, file, &source, TierChoice::Auto, &|_| {})
             .map_err(unavailable)?;
         prepared.place_layer_in(layer);
         let mut session = self.vm.open(prepared).map_err(unavailable)?;
         let mut command = GuestCommand::new(plan.program.iter().map(OsString::from));
         command.timeout = Some(self.timeout);
-        let outcome = match session.session().exec(command) {
-            Ok(outcome) => outcome,
-            Err(SandboxError::TierUnsupported { .. }) => return Err(Run::TierUnsupported),
-            Err(error) => return Err(sandbox(error).into()),
-        };
+        let outcome = session.session().exec(command).map_err(sandbox)?;
         let mut run = session.finish().map_err(unavailable)?;
         if run
             .receipt
@@ -289,7 +247,7 @@ impl VmInstallWorld {
             .iter()
             .any(|decision| !decision.allowed)
         {
-            return Err(InstallError::Refused.into());
+            return Err(InstallError::Refused);
         }
         let failed = match outcome.exit {
             GuestExit::Code(0) => None,
@@ -304,7 +262,7 @@ impl VmInstallWorld {
             }),
         };
         if let Some(error) = failed {
-            return Err(error.into());
+            return Err(error);
         }
         run.apply().map_err(sandbox)?;
         Ok(())

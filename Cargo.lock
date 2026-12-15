@@ -1847,7 +1847,12 @@ dependencies = [
 name = "potion-apk"
 version = "0.1.0"
 dependencies = [
+ "carboy",
+ "carboy-fs",
+ "flate2",
  "potion",
+ "sha2 0.10.9",
+ "tar",
 ]
 
 [[package]]

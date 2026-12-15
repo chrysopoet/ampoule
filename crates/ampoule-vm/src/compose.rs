@@ -46,9 +46,59 @@ pub struct Vm {
     belljar_runner: Option<PathBuf>,
     interrupted: Arc<AtomicBool>,
     install_world: Option<Box<dyn InstallWorld + Send + Sync>>,
-    /// Whether a world on the belljar tier roots in the guest image rather than in potion's
-    /// userland pack.
-    image_root: bool,
+    /// Whether this sandbox is an install world's: a world on the belljar tier roots in the kept
+    /// userland pack, or in potion's bootstrap root when none is kept, and never builds a pack.
+    install_root: bool,
+    /// The bootstrap root, once made, for as long as this sandbox lives.
+    bootstrap: std::sync::Mutex<Option<Bootstrap>>,
+    /// How the bootstrap root's packages are fetched: ampoule's download adapter, or a test's.
+    bootstrap_fetch: Box<dyn ampoule_potion::bootstrap::Fetch + Send>,
+}
+
+/// potion's bootstrap root, written in a folder of its own in the system's temporary folder and
+/// removed with it.
+struct Bootstrap {
+    folder: PathBuf,
+    root: RootImage,
+}
+
+impl Drop for Bootstrap {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// The root of a world on the belljar tier, as [`Vm::prepare`] chose it.
+enum Root {
+    /// A userland pack this machine keeps, checked beside the boot as the other packs are.
+    Pack(ReadyPack),
+    /// potion's bootstrap root, just written from pinned packages.
+    Bootstrap(RootImage),
+}
+
+/// potion's bootstrap fetch over ampoule's download adapter: each file is downloaded into the
+/// system's temporary folder, read back and removed.
+struct DownloadFetch;
+
+impl ampoule_potion::bootstrap::Fetch for DownloadFetch {
+    fn fetch(&self, url: &str) -> Result<Vec<u8>, ampoule_potion::bootstrap::FetchFailed> {
+        use ampoule_image::Download;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let failed = |e: io::Error| ampoule_potion::bootstrap::FetchFailed {
+            detail: e.to_string(),
+        };
+        let file = std::env::temp_dir().join(format!(
+            "ampoule-fetch-{}-{}.partial",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let read = ampoule_download::HttpDownload::new()
+            .fetch(url, &file)
+            .and_then(|()| std::fs::read(&file));
+        let _ = std::fs::remove_file(&file);
+        read.map_err(failed)
+    }
 }
 
 /// What [`Vm::prepare`] gives: the request a sandbox session opens with, the workspace it holds,
@@ -79,7 +129,9 @@ impl Vm {
             belljar_runner: None,
             interrupted,
             install_world: None,
-            image_root: false,
+            install_root: false,
+            bootstrap: std::sync::Mutex::new(None),
+            bootstrap_fetch: Box::new(DownloadFetch),
         }
     }
 
@@ -100,11 +152,23 @@ impl Vm {
         self
     }
 
-    /// This VM sandbox, rooting every world in the guest image, on either tier, as potion's install
-    /// world does: its plans run busybox's tools (`wget`, `tar`, `awk`, `gzip`), which potion's
-    /// userland does not hold, and the userland pack itself is built in it.
-    pub fn with_image_root(mut self) -> Vm {
-        self.image_root = true;
+    /// This VM sandbox as potion's install world's: a world on the belljar tier roots in the
+    /// userland pack this machine keeps, or, when it keeps none, in potion's bootstrap root, the
+    /// userland's pinned packages unpacked on the host, which holds every command a plan runs. The
+    /// bootstrap root is written once, in the system's temporary folder, and removed when this
+    /// sandbox is dropped. It never builds a pack, so an install never starts another.
+    pub fn with_install_root(mut self) -> Vm {
+        self.install_root = true;
+        self
+    }
+
+    /// This VM sandbox, fetching the bootstrap root's packages through `fetch` in place of
+    /// ampoule's download adapter. Each file is still checked against its pin.
+    pub fn with_bootstrap_fetch(
+        mut self,
+        fetch: Box<dyn ampoule_potion::bootstrap::Fetch + Send>,
+    ) -> Vm {
+        self.bootstrap_fetch = fetch;
         self
     }
 
@@ -219,13 +283,12 @@ impl Vm {
         let image = self.locations().image_dir(&policy.image_digest)?;
         // Where the belljar tier is offered, a world's root is potion's userland pack, read in
         // place, and the guest image is needed only if the microVM is named ([`Vm::open`]).
-        let root = if self.belljar_offered()
-            && !self.image_root
-            && tier != TierChoice::Only(Tier::MicroVm)
-        {
-            self.root_pack(progress)?
-        } else {
+        let root = if !self.belljar_offered() || tier == TierChoice::Only(Tier::MicroVm) {
             None
+        } else if self.install_root {
+            Some(self.install_root_of(progress)?)
+        } else {
+            self.root_pack(progress)?.map(Root::Pack)
         };
         if root.is_none() {
             ensure_image(&image, &policy.image_digest, progress)?;
@@ -233,11 +296,18 @@ impl Vm {
         // The key is read, or made, now, so a key that cannot be used costs no run.
         self.secrets.receipt_key()?;
         let mut ready = self.ensure_packs(&packs, source, progress)?;
-        let root_image = root.as_ref().map(|root| RootImage {
-            image: root.image.clone(),
-            image_digest: root.image_digest.clone(),
-        });
-        ready.extend(root);
+        let root_image = match root {
+            Some(Root::Pack(pack)) => {
+                let image = RootImage {
+                    image: pack.image.clone(),
+                    image_digest: pack.image_digest.clone(),
+                };
+                ready.push(pack);
+                Some(image)
+            }
+            Some(Root::Bootstrap(image)) => Some(image),
+            None => None,
+        };
         let check = Packs::new(self.locations().toolchains_dir()).check_in_background(&ready);
         ready.truncate(packs.len());
         let toolchains = ready.iter().map(ReadyPack::mount).collect();
@@ -311,6 +381,40 @@ impl Vm {
                 Ok(None)
             }
         }
+    }
+
+    /// The root of an install world's session: the userland pack this machine keeps, else potion's
+    /// bootstrap root, written once for this sandbox. A bootstrap that cannot be written, as with
+    /// no network, is `sandbox_unavailable`, with potion's code as its cause.
+    fn install_root_of(&self, progress: &dyn Fn(Event<'_>)) -> Result<Root, VmError> {
+        let reference = PackRef::parse(&format!("userland@{}", ampoule_potion::USERLAND_VERSION))?;
+        let folder = self.locations().toolchains_dir();
+        let lock = folder.join(ROOT_LOCK);
+        let packs = Packs::new(folder).with_interrupt(self.interrupted.clone());
+        let say = |line: &str| progress(Event::Pack(line));
+        match packs.ensure(
+            &reference,
+            Some(&lock),
+            None,
+            &ampoule_carboy::CarboyWriter,
+            &say,
+        ) {
+            Ok(ready) => return Ok(Root::Pack(ready)),
+            Err(ampoule_potion::PackError::NoInstallWorld { .. }) => {}
+            Err(error) => return Err(error.into()),
+        }
+        let mut made = self
+            .bootstrap
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if made.is_none() {
+            say(&format!(
+                "writing the bootstrap root of {reference} from its pinned packages"
+            ));
+            *made = Some(write_bootstrap(self.bootstrap_fetch.as_ref())?);
+        }
+        let root = made.as_ref().map(|b| b.root.clone());
+        Ok(Root::Bootstrap(root.expect("written above")))
     }
 
     /// Opens a sandbox session over a new copy of the project.
@@ -513,6 +617,42 @@ impl VmSession {
 }
 
 /// Makes the guest image `digest` ready at `image`: there already, or fetched ([`fetch_image`]).
+/// Writes potion's bootstrap root in a new folder of the system's temporary folder, removed on a
+/// failure and when the [`Bootstrap`] is dropped.
+fn write_bootstrap(fetch: &dyn ampoule_potion::bootstrap::Fetch) -> Result<Bootstrap, VmError> {
+    let unavailable = |detail: String, code: &'static str| {
+        VmError::Sandbox(SandboxError::SandboxUnavailable {
+            missing: format!("potion's bootstrap root, the first root of an install: {detail}"),
+            source: io::Error::other(code),
+        })
+    };
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let folder =
+        std::env::temp_dir().join(format!("ampoule-bootstrap-{}-{stamp}", std::process::id()));
+    std::fs::create_dir(&folder).map_err(|e| unavailable(e.to_string(), "bootstrap_io"))?;
+    // Made first, so a failure below removes the folder as it is dropped.
+    let mut bootstrap = Bootstrap {
+        folder,
+        root: RootImage {
+            image: PathBuf::new(),
+            image_digest: String::new(),
+        },
+    };
+    let written = ampoule_potion::bootstrap::write_bootstrap(
+        std::env::consts::ARCH,
+        fetch,
+        &bootstrap.folder.join("root.img"),
+    )
+    .map_err(|e| unavailable(e.to_string(), e.code()))?;
+    bootstrap.root = RootImage {
+        image: written.image,
+        image_digest: written.image_digest,
+    };
+    Ok(bootstrap)
+}
+
 fn ensure_image(image: &Path, digest: &str, progress: &dyn Fn(Event<'_>)) -> Result<(), VmError> {
     if !image.is_dir() {
         fetch_image(image, digest, progress)?;

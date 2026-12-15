@@ -153,7 +153,7 @@ horizon = "later"
 title = "Delete the guest base image `image/` once no tier boots it"
 adr = ["cz6e", "kk9u"]
 design = '''
-Removed once the criteria of ADR kk9u hold. A world on the belljar tier roots in potion's userland pack and needs no guest image (ADR kk9u, claim c19). What still boots `image/`: (1) the microVM tier (`ampoule-krun`, its runner, `ampoule-agent`, libkrun), taken when named, on a system with no belljar platform, or when the root pack cannot be made; (2) potion's install world (`ampoule-install`, `Vm::with_image_root`), since potion's plans run busybox's `wget`, `tar`, `awk`, `gzip` and `cmp`, which the userland lacks: it needs those in potion's userland set or a set of its own (an item for potion's plan that does not exist yet), and then the userland pack built by a world rooted in an earlier one; (3) the policy's `image_digest`, which every policy names and the belljar tier ignores; (4) the tests that set `AMPOULE_TEST_IMAGE` (the machine tests of both tiers, the command's real tests, the consumer tests); (5) `ampoule-image`'s fetch and `ampoule-download`'s image archive, with the item `image-release`; (6) the claims of the project's ADR db9u that run with `AMPOULE_TEST_IMAGE` (c6, c10, c11). Delivers row 10 for the project item `base-image-removal`.
+Removed once the criteria of ADR kk9u hold. A world on the belljar tier roots in potion's userland pack (claim c19), and potion's install world roots in the kept userland pack or in potion's bootstrap root (claims c27, c28), so on a Mac nothing of the belljar tier needs the guest image. What still uses `image/`: (1) the microVM tier (`ampoule-krun`, its runner, `ampoule-agent`, libkrun, the `--tier microvm` path), taken when named, on a system with no belljar platform, or when the root pack cannot be made (`root_pack` falls back to the guest image); (2) the policy's `image_digest`, which every policy names and the belljar tier ignores, with `ampoule_policy::base_image_digest` and `base_image_asset`; (3) `ampoule-image` (the image's fetch, `image_dir`, the stamp) and `ampoule-download`'s image archive, with the item `image-release`; note that the `Download` port the bootstrap fetch uses lives in `ampoule-image`, so it moves with the fetch; (4) the tests that set `AMPOULE_TEST_IMAGE` (the machine tests of both tiers, the command's real tests with `Root::GuestImage`, the consumer tests) and the real tests that need the microVM; (5) the claims of the project's ADR db9u that run with `AMPOULE_TEST_IMAGE` (c6, c10, c11), and ampoule's claims measured against the microVM named (kk9u c10 to c13, c21, c23 to c26); (6) items `x86-64-digest-and-packs`, `real-vm-revert-test`, `microvm-turn-refresh` and `image-release`, which go with it. Delivers row 10 for the project item `base-image-removal`.
 '''
 
 [[item]]
@@ -235,15 +235,6 @@ title = "Say when the belljar tier's runner is there but not signed"
 adr = ["kk9u"]
 design = '''
 The core gives the belljar tier every world that lacks nothing, so a runner beside `ampoule` that is not signed with the hypervisor entitlement fails each such run, where the microVM would have run it (ADR kk9u). The runner could say at its start that the system refused the hypervisor, with its own exit code, so `boot` gives `sandbox_unavailable` naming the signature; or the composition could offer the tier only to a signed runner. Needs a test with an unsigned copy of the runner.
-'''
-
-[[item]]
-id = "belljar-pack-run-test"
-horizon = "later"
-title = "A real test that runs a toolchain pack's program through `vm run` on the belljar tier"
-adr = ["kk9u", "nbn5"]
-design = '''
-A pack reaches the belljar tier as its carboy image, packed into the world's image at its guest path (ADR kk9u). That is covered by the machine-level disk test and by composition tests with fake machines, but no real run builds a project with a pack's toolchain on the belljar tier. A real test (ignored, Local 5 min group, `AMPOULE_TEST_IMAGE`) runs `ampoule vm run --tier belljar` with a toolchain pack, such as Rust's, and checks the build's exit and changeset, as `the_c_compiler_pack_builds_c_rust_with_c_and_cgo` does on the microVM.
 '''
 
 [[item]]

@@ -602,6 +602,8 @@ mod vm {
         /// No guest image: potion's userland pack and its lock, `root.lock`, cloned from the packs'
         /// folder `AMPOULE_TEST_TOOLCHAINS`, which a run on the belljar tier filled.
         UserlandOnly,
+        /// A fresh machine: no guest image and no pack.
+        Nothing,
     }
 
     #[cfg(target_os = "macos")]
@@ -668,6 +670,7 @@ mod vm {
                 assert!(cloned.success());
                 ampoule_policy::base_image_digest(std::env::consts::ARCH).unwrap()
             }
+            Root::Nothing => ampoule_policy::base_image_digest(std::env::consts::ARCH).unwrap(),
         };
         // The runner, signed with the hypervisor entitlement, as the runner needs. Signed once for
         // all the tests: a test that signs it while another starts it makes that one fail.
@@ -713,6 +716,7 @@ mod vm {
             .unwrap()
             .join(".chrysopoet/ampoule/libkrun");
         assert!(built.is_dir(), "build libkrun first: libkrun/build");
+        fs::create_dir_all(home.join(".chrysopoet/ampoule")).unwrap();
         std::os::unix::fs::symlink(&built, home.join(".chrysopoet/ampoule/libkrun")).unwrap();
         let policy = home.join("policy.toml");
         fs::write(
@@ -888,6 +892,69 @@ mod vm {
         assert!(
             added.iter().any(|entry| entry["path"] == "m.c"),
             "{added:?}"
+        );
+        assert!(
+            !real.home.join(".chrysopoet/ampoule/images").exists(),
+            "no guest image was fetched"
+        );
+    }
+
+    /// A fresh machine, with no guest image and no pack (ADR kk9u): the first run on the belljar
+    /// tier writes potion's bootstrap root, installs the userland pack in a world rooted in it, and
+    /// roots its own world in that pack; the policy's Rust, Node, Go and Python packs install in
+    /// worlds rooted in the userland and run as shared images: a Rust project builds and runs, and
+    /// its files come back in the changeset. Needs the network.
+    #[test]
+    #[ignore = "needs the hypervisor entitlement and the network"]
+    #[cfg(target_os = "macos")]
+    fn a_fresh_machine_builds_every_pack_with_no_guest_image_and_a_rust_project_builds() {
+        use std::os::unix::fs::PermissionsExt;
+        let real = real_with(Root::Nothing);
+        let policy = real.home.join("packs.toml");
+        let text = fs::read_to_string(&real.policy).unwrap();
+        fs::write(
+            &policy,
+            format!(
+                "toolchains = [\"rust@1.100.1\", \"node@26.14.0\", \"go@1.27.4\", \
+                 \"python@3.13.18\"]\n{text}"
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&policy, fs::Permissions::from_mode(0o600)).unwrap();
+        let script = "node --version && go version && python3 --version && cd /work && \
+                      cargo init -q --vcs none --name hello hello && cd hello && \
+                      cargo build -q && ./target/debug/hello";
+        let output = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args(["--json", "vm", "run", "--workspace"])
+            .arg(&real.project)
+            .arg("--policy")
+            .arg(&policy)
+            .args(["--tier", "belljar", "--", "sh", "-c", script])
+            .env("HOME", &real.home)
+            .env_remove("AMPOULE_TIER")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
+        assert_matches("vm_run", &value);
+        let stdout = value["outcome"]["stdout"].as_str().unwrap();
+        for want in ["v26.14.0", "go1.27.4", "Python 3.13.18", "Hello, world!"] {
+            assert!(stdout.contains(want), "{want} in {stdout}");
+        }
+        let build = value["receipt"]["checks"]["build"].as_str().unwrap();
+        assert!(build.starts_with("ampoule-belljar "), "{build}");
+        let added = value["changeset"]["added"].as_array().unwrap();
+        assert!(
+            added
+                .iter()
+                .any(|entry| entry["path"] == "hello/Cargo.toml"),
+            "{added:?}"
+        );
+        let toolchains = real.home.join(".chrysopoet/ampoule/toolchains");
+        assert!(
+            toolchains.join(ampoule_vm::ROOT_LOCK).is_file(),
+            "the userland pack is kept and locked"
         );
         assert!(
             !real.home.join(".chrysopoet/ampoule/images").exists(),
