@@ -26,6 +26,8 @@ belljar-hvf = { path = "../../../../belljar/src/crates/belljar-hvf" }
 # the same memmap2.
 carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }
 memmap2 = "0.9.12"
+# Makes a FIFO a run left in the world, in the folder it belongs to; memmap2 takes it already.
+libc = "0.2"
 
 [dev-dependencies]
 ampoule-testkit = { path = "../ampoule-testkit" }

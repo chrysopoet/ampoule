@@ -150,6 +150,7 @@ fn outcome(status: i32, output: Vec<u8>) -> belljar::Outcome {
         spills: 0,
         spilled_bytes: 0,
         counts: None,
+        peak_memory: 0,
     }
 }
 
