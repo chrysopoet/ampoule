@@ -1446,13 +1446,22 @@
                 "integer",
                 "null"
               ]
+            },
+            "world_peak_memory_bytes": {
+              "description": "The most memory the world itself held at once over its commands, apart from the process that holds it, as the belljar tier reports it. Null on the microVM.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             }
           },
           "required": [
             "peak_memory_bytes",
             "peak_footprint_bytes",
             "group_peak_memory_bytes",
-            "group_peak_footprint_bytes"
+            "group_peak_footprint_bytes",
+            "world_peak_memory_bytes"
           ],
           "type": "object"
         }
@@ -1984,13 +1993,22 @@
                     "integer",
                     "null"
                   ]
+                },
+                "world_peak_memory_bytes": {
+                  "description": "The most memory the world itself held at once over its commands, apart from the process that holds it, as the belljar tier reports it. Null on the microVM.",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 }
               },
               "required": [
                 "peak_memory_bytes",
                 "peak_footprint_bytes",
                 "group_peak_memory_bytes",
-                "group_peak_footprint_bytes"
+                "group_peak_footprint_bytes",
+                "world_peak_memory_bytes"
               ],
               "type": "object"
             }

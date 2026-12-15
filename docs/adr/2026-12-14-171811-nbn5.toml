@@ -105,19 +105,18 @@ check = "test crates/ampoule-belljar/tests/runner.rs::each_command_sees_the_fold
 
 [[claim]]
 id = "c20"
-text = "On a world with a read-only grant of 100,000 files, a command when nothing changed costs at least 80 % less than one after a host's edit, which packs the world again"
-check = "measurement ampoule-turns turn_ms after-still after-edit"
-bound = { min_gain_percent = 80 }
+text = "On a world with a read-only grant of 100,000 files, a command after a host's edit costs less with the refreshed image over its base than with the world packed again whole, the spreads apart"
+check = "command ledgerbook compare --measurement ampoule-turns --batch 20261215T105247-0148 --observation turn_ms --a before-edit --b after-edit --require-better after-edit"
 
 [[claim]]
 id = "c21"
-text = "The gap: each command pays carboy's walk of the root and the grants, so a command when nothing changed is slower than with the image packed again only after a write"
-check = "measurement ampoule-turns turn_ms before-still after-still"
+text = "Each command pays carboy's walk of the root and the grants: a command when nothing changed costs more than with the image packed again only after a write, which walked nothing"
+check = "command ledgerbook compare --measurement ampoule-turns --batch 20261214T211844-9cbc --observation turn_ms --a before-still --b after-still --require-better before-still"
 
 [[claim]]
 id = "c22"
-text = "The gap: the walk's tables raise the runner's peak footprint, so a guest that refreshes before each command holds more memory than one that packed again only after a write"
-check = "measurement ampoule-turns tree_peak_footprint before-still after-still"
+text = "The walk's tables raise the runner's peak footprint above that of a runner that packed again only after a write"
+check = "command ledgerbook compare --measurement ampoule-turns --batch 20261214T211844-9cbc --observation tree_peak_footprint --a before-still --b after-still --require-better before-still"
 
 [[claim]]
 id = "c23"
@@ -173,3 +172,38 @@ check = "test crates/ampoule-belljar/src/compose.rs::an_overlay_shows_the_lower_
 id = "c33"
 text = "The runner's command line refuses an overlay given twice or without its three paths"
 check = "test crates/ampoule-belljar/src/protocol.rs::a_wrong_command_line_says_what_is_wrong"
+
+[[claim]]
+id = "c34"
+text = "On the same world, a command after a run that wrote costs less with the refreshed image over its base than with the world packed again whole, the spreads apart"
+check = "command ledgerbook compare --measurement ampoule-turns --batch 20261215T105247-0148 --observation turn_ms --a before-write --b after-write --require-better after-write"
+
+[[claim]]
+id = "c35"
+text = "A command when nothing changed costs no more with the refreshed image over its base than with the world packed whole, within 10 %"
+check = "command ledgerbook compare --measurement ampoule-turns --batch 20261215T105247-0148 --observation turn_ms --a before-still --b after-still --require-not-worse after-still --tolerance 10"
+
+[[claim]]
+id = "c36"
+text = "On a real belljar guest the guest's usage has the world's own peak memory, apart from the runner's"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_fifo_made_in_the_world_carries_bytes_and_reaches_the_root_as_a_fifo"
+
+[[claim]]
+id = "c37"
+text = "A change to a large world refreshes it into an image of only what changed over the image packed whole, every file is seen, a later refresh keeps the same base, the scratch folder keeps only the image and its base, and the world's peak memory is sent before the run's end"
+check = "test crates/ampoule-belljar/tests/runner.rs::a_change_is_refreshed_into_an_image_over_the_line_base"
+
+[[claim]]
+id = "c38"
+text = "A FIFO and a socket node a run made reach the root folder, and under an overlay its upper folder, as nodes of their kind with their modes, and the lower folder is unchanged"
+check = "test crates/ampoule-belljar/src/apply.rs::a_fifo_and_a_socket_node_reach_their_folder_as_nodes"
+
+[[claim]]
+id = "c39"
+text = "On a real belljar guest a FIFO made in the world carries bytes between two of its processes and reaches the root folder as a FIFO"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_fifo_made_in_the_world_carries_bytes_and_reaches_the_root_as_a_fifo"
+
+[[claim]]
+id = "c40"
+text = "On a real belljar guest a command on a terminal is told its terminal's name, /dev/pts/0"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_command_on_a_terminal_is_told_its_terminals_name"

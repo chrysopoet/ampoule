@@ -159,13 +159,14 @@ fn vm_run_output() -> Json {
                 "truncated": {"type": "boolean"}
             }},
             "changeset": {"$ref": "#/$defs/changeset"},
-            "usage": {"type": "object", "required": ["peak_memory_bytes", "peak_footprint_bytes", "group_peak_memory_bytes", "group_peak_footprint_bytes"], "additionalProperties": false,
+            "usage": {"type": "object", "required": ["peak_memory_bytes", "peak_footprint_bytes", "group_peak_memory_bytes", "group_peak_footprint_bytes", "world_peak_memory_bytes"], "additionalProperties": false,
                 "description": "The memory the world held, from its boot until it was stopped, read from the process that holds it. Not in the receipt.",
                 "properties": {
                     "peak_memory_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "The largest resident memory of the process that holds the world. Null when the system no longer gives it once that process has ended."},
                     "peak_footprint_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "macOS: its lifetime peak physical footprint, which counts the guest's memory that resident memory leaves out. Null elsewhere."},
                     "group_peak_memory_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "Linux and Windows: the sum of the peak resident memory of its group's processes at the stop. Null on macOS."},
-                    "group_peak_footprint_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "macOS: the sum of the lifetime peak footprints of its group's processes at the stop. Null elsewhere."}
+                    "group_peak_footprint_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "macOS: the sum of the lifetime peak footprints of its group's processes at the stop. Null elsewhere."},
+                    "world_peak_memory_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "The most memory the world itself held at once over its commands, apart from the process that holds it, as the belljar tier reports it. Null on the microVM."}
                 }},
             "receipt": {"type": "object", "additionalProperties": false, "properties": {
                 "image_digest": {"type": "string"},

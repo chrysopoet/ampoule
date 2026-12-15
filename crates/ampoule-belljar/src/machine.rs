@@ -133,6 +133,7 @@ impl Machine for BelljarMachine {
             service,
             socket,
             scratch,
+            world_peak: None,
             starter: self.starter.clone(),
             _folder: folder,
         }))
@@ -187,15 +188,17 @@ fn read_answer(stream: &mut UnixStream) -> Result<Option<Answer>, WireError> {
 }
 
 /// Reads a run's output until its end: each piece to the sink as it comes, and into `kept` up to
-/// [`OUTPUT_LIMIT`] per stream. Gives the end, or the answer that is not one; `None` when the
-/// runner ended the connection first.
+/// [`OUTPUT_LIMIT`] per stream, and the world's peak memory into `peak` when it is larger. Gives
+/// the end, or the answer that is not one; `None` when the runner ended the connection first.
 fn read_run(
     stream: &mut UnixStream,
     sink: Option<&OutputSink>,
     kept: &mut GuestOutcome,
+    peak: &mut Option<u64>,
 ) -> Result<Option<Answer>, WireError> {
     loop {
         match read_answer(stream)? {
+            Some(Answer::Peak { memory }) => *peak = Some(peak.map_or(memory, |p| p.max(memory))),
             Some(Answer::Output {
                 stream: which,
                 data,
@@ -267,6 +270,8 @@ struct BelljarGuest {
     socket: PathBuf,
     /// The runner's scratch folder, where it keeps worlds for clones.
     scratch: PathBuf,
+    /// The most memory a world of this guest held at once, over its commands.
+    world_peak: Option<u64>,
     starter: Rc<Starter>,
     _folder: TempDir,
 }
@@ -429,7 +434,12 @@ impl BelljarGuest {
             let _ = connection.shutdown(Shutdown::Both);
         });
         let mut kept = bare(GuestExit::Code(0));
-        let answer = read_run(stream, command.output.as_ref(), &mut kept);
+        let answer = read_run(
+            stream,
+            command.output.as_ref(),
+            &mut kept,
+            &mut self.world_peak,
+        );
         let fired = watch.finish();
         let end = match (answer, fired) {
             // The run's own answer came first, so it is the outcome.
@@ -591,9 +601,13 @@ impl Guest for BelljarGuest {
     }
 
     fn stop(mut self: Box<Self>) -> Result<Usage, Error> {
+        let world_peak = self.world_peak;
         self.service
             .stop()
-            .map(Usage::from)
+            .map(|stopped| Usage {
+                world_peak_memory: world_peak,
+                ..Usage::from(stopped)
+            })
             .map_err(|error| Error::GuestLost(io::Error::other(error.to_string())))
     }
 }

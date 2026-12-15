@@ -703,3 +703,59 @@ fn a_layer_shows_the_callers_folder_under_its_upper_folder_and_takes_the_writes_
         Some(ampoule_upper::Upper::Whiteout)
     );
 }
+
+/// A FIFO made in the world is opened at its path by two processes of the world, and reaches the
+/// root folder as a FIFO when the run ends (gap 11 of ADR nbn5, closed in belljar); the guest's
+/// usage has the world's own peak memory (gap 10).
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_fifo_made_in_the_world_carries_bytes_and_reaches_the_root_as_a_fifo() {
+    use std::os::unix::fs::FileTypeExt;
+    let (_dir, _rw, _ro, grants) = grants();
+    let world = Real.world(grants);
+    let root = world.image.clone();
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let outcome = guest
+        .exec(&shell::sh(
+            "mkfifo /tmp/pipe && (echo through > /tmp/pipe &) && cat /tmp/pipe",
+            &[],
+        ))
+        .unwrap();
+    assert_eq!(
+        outcome.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&outcome.stderr)
+    );
+    assert_eq!(outcome.stdout, b"through\n");
+    // The world's own peak memory is reported apart from the runner's (gap 10).
+    let usage = guest.stop().unwrap();
+    assert!(
+        usage.world_peak_memory.is_some_and(|bytes| bytes > 0),
+        "{usage:?}"
+    );
+    assert!(fs::symlink_metadata(root.join("tmp/pipe"))
+        .unwrap()
+        .file_type()
+        .is_fifo());
+}
+
+/// A command on a terminal is told its terminal's name, as `tty` prints it (gap 13 of ADR nbn5,
+/// closed in belljar).
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_command_on_a_terminal_is_told_its_terminals_name() {
+    let (_dir, _rw, _ro, grants) = grants();
+    let world = Real.world(grants);
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let (_events, receiver) = std::sync::mpsc::channel();
+    let mut command = command(&["tty"]);
+    command.timeout = Some(std::time::Duration::from_secs(20));
+    let outcome = guest.terminal(&command, 24, 80, receiver).unwrap();
+    assert_eq!(outcome.exit, GuestExit::Code(0));
+    assert_eq!(
+        String::from_utf8_lossy(&outcome.stdout).trim(),
+        "/dev/pts/0"
+    );
+    guest.stop().unwrap();
+}
