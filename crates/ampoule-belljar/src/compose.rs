@@ -461,10 +461,78 @@ impl Source for Composed {
     }
 }
 
+/// Copies the root image's trust bundle into the world's root folder, its upper folder, when the
+/// folder has none of its own, so that the relay's authority appended there adds to the
+/// image's certificates rather than hiding them. A root image with no bundle leaves the folder
+/// as it was.
+pub fn seed_trust_bundle(root: &Path, root_image: &Path) -> std::io::Result<()> {
+    let bundle = root.join(ampoule_sandbox::TRUST_BUNDLE);
+    if bundle.symlink_metadata().is_ok() {
+        return Ok(());
+    }
+    let mapped = carboy_fs::MappedImage::open(root_image)
+        .map_err(|e| std::io::Error::other(format!("the root image: {e}")))?;
+    let image = mapped.image();
+    let path = format!("/{}", ampoule_sandbox::TRUST_BUNDLE);
+    let Some(entry) = crate::command::lookup(&image, b"/", path.as_bytes()) else {
+        return Ok(());
+    };
+    if entry.kind() != Kind::File {
+        return Ok(());
+    }
+    let bytes = image
+        .content(&entry)
+        .map_err(|e| std::io::Error::other(format!("the root image: {e}")))?;
+    if let Some(folder) = bundle.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(&bundle, bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    /// A world rooted in an image keeps the image's certificates when the relay's authority is
+    /// added: the bundle is copied up first, and a bundle the folder has already is kept.
+    #[test]
+    fn the_relays_authority_is_added_to_the_root_images_bundle_not_in_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let tree = dir.path().join("tree");
+        fs::create_dir_all(tree.join("etc/ssl/certs")).unwrap();
+        fs::write(
+            tree.join("etc/ssl/certs/ca-certificates.crt"),
+            "PUBLIC ROOTS\n",
+        )
+        .unwrap();
+        let image = dir.path().join("root.img");
+        carboy_fs::snapshot(&DirSource::new(&tree), &image).unwrap();
+
+        let root = dir.path().join("root");
+        fs::create_dir(&root).unwrap();
+        seed_trust_bundle(&root, &image).unwrap();
+        ampoule_sandbox::trust_in(&root, "RELAY AUTHORITY").unwrap();
+        let bundle = fs::read_to_string(root.join(ampoule_sandbox::TRUST_BUNDLE)).unwrap();
+        assert!(bundle.starts_with("PUBLIC ROOTS\n"), "{bundle}");
+        assert!(bundle.contains("RELAY AUTHORITY"), "{bundle}");
+
+        seed_trust_bundle(&root, &image).unwrap();
+        let again = fs::read_to_string(root.join(ampoule_sandbox::TRUST_BUNDLE)).unwrap();
+        assert_eq!(again, bundle, "a bundle the folder has is kept");
+
+        let bare = dir.path().join("bare");
+        fs::create_dir_all(bare.join("bin")).unwrap();
+        let bare_image = dir.path().join("bare.img");
+        carboy_fs::snapshot(&DirSource::new(&bare), &bare_image).unwrap();
+        let empty = dir.path().join("empty");
+        fs::create_dir(&empty).unwrap();
+        seed_trust_bundle(&empty, &bare_image).unwrap();
+        assert!(
+            fs::read_dir(&empty).unwrap().next().is_none(),
+            "nothing to copy"
+        );
+    }
 
     fn image_of(composed: &Composed, dir: &Path) -> carboy_fs::MappedImage {
         let path = dir.join("world.img");
