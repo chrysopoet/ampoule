@@ -40,9 +40,9 @@ Measured with ledgerbook (`crates/ampoule-vm/examples/tier-choice.toml`, measure
 
 ### The microVM
 
-- **The microVM stays as the fallback and the comparison baseline, not as a tier chosen by default.** Until belljar closes the gaps of [ADR nbn5](2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md) (its item `belljar-tier-needs`), `Auto` still takes the microVM for a world that needs what the belljar tier lacks. The measurement `ampoule-tier-choice` keeps the microVM named as the baseline of each claim above.
+- **The microVM stays in the product as the fallback and the comparison baseline, not as a tier chosen by default.** Until belljar closes the gaps of [ADR nbn5](2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md) (its item `belljar-tier-needs`), `Auto` still takes the microVM for a world that needs what the belljar tier lacks. The measurement `ampoule-tier-choice` keeps the microVM named as the baseline of each claim above.
 - **It is removed when all of these hold:** every gap is closed in belljar; `ampoule-tier-choice` shows the belljar tier at or above each bound on every world the microVM ran, with its spread; no tier boots the guest image. Then the guest image and its runner are deleted in one change.
-- **It stays easy to add back:** its adapter and build recipe stay in version control, so restoring it is one adapter behind the machine port ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)), not a redesign.
+- **Its adapter stays in the product, behind the machine port** ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)), so the comparison can run it. The core takes it only for a world the belljar tier cannot give, and a comparison names it.
 
 ## Consequences
 
