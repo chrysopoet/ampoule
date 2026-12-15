@@ -1,7 +1,9 @@
 # The tier choice ADR (kk9u): `ampoule vm run` of the default policy (no host, port or socket), as a
 # user runs it, with the tier the core chooses (`auto`, which takes belljar) or the microVM named
-# (`microvm`). Two workloads: `start` runs `true` over a project of one file; `read` reads 2,000
-# files of 4 KiB from the project. Each run is the whole command: the policy read, the copy, the
+# (`microvm`). Three workloads: `start` runs `true` over a project of one file; `read` reads 2,000
+# files of 4 KiB from the project; `write` writes 2,000 files of 4 KiB into the project, which
+# go to the layer's upper folder (every run's copy is a layer). On the belljar tier the world's
+# root is potion's userland pack, read in place; on the microVM, the guest image's clone. Each run is the whole command: the policy read, the copy, the
 # image's clone and check, the boot, the command, the stop and the receipt. Its JSON gives the
 # world's peak footprint; ledgerbook records the wall time.
 #
@@ -11,10 +13,11 @@
 # their crates' hypervisor.entitlements, and these set:
 #   TIER_HOME      a home of its own for the runs: the guest image cloned at
 #                  .chrysopoet/ampoule/images/<digest>/rootfs, ampoule's libkrun linked at
-#                  .chrysopoet/ampoule/libkrun, and the workspaces of both projects made
+#                  .chrysopoet/ampoule/libkrun, the userland pack and its root.lock cloned into
+#                  .chrysopoet/ampoule/toolchains, and the workspaces of the projects made
 #                  (one `vm run --init` each)
-#   TIER_PROJECTS  a folder with the projects `start` (one file) and `read` (src/ with 2,000
-#                  files of 4 KiB)
+#   TIER_PROJECTS  a folder with the projects `start` (one file), `read` (src/ with 2,000
+#                  files of 4 KiB) and `write` (one file)
 #   TIER_POLICY    the policy: the image's digest, memory_mib = 512, cpus = 2, nothing else
 #   ledgerbook spec run crates/ampoule-vm/examples/tier-choice.toml
 # The run's receipt key is kept in the Keychain for TIER_HOME; remove it after.
@@ -22,7 +25,11 @@ spec = 1
 measurement = "ampoule-tier-choice"
 command = ["sh", "-c", '''
 case $1 in auto) tier=auto ;; *) tier=microvm ;; esac
-case $2 in start) set -- true ;; *) set -- sh -c 'cat /work/src/* | wc -c' ;; esac
+case $2 in
+  start) set -- true ;;
+  read) set -- sh -c 'cat /work/src/* | wc -c' ;;
+  *) set -- sh -c 'mkdir /work/out && i=0 && while [ $i -lt 2000 ]; do head -c 4096 /dev/zero > /work/out/f$i; i=$((i+1)); done' ;;
+esac
 dir=$TIER_PROJECTS/$workload
 HOME=$TIER_HOME exec target/release/ampoule --json vm run --tier "$tier" \
   --workspace "$dir" --policy "$TIER_POLICY" -- "$@" </dev/null
@@ -44,10 +51,10 @@ conditions_from = { ampoule = ["git", "rev-parse", "--short", "HEAD"], uptime = 
 [conditions]
 machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
 what = "the tier choice ADR: vm run of the default policy, the core's choice against the microVM named"
-image = "ba14752efb19, the base image the lock pins"
+image = "microVM: ba14752efb19, the base image the lock pins; belljar: potion's userland pack 2026.12.14"
 
 [grid]
-workload = ["start", "read"]
+workload = ["start", "read", "write"]
 
 [[cell]]
 name = "auto"

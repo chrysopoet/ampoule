@@ -72,14 +72,20 @@ fn an_unlocked_pack_is_installed_kept_as_an_image_and_locked() {
     assert_eq!(potion::hex(&row.digest), ready.digest);
     let mount = ready.mount();
     assert_eq!(mount.guest_path(), "/toolchains/node");
-    // Only the image and its stamp are kept: no work folder, no tree, no store.
+    // Only the image, its stamp and the record of its passing check are kept: no work folder, no
+    // tree, no store.
     assert_eq!(
         left(&dir.path().join("toolchains")),
         std::slice::from_ref(&ready.digest)
     );
     assert_eq!(
         left(&dir.path().join(format!("toolchains/{}", ready.digest))),
-        ["pack.img", "pack.img.sha256", "pack.img.sidecar"]
+        [
+            "pack.img",
+            "pack.img.checked",
+            "pack.img.sha256",
+            "pack.img.sidecar"
+        ]
     );
     assert!(left(&dir.path().join("work")).is_empty());
 }
@@ -203,6 +209,44 @@ fn a_changed_image_fails_its_check_and_is_left_to_look_at() {
         .unwrap_err();
     assert_eq!(error.code(), "toolchain_mismatch");
     assert!(ready.image.is_file());
+}
+
+/// A pack that passed its check is not read again while its files are unchanged, and an image
+/// changed after that, in place and at the same size, fails its next check.
+#[test]
+fn a_checked_pack_is_read_again_only_once_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = Packs::new(dir.path().join("toolchains"));
+    let lock = lock_path(&dir.path().join("ampoule.toml"));
+    let ready = ensure(
+        &packs,
+        &node(),
+        &lock,
+        &FakeWorld::new(Behaviour::Writes(files())),
+    )
+    .unwrap();
+    packs.check(&ready).unwrap();
+    let mut checked = ready.image.as_os_str().to_owned();
+    checked.push(".checked");
+    assert!(
+        std::path::Path::new(&checked).is_file(),
+        "the passing check is recorded"
+    );
+    packs.check(&ready).unwrap();
+    let mut bytes = fs::read(&ready.image).unwrap();
+    bytes[0] ^= 1;
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&ready.image)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, &bytes))
+        .unwrap();
+    let error = packs.check(&ready).unwrap_err();
+    assert_eq!(error.code(), "toolchain_mismatch");
+    assert!(
+        !std::path::Path::new(&checked).exists(),
+        "a failed check is not recorded"
+    );
 }
 
 #[test]

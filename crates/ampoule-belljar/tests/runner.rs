@@ -25,6 +25,7 @@ fn script(dir: &Path, body: &str) -> PathBuf {
 
 fn world(root: &Path) -> World {
     World {
+        root_image: None,
         image: root.to_path_buf(),
         image_digest: "0".repeat(64),
         grants: vec![],
@@ -350,6 +351,7 @@ fn the_runner_answers_each_request_of_the_host() {
         socket: socket.clone(),
         scratch,
         root: root.clone(),
+        root_image: None,
         grants: vec![GrantArg {
             host: vendor,
             guest: "/vendor".into(),
@@ -572,6 +574,7 @@ fn serve(dir: &Path, root: &Path, grants: Vec<GrantArg>) -> PathBuf {
         socket: socket.clone(),
         scratch,
         root: root.to_path_buf(),
+        root_image: None,
         grants,
         disks: vec![],
         relay: None,

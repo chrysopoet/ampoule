@@ -44,7 +44,7 @@ fn main() {
         }
     };
     let served = match line {
-        RunnerLine::World(args) => ampoule_belljar::runner::serve(args, &mut platform),
+        RunnerLine::World(args) => ampoule_belljar::runner::serve(*args, &mut platform),
         RunnerLine::Clone(args) => ampoule_belljar::runner::serve_clone(args, &mut platform),
     };
     if let Err(failure) = served {

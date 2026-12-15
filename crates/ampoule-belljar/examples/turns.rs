@@ -93,6 +93,7 @@ fn run(words: &[String]) -> Result<(), String> {
     let mut expected = word(0);
     std::fs::write(&turn, &expected).map_err(|e| e.to_string())?;
     let world = World {
+        root_image: None,
         image: root.clone(),
         image_digest: "0".repeat(64),
         grants: vec![Grant {

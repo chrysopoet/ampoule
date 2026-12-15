@@ -18,7 +18,7 @@ use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 7;
+pub const PROTOCOL: u32 = 8;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -136,12 +136,14 @@ pub fn help() -> String {
         "ampoule-belljar-runner runs the commands of one ampoule guest in belljar's process VM.\n\
          \n\
          Usage: ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --scratch DIR --root DIR\n\
-         \x20                             [--grant HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
+         \x20                             [--root-image IMAGE] [--grant HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
          \x20                             [--overlay TARGET LOWER UPPER] [--memory-mib MIB] [--cpus N]\n\
          \x20      ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --clone STATE --image IMAGE\n\
          \n\
          It packs the root folder, each grant at its guest path, and the contents of each disk's\n\
-         carboy image IMAGE at its guest path, read-only, into one carboy image in DIR,\n\
+         carboy image IMAGE at its guest path, read-only, into one carboy image in DIR, whose files\n\
+         stay in the disks' images, shared. With --root-image the root folder lies over that carboy\n\
+         image, shared too, in overlayfs's form: its writes and removals go to the root folder.\n\
          then answers the host on the Unix socket PATH, a command at a time; a command it is asked to\n\
          keep is kept in DIR. With --overlay the world sees at TARGET the grant at LOWER under the\n\
          folder UPPER, a guest path under a read-write grant, and its changes there are written to\n\
@@ -199,6 +201,9 @@ pub struct RunnerArgs {
     /// The world's root folder: the caller's clone, which the commands' writes outside the grants
     /// go to.
     pub root: PathBuf,
+    /// The carboy image the root folder lies over, when the world's root is an image: the root
+    /// folder is then its upper folder, in overlayfs's form.
+    pub root_image: Option<PathBuf>,
     /// The grants.
     pub grants: Vec<GrantArg>,
     /// The disks.
@@ -224,6 +229,7 @@ impl RunnerArgs {
             socket,
             scratch,
             root: world.image.clone(),
+            root_image: world.root_image.clone(),
             grants: world
                 .grants
                 .iter()
@@ -266,6 +272,10 @@ impl RunnerArgs {
             "--root".into(),
             self.root.clone().into(),
         ];
+        if let Some(image) = &self.root_image {
+            words.push("--root-image".into());
+            words.push(image.clone().into());
+        }
         for grant in &self.grants {
             words.push("--grant".into());
             words.push(grant.host.clone().into());
@@ -309,6 +319,7 @@ impl RunnerArgs {
     /// and `--port` once.
     pub fn parse(words: &[std::ffi::OsString]) -> Result<RunnerArgs, String> {
         let (mut socket, mut scratch, mut root, mut relay) = (None, None, None, None);
+        let mut root_image = None;
         let mut proxy_port: Option<u16> = None;
         let (mut memory_mib, mut cpus): (Option<u32>, Option<u8>) = (None, None);
         let mut grants = vec![];
@@ -341,6 +352,7 @@ impl RunnerArgs {
                 "--socket" => once(&mut socket, value(at + 1)?)?,
                 "--scratch" => once(&mut scratch, value(at + 1)?)?,
                 "--root" => once(&mut root, value(at + 1)?)?,
+                "--root-image" => once(&mut root_image, value(at + 1)?)?,
                 "--relay" => once(&mut relay, value(at + 1)?)?,
                 "--proxy-port" => {
                     if proxy_port.replace(port_of(value(at + 1)?)?).is_some() {
@@ -422,6 +434,7 @@ impl RunnerArgs {
             socket: socket.ok_or("no --socket")?,
             scratch: scratch.ok_or("no --scratch")?,
             root: root.ok_or("no --root")?,
+            root_image,
             grants,
             disks,
             relay,
@@ -465,7 +478,7 @@ impl CloneArgs {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunnerLine {
     /// A world of a root folder and grants.
-    World(RunnerArgs),
+    World(Box<RunnerArgs>),
     /// One clone of a kept command.
     Clone(CloneArgs),
 }
@@ -474,7 +487,7 @@ impl RunnerLine {
     /// Reads a command line, `--protocol` already taken off: a clone's when it has `--clone`.
     pub fn parse(words: &[std::ffi::OsString]) -> Result<RunnerLine, String> {
         if !words.iter().any(|word| word == "--clone") {
-            return RunnerArgs::parse(words).map(RunnerLine::World);
+            return RunnerArgs::parse(words).map(|args| RunnerLine::World(Box::new(args)));
         }
         let (mut socket, mut state, mut image) = (None, None, None);
         let mut pairs = words.chunks(2);
@@ -828,6 +841,7 @@ mod tests {
             socket: "/tmp/a.sock".into(),
             scratch: "/tmp/s".into(),
             root: "/tmp/root".into(),
+            root_image: Some("/packs/userland.img".into()),
             grants: vec![
                 GrantArg {
                     host: "/p".into(),
@@ -901,6 +915,7 @@ mod tests {
             socket: "/tmp/a.sock".into(),
             scratch: "/tmp/s".into(),
             root: "/tmp/r".into(),
+            root_image: None,
             grants: vec![],
             disks: vec![],
             relay: Some("/tmp/relay.sock".into()),
@@ -914,7 +929,10 @@ mod tests {
             cpus: None,
         };
         let words = args.to_command_line();
-        assert_eq!(RunnerLine::parse(&words[2..]), Ok(RunnerLine::World(args)));
+        assert_eq!(
+            RunnerLine::parse(&words[2..]),
+            Ok(RunnerLine::World(Box::new(args)))
+        );
         let parse = |words: &[&str]| {
             RunnerLine::parse(&words.iter().map(OsString::from).collect::<Vec<_>>())
         };
@@ -929,7 +947,7 @@ mod tests {
             .contains("twice"));
         assert!(matches!(
             with(&[]),
-            Ok(RunnerLine::World(RunnerArgs { proxy_port, .. })) if proxy_port == ampoule_sandbox::DEFAULT_PROXY_PORT
+            Ok(RunnerLine::World(args)) if args.proxy_port == ampoule_sandbox::DEFAULT_PROXY_PORT
         ));
     }
 

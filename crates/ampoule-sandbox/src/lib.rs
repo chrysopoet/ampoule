@@ -61,7 +61,7 @@ pub use receipt::{
     ToolchainRecord,
 };
 pub use run::{
-    CloneEnd, PackMount, Request, Run, Sandbox, Session, DEFAULT_PATH, NON_INTERACTIVE,
+    CloneEnd, PackMount, Request, RootImage, Run, Sandbox, Session, DEFAULT_PATH, NON_INTERACTIVE,
     WORKSPACE_GUEST_PATH,
 };
 pub use tier::{choose_tier, BelljarPorts, Tier, TierChoice};

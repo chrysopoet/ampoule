@@ -591,6 +591,21 @@ mod vm {
 
     #[cfg(target_os = "macos")]
     fn real() -> Real {
+        real_with(Root::GuestImage)
+    }
+
+    /// What a [`Real`] home holds for a world's root.
+    #[cfg(target_os = "macos")]
+    enum Root {
+        /// The guest image, cloned from `AMPOULE_TEST_IMAGE`.
+        GuestImage,
+        /// No guest image: potion's userland pack and its lock, `root.lock`, cloned from the packs'
+        /// folder `AMPOULE_TEST_TOOLCHAINS`, which a run on the belljar tier filled.
+        UserlandOnly,
+    }
+
+    #[cfg(target_os = "macos")]
+    fn real_with(root: Root) -> Real {
         use std::os::unix::fs::PermissionsExt;
         let scratch = tempfile::tempdir().unwrap();
         let home = fs::canonicalize(scratch.path()).unwrap();
@@ -604,28 +619,56 @@ mod vm {
             home.clone(),
         );
         rooms.create("anvil", &project, false).unwrap();
-        // The image, cloned into the place the command looks for it, with its modes, which its
-        // digest counts.
-        let image_source = std::env::var("AMPOULE_TEST_IMAGE").expect("AMPOULE_TEST_IMAGE");
-        let digest = Path::new(&image_source)
-            .parent()
-            .unwrap()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
-        let image = home
-            .join(".chrysopoet/ampoule/images")
-            .join(&digest)
-            .join("rootfs");
-        fs::create_dir_all(image.parent().unwrap()).unwrap();
-        let cloned = Command::new("cp")
-            .args(["-c", "-R", "-p"])
-            .arg(&image_source)
-            .arg(&image)
-            .status()
-            .unwrap();
-        assert!(cloned.success());
+        let digest = match root {
+            Root::GuestImage => {
+                // The image, cloned into the place the command looks for it, with its modes,
+                // which its digest counts.
+                let image_source = std::env::var("AMPOULE_TEST_IMAGE").expect("AMPOULE_TEST_IMAGE");
+                let digest = Path::new(&image_source)
+                    .parent()
+                    .unwrap()
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                let image = home
+                    .join(".chrysopoet/ampoule/images")
+                    .join(&digest)
+                    .join("rootfs");
+                fs::create_dir_all(image.parent().unwrap()).unwrap();
+                let cloned = Command::new("cp")
+                    .args(["-c", "-R", "-p"])
+                    .arg(&image_source)
+                    .arg(&image)
+                    .status()
+                    .unwrap();
+                assert!(cloned.success());
+                digest
+            }
+            Root::UserlandOnly => {
+                let source = PathBuf::from(
+                    std::env::var("AMPOULE_TEST_TOOLCHAINS").expect("AMPOULE_TEST_TOOLCHAINS"),
+                );
+                let lock = fs::read_to_string(source.join(ampoule_vm::ROOT_LOCK)).unwrap();
+                let pack = lock
+                    .lines()
+                    .find_map(|line| line.strip_prefix("digest = \""))
+                    .and_then(|rest| rest.strip_suffix('"'))
+                    .expect("the root lock names its pack")
+                    .to_string();
+                let into = home.join(".chrysopoet/ampoule/toolchains");
+                fs::create_dir_all(&into).unwrap();
+                fs::write(into.join(ampoule_vm::ROOT_LOCK), &lock).unwrap();
+                let cloned = Command::new("cp")
+                    .args(["-c", "-R", "-p"])
+                    .arg(source.join(&pack))
+                    .arg(into.join(&pack))
+                    .status()
+                    .unwrap();
+                assert!(cloned.success());
+                ampoule_policy::base_image_digest(std::env::consts::ARCH).unwrap()
+            }
+        };
         // The runner, signed with the hypervisor entitlement, as the runner needs. Signed once for
         // all the tests: a test that signs it while another starts it makes that one fail.
         static SIGNED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -800,6 +843,58 @@ mod vm {
     /// A real run runs on the belljar tier when neither `--tier` nor `AMPOULE_TIER` names one
     /// (ADR kk9u): its receipt names the tier's build, its copy is written and applied as on the
     /// microVM, and a policy with a host runs there too.
+    /// A world on the belljar tier roots in potion's userland pack, with no guest image on the
+    /// machine (ADR kk9u): `sh`, `git` and the userland's C toolchain run, a program it builds runs,
+    /// the receipt names the pack's image, and the copy's changes come back.
+    #[test]
+    #[ignore = "needs the userland pack (AMPOULE_TEST_TOOLCHAINS) and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn a_world_runs_sh_git_and_a_toolchain_with_no_guest_image() {
+        let real = real_with(Root::UserlandOnly);
+        let script = "cd /work && git init -q && git -c user.email=a@b -c user.name=a commit -q \
+                      --allow-empty -m first && git log --format=%s && \
+                      printf 'int main(void){return 7;}' > m.c && cc -o m m.c; ./m; echo built $?";
+        let output = real
+            .command(&["--tier", "belljar"], &["sh", "-c", script])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
+        assert_matches("vm_run", &value);
+        assert_eq!(
+            value["outcome"]["stdout"], "first\nbuilt 7\n",
+            "{}",
+            value["outcome"]
+        );
+        let build = value["receipt"]["checks"]["build"].as_str().unwrap();
+        assert!(build.starts_with("ampoule-belljar "), "{build}");
+        let lock = real.home.join(".chrysopoet/ampoule/toolchains/root.lock");
+        let pack = fs::read_to_string(lock).unwrap();
+        let pack = pack
+            .lines()
+            .find_map(|line| line.strip_prefix("digest = \""))
+            .unwrap()
+            .trim_end_matches('"')
+            .to_string();
+        let stamp = real
+            .home
+            .join(".chrysopoet/ampoule/toolchains")
+            .join(pack)
+            .join("pack.img.sha256");
+        let stamp = fs::read_to_string(stamp).unwrap();
+        let image_digest = value["receipt"]["image_digest"].as_str().unwrap();
+        assert!(stamp.contains(image_digest), "{image_digest} in {stamp}");
+        let added = value["changeset"]["added"].as_array().unwrap();
+        assert!(
+            added.iter().any(|entry| entry["path"] == "m.c"),
+            "{added:?}"
+        );
+        assert!(
+            !real.home.join(".chrysopoet/ampoule/images").exists(),
+            "no guest image was fetched"
+        );
+    }
+
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]

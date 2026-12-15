@@ -7,6 +7,7 @@ use sequester_process::System;
 
 fn world() -> World {
     World {
+        root_image: None,
         image: std::env::temp_dir(),
         image_digest: "0000000000000000000000000000000000000000000000000000000000000000".into(),
         grants: vec![],

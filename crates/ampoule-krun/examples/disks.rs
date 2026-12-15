@@ -83,6 +83,7 @@ fn measure(
     let root = DiskCloner::new(work.path().join("copies")).clone_workspace(image)?;
     let machine = KrunMachine::new(Box::<System>::default(), runner);
     let world = World {
+        root_image: None,
         image: root.root().to_path_buf(),
         image_digest: "0".repeat(64),
         grants,

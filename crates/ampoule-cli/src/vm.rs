@@ -180,12 +180,13 @@ fn prepare(
     init: bool,
     file: PolicyFile,
     source: &Source,
+    tier: TierChoice,
 ) -> Result<Prepared, CliError> {
     vm.packs(&file)?;
     let project = fs::canonicalize(dir)
         .map_err(|error| CliError::Usage(format!("{} cannot be used ({error})", dir.display())))?;
     workspace(vm.locations(), &project, init)?;
-    Ok(vm.prepare(&project, file, source, &progress)?)
+    Ok(vm.prepare(&project, file, source, tier, &progress)?)
 }
 
 /// A sink that writes a command's output to ampoule's own streams as it comes.
@@ -213,8 +214,7 @@ pub fn here(interrupted: Arc<AtomicBool>) -> Result<Vm, CliError> {
 pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<Answer, CliError> {
     let vm = here(interrupted.clone())?;
     let (source, file) = run_policy(&vm, &args.policy, &args.workspace)?;
-    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
-    prepared.choose_tier(args.tier);
+    let prepared = prepare(&vm, &args.workspace, args.init, file, &source, args.tier)?;
     let command = GuestCommand {
         argv: args.argv,
         timeout: args.timeout,
@@ -356,8 +356,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
         None => None,
     };
     let (source, file) = session_policy(&vm, &args.policy, &args.workspace)?;
-    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
-    prepared.choose_tier(args.tier);
+    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source, args.tier)?;
     if args.keep {
         prepared.keep_copy();
     }
@@ -628,8 +627,7 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
     }
     let vm = here(interrupted.clone())?;
     let (source, file) = session_policy(&vm, &args.policy, &args.workspace)?;
-    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
-    prepared.choose_tier(args.tier);
+    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source, args.tier)?;
     prepared.use_terminal();
     let argv = if args.argv.is_empty() {
         vec![OsString::from("sh")]

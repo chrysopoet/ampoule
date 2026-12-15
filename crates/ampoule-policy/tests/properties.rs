@@ -348,6 +348,7 @@ fn product_accepts(text: &str, place: &Place) -> bool {
     }];
     grants.extend(policy.grants);
     World {
+        root_image: None,
         image: place.absolute.clone(),
         image_digest: policy.image_digest,
         grants,

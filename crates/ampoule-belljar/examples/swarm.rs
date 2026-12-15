@@ -92,6 +92,7 @@ mod mac {
 
     fn world(root: &Path) -> World {
         World {
+            root_image: None,
             image: root.to_path_buf(),
             image_digest: "0".repeat(64),
             grants: vec![],

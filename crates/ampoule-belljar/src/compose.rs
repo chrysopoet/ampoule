@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use carboy::build::{Source, SourceEntry, SourceError, SourceErrorKind, SourceFile};
+use carboy::build::{SharedRef, Source, SourceEntry, SourceError, SourceErrorKind, SourceFile};
 use carboy::Kind;
 use carboy_walk::DirSource;
 
@@ -32,7 +32,7 @@ impl Place {
 /// them (`ampoule_upper`). An entry of the upper folder hides the lower one at its path, a whiteout
 /// hides it and shows nothing, and an opaque folder hides every lower entry under it.
 pub struct OverlaySource {
-    lower: DirSource,
+    lower: Box<dyn Source>,
     upper: DirSource,
     upper_root: PathBuf,
 }
@@ -40,9 +40,15 @@ pub struct OverlaySource {
 impl OverlaySource {
     /// The folder `lower` under the folder `upper`.
     pub fn new(lower: impl Into<PathBuf>, upper: impl Into<PathBuf>) -> OverlaySource {
+        OverlaySource::over(Box::new(DirSource::new(lower.into())), upper)
+    }
+
+    /// Any source `lower`, such as a root image, under the folder `upper`. A file the upper folder
+    /// does not hide is the lower source's, shared when that one shares it.
+    pub fn over(lower: Box<dyn Source>, upper: impl Into<PathBuf>) -> OverlaySource {
         let upper = upper.into();
         OverlaySource {
-            lower: DirSource::new(lower.into()),
+            lower,
             upper: DirSource::new(upper.clone()),
             upper_root: upper,
         }
@@ -139,11 +145,18 @@ impl Source for OverlaySource {
             None => self.lower.read_link(path),
         }
     }
+
+    fn shared(&self, path: &[u8]) -> Option<SharedRef> {
+        match self.upper_at(path) {
+            Ok(None) => self.lower.shared(path),
+            _ => None,
+        }
+    }
 }
 
 /// The root folder, and the places over it: what a world's programs see.
 pub struct Composed {
-    root: DirSource,
+    root: Box<dyn Source>,
     places: Vec<Over>,
 }
 
@@ -157,10 +170,13 @@ struct Over {
 /// The bytes of a carboy image, such as a file mapped into memory.
 pub type ImageBytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
-/// A carboy image with no base, read as a [`Source`]: a disk's contents, packed into the world's
-/// image with no folder written out.
+/// A carboy image with no base, read as a [`Source`]: a disk's contents, or a root's, in the
+/// world's image with no folder written out. With an index, each of its files is that shared
+/// image's, so a build given the image at that index keeps its bytes there (carboy's shared
+/// images); without one its bytes are copied.
 pub struct ImageSource {
     bytes: ImageBytes,
+    index: Option<u16>,
 }
 
 fn image_error(detail: impl std::fmt::Display) -> SourceError {
@@ -181,7 +197,13 @@ impl ImageSource {
     /// The image whose bytes are `bytes`. It is opened at each read, which checks only its header.
     pub fn new(bytes: ImageBytes) -> Result<ImageSource, SourceError> {
         carboy::Image::open((*bytes).as_ref()).map_err(image_error)?;
-        Ok(ImageSource { bytes })
+        Ok(ImageSource { bytes, index: None })
+    }
+
+    /// This image, given to the build as its shared image of index `index`.
+    pub fn shared_as(mut self, index: u16) -> ImageSource {
+        self.index = Some(index);
+        self
     }
 
     fn image(&self) -> carboy::Image<'_> {
@@ -246,6 +268,16 @@ impl Source for ImageSource {
         let entry = ImageSource::entry(&image, path)?;
         Ok(image.link_target(&entry).map_err(image_error)?.to_vec())
     }
+
+    fn shared(&self, path: &[u8]) -> Option<SharedRef> {
+        let index = self.index?;
+        let image = self.image();
+        let entry = ImageSource::entry(&image, path).ok()?;
+        (entry.kind() == Kind::File).then_some(SharedRef {
+            image: index,
+            number: entry.number(),
+        })
+    }
 }
 
 /// Whether `path` is `place` or lies under it; gives the rest of the path inside it.
@@ -301,8 +333,22 @@ fn mode_of(_meta: Option<&std::fs::Metadata>) -> u32 {
 impl Composed {
     /// The root folder `root` with each of `places` over it. A place under another lies in it.
     pub fn new(root: impl Into<PathBuf>, places: Vec<Place>) -> Composed {
+        Composed::over_source(Box::new(DirSource::new(root.into())), places)
+    }
+
+    /// The root folder `root` as the upper folder of the root image `image`, in overlayfs's form,
+    /// with each of `places` over them.
+    pub fn over_image(
+        root: impl Into<PathBuf>,
+        image: ImageSource,
+        places: Vec<Place>,
+    ) -> Composed {
+        Composed::over_source(Box::new(OverlaySource::over(Box::new(image), root)), places)
+    }
+
+    fn over_source(root: Box<dyn Source>, places: Vec<Place>) -> Composed {
         let mut composed = Composed {
-            root: DirSource::new(root.into()),
+            root,
             places: vec![],
         };
         for place in places {
@@ -342,7 +388,7 @@ impl Composed {
                 return (&*over.source, true, rest);
             }
         }
-        (&self.root, false, path)
+        (&*self.root, false, path)
     }
 
     /// Whether `path` is a folder on the way to a place, above it.
@@ -396,6 +442,11 @@ impl Source for Composed {
     fn open(&self, path: &[u8]) -> Result<Box<dyn SourceFile + '_>, SourceError> {
         let (source, _, rest) = self.route(path);
         source.open(rest)
+    }
+
+    fn shared(&self, path: &[u8]) -> Option<SharedRef> {
+        let (source, _, rest) = self.route(path);
+        source.shared(rest)
     }
 
     fn read_link(&self, path: &[u8]) -> Result<Vec<u8>, SourceError> {

@@ -32,7 +32,13 @@ fn a_policy_naming_an_image_this_build_does_not_pin_says_which_it_pins() {
         ..ampoule_policy::default_file(std::env::consts::ARCH, 2).unwrap()
     };
     let error = vm
-        .prepare(&project, file, &Source::Default, &|_| {})
+        .prepare(
+            &project,
+            file,
+            &Source::Default,
+            ampoule_sandbox::TierChoice::Auto,
+            &|_| {},
+        )
         .err()
         .unwrap();
     assert_eq!(error.code(), "sandbox_unavailable");
@@ -58,12 +64,15 @@ fn a_missing_microvm_runner_is_refused_only_when_the_microvm_is_chosen() {
     let missing = home.join("no-runner");
     let vm = Vm::new(secrets, missing.clone(), Arc::default());
     let file = ampoule_policy::default_file(std::env::consts::ARCH, 2).unwrap();
-    let mut prepared = vm
-        .prepare(&project, file, &Source::Default, &|_| {})
+    let prepared = vm
+        .prepare(
+            &project,
+            file,
+            &Source::Default,
+            ampoule_sandbox::TierChoice::Only(ampoule_sandbox::Tier::MicroVm),
+            &|_| {},
+        )
         .expect("prepare needs no runner");
-    prepared.choose_tier(ampoule_sandbox::TierChoice::Only(
-        ampoule_sandbox::Tier::MicroVm,
-    ));
     let error = vm.open(prepared).err().unwrap();
     assert_eq!(error.code(), "sandbox_unavailable");
     assert!(

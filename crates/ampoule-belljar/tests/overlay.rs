@@ -101,7 +101,7 @@ fn a_runs_changes_under_a_layer_reach_its_upper_folder_and_the_layer_workspace_a
             at: b"work".to_vec(),
             host: upper.clone(),
             writable: true,
-            lower: Some(layer.lower.clone()),
+            lower: Some(ampoule_belljar::apply::Lower::Folder(layer.lower.clone())),
         },
     ];
     write_changes(&run.view(), &targets).unwrap();

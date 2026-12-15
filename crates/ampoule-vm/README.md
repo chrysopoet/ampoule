@@ -38,7 +38,7 @@ use ampoule_sandbox::GuestCommand;
 let vm = ampoule_vm::Vm::here(Arc::default())?;
 let source = Source::find(None, false, vm.workspace_policy(project).as_deref());
 let file = ampoule_policy::default_file(std::env::consts::ARCH, 4)?;
-let prepared = vm.prepare(project, file, &source, &|_| {})?;
+let prepared = vm.prepare(project, file, &source, ampoule_sandbox::TierChoice::Auto, &|_| {})?;
 let mut session = vm.open(prepared)?;
 session.session().exec(GuestCommand::new(["make", "test"]))?;
 let mut run = session.finish()?;

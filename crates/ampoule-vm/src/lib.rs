@@ -27,7 +27,7 @@ mod secrets;
 pub use secrets::{system_store, Secrets};
 
 #[cfg(unix)]
-pub use compose::{Event, Prepared, Vm, VmSession};
+pub use compose::{Event, Prepared, Vm, VmSession, ROOT_LOCK};
 
 /// What went wrong, with a code a caller matches. It names no flag and no command: a command adds
 /// what to do next.

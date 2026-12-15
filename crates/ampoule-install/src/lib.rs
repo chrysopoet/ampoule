@@ -25,9 +25,14 @@ pub struct VmInstallWorld {
 }
 
 impl VmInstallWorld {
-    /// The install world over `vm`, stopping each plan at `timeout`.
+    /// The install world over `vm`, stopping each plan at `timeout`. Its worlds root in the guest
+    /// image ([`Vm::with_image_root`]).
     pub fn new(vm: Vm, timeout: Duration) -> VmInstallWorld {
-        VmInstallWorld { vm, timeout }
+        // A plan runs busybox's tools, which only the guest image holds.
+        VmInstallWorld {
+            vm: vm.with_image_root(),
+            timeout,
+        }
     }
 
     /// The install world on this machine, with its runner found beside the running program.
@@ -266,10 +271,9 @@ impl VmInstallWorld {
         let source = ampoule_policy::Source::Default;
         let mut prepared = self
             .vm
-            .prepare(into, file, &source, &|_| {})
+            .prepare(into, file, &source, tier, &|_| {})
             .map_err(unavailable)?;
         prepared.place_layer_in(layer);
-        prepared.choose_tier(tier);
         let mut session = self.vm.open(prepared).map_err(unavailable)?;
         let mut command = GuestCommand::new(plan.program.iter().map(OsString::from));
         command.timeout = Some(self.timeout);
