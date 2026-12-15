@@ -65,6 +65,23 @@ design = '''
 The owner's: publishing. The lock pins the image ba14752efb19 (ADR m8p3's agent) and its archive `rootfs-aarch64.tar.gz` (SHA-256 ef9881f7...), as the asset of the release `image-ba14752efb19`, which does not exist yet. `image/build` writes the archive beside the image, the same bytes on every build. Until it is uploaded, a machine without the image builds it with `image/build`; the fetch from the release URL is not verified.
 '''
 
+[[item]]
+id = "tier-choice-again"
+horizon = "next"
+title = "Measure `ampoule-tier-choice` again, with the belljar tier's overlay and cloner"
+adr = ["kk9u"]
+design = '''
+ADR kk9u's claims c10 to c13 rest on results recorded before the belljar tier took the sandbox's cloner and composed the overlay itself (ADR nbn5). Run `crates/ampoule-vm/examples/tier-choice.toml` again through ledgerbook, record c10 to c13 from it, and add a world with a layer and one with a kept copy, which only the microVM ran before. `remove-guest-image` needs the bounds on every world the microVM ran.
+'''
+
+[[item]]
+id = "agent-connection-test-timing"
+horizon = "next"
+title = "`a_command_whose_connection_ends_is_stopped` depends on timing"
+design = '''
+The test of `ampoule-agent` closes the connection 200 ms into a command that writes a file after 1 s, then waits 1.5 s and looks for the file. Under load (the whole workspace's tests at once) the command can start late and the test fails now and then. Make it wait on what the agent does instead of sleeps: a command that signals that it started, and the agent's own report that it stopped the command.
+'''
+
 # --------------------------------------------------------------- later
 
 [[item]]
@@ -199,7 +216,7 @@ horizon = "later"
 title = "Close the belljar tier's gaps as belljar adds what they need"
 adr = ["nbn5", "kk9u"]
 design = '''
-Each gap of ADR nbn5's tier waits for belljar, and each closes in `ampoule-belljar` once belljar has it: (1) a run that starts from an earlier run's layer, so a session's writes need not be written to the host and packed again before the next command; (9) an image with a base, so a pack's image is shared between worlds rather than packed into each, as ADR kk9u packs it now; (10) a footprint of one world, where the runner's peak is the guest's now; (11) every system call the workloads make, each now `tier_unsupported` with its number: potion's userland installer makes a node with `mknodat` (33), which a carboy layer cannot hold, as it holds files, folders and links alone, so it needs a kind of carboy's or a node the sentry keeps; (12) a layer with room for a toolchain's unpack, as Go's installer runs out of it (`No space left on device` at a rename of its tree); (13) `tty` on a terminal, which says `not a tty` on the belljar tier, as the terminal has no path under `/dev/pts`. Until (11) and (12), `ampoule-install` names the microVM (ADR kk9u). The network and the host ports, once gap (7), are links of belljar's boundary port, and the command's environment, folder, standard error and streamed output, once gaps (3) to (5), are belljar's start of a first program, a command on a terminal, once gap (6), runs on the runner's pseudo-terminal with belljar's terminal calls and signals, and a write under a read-only grant or a disk, once gap (2), is refused in the world by belljar's paths that take no write, the world's `memory_mib` and `cpus`, once gap (8), are belljar's ceilings, and a layer or a kept copy is an overlay the runner composes and writes in overlayfs's form (ADR nbn5). The core's choice takes the belljar tier for every world whenever the sandbox has it (ADR kk9u).
+Each gap of ADR nbn5's tier waits for belljar, and each closes in `ampoule-belljar` once belljar has it: (1) a run that starts from an earlier run's layer, so a session's writes need not be written to the host and packed again before the next command; (9) an image with a base, so a pack's image is shared between worlds rather than packed into each, as ADR kk9u packs it now; (10) a footprint of one world, where the runner's peak is the guest's now; (11) every system call the workloads make, each now `tier_unsupported` with its number: belljar answers `mknodat` for a regular file and refuses a device, but a FIFO or a socket node goes to the host, as a carboy layer holds files, folders and links alone (carboy's item `carboy-special-nodes`, through belljar's item `tier-needs`); (12) a layer with room for a toolchain's unpack: its rows hold Go's tree moved into place, but Rust's toolchain writes more than the layer's 512 MiB of data (`No space left on device`; belljar's item `layer-room`); (13) `tty` on a terminal, which says `not a tty` on the belljar tier, as the terminal has no path under `/dev/pts`. Until (12), `ampoule-install` names the microVM (ADR kk9u). The network and the host ports, once gap (7), are links of belljar's boundary port, and the command's environment, folder, standard error and streamed output, once gaps (3) to (5), are belljar's start of a first program, a command on a terminal, once gap (6), runs on the runner's pseudo-terminal with belljar's terminal calls and signals, and a write under a read-only grant or a disk, once gap (2), is refused in the world by belljar's paths that take no write, the world's `memory_mib` and `cpus`, once gap (8), are belljar's ceilings, and a layer or a kept copy is an overlay the runner composes and writes in overlayfs's form (ADR nbn5). The core's choice takes the belljar tier for every world whenever the sandbox has it (ADR kk9u).
 '''
 
 [[item]]
