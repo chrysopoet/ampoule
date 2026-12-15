@@ -19,7 +19,9 @@
 #                  state to compare with: the commit before the loop's changes, built the same way
 #   ledgerbook spec run crates/ampoule-vm/examples/world-run.toml
 # Each workload runs in two groups, `<workload>-before` (the binaries in LOOP_BEFORE) and
-# `<workload>-after` (target/release), shuffled together so both see the same machine.
+# `<workload>-after` (target/release), shuffled together so both see the same machine. A later ADR's
+# measurement names the states in the grid's `state` (`before-<id>`, a name that starts with `before`),
+# so a claim reads only its own two groups.
 spec = 1
 measurement = "ampoule-world-run"
 command = ["sh", "-c", '''
@@ -31,7 +33,7 @@ case $1 in
   *) set -- sh -c 'mkdir /work/out && i=0 && while [ $i -lt 2000 ]; do head -c 4096 /dev/zero > /work/out/f$i; i=$((i+1)); done' ;;
 esac
 bin=target/release/ampoule
-[ "$state" = before ] && bin=$LOOP_BEFORE/ampoule
+case $state in before*) bin=$LOOP_BEFORE/ampoule ;; esac
 exec "$bin" --json vm run --init --workspace "$LOOP_PROJECTS/$workload" \
   --policy "$LOOP_POLICY" -- "$@" </dev/null
 ''', "sh", "{workload}"]
