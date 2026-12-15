@@ -1,6 +1,7 @@
 //! potion's install world on the real VM sandbox, which takes the belljar tier as the core chooses
 //! it. Opt-in: they need the release runners of both tiers (`cargo build --release -p ampoule-krun
-//! -p ampoule-belljar`), the guest image and the hypervisor entitlement, so they are ignored by
+//! -p ampoule-belljar`) and the hypervisor entitlement, and no guest image: on the belljar tier a
+//! world roots in the kept userland pack, or potion's bootstrap root, so they are ignored by
 //! default; run them with `cargo test -p ampoule-install -- --ignored`. Only the packs' tests need
 //! the network: a host the policy does not allow is refused, which is the case under test.
 
@@ -358,7 +359,7 @@ fn a_folder_whose_neighbour_ignores_case_while_it_does_not_is_unavailable() {
 /// terminfo), installed by their own installers in the VM into a folder on a case-sensitive volume,
 /// and kept by potion's store. Needs the network: Wolfi's repository and GitHub.
 #[test]
-#[ignore = "needs libkrun, the image, the hypervisor entitlement, and the network"]
+#[ignore = "needs the release runners, the hypervisor entitlement, and the network"]
 #[cfg(target_os = "macos")]
 fn potions_userland_and_python_packs_install_in_the_vm_with_every_name() {
     use potion::{install_pack, Installer};
@@ -410,7 +411,7 @@ fn potions_userland_and_python_packs_install_in_the_vm_with_every_name() {
 /// store. The world has no microVM runner, so nothing runs on the microVM. Needs the network: the
 /// projects' download hosts.
 #[test]
-#[ignore = "needs the release runners, the image, the hypervisor entitlement, and the network"]
+#[ignore = "needs the release runners, the hypervisor entitlement, and the network"]
 #[cfg(target_os = "macos")]
 fn rusts_nodes_and_gos_packs_install_on_the_belljar_tier() {
     use potion::{install_pack, Installer};

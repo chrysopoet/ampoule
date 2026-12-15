@@ -83,11 +83,11 @@ fn a_missing_microvm_runner_is_refused_only_when_the_microvm_is_chosen() {
 
 /// Where the belljar tier is offered, a world's root is potion's userland pack only when this
 /// machine keeps it or an install world can build it: with neither, the guest image stays the
-/// root; and a VM sandbox that roots its worlds in the guest image (`with_image_root`, as potion's
-/// install world does) never asks its install world for the userland.
+/// root; and an install world's sandbox (`with_install_root`) never asks an install world for the
+/// userland, but writes potion's bootstrap root.
 #[test]
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-fn the_guest_image_is_the_root_with_no_userland_pack_or_when_the_image_root_is_asked_for() {
+fn the_guest_image_is_the_root_with_no_userland_pack_and_an_install_root_writes_the_bootstrap() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Counting(Arc<AtomicUsize>);
@@ -146,12 +146,35 @@ fn the_guest_image_is_the_root_with_no_userland_pack_or_when_the_image_root_is_a
         "no pack and no install world"
     );
 
+    // An install world's sandbox with no userland kept writes potion's bootstrap root; a fetch that
+    // fails stops it as `sandbox_unavailable` with potion's code, and its install world is never
+    // asked, so an install never starts another.
+    struct Refusing(Arc<AtomicUsize>);
+    impl ampoule_potion::bootstrap::Fetch for Refusing {
+        fn fetch(&self, _: &str) -> Result<Vec<u8>, ampoule_potion::bootstrap::FetchFailed> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(ampoule_potion::bootstrap::FetchFailed {
+                detail: "a test's fetch".into(),
+            })
+        }
+    }
     let calls = Arc::new(AtomicUsize::new(0));
-    let prepared = prepare(&vm(Some(calls.clone())).with_image_root());
-    assert!(
-        prepared.request().root_image.is_none(),
-        "the image root asked for"
-    );
+    let fetches = Arc::new(AtomicUsize::new(0));
+    let install = vm(Some(calls.clone()))
+        .with_install_root()
+        .with_bootstrap_fetch(Box::new(Refusing(fetches.clone())));
+    let error = install
+        .prepare(
+            &project,
+            ampoule_policy::default_file(std::env::consts::ARCH, 2).unwrap(),
+            &Source::Default,
+            ampoule_sandbox::TierChoice::Auto,
+            &|_| {},
+        )
+        .err()
+        .expect("no bootstrap root without its packages");
+    assert_eq!(error.code(), "sandbox_unavailable", "{error}");
+    assert_eq!(fetches.load(Ordering::SeqCst), 1, "the first package fails");
     assert_eq!(
         calls.load(Ordering::SeqCst),
         0,
