@@ -596,3 +596,46 @@ fn a_granted_host_port_is_reached_at_the_guests_loopback() {
     guest.stop().unwrap();
     link.close();
 }
+
+/// A world's memory and processors hold on the tier: a command is told of them, and one that
+/// touches more memory than the world may use is ended by `SIGKILL`, as Linux's out-of-memory
+/// killer ends it; the guest's next command runs.
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_world_holds_its_commands_to_its_memory_and_tells_them_its_processors() {
+    let world = World {
+        memory_mib: 128,
+        cpus: 1,
+        ..Real.world(vec![])
+    };
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let told = guest
+        .exec(&shell::sh(
+            "nproc; grep MemTotal /proc/meminfo && free -k >/dev/null",
+            &[],
+        ))
+        .unwrap();
+    let text = String::from_utf8_lossy(&told.stdout).into_owned();
+    assert_eq!(told.exit, GuestExit::Code(0), "{text}");
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("1"), "{text}");
+    let total_kib: u64 = lines
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("no total in {text}"));
+    assert_eq!(total_kib, 128 << 10, "{text}");
+    let hog = guest
+        .exec(&command(&[
+            "dd",
+            "if=/dev/zero",
+            "of=/dev/null",
+            "bs=256M",
+            "count=1",
+        ]))
+        .unwrap();
+    assert_eq!(hog.exit, GuestExit::Signal(9));
+    let after = guest.exec(&command(&["echo", "on"])).unwrap();
+    assert_eq!(after.stdout, b"on\n");
+    guest.stop().unwrap();
+}

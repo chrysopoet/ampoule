@@ -241,6 +241,11 @@ impl belljar::Platform for FakePlatform {
                 0,
                 out(image.file_name().unwrap().as_encoded_bytes()),
             )),
+            b"limits" => {
+                let text = format!("{:?} {:?} {:?}", world.memory, world.cpus, world.read_only);
+                Ok(outcome(0, emit(world, 1, text.as_bytes())))
+            }
+            b"hog" => Err(belljar::Error::OutOfMemory { limit: 1 << 20 }),
             b"both" => {
                 out(b"out");
                 emit(world, 2, b"err");
@@ -315,7 +320,7 @@ fn the_runner_answers_each_request_of_the_host() {
         dir.path().join("vendor"),
         dir.path().join("s"),
     );
-    for program in ["echo", "sleep", "both", "env", "speak"] {
+    for program in ["echo", "sleep", "both", "env", "speak", "limits", "hog"] {
         executable(&root.join("bin").join(program));
     }
     fs::write(root.join("bin/plain"), "x").unwrap();
@@ -336,6 +341,8 @@ fn the_runner_answers_each_request_of_the_host() {
         relay: None,
         proxy_port: 27631,
         ports: vec![],
+        memory_mib: Some(512),
+        cpus: Some(2),
     };
     std::thread::spawn(move || ampoule_belljar::runner::serve(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -347,6 +354,20 @@ fn the_runner_answers_each_request_of_the_host() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(ask(&socket, &Request::Ping), Some(Answer::Pong));
+    // The world has the memory and the processors of the command line, and its read-only grant
+    // takes no write; a world past its memory ends so.
+    let limits = ask(&socket, &run(&["limits"]));
+    let Some(Answer::Ran { stdout, .. }) = limits else {
+        panic!("{limits:?}")
+    };
+    assert_eq!(
+        String::from_utf8(stdout).unwrap(),
+        format!(
+            "{:?} Some(2) {:?}",
+            Some(512u64 << 20),
+            vec![b"/vendor".to_vec()]
+        )
+    );
     assert_eq!(
         ask(&socket, &Request::Check),
         Some(Answer::Checked {
@@ -362,6 +383,7 @@ fn the_runner_answers_each_request_of_the_host() {
             truncated: false,
         })
     };
+    assert_eq!(ask(&socket, &run(&["hog"])), ran(End::OutOfMemory));
     assert_eq!(
         ask(&socket, &run(&["nothing"])),
         ran(End::NotStarted(NotStarted::NotFound))
@@ -536,6 +558,8 @@ fn serve(dir: &Path, root: &Path, grants: Vec<GrantArg>) -> PathBuf {
         relay: None,
         proxy_port: 27631,
         ports: vec![],
+        memory_mib: None,
+        cpus: None,
     };
     std::thread::spawn(move || ampoule_belljar::runner::serve(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);

@@ -153,3 +153,13 @@ check = "test crates/ampoule-belljar/src/terminal.rs::the_interrupt_and_quit_key
 id = "c29"
 text = "A new pseudo-terminal sends signals on its usual keys, takes a size, and once raw sends none"
 check = "test crates/ampoule-belljar/src/terminal.rs::a_new_terminal_sends_signals_on_its_usual_keys_and_takes_a_size"
+
+[[claim]]
+id = "c30"
+text = "On a real belljar guest a command is told of its world's processors and memory, a command past the memory ends with SIGKILL, and the guest's next command runs"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_world_holds_its_commands_to_its_memory_and_tells_them_its_processors"
+
+[[claim]]
+id = "c31"
+text = "The runner gives each world the memory, the processors and the read-only paths of its command line, and a world past its memory ends as out of memory"
+check = "test crates/ampoule-belljar/tests/runner.rs::the_runner_answers_each_request_of_the_host"

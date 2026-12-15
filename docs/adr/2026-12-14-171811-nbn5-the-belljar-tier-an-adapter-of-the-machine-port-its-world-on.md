@@ -9,7 +9,7 @@ belljar, another product, runs a Linux program in a process VM with no guest ker
 - **One program for each run,** given as its bytes or, read again at its commit `3368631` on 2026-12-15, as its path in the image, which belljar finds as `execve` does, a `#!` script by its interpreter. The caller gives its arguments, its environment and its working folder.
 - **Its files are one carboy image,** mapped read-only, and its writes go to a carboy layer file made new for the run. A run cannot start from an earlier layer, and a world has one image.
 - **Its standard streams are the caller's,** when it gives them: each write reaches the stream as the program makes it, and a cancelled run has given its output so far. Without them, descriptors 1 and 2 are kept together and given when the run ends.
-- **No ceiling on memory or processors.** Read again at its commit `d33e47d` on 2026-12-15: its boundary port carries each outbound stream connection of a world to a port of the caller, which links it to a stream of the host or refuses it with an errno, and a world with no port makes no socket. A process's real-time timer (`setitimer`) is answered. Read again at its commit `a8a3f14` on 2026-12-15: a terminal the caller gives answers Linux's terminal calls on the host's, and a `Signaller` sends a terminal's interrupt, quit and window change into the world.
+- **A ceiling on memory, and the processors a world is told of.** Read again at its commit `3146946` on 2026-12-15: a world uses at most the memory its caller gives, which `sysinfo` and `/proc/meminfo` report, and a fault past it ends the run as out of memory; it is told of at most the processors its caller gives, and its threads are not held to that many. Read again at its commit `d33e47d` on 2026-12-15: its boundary port carries each outbound stream connection of a world to a port of the caller, which links it to a stream of the host or refuses it with an errno, and a world with no port makes no socket. A process's real-time timer (`setitimer`) is answered. Read again at its commit `a8a3f14` on 2026-12-15: a terminal the caller gives answers Linux's terminal calls on the host's, and a `Signaller` sends a terminal's interrupt, quit and window change into the world.
 - **A `Cancel` ends a run from outside;** a cancelled run leaves no layer file.
 - **One VM for each process,** which needs the hypervisor entitlement. It runs on macOS on Apple silicon; elsewhere the platform is `NoPlatform`.
 
@@ -63,7 +63,7 @@ Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`) on a world
 ### What the tier refuses
 
 - **`tier_unsupported`, a code of the core,** with what the tier cannot give as data (`TierFeature`): an overlay, a system call belljar does not answer (with its number), and a command kept for clones with more than one thread. A world is refused before the runner starts.
-- **Not refused, and not enforced:** the world's memory and processors. belljar has no ceiling for either, so the tier records neither.
+- **The world's memory and processors are belljar's ceilings:** the runner takes `--memory-mib` and `--cpus` and gives them to each run's world. A command past the memory ends with `SIGKILL`, as Linux's out-of-memory killer ends a process, and its run leaves no change. The processors are what the command is told of (`nproc`, `sched_getaffinity`), not a hold on how many threads run at once.
 
 ### The machine contract
 
@@ -96,7 +96,7 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 - Each command pays carboy's walk of the root and the grants, in time and in the runner's memory, in proportion to their entries (claims c21 and c22).
 - A session's writes are written to the host folders after every run, and the root is a folder the caller clones, as for the microVM.
 - Standard error and standard output are not ordered against each other: each is its own pipe, as on the microVM.
-- A world asks for memory and processors that the tier does not limit.
+- A command past its memory ends whole, with no change of its run kept, where Linux in a microVM ends one process and keeps what was written before. A world's threads run on as many cores as the host gives, whatever processors it is told of.
 - The interrupt key reaches a program that computes without system calls only at its next call; a time limit or the host's interruption still ends it.
 - A connection goes through the runner's process for each byte, as the relay's does on the microVM; a world reaches only the relay and the granted ports, by their loopback addresses.
 - The build of ampoule needs belljar's: the sentry's target (`aarch64-unknown-none-softfloat`) and `ld.lld` on macOS.

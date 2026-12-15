@@ -18,7 +18,7 @@ use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -137,12 +137,14 @@ pub fn help() -> String {
          \n\
          Usage: ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --scratch DIR --root DIR\n\
          \x20                             [--grant HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
+         \x20                             [--memory-mib MIB] [--cpus N]\n\
          \x20      ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --clone STATE --image IMAGE\n\
          \n\
          It packs the root folder, each grant at its guest path, and the contents of each disk's\n\
          carboy image IMAGE at its guest path, read-only, into one carboy image in DIR,\n\
          then answers the host on the Unix socket PATH, a command at a time; a command it is asked to\n\
-         keep is kept in DIR. With --clone it runs one clone of the command kept in STATE, over the\n\
+         keep is kept in DIR. A world uses at most MIB MiB of memory, and is told of at most N\n\
+         processors. With --clone it runs one clone of the command kept in STATE, over the\n\
          carboy image IMAGE it was kept with, when the host sends its input. It must be signed with\n\
          the hypervisor entitlement on macOS.\n\
          \n\
@@ -194,6 +196,10 @@ pub struct RunnerArgs {
     pub proxy_port: u16,
     /// The host ports the guest reaches at its loopback, each with its link's Unix socket.
     pub ports: Vec<(u16, PathBuf)>,
+    /// The most memory the world may use, in MiB; the machine's when `None`.
+    pub memory_mib: Option<u32>,
+    /// The most processors the world is told of, 1 or more; belljar's count when `None`.
+    pub cpus: Option<u8>,
 }
 
 impl RunnerArgs {
@@ -223,6 +229,8 @@ impl RunnerArgs {
             relay: world.relay.clone(),
             proxy_port: world.proxy_port,
             ports: world.ports.clone(),
+            memory_mib: Some(world.memory_mib),
+            cpus: Some(world.cpus),
         }
     }
 
@@ -260,6 +268,14 @@ impl RunnerArgs {
             words.push(port.to_string().into());
             words.push(link.clone().into());
         }
+        if let Some(mib) = self.memory_mib {
+            words.push("--memory-mib".into());
+            words.push(mib.to_string().into());
+        }
+        if let Some(cpus) = self.cpus {
+            words.push("--cpus".into());
+            words.push(cpus.to_string().into());
+        }
         words
     }
 
@@ -268,6 +284,7 @@ impl RunnerArgs {
     pub fn parse(words: &[std::ffi::OsString]) -> Result<RunnerArgs, String> {
         let (mut socket, mut scratch, mut root, mut relay) = (None, None, None, None);
         let mut proxy_port: Option<u16> = None;
+        let (mut memory_mib, mut cpus): (Option<u32>, Option<u8>) = (None, None);
         let mut grants = vec![];
         let mut disks = vec![];
         let mut ports = vec![];
@@ -301,6 +318,26 @@ impl RunnerArgs {
                 "--proxy-port" => {
                     if proxy_port.replace(port_of(value(at + 1)?)?).is_some() {
                         return Err("--proxy-port twice".to_string());
+                    }
+                }
+                "--memory-mib" => {
+                    let mib = value(at + 1)?
+                        .to_str()
+                        .and_then(|t| t.parse::<u32>().ok())
+                        .filter(|m| *m != 0)
+                        .ok_or("the memory is a number of MiB from 1")?;
+                    if memory_mib.replace(mib).is_some() {
+                        return Err("--memory-mib twice".to_string());
+                    }
+                }
+                "--cpus" => {
+                    let n = value(at + 1)?
+                        .to_str()
+                        .and_then(|t| t.parse::<u8>().ok())
+                        .filter(|n| *n != 0)
+                        .ok_or("the processors are a number from 1 to 255")?;
+                    if cpus.replace(n).is_some() {
+                        return Err("--cpus twice".to_string());
                     }
                 }
                 "--port" => {
@@ -347,6 +384,8 @@ impl RunnerArgs {
             relay,
             proxy_port: proxy_port.unwrap_or(ampoule_sandbox::DEFAULT_PROXY_PORT),
             ports,
+            memory_mib,
+            cpus,
         })
     }
 }
@@ -430,6 +469,8 @@ pub enum End {
     Failed(String),
     /// The command waited, but belljar cannot keep its world there, as with more than one thread.
     KeepRefused,
+    /// The world needed more memory than its ceiling, and was ended.
+    OutOfMemory,
 }
 
 /// One answer of the runner.
@@ -508,6 +549,7 @@ const END_NOT_STARTED: u8 = 1;
 const END_UNKNOWN_CALL: u8 = 2;
 const END_FAILED: u8 = 4;
 const END_KEEP_REFUSED: u8 = 5;
+const END_OUT_OF_MEMORY: u8 = 6;
 
 fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
@@ -570,6 +612,7 @@ impl Answer {
                         put_bytes(&mut out, detail.as_bytes());
                     }
                     End::KeepRefused => out.push(END_KEEP_REFUSED),
+                    End::OutOfMemory => out.push(END_OUT_OF_MEMORY),
                 }
                 out.push(u8::from(*truncated));
                 put_bytes(&mut out, stdout);
@@ -634,6 +677,7 @@ impl Answer {
                             .map_err(|_| AnswerError::Malformed)?,
                     ),
                     END_KEEP_REFUSED => End::KeepRefused,
+                    END_OUT_OF_MEMORY => End::OutOfMemory,
                     _ => return Err(AnswerError::Malformed),
                 };
                 let truncated = match reader.byte()? {
@@ -745,6 +789,8 @@ mod tests {
             relay: None,
             proxy_port: 27631,
             ports: vec![],
+            memory_mib: Some(2048),
+            cpus: Some(4),
         };
         let words = args.to_command_line();
         let text: Vec<String> = words
@@ -769,6 +815,11 @@ mod tests {
         assert!(parse(&["--grant", "/h", "/g", "rx"])
             .unwrap_err()
             .contains("ro or rw"));
+        assert!(parse(&["--memory-mib", "0"]).unwrap_err().contains("MiB"));
+        assert!(parse(&["--cpus", "0"]).unwrap_err().contains("processors"));
+        assert!(parse(&["--cpus", "1", "--cpus", "2"])
+            .unwrap_err()
+            .contains("twice"));
         assert!(parse(&["--other"]).unwrap_err().contains("unknown"));
         assert!(parse(&["--socket"]).unwrap_err().contains("value"));
     }
@@ -787,6 +838,8 @@ mod tests {
                 (8080, "/tmp/p8080.sock".into()),
                 (9000, "/tmp/p9000.sock".into()),
             ],
+            memory_mib: None,
+            cpus: None,
         };
         let words = args.to_command_line();
         assert_eq!(RunnerLine::parse(&words[2..]), Ok(RunnerLine::World(args)));

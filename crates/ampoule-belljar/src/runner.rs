@@ -14,6 +14,7 @@
 
 use std::fs;
 use std::io::{self, Read};
+use std::num::NonZeroU32;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -126,17 +127,37 @@ struct Ready {
     dir: Vec<u8>,
     /// The world's paths that take no write: its read-only grants and its disks.
     read_only: Vec<Vec<u8>>,
+    /// The most memory the world may use, in MiB, and the processors it is told of.
+    memory_mib: Option<u32>,
+    cpus: Option<NonZeroU32>,
 }
 
 impl Ready {
     /// The world that runs the command over the image at `image`.
     fn world(self, image: &Path) -> belljar::World {
-        belljar::World::at(self.path)
+        let world = belljar::World::at(self.path)
             .args(self.args)
             .env(self.env)
             .dir(self.dir)
-            .read_only(self.read_only)
-            .image(image)
+            .read_only(self.read_only);
+        let world = match self.memory_mib {
+            Some(mib) => world.memory(u64::from(mib) << 20),
+            None => world,
+        };
+        let world = match self.cpus {
+            Some(cpus) => world.cpus(cpus),
+            None => world,
+        };
+        world.image(image)
+    }
+}
+
+/// The end of a run that belljar ended with `error`.
+fn end_of(error: belljar::Error) -> End {
+    match error {
+        belljar::Error::UnknownCall { nr } => End::UnknownCall(nr),
+        belljar::Error::OutOfMemory { .. } => End::OutOfMemory,
+        error => End::Failed(error.to_string()),
     }
 }
 
@@ -361,6 +382,8 @@ impl WorldState {
             env,
             dir,
             read_only: self.read_only(),
+            memory_mib: self.args.memory_mib,
+            cpus: self.args.cpus.map(u32::from).and_then(NonZeroU32::new),
         }))
     }
 
@@ -411,8 +434,7 @@ impl WorldState {
         }
         let answer = match result {
             Err(belljar::Error::Cancelled) => None,
-            Err(belljar::Error::UnknownCall { nr }) => Some(not_run(End::UnknownCall(nr))),
-            Err(error) => Some(not_run(End::Failed(error.to_string()))),
+            Err(error) => Some(not_run(end_of(error))),
             Ok(outcome) => {
                 self.take_layer(&layer)?;
                 Some(not_run(End::Code(outcome.status)))
@@ -484,8 +506,7 @@ impl WorldState {
         let _ = shown.join();
         let answer = match result {
             Err(belljar::Error::Cancelled) => None,
-            Err(belljar::Error::UnknownCall { nr }) => Some(not_run(End::UnknownCall(nr))),
-            Err(error) => Some(not_run(End::Failed(error.to_string()))),
+            Err(error) => Some(not_run(end_of(error))),
             Ok(outcome) => {
                 self.take_layer(&layer)?;
                 Some(not_run(End::Code(outcome.status)))
@@ -529,8 +550,7 @@ impl WorldState {
             Err(belljar::Error::Cancelled) => None,
             Err(belljar::Error::NotPaused { status }) => Some(not_run(End::Code(status))),
             Err(belljar::Error::SnapshotRefused { .. }) => Some(not_run(End::KeepRefused)),
-            Err(belljar::Error::UnknownCall { nr }) => Some(not_run(End::UnknownCall(nr))),
-            Err(error) => Some(not_run(End::Failed(error.to_string()))),
+            Err(error) => Some(not_run(end_of(error))),
         };
         // Nothing was kept, so neither file is left.
         let _ = fs::remove_file(&image);
@@ -712,8 +732,7 @@ pub fn serve_clone(args: CloneArgs, platform: &mut dyn Platform) -> Result<(), F
                         })
                     }
                     Err(belljar::Error::Cancelled) => None,
-                    Err(belljar::Error::UnknownCall { nr }) => Some(not_run(End::UnknownCall(nr))),
-                    Err(error) => Some(not_run(End::Failed(error.to_string()))),
+                    Err(error) => Some(not_run(end_of(error))),
                 }
             }
             Ok(Some(_)) | Ok(None) | Err(_) => None,

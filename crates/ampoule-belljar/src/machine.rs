@@ -329,6 +329,10 @@ fn bare(exit: GuestExit) -> GuestOutcome {
     }
 }
 
+/// `SIGKILL`, which ends a world past its memory ceiling, as Linux's out-of-memory killer ends a
+/// process.
+const SIGKILL: i32 = 9;
+
 /// The exit of a run that ended as `end`, or the error of one that could not run.
 fn exit_of(end: End, lost: impl FnOnce(String) -> Error) -> Result<GuestExit, Error> {
     match end {
@@ -336,6 +340,8 @@ fn exit_of(end: End, lost: impl FnOnce(String) -> Error) -> Result<GuestExit, Er
         End::NotStarted(reason) => Ok(GuestExit::NotStarted(reason)),
         End::UnknownCall(nr) => Err(refused(TierFeature::SystemCall(nr))),
         End::KeepRefused => Err(refused(TierFeature::Clones)),
+        // Linux's out-of-memory killer ends a process with `SIGKILL`.
+        End::OutOfMemory => Ok(GuestExit::Signal(SIGKILL)),
         End::Failed(detail) => Err(lost(format!("the run failed: {detail}"))),
     }
 }

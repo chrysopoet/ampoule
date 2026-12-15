@@ -4,7 +4,7 @@
 
 ampoule has two tiers of its machine port: the microVM, a Linux guest with its own kernel ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)), and the belljar tier, a process VM with no guest kernel ([ADR nbn5](2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md)). Until now every session of the VM sandbox booted the microVM, and the belljar tier was reached only through its machine. The project's ADR db9u asks that a session choose the belljar tier, with both tiers kept.
 
-The belljar tier gives no overlay, and sets no ceiling on memory or processors. Its relay, host ports and sockets are links of belljar's boundary port, and the relay's certificate goes into its world's trust bundle, as on the microVM (ADR nbn5). A session of the core always opens a relay, a kept copy is a layer under an overlay, and a pack or a read-only grant of many small files reached the guest as a disk, which the tier refused. Measured through the machine port, the belljar tier starts a guest sooner and holds a smaller peak footprint than the microVM, and reads many files sooner (ADR nbn5).
+The belljar tier gives no overlay; it holds a world to its memory and tells it its processors, without holding its threads to that many. Its relay, host ports and sockets are links of belljar's boundary port, and the relay's certificate goes into its world's trust bundle, as on the microVM (ADR nbn5). A session of the core always opens a relay, a kept copy is a layer under an overlay, and a pack or a read-only grant of many small files reached the guest as a disk, which the tier refused. Measured through the machine port, the belljar tier starts a guest sooner and holds a smaller peak footprint than the microVM, and reads many files sooner (ADR nbn5).
 
 ## Decision
 
@@ -14,7 +14,7 @@ The belljar tier gives no overlay, and sets no ceiling on memory or processors. 
 - **A request names its tier,** `Request::tier`: `TierChoice::Auto`, the default, or `TierChoice::Only(tier)`.
 - **`Auto` takes the belljar tier when the sandbox has it and the world asks for nothing it lacks,** and the microVM otherwise. `belljar_lacks(request, kept)` names the first such need, a layer (`Request::layer`, or a kept copy opened), and gives the feature `tier_unsupported` carries for it. A command on a terminal (`Request::terminal`) runs on the belljar tier, on its runner's pseudo-terminal (ADR nbn5).
 - **The belljar tier named with a need it lacks is `tier_unsupported`** with that feature; named when the sandbox does not have it, `sandbox_unavailable`. The microVM named is always taken.
-- **Memory and processors are not needs.** Every policy states them; they size a microVM, and the belljar tier sets no ceiling of either.
+- **Memory and processors are not needs.** Every policy states them; they size a microVM, and they are the belljar tier's ceilings (ADR nbn5).
 
 ### A session on the belljar tier
 
@@ -55,7 +55,6 @@ Measured with ledgerbook (`crates/ampoule-vm/examples/tier-choice.toml`, measure
 
 **Negative**
 
-- A world on the belljar tier has no memory or processor ceiling, though its policy states one; it waits for belljar (gap (8) of ADR nbn5).
 - A run on the belljar tier copies the project, where the microVM reads it through a layer, and packs it, its grants and its packs into one image at the start, in proportion to their bytes: a large project or a large pack boots slower than on the microVM. A pack is shared between worlds only once belljar maps an image over a base.
 - A runner beside `ampoule` that is not signed fails every run the core gives the tier, until it is signed or removed.
 - The command links the belljar tier and belljar's crates: what `ampoule` ships grows by five crates, from 143 to 148 (`cargo tree -p ampoule-cli -e normal`).
