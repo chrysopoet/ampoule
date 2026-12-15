@@ -78,14 +78,14 @@ fn an_unlocked_pack_is_installed_kept_as_an_image_and_locked() {
         left(&dir.path().join("toolchains")),
         std::slice::from_ref(&ready.digest)
     );
+    // The record of a passing check needs an inode and a change time, which only Unix gives.
+    let mut kept = vec!["pack.img", "pack.img.sha256", "pack.img.sidecar"];
+    if cfg!(unix) {
+        kept.insert(1, "pack.img.checked");
+    }
     assert_eq!(
         left(&dir.path().join(format!("toolchains/{}", ready.digest))),
-        [
-            "pack.img",
-            "pack.img.checked",
-            "pack.img.sha256",
-            "pack.img.sidecar"
-        ]
+        kept
     );
     assert!(left(&dir.path().join("work")).is_empty());
 }
@@ -212,8 +212,10 @@ fn a_changed_image_fails_its_check_and_is_left_to_look_at() {
 }
 
 /// A pack that passed its check is not read again while its files are unchanged, and an image
-/// changed after that, in place and at the same size, fails its next check.
+/// changed after that, in place and at the same size, fails its next check. Unix only: another
+/// system gives no inode and change time, so there every check reads the files.
 #[test]
+#[cfg(unix)]
 fn a_checked_pack_is_read_again_only_once_changed() {
     let dir = tempfile::tempdir().unwrap();
     let packs = Packs::new(dir.path().join("toolchains"));
