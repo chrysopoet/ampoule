@@ -18,7 +18,7 @@ pub struct DiskImage {
     /// The SHA-256 of the sidecar, as 64 lowercase hex digits. The sidecar is a function of the
     /// image, so `digest` names the disk; this one lets a kept disk's sidecar be checked.
     pub sidecar_digest: String,
-    /// How many entries of the folder the image does not hold: sockets, devices and pipes. A name
+    /// How many entries of the folder the image does not hold: devices. A name
     /// that is not UTF-8 is not skipped but refused, so nothing is left out unseen.
     pub skipped: u64,
 }

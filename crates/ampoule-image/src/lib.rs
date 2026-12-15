@@ -6,8 +6,9 @@
 //! The digest is carboy's root digest of the folder, worked out without writing an image: each
 //! file's SHA-256, each symlink's target, and for each folder the kind, mode, name and digest of
 //! every entry, from the folder up to its root. Owners and times are not counted. The format is
-//! carboy's (its core's README). A device, a socket or a pipe in the folder is refused, since an
-//! image holds none, and so is a path that is not a folder.
+//! carboy's (its core's README). A pipe or a socket is counted as a node of its kind, as carboy's
+//! image holds one; a device in the folder is refused, since an image holds none, and so is a path
+//! that is not a folder.
 
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
@@ -55,7 +56,7 @@ pub fn tree_digest(root: &Path) -> io::Result<String> {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!(
-                "{} is not a file, a folder or a link",
+                "{} is a device, which an image does not hold",
                 root.join(String::from_utf8_lossy(path).as_ref()).display()
             ),
         ));

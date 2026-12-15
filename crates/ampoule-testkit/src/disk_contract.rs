@@ -57,8 +57,8 @@ macro_rules! disk_contract {
 
             #[test]
             #[cfg(unix)]
-            fn a_special_file_is_skipped_and_counted() {
-                $crate::disk_contract::a_special_file_is_skipped_and_counted(&subject());
+            fn a_pipe_and_a_socket_are_kept_as_nodes_and_nothing_is_skipped() {
+                $crate::disk_contract::a_pipe_and_a_socket_are_kept_as_nodes_and_nothing_is_skipped(&subject());
             }
 
             #[test]
@@ -232,9 +232,10 @@ pub fn symlinks_and_nested_folders_are_kept_without_error(subject: &dyn Subject)
     assert_eq!(made.skipped, 0);
 }
 
-/// A named pipe is left out and counted.
+/// A named pipe and a socket are kept in the image as nodes of their kind, so nothing is skipped;
+/// a device, which a test cannot make, is still left out and counted.
 #[cfg(unix)]
-pub fn a_special_file_is_skipped_and_counted(subject: &dyn Subject) {
+pub fn a_pipe_and_a_socket_are_kept_as_nodes_and_nothing_is_skipped(subject: &dyn Subject) {
     let writer = subject.writer();
     let source = folder(&[("a.txt", "one")]);
     let status = std::process::Command::new("mkfifo")
@@ -242,6 +243,8 @@ pub fn a_special_file_is_skipped_and_counted(subject: &dyn Subject) {
         .status()
         .expect("mkfifo");
     assert!(status.success());
+    let _socket =
+        std::os::unix::net::UnixListener::bind(source.path().join("sock")).expect("a socket");
     let out = tempfile::tempdir().expect("a folder");
     let made = writer
         .write(
@@ -250,7 +253,7 @@ pub fn a_special_file_is_skipped_and_counted(subject: &dyn Subject) {
             &AtomicBool::new(false),
         )
         .expect("an image");
-    assert_eq!(made.skipped, 1);
+    assert_eq!(made.skipped, 0);
 }
 
 /// A name that is not UTF-8 is [`Error::GrantEntryUnsupported`], and no image is left.
