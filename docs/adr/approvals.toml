@@ -32,3 +32,13 @@ digest = "fabfb774630b4f79fa76d0d4be68106f62083d9221bc483d85fee0fb85fc3918"
 id = "m8p3"
 date = 2026-12-14
 digest = "99403a151cae1977625244f8a9b8268608873a30f8f79b1b38408454b35323bf"
+
+[[approval]]
+id = "nbn5"
+date = 2026-12-15
+digest = "a3519a266431c5a4de9cd0a4f58f056492165a3baf8c3b57b3d7b090c14dec2b"
+
+[[approval]]
+id = "kk9u"
+date = 2026-12-15
+digest = "68531e0ffa993a7aa21bac66503d6c4f402c8f049e973a0c4d894207ed998a8b"
