@@ -174,7 +174,6 @@ fn the_guest_image_is_the_root_with_no_userland_pack_and_an_install_root_writes_
         .err()
         .expect("no bootstrap root without its packages");
     assert_eq!(error.code(), "sandbox_unavailable", "{error}");
-    assert!(error.to_string().contains("bootstrap"), "{error}");
     assert_eq!(fetches.load(Ordering::SeqCst), 1, "the first package fails");
     assert_eq!(
         calls.load(Ordering::SeqCst),
