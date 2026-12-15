@@ -16,12 +16,13 @@ It depends on the core ([`ampoule-sandbox`](../ampoule-sandbox/README.md)), the 
 | `Vm::workspace_policy(dir)` | The workspace's policy file for a project, for `ampoule_policy::Source::find` |
 | `Vm::packs(file)` | The packs the policy names, read before anything is built, so a pack that cannot be named is refused first |
 | `Vm::ensure_packs(refs, source, progress)` | Each pack ready on this machine: kept, or built in the install world and locked beside a policy that is a file |
-| `Vm::prepare(dir, file, source, progress)` | The workspace of `dir` (which must exist: making one is the caller's), the policy checked with its secrets read from the store (a store that refuses is its own error, not a policy that is not valid), the base image fetched when missing, the receipt key found, the packs made ready last. The microVM's runner is looked for by `open`, and only when the core takes the microVM. Gives a `Prepared`. `progress` gets each `Event` (`Image`, `Pack`) as a line |
+| `Vm::prepare(dir, file, source, tier, progress)` | The workspace of `dir` (which must exist: making one is the caller's), the policy checked with its secrets read from the store (a store that refuses is its own error, not a policy that is not valid), the session's `TierChoice`, the world's root: where the belljar tier may be taken, potion's userland pack, kept or built by the install world and locked in `root.lock` (`ROOT_LOCK`) in the packs' folder, else (or when it cannot be made) the base image, fetched when missing;  the receipt key found, the packs made ready last. The microVM's runner is looked for by `open`, and only when the core takes the microVM. Gives a `Prepared`. `progress` gets each `Event` (`Image`, `Pack`) as a line |
 | `Prepared::request`, `add_read_only`, `add_socket`, `add_channel` | The request; a read-only grant or a host socket that the caller adds and no person writes in a policy, checked when the session opens. `add_channel(&listener, port)` grants a channel's socket ([ADR 34ff](../../docs/adr/2026-12-06-003623-34ff-how-other-products-use-the-vm-sandbox.md)) |
 | `Prepared::place_layer_in(dir)` | Makes the session's layer, what the command writes, in `dir` in place of the workspace's copies folder, so the writes land on `dir`'s file system and tell names apart exactly when it does ([ADR 34ff](../../docs/adr/2026-12-06-003623-34ff-how-other-products-use-the-vm-sandbox.md)). A layer is the microVM's, so the session runs there |
-| `Prepared::choose_tier(tier)`, `use_terminal`, `keep_copy` | The request's `TierChoice` (`Auto` unless named), and the two needs the request cannot show by itself: a command on a terminal, and a copy kept at the end, which only the microVM gives |
+| `Prepared::use_terminal`, `keep_copy` | The two needs the request cannot show by itself: a command on a terminal, and a copy kept at the end, which only the microVM gives |
 | `channel` | [`ampoule-channel`](../ampoule-channel/README.md), re-exported: the typed channel to a program in the guest |
-| `Vm::open(prepared)`, `Vm::open_kept(id, prepared)` | Holds the workspace, composes the adapters, opens a sandbox session (on a kept copy, as it was left), and waits for the packs' check. Gives a `VmSession` |
+| `Vm::with_image_root()` | Every world roots in the base image, as potion's install world needs |
+| `Vm::open(prepared)`, `Vm::open_kept(id, prepared)` | Fetches the base image if the core takes the microVM and it is missing, holds the workspace, composes the adapters, opens a sandbox session (on a kept copy, as it was left), and waits for the packs' check. Gives a `VmSession` |
 | `VmSession::session`, `changes`, `finish` | The core's session, a handle to its copy, and its run, whose receipt says where the policy came from |
 | `propose_policy(project)`, `init_policy(path, project)` | A workspace's first policy: its `Proposal`, the packs it would name and the registry and git hosts and git token it would propose, then the file written, with the hosts and token commented out and nothing locked (a pack is locked when it is first built); `policy_exists` when a file is there, which is never changed |
 | `Vm::kept()` | The store of kept copies |
@@ -38,7 +39,7 @@ use ampoule_sandbox::GuestCommand;
 let vm = ampoule_vm::Vm::here(Arc::default())?;
 let source = Source::find(None, false, vm.workspace_policy(project).as_deref());
 let file = ampoule_policy::default_file(std::env::consts::ARCH, 4)?;
-let prepared = vm.prepare(project, file, &source, &|_| {})?;
+let prepared = vm.prepare(project, file, &source, ampoule_sandbox::TierChoice::Auto, &|_| {})?;
 let mut session = vm.open(prepared)?;
 session.session().exec(GuestCommand::new(["make", "test"]))?;
 let mut run = session.finish()?;

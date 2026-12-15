@@ -73,6 +73,7 @@ impl Subject for Real {
     }
     fn world(&self, grants: Vec<Grant>) -> World {
         World {
+            root_image: None,
             image: root(),
             image_digest: "0000000000000000000000000000000000000000000000000000000000000000".into(),
             grants,
@@ -758,4 +759,100 @@ fn a_command_on_a_terminal_is_told_its_terminals_name() {
         "/dev/pts/0"
     );
     guest.stop().unwrap();
+}
+
+/// The image a world's root lies over: a userland pack's image, such as potion's
+/// (`~/.chrysopoet/ampoule/toolchains/<digest>/pack.img`), named by `AMPOULE_TEST_ROOT_IMAGE`.
+fn root_image() -> PathBuf {
+    std::env::var("AMPOULE_TEST_ROOT_IMAGE")
+        .expect("AMPOULE_TEST_ROOT_IMAGE names a userland pack's carboy image")
+        .into()
+}
+
+/// A world rooted in an image with no guest image: the root folder starts empty, the image and a
+/// pack are read in place, as shared images, a later command sees an earlier one's writes and
+/// removals in the root, and they reach the root folder in overlayfs's form, the image unchanged.
+#[test]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
+fn a_world_rooted_in_an_image_keeps_its_changes_in_its_root_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let image = root_image();
+    let before = fs::metadata(&image).unwrap().modified().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let pack = dir.path().join("pack");
+    fs::create_dir_all(pack.join("bin")).unwrap();
+    let hello = pack.join("bin/hello");
+    fs::write(&hello, "#!/bin/sh\necho hi from the pack\n").unwrap();
+    fs::set_permissions(&hello, fs::Permissions::from_mode(0o755)).unwrap();
+    let pack_image = dir.path().join("pack.img");
+    carboy_fs::snapshot(&carboy_walk::DirSource::new(&pack), &pack_image).unwrap();
+    // A disk has its EROFS sidecar beside it, for the microVM; this tier never reads it.
+    fs::write(ampoule_sandbox::sidecar_path(&pack_image), b"").unwrap();
+    let root = dir.path().join("root");
+    fs::create_dir(&root).unwrap();
+    let data = dir.path().join("data");
+    fs::create_dir(&data).unwrap();
+    fs::write(data.join("a"), "1").unwrap();
+    // No guest image: the world is made here, not from `Real::world`, which clones one.
+    let world = World {
+        image: root.clone(),
+        root_image: Some(image.clone()),
+        image_digest: "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        grants: vec![Grant {
+            host: data.clone(),
+            guest: "/data".into(),
+            access: Access::ReadWrite,
+        }],
+        memory_mib: 512,
+        cpus: 2,
+        relay: None,
+        trust: None,
+        ports: vec![],
+        proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+        overlay: None,
+        disks: vec![ampoule_sandbox::Disk::of(
+            pack_image,
+            "/toolchains/tool".into(),
+        )],
+    };
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let first = guest
+        .exec(&shell::sh(
+            "rm /etc/os-release && mkdir -p /opt/x && printf one > /opt/x/f && printf two > /etc/added",
+            &[],
+        ))
+        .unwrap();
+    assert_eq!(
+        first.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    // The host's edits in a grant, a new folder among them, are seen by the next command.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    fs::write(data.join("a"), "2").unwrap();
+    fs::create_dir_all(data.join("new/deep")).unwrap();
+    fs::write(data.join("new/deep/b"), "3").unwrap();
+    let mut second = shell::sh(
+        "test ! -e /etc/os-release && cat /opt/x/f /etc/added /data/a /data/new/deep/b && git --version >/dev/null && hello",
+        &[],
+    );
+    second.env = vec![("PATH".into(), "/toolchains/tool/bin:/usr/bin:/bin".into())];
+    let second = guest.exec(&second).unwrap();
+    assert_eq!(
+        second.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+    assert_eq!(second.stdout, b"onetwo23hi from the pack\n");
+    guest.stop().unwrap();
+    assert_eq!(fs::read_to_string(root.join("etc/added")).unwrap(), "two");
+    assert_eq!(fs::read_to_string(root.join("opt/x/f")).unwrap(), "one");
+    assert!(matches!(
+        ampoule_upper::classify(&root.join("etc/os-release")).unwrap(),
+        Some((ampoule_upper::Upper::Whiteout, _))
+    ));
+    assert!(!root.join("usr").exists(), "the image is not copied out");
+    assert_eq!(fs::metadata(&image).unwrap().modified().unwrap(), before);
 }

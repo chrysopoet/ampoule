@@ -1,6 +1,6 @@
 # ampoule-install
 
-The install world of potion on ampoule's VM sandbox (ADR 34ff). It implements potion's `InstallWorld`: one VM session runs a plan's program, with the network limited to the plan's hosts, and the changes of an exit-0 run are applied to the folder the caller gives. The session runs on the tier the core chooses, the belljar tier when the sandbox has it; a program that makes a system call the belljar tier does not answer (the userland's `apk` calls `mount`) is run again on the microVM ([ADR kk9u](../../docs/adr/2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)).
+The install world of potion on ampoule's VM sandbox (ADR 34ff). It implements potion's `InstallWorld`: one VM session runs a plan's program, with the network limited to the plan's hosts, and the changes of an exit-0 run are applied to the folder the caller gives. The session runs on the tier the core chooses, the belljar tier when the sandbox has it, and its world roots in the guest image on either tier (`Vm::with_image_root`), since potion's plans run busybox's tools (`wget`, `tar`, `awk`, `gzip`), which potion's userland does not hold; a program that makes a system call the belljar tier does not answer is run again on the microVM ([ADR kk9u](../../docs/adr/2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)).
 
 **Depends on:** `ampoule-data`, `ampoule-policy`, `ampoule-sandbox`, `ampoule-vm`, and potion's core crate. **Must not depend on:** the command, or any other adapter.
 

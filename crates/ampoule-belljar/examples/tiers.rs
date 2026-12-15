@@ -161,6 +161,7 @@ fn run(flags: &Flags) -> Result<(), String> {
         });
     }
     let world = World {
+        root_image: None,
         image: root.clone(),
         image_digest: "0".repeat(64),
         grants,

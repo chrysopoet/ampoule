@@ -343,18 +343,31 @@ impl Packs {
                 pack.image.display()
             )))
         })?;
-        for (path, expected) in [
+        let files = [
             (pack.image.clone(), image),
             (sidecar_path(&pack.image), sidecar),
-        ] {
-            let found = sha256_of(&path).map_err(PackError::StoreFailed)?;
-            if found != expected {
+        ];
+        // Files unchanged since their last passing check are not read again: any write to one, or
+        // a file put in its place, moves its change time or its inode.
+        let seen = checked_path(&pack.image);
+        let now = identity_of(&files);
+        if now.is_some() && fs::read_to_string(&seen).ok() == now {
+            return Ok(());
+        }
+        for (path, expected) in &files {
+            let found = sha256_of(path).map_err(PackError::StoreFailed)?;
+            if &found != expected {
+                let _ = fs::remove_file(&seen);
                 return Err(PackError::Mismatch {
                     what: path.display().to_string(),
-                    expected,
+                    expected: expected.clone(),
                     found,
                 });
             }
+        }
+        // Read again after the hashes, so a change while they were read is never recorded.
+        if let Some(identity) = identity_of(&files).filter(|after| Some(after) == now.as_ref()) {
+            let _ = fs::write(&seen, identity);
         }
         Ok(())
     }
@@ -370,5 +383,40 @@ impl Packs {
             })
             .collect();
         PackCheck { handles }
+    }
+}
+
+/// Where a pack's image records what its files were at its last passing check.
+fn checked_path(image: &Path) -> PathBuf {
+    let mut name = image.as_os_str().to_owned();
+    name.push(".checked");
+    PathBuf::from(name)
+}
+
+/// What identifies each file as it is now: its size, inode and change time. `None` where a system
+/// does not give them, so every check reads the files.
+fn identity_of(files: &[(PathBuf, String)]) -> Option<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let mut out = String::new();
+        for (path, expected) in files {
+            let meta = fs::symlink_metadata(path).ok()?;
+            out.push_str(&format!(
+                "{} {} {} {}.{} {}\n",
+                expected,
+                meta.len(),
+                meta.ino(),
+                meta.ctime(),
+                meta.ctime_nsec(),
+                meta.dev()
+            ));
+        }
+        Some(out)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = files;
+        None
     }
 }

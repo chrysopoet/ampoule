@@ -128,6 +128,21 @@ pub struct Request {
     /// Whether the session's copy must be a layer, as one kept when it ends ([`Run::keep`]) or put
     /// where the caller says.
     pub layer: bool,
+    /// The carboy image a world's root lies over on a tier that reads one in place (the belljar
+    /// tier), such as a userland pack's: such a world boots no clone of [`Request::image`], and
+    /// its root folder starts empty and takes its changes. `None`, or the microVM: the image's
+    /// clone is the root.
+    pub root_image: Option<RootImage>,
+}
+
+/// A carboy image that is a world's root, read in place: its file and the SHA-256 of the file,
+/// which the receipt records as the image the guest ran. The caller has checked it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootImage {
+    /// The image file on the host.
+    pub image: PathBuf,
+    /// The SHA-256 of the image file.
+    pub image_digest: String,
 }
 
 /// Refuses a request's host sockets that it cannot grant: a port that is 0, the proxy
@@ -204,6 +219,8 @@ pub struct Session {
     grants: Vec<GrantRecord>,
     report: GuestReport,
     commands: Vec<CommandRecord>,
+    /// The digest of what the guest's root was: the image's, or the root image file's.
+    root_digest: String,
 }
 
 /// What a sandbox session holds while it is open.
@@ -454,7 +471,7 @@ impl Session {
     ) -> Receipt {
         let request = &self.request;
         let mut receipt = Receipt::new(
-            request.image_digest.clone(),
+            self.root_digest.clone(),
             self.grants.clone(),
             &request.rules,
             decisions,
@@ -672,6 +689,25 @@ impl<'a> Sandbox<'a> {
         Ok(image)
     }
 
+    /// A root folder that starts empty, for a world whose root is an image: a clone, by the image's
+    /// cloner, of an empty folder made for it and removed at once.
+    fn empty_root(&self) -> Result<Box<dyn Workspace>, Error> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let empty = std::env::temp_dir().join(format!(
+            "ampoule-empty-root-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&empty).map_err(Error::WorkspaceCloneFailed)?;
+        let cloned = self
+            .image_cloner
+            .unwrap_or(self.cloner)
+            .clone_workspace(&empty);
+        let _ = std::fs::remove_dir(&empty);
+        cloned
+    }
+
     /// Refuses an image whose digest is not the request's.
     fn check_image(&self, request: &Request) -> Result<(), Error> {
         let found = self.images.digest(&request.image)?;
@@ -740,7 +776,16 @@ impl<'a> Sandbox<'a> {
         // copied or started, and the images are removed on every way out of this function.
         let (shares, grant_disks, mut records, grant_images) = self.give_grants(&request, tier)?;
         let workspace = workspace(&request, cloner)?;
-        let image = match self.clone_image(&request) {
+        // A root image is read in place on the belljar tier: the guest image is not needed.
+        let root_image = match (tier, &request.root_image) {
+            (Tier::Belljar, Some(root)) => Some(root.clone()),
+            _ => None,
+        };
+        let cloned = match &root_image {
+            Some(_) => self.empty_root(),
+            None => self.clone_image(&request),
+        };
+        let image = match cloned {
             Ok(image) => image,
             Err(error) => {
                 let _ = workspace.delete();
@@ -841,9 +886,14 @@ impl<'a> Sandbox<'a> {
             .map(|pack| crate::Disk::of(pack.image.clone(), pack.guest_path()))
             .chain(grant_disks)
             .collect();
+        let root_digest = match &root_image {
+            Some(root) => root.image_digest.clone(),
+            None => request.image_digest.clone(),
+        };
         let world = World {
             image: image.root().to_path_buf(),
-            image_digest: request.image_digest.clone(),
+            root_image: root_image.map(|root| root.image),
+            image_digest: root_digest.clone(),
             grants,
             disks,
             memory_mib: request.memory_mib,
@@ -875,6 +925,7 @@ impl<'a> Sandbox<'a> {
                 grants: records,
                 report,
                 commands: vec![],
+                root_digest,
             }),
             Err(error) => {
                 for link in links {

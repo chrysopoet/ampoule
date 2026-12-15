@@ -71,6 +71,7 @@ impl Subject for Real {
     }
     fn world(&self, grants: Vec<Grant>) -> World {
         World {
+            root_image: None,
             image: image(),
             image_digest: "0000000000000000000000000000000000000000000000000000000000000000".into(),
             grants,
@@ -702,6 +703,7 @@ fn a_read_only_grant_of_many_small_files_is_a_disk_in_the_guest_and_its_image_is
                 proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
                 sockets: vec![],
                 tier: ampoule_sandbox::TierChoice::Auto,
+                root_image: None,
                 terminal: false,
                 layer: false,
             },
@@ -955,6 +957,7 @@ fn a_run_through_the_sandbox_records_what_the_guest_did_on_a_real_machine() {
                 proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
                 sockets: vec![],
                 tier: ampoule_sandbox::TierChoice::Auto,
+                root_image: None,
                 terminal: false,
                 layer: false,
             },
@@ -1216,6 +1219,7 @@ fn a_command_sends_a_secret_to_a_bound_https_host_through_inspection() {
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
             tier: ampoule_sandbox::TierChoice::Auto,
+            root_image: None,
             terminal: false,
             layer: false,
             },
@@ -1284,6 +1288,7 @@ fn a_command_in_a_sandbox_session_never_waits_for_input() {
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
             tier: ampoule_sandbox::TierChoice::Auto,
+            root_image: None,
             terminal: false,
             layer: false,
         })
@@ -1363,6 +1368,7 @@ fn a_granted_host_port_is_reached_at_the_guests_loopback() {
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
             tier: ampoule_sandbox::TierChoice::Auto,
+            root_image: None,
             terminal: false,
             layer: false,
         })
@@ -1449,6 +1455,7 @@ fn folders_a_guest_makes_and_removes_are_applied() {
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
             tier: ampoule_sandbox::TierChoice::Auto,
+            root_image: None,
             terminal: false,
             layer: false,
         })
@@ -1503,6 +1510,7 @@ fn kept_request(project: &Path) -> ampoule_sandbox::Request {
         proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
         sockets: vec![],
         tier: ampoule_sandbox::TierChoice::Auto,
+        root_image: None,
         terminal: false,
         layer: false,
     }

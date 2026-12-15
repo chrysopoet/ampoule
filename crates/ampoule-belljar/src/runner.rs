@@ -29,7 +29,7 @@ use carboy::layer::LayerView;
 use carboy::Kind;
 use sequester::NotStarted;
 
-use crate::apply::{write_changes, Target};
+use crate::apply::{write_changes, Lower, Target};
 use crate::command::{environment, find_program, lookup, path_of};
 use crate::compose::{Composed, ImageBytes, ImageSource, OverlaySource, Place};
 use crate::protocol::{
@@ -107,6 +107,11 @@ struct WorldState {
     overlay: Option<(String, PathBuf, PathBuf)>,
     /// Each disk's image, mapped once, by its guest path.
     disks: Vec<(String, ImageBytes)>,
+    /// The root image, mapped once, when the root folder lies over one.
+    root_image: Option<ImageBytes>,
+    /// Whether the image now mapped takes files from the shared images: not when it was packed
+    /// with every file's bytes, for a kept world.
+    image_shares: bool,
     image_path: PathBuf,
     /// The base the image keeps its unchanged files' data in, when a refresh made it: the image
     /// that was packed whole, which every later refresh of the line keeps as its base until carboy
@@ -137,8 +142,9 @@ struct Ready {
 }
 
 impl Ready {
-    /// The world that runs the command over the image at `image`, on its base if it has one.
-    fn world(self, image: &Path, base: Option<&Path>) -> belljar::World {
+    /// The world that runs the command over the image at `image`, on its base if it has one, with
+    /// the shared images it takes files from, in their order.
+    fn world(self, image: &Path, base: Option<&Path>, shared: &[PathBuf]) -> belljar::World {
         let world = belljar::World::at(self.path)
             .args(self.args)
             .env(self.env)
@@ -152,9 +158,12 @@ impl Ready {
             Some(cpus) => world.cpus(cpus),
             None => world,
         };
+        let world = shared
+            .iter()
+            .fold(world.image(image), |world, path| world.shared(path));
         match base {
-            Some(base) => world.image(image).base(base),
-            None => world.image(image),
+            Some(base) => world.base(base),
+            None => world,
         }
     }
 }
@@ -194,6 +203,26 @@ fn map_disk(path: &Path) -> Result<ImageBytes, Failure> {
     // writes a new one and renames it into place.
     let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|e| failed(&what(), e))?;
     Ok(std::sync::Arc::new(map))
+}
+
+/// Adds `at`, the world's path of the host folder `host`, and the world's path of every folder
+/// under it, to `found`. A folder that cannot be read is still added, and not entered.
+fn folders_under(host: &Path, at: Vec<u8>, found: &mut Vec<Vec<u8>>) {
+    let entries = fs::read_dir(host);
+    found.push(at.clone());
+    for entry in entries.into_iter().flatten().flatten() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let name = entry.file_name();
+        let name = name.as_encoded_bytes();
+        let path = if at.is_empty() {
+            name.to_vec()
+        } else {
+            [at.as_slice(), b"/", name].concat()
+        };
+        folders_under(&entry.path(), path, found);
+    }
 }
 
 /// Whether the guest path `path` is `at` or under it.
@@ -258,11 +287,21 @@ fn overlay_folders(
 
 impl WorldState {
     fn new(args: RunnerArgs) -> Result<WorldState, Failure> {
+        let root_image = match &args.root_image {
+            Some(path) => {
+                let bytes = map_disk(path)?;
+                ImageSource::new(bytes.clone())
+                    .map_err(|e| failed(&format!("the root image {}", path.display()), e.detail))?;
+                Some(bytes)
+            }
+            None => None,
+        };
+        // Over a root image, the root folder is its upper folder.
         let mut targets = vec![Target {
             at: vec![],
             host: args.root.clone(),
             writable: true,
-            lower: None,
+            lower: root_image.clone().map(Lower::Image),
         }];
         let overlay = match &args.overlay {
             Some(overlay) => Some(overlay_folders(&args.grants, overlay)?),
@@ -281,7 +320,7 @@ impl WorldState {
                 at: Place::new(guest, upper).at,
                 host: upper.clone(),
                 writable: true,
-                lower: Some(lower.clone()),
+                lower: Some(Lower::Folder(lower.clone())),
             });
         }
         let mut disks = vec![];
@@ -306,6 +345,8 @@ impl WorldState {
             targets,
             overlay,
             disks,
+            root_image,
+            image_shares: false,
             args,
             packs: 0,
             mapped: None,
@@ -314,18 +355,34 @@ impl WorldState {
         })
     }
 
-    /// The root, the grants, the disks and the overlay, as one source.
+    /// The root, the grants, the disks and the overlay, as one source. The root image is shared
+    /// image 0 when there is one, and the disks' images are the shared images after it, in
+    /// order ([`WorldState::shared_paths`]).
     fn composed(&self) -> Composed {
         let places = shown(&self.args.grants, self.args.overlay.as_ref())
             .map(|grant| Place::new(&grant.guest, &grant.host))
             .collect();
-        let composed = self.disks.iter().fold(
-            Composed::new(&self.args.root, places),
-            |composed, (guest, bytes)| {
-                let image = ImageSource::new(bytes.clone()).expect("checked when mapped");
-                composed.with_image(guest, image)
-            },
-        );
+        let root = match &self.root_image {
+            Some(bytes) => Composed::over_image(
+                &self.args.root,
+                ImageSource::new(bytes.clone())
+                    .expect("checked when mapped")
+                    .shared_as(0),
+                places,
+            ),
+            None => Composed::new(&self.args.root, places),
+        };
+        let first = u16::from(self.root_image.is_some());
+        let composed =
+            self.disks
+                .iter()
+                .zip(first..)
+                .fold(root, |composed, ((guest, bytes), index)| {
+                    let image = ImageSource::new(bytes.clone())
+                        .expect("checked when mapped")
+                        .shared_as(index);
+                    composed.with_image(guest, image)
+                });
         match &self.overlay {
             Some((guest, lower, upper)) => {
                 composed.with_overlay(guest, lower, OverlaySource::new(lower, upper))
@@ -334,16 +391,105 @@ impl WorldState {
         }
     }
 
-    /// Packs the root and the grants into a new image, whole, and drops the one before it and its
-    /// base.
+    /// What a refresh may trust of the image before: over a root image, every folder but those that
+    /// lie in a host folder (the root folder, the grants, a layer's folders), since an image never
+    /// changes, so a turn lists the root image's folders only where the root folder has one too.
+    /// With no root image, nothing: the walk lists every folder, as before.
+    fn hint(&self) -> carboy::journal::Hint {
+        use carboy::journal::{Dirty, Hint, WalkReason};
+        if self.root_image.is_none() {
+            return Hint::Everything(WalkReason::NoToken);
+        }
+        let mut dirty = vec![];
+        let folders = self
+            .targets
+            .iter()
+            .filter(|target| {
+                target.writable || !self.args.disks.iter().any(|d| d.image == target.host)
+            })
+            .flat_map(|target| {
+                let lower = match &target.lower {
+                    Some(Lower::Folder(lower)) => Some(lower.clone()),
+                    _ => None,
+                };
+                std::iter::once(target.host.clone())
+                    .chain(lower)
+                    .map(move |host| (target.at.clone(), host))
+            });
+        for (at, host) in folders {
+            folders_under(&host, at, &mut dirty);
+        }
+        dirty.sort();
+        dirty.dedup();
+        Hint::Folders(
+            dirty
+                .into_iter()
+                .map(|path| Dirty {
+                    path,
+                    subtree: false,
+                })
+                .collect(),
+        )
+    }
+
+    /// The shared images the mapped image takes files from, in their order: the root image, then
+    /// each disk's; none for an image packed with every file's bytes.
+    fn mapped_shared(&self) -> Vec<PathBuf> {
+        if self.image_shares {
+            self.shared_paths()
+        } else {
+            vec![]
+        }
+    }
+
+    /// The shared images a world's image takes files from, in their order: the root image, then
+    /// each disk's.
+    fn shared_paths(&self) -> Vec<PathBuf> {
+        self.args
+            .root_image
+            .iter()
+            .chain(self.args.disks.iter().map(|disk| &disk.image))
+            .cloned()
+            .collect()
+    }
+
+    /// The shared images, opened over their mapped bytes, in their order.
+    fn shared_images(&self) -> Vec<carboy::Image<'_>> {
+        self.root_image
+            .iter()
+            .chain(self.disks.iter().map(|(_, bytes)| bytes))
+            .map(|bytes| carboy::Image::open((**bytes).as_ref()).expect("checked when mapped"))
+            .collect()
+    }
+
+    /// Packs the root and the grants into a new image, whole but for the files it keeps in the
+    /// shared images, and drops the one before it and its base.
     fn pack(&mut self) -> Result<(), Failure> {
+        self.pack_with(true)
+    }
+
+    /// [`WorldState::pack`]; with `shared` false, every file's bytes are copied in, for a runner
+    /// that maps one image.
+    fn pack_with(&mut self, shared: bool) -> Result<(), Failure> {
         self.packs += 1;
         let started = now();
         let path = self.args.scratch.join(format!("world-{}.img", self.packs));
-        carboy_fs::snapshot(&self.composed(), &path).map_err(|e| failed("packing the world", e))?;
+        let shared_paths = if shared { self.shared_paths() } else { vec![] };
+        {
+            let images = if shared { self.shared_images() } else { vec![] };
+            carboy_fs::snapshot_shared(
+                &self.composed(),
+                &images,
+                &path,
+                carboy::build::default_threads(),
+            )
+            .map_err(|e| failed("packing the world", e))?;
+        }
         // This process wrote the image, so only its header is checked; every read stays bounded.
-        let mapped = carboy_fs::MappedImage::open_unchecked(&path)
+        let shared_refs: Vec<&Path> = shared_paths.iter().map(PathBuf::as_path).collect();
+        let mapped = carboy_fs::MappedImage::open_with_unchecked(&path, None, &shared_refs)
             .map_err(|e| failed("mapping the world", e))?;
+        self.image_shares = shared;
         self.mapped = Some(mapped);
         if !self.image_path.as_os_str().is_empty() {
             let _ = fs::remove_file(&self.image_path);
@@ -373,7 +519,14 @@ impl WorldState {
                 image: &image,
                 written: self.checked,
             };
-            carboy::build::refresh(previous, &composed, &carboy_fs::FileSink::new(file))
+            carboy::build::refresh_shared(
+                previous,
+                &self.hint(),
+                &self.shared_images(),
+                &composed,
+                &carboy_fs::FileSink::new(file),
+                carboy::build::default_threads(),
+            )
         };
         match made {
             Ok(Refresh::Unchanged) => {
@@ -408,11 +561,11 @@ impl WorldState {
                 .unwrap_or_else(|| self.image_path.clone())
         });
         // This process wrote the image from its base, so only their headers are checked.
-        let mapped = match &base {
-            Some(base) => carboy_fs::MappedImage::open_on_unchecked(&path, base),
-            None => carboy_fs::MappedImage::open_unchecked(&path),
-        }
-        .map_err(|e| failed("mapping the world", e))?;
+        let shared = self.shared_paths();
+        let shared: Vec<&Path> = shared.iter().map(PathBuf::as_path).collect();
+        let mapped = carboy_fs::MappedImage::open_with_unchecked(&path, base.as_deref(), &shared)
+            .map_err(|e| failed("mapping the world", e))?;
+        self.image_shares = true;
         self.mapped = Some(mapped);
         if base.as_ref() != Some(&self.image_path) {
             let _ = fs::remove_file(&self.image_path);
@@ -543,7 +696,11 @@ impl WorldState {
             send_output(err_reader, Stream::Stderr, &sender),
         ];
         let mut world = ready
-            .world(&self.image_path, self.base_path.as_deref())
+            .world(
+                &self.image_path,
+                self.base_path.as_deref(),
+                &self.mapped_shared(),
+            )
             .layer(&layer)
             .cancelled_by(&cancel)
             .streams(Streams::new(
@@ -619,7 +776,11 @@ impl WorldState {
             .map_err(|e| failed("giving the terminal", e))?;
         forward_keys(keys, controller, signaller.clone(), cancel.clone());
         let mut world = ready
-            .world(&self.image_path, self.base_path.as_deref())
+            .world(
+                &self.image_path,
+                self.base_path.as_deref(),
+                &self.mapped_shared(),
+            )
             .layer(&layer)
             .cancelled_by(&cancel)
             .streams(streams)
@@ -659,17 +820,16 @@ impl WorldState {
             Ok(ready) => ready,
             Err(answer) => return Ok(Some(answer)),
         };
-        // A clone's runner is given one image, so a kept world's image is whole.
-        if self.base_path.is_some() {
-            self.pack()?;
-        }
+        // A clone's runner is given one image, so a kept world's image is whole, with every
+        // file's bytes in it.
+        self.pack_with(false)?;
         self.kept += 1;
         let number = self.kept;
         let (state, image) = kept_files(&self.args.scratch, number);
         fs::hard_link(&self.image_path, &image).map_err(|e| failed("keeping the image", e))?;
         let cancel = Cancel::new();
         watch_connection(connection, &cancel)?;
-        let world = ready.world(&image, None).cancelled_by(&cancel);
+        let world = ready.world(&image, None, &[]).cancelled_by(&cancel);
         let answer = match platform.snapshot(&world, &state) {
             Ok(snapshot) => {
                 let mut output = snapshot.output;

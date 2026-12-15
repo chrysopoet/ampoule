@@ -385,6 +385,7 @@ mod tests {
         fn world(&self, grants: Vec<Grant>) -> World {
             World {
                 image: std::env::temp_dir(),
+                root_image: None,
                 image_digest: "0000000000000000000000000000000000000000000000000000000000000000"
                     .into(),
                 grants,

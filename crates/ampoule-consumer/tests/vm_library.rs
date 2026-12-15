@@ -102,7 +102,15 @@ fn a_product_runs_a_sandbox_session_through_the_library_alone() {
     };
     let source = Source::find(None, false, vm.workspace_policy(&project).as_deref());
     assert_eq!(source, Source::Default, "the workspace has no policy yet");
-    let mut prepared = vm.prepare(&project, file, &source, &|_| {}).unwrap();
+    let mut prepared = vm
+        .prepare(
+            &project,
+            file,
+            &source,
+            ampoule_sandbox::TierChoice::Auto,
+            &|_| {},
+        )
+        .unwrap();
     prepared.add_read_only(&tools, "/tools");
     let mut session = vm.open(prepared).unwrap();
     let outcome = session
@@ -159,7 +167,15 @@ fn a_product_talks_to_its_guest_program_over_a_typed_channel() {
         ..ampoule_policy::default_file(std::env::consts::ARCH, 2).unwrap()
     };
     let source = Source::find(None, false, None);
-    let mut prepared = vm.prepare(&project, file, &source, &|_| {}).unwrap();
+    let mut prepared = vm
+        .prepare(
+            &project,
+            file,
+            &source,
+            ampoule_sandbox::TierChoice::Auto,
+            &|_| {},
+        )
+        .unwrap();
     prepared.add_read_only(&tools, "/tools");
     prepared.add_channel(&listener, 7100);
     assert_eq!(prepared.request().sockets[0].port, 7100);

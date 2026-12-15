@@ -149,6 +149,7 @@ fn a_refused_secret_read_is_the_stores_error_not_the_policys() {
         &home.project,
         file,
         &ampoule_policy::Source::Default,
+        ampoule_sandbox::TierChoice::Auto,
         &|_| {},
     ) {
         Err(error) => error,

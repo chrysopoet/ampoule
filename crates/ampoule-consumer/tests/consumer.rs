@@ -185,6 +185,7 @@ mod vm_run {
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
             tier: ampoule_sandbox::TierChoice::Auto,
+            root_image: None,
             terminal: false,
             layer: false,
         }
@@ -1217,6 +1218,7 @@ mod grant_disks {
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
             tier: ampoule_sandbox::TierChoice::Auto,
+            root_image: None,
             terminal: false,
             layer: false,
         }
@@ -1580,6 +1582,7 @@ mod toolchains {
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
             sockets: vec![],
             tier: ampoule_sandbox::TierChoice::Auto,
+            root_image: None,
             terminal: false,
             layer: false,
             toolchains: vec![ready.mount()],

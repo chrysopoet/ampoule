@@ -20,14 +20,73 @@ pub struct Target {
     pub host: PathBuf,
     /// Whether the world's writes reach it.
     pub writable: bool,
-    /// The lower folder, when `host` is the upper folder of a layer's overlay.
-    pub lower: Option<PathBuf>,
+    /// What lies under `host`, when `host` is an upper folder: a layer's lower folder, or the root
+    /// image under the root folder.
+    pub lower: Option<Lower>,
 }
 
-/// Where a change under an overlay lies: the upper and lower folders, and its path in both.
+/// What an upper folder lies over.
+#[derive(Clone)]
+pub enum Lower {
+    /// A host folder: a layer's lower folder.
+    Folder(PathBuf),
+    /// A carboy image: the world's root image.
+    Image(crate::compose::ImageBytes),
+}
+
+impl std::fmt::Debug for Lower {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Lower::Folder(path) => f.debug_tuple("Folder").field(path).finish(),
+            Lower::Image(_) => f.write_str("Image"),
+        }
+    }
+}
+
+impl PartialEq for Lower {
+    fn eq(&self, other: &Lower) -> bool {
+        match (self, other) {
+            (Lower::Folder(a), Lower::Folder(b)) => a == b,
+            (Lower::Image(a), Lower::Image(b)) => std::sync::Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Lower {}
+
+/// What a lower has at a path: whether it is a folder, and its permission bits as the guest sees
+/// them; `None` when it has nothing there.
+impl Lower {
+    fn at(&self, rest: &Path) -> Option<(bool, u32)> {
+        match self {
+            Lower::Folder(folder) => fs::symlink_metadata(folder.join(rest))
+                .ok()
+                .map(|meta| (meta.is_dir(), ampoule_upper::host_permissions(&meta))),
+            Lower::Image(bytes) => {
+                let image = carboy::Image::open((**bytes).as_ref()).ok()?;
+                let mut path = vec![];
+                for part in rest.components() {
+                    if !path.is_empty() {
+                        path.push(b'/');
+                    }
+                    path.extend_from_slice(part.as_os_str().as_encoded_bytes());
+                }
+                let entry = if path.is_empty() {
+                    image.root().ok()?
+                } else {
+                    image.find(&path).ok()??
+                };
+                Some((entry.kind() == carboy::Kind::Folder, entry.mode() & 0o7777))
+            }
+        }
+    }
+}
+
+/// Where a change under an overlay lies: the upper folder, what it lies over, and its path in both.
 struct Overlaid {
     upper: PathBuf,
-    lower: PathBuf,
+    lower: Lower,
     rest: PathBuf,
 }
 
@@ -169,7 +228,7 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
                 remove(&host)?;
                 // A path the lower folder has is hidden by a whiteout; one it lacks is gone.
                 if let Some(overlaid) = &overlaid {
-                    if fs::symlink_metadata(overlaid.lower.join(&overlaid.rest)).is_ok() {
+                    if overlaid.lower.at(&overlaid.rest).is_some() {
                         ampoule_upper::write_whiteout(&host)?;
                     }
                 }
@@ -191,8 +250,8 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
                 // A folder made where a path was deleted, or over a lower entry that is no folder,
                 // hides the lower folder's entries, as overlayfs marks it.
                 if let Some(overlaid) = &overlaid {
-                    let lower = fs::symlink_metadata(overlaid.lower.join(&overlaid.rest));
-                    if replaced || lower.is_ok_and(|meta| !meta.is_dir()) {
+                    let lower = overlaid.lower.at(&overlaid.rest);
+                    if replaced || lower.is_some_and(|(folder, _)| !folder) {
                         ampoule_upper::set_opaque(&host)?;
                     }
                 }
@@ -292,8 +351,8 @@ fn copy_up_parents(overlaid: &Overlaid) -> io::Result<()> {
         if replaced {
             ampoule_upper::set_opaque(&upper)?;
         }
-        if let Ok(meta) = fs::metadata(overlaid.lower.join(&at)) {
-            set_mode(&upper, ampoule_upper::host_permissions(&meta))?;
+        if let Some((true, mode)) = overlaid.lower.at(&at) {
+            set_mode(&upper, mode)?;
         }
     }
     Ok(())
@@ -506,7 +565,7 @@ mod tests {
                 at: b"project".to_vec(),
                 host: upper.clone(),
                 writable: true,
-                lower: Some(lower.clone()),
+                lower: Some(Lower::Folder(lower.clone())),
             },
         ];
         assert_eq!(write_changes(&view, &targets).unwrap(), 3);

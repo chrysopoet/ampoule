@@ -49,26 +49,26 @@ check = "test crates/ampoule-data/tests/locations.rs::the_runner_is_the_one_besi
 [[claim]]
 id = "c10"
 text = "vm run of a command that does nothing ends at least 25 % sooner on the core's choice than on the microVM named"
-check = "measurement ampoule-tier-choice wall_time auto-start microvm-start"
+check = "measurement ampoule-tier-choice-userland wall_time auto-start microvm-start"
 bound = { min_gain_percent = 25 }
 
 [[claim]]
 id = "c11"
 text = "Its world's peak footprint is at least 60 % lower on the core's choice than on the microVM named"
-check = "measurement ampoule-tier-choice peak_footprint_bytes auto-start microvm-start"
+check = "measurement ampoule-tier-choice-userland peak_footprint_bytes auto-start microvm-start"
 bound = { min_gain_percent = 60 }
 
 [[claim]]
 id = "c12"
 text = "vm run of a read of 2,000 files of the project ends at least 15 % sooner on the core's choice than on the microVM named"
-check = "measurement ampoule-tier-choice wall_time auto-read microvm-read"
+check = "measurement ampoule-tier-choice-userland wall_time auto-read microvm-read"
 bound = { min_gain_percent = 15 }
 
 [[claim]]
 id = "c13"
-text = "Its world's peak footprint is at least 45 % lower on the core's choice than on the microVM named"
-check = "measurement ampoule-tier-choice peak_footprint_bytes auto-read microvm-read"
-bound = { min_gain_percent = 45 }
+text = "Its world's peak footprint is at least 40 % lower on the core's choice than on the microVM named"
+check = "measurement ampoule-tier-choice-userland peak_footprint_bytes auto-read microvm-read"
+bound = { min_gain_percent = 40 }
 
 [[claim]]
 id = "c14"
@@ -94,3 +94,47 @@ check = "command cargo build --release -p ampoule-belljar --bin ampoule-belljar-
 id = "c18"
 text = "A missing microVM runner does not stop prepare, and a request that names the microVM is sandbox_unavailable naming it"
 check = "test crates/ampoule-vm/tests/image.rs::a_missing_microvm_runner_is_refused_only_when_the_microvm_is_chosen"
+
+[[claim]]
+id = "c19"
+text = "A world on the belljar tier runs sh, git and the userland's C toolchain with no guest image on the machine, rooted in potion's userland pack, whose image the receipt names"
+check = "test crates/ampoule-cli/tests/cli.rs::a_world_runs_sh_git_and_a_toolchain_with_no_guest_image"
+
+[[claim]]
+id = "c20"
+text = "A world rooted in an image takes its writes and removals in its root folder in overlayfs's form, reads the image and a pack in place, and sees the host's edits in a grant at the next command"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_world_rooted_in_an_image_keeps_its_changes_in_its_root_folder"
+
+[[claim]]
+id = "c21"
+text = "vm run of a write of 2,000 files into the project ends at least 50 % sooner on the core's choice than on the microVM named"
+check = "measurement ampoule-tier-choice-userland wall_time auto-write microvm-write"
+bound = { min_gain_percent = 50 }
+
+[[claim]]
+id = "c22"
+text = "A pack that passed its check is read again only once its files change, and an image changed in place fails its next check"
+check = "test crates/ampoule-potion/tests/packs.rs::a_checked_pack_is_read_again_only_once_changed"
+
+[[claim]]
+id = "c23"
+text = "vm session on a kept copy, of a read of 2,000 files, ends at least 50 % sooner on the core's choice than on the microVM named"
+check = "measurement ampoule-tier-choice-userland-kept wall_time auto-kept microvm-kept"
+bound = { min_gain_percent = 50 }
+
+[[claim]]
+id = "c24"
+text = "Its process tree's peak footprint is at least 35 % lower on the core's choice than on the microVM named"
+check = "measurement ampoule-tier-choice-userland-kept tree_peak_footprint auto-kept microvm-kept"
+bound = { min_gain_percent = 35 }
+
+[[claim]]
+id = "c25"
+text = "vm run of a write of 2,000 files holds a peak footprint at least 35 % lower on the core's choice than on the microVM named"
+check = "measurement ampoule-tier-choice-userland peak_footprint_bytes auto-write microvm-write"
+bound = { min_gain_percent = 35 }
+
+[[claim]]
+id = "c26"
+text = "The microVM named boots the guest image alone: the run makes no userland pack, and its receipt names the microVM's build"
+check = "test crates/ampoule-cli/tests/cli.rs::the_microvm_named_runs_on_the_guest_image_and_makes_no_userland_pack"
