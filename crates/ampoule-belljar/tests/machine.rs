@@ -115,18 +115,11 @@ impl Subject for Real {
     }
 }
 
-/// The cases of the contract that do not apply to the tier, each with its reason in ADR nbn5.
-const EXCLUDED: &[&str] = &[
-    "a_read_only_grant_cannot_be_written",
-    "output_reaches_the_sink_before_the_command_ends",
-    "a_command_on_a_terminal_gets_its_input_and_its_size",
-];
-
 #[test]
 #[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
 fn the_machine_contract_passes_for_the_belljar_tier() {
-    let ran = machine_contract::run_all_except(&Real, EXCLUDED);
-    assert_eq!(ran.len(), machine_contract::CASES.len() - EXCLUDED.len());
+    let ran = machine_contract::run_all_except(&Real, &[]);
+    assert_eq!(ran.len(), machine_contract::CASES.len());
 }
 
 /// Two folders, one read-write at `/work` and one read-only at `/vendor`, as grants.
@@ -153,19 +146,26 @@ fn grants() -> (tempfile::TempDir, PathBuf, PathBuf, Vec<Grant>) {
 
 #[test]
 #[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
-fn a_write_under_a_read_only_grant_never_reaches_its_folder() {
+fn a_write_under_a_read_only_grant_is_refused_and_never_reaches_its_folder() {
     let (_dir, _rw, ro, grants) = grants();
     fs::write(ro.join("kept.txt"), "the host's").unwrap();
     let world = Real.world(grants);
     let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
-    let script = r#"printf no > /vendor/made.txt; printf changed > /vendor/kept.txt; rm -f /vendor/kept.txt; mkdir /vendor/folder"#;
-    let outcome = guest.exec(&shell::sh(script, &[])).unwrap();
-    assert_eq!(
-        outcome.exit,
-        GuestExit::Code(0),
-        "{}",
-        String::from_utf8_lossy(&outcome.stderr)
-    );
+    for script in [
+        "printf no > /vendor/made.txt",
+        "printf changed > /vendor/kept.txt",
+        "rm /vendor/kept.txt",
+        "mkdir /vendor/folder",
+        "mv /work/../vendor/kept.txt /work/taken.txt",
+    ] {
+        let outcome = guest.exec(&shell::sh(script, &[])).unwrap();
+        let stderr = String::from_utf8_lossy(&outcome.stderr);
+        assert_ne!(outcome.exit, GuestExit::Code(0), "{script}: {stderr}");
+        assert!(
+            stderr.contains("Read-only file system"),
+            "{script}: {stderr}"
+        );
+    }
     // The next command sees the grant as the host has it, too.
     let after = guest.exec(&command(&["cat", "/vendor/kept.txt"])).unwrap();
     assert_eq!(after.stdout, b"the host's");
@@ -255,30 +255,6 @@ fn a_turn_sees_the_hosts_edits_refreshed_by_carboy() {
         .exec(&shell::sh("test -e /vendor/added.txt", &[]))
         .unwrap();
     assert_eq!(gone.exit, GuestExit::Code(1));
-    guest.stop().unwrap();
-}
-
-#[test]
-#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
-fn a_terminal_is_refused_and_the_guest_goes_on() {
-    let world = Real.world(vec![]);
-    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
-    let (_events, receiver) = std::sync::mpsc::channel();
-    match guest.terminal(&shell::terminal_echo(), 24, 80, receiver) {
-        Err(error) => {
-            assert_eq!(error.code(), ErrorCode::TierUnsupported);
-            assert!(matches!(
-                error,
-                ampoule_sandbox::Error::TierUnsupported {
-                    feature: TierFeature::Terminal,
-                    ..
-                }
-            ));
-        }
-        Ok(_) => panic!("a terminal ran"),
-    }
-    let outcome = guest.exec(&shell::exits(0, "still here", "")).unwrap();
-    assert_eq!(outcome.stdout, b"still here");
     guest.stop().unwrap();
 }
 
@@ -374,7 +350,7 @@ fn a_swarm_starts_from_clones_of_a_running_world() {
 
 /// A disk, such as a toolchain pack, is its carboy image: the world sees its contents at its guest
 /// path, read-only, packed into the world's image with no folder written out (ADR kk9u). A write
-/// under it never reaches the image, and the next command sees the disk as it was.
+/// under it is refused, and the next command sees the disk as it was.
 #[test]
 #[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
 fn a_disk_is_seen_at_its_guest_path_and_takes_no_write() {
@@ -414,13 +390,13 @@ fn a_disk_is_seen_at_its_guest_path_and_takes_no_write() {
         String::from_utf8_lossy(&ran.stderr)
     );
     assert_eq!(ran.stdout, b"hi from the pack\n");
-    let write = guest
-        .exec(&shell::sh(
-            "printf x > /toolchains/tool/new.txt; rm -f /toolchains/tool/bin/hello",
-            &[],
-        ))
-        .unwrap();
-    assert_eq!(write.exit, GuestExit::Code(0));
+    for script in [
+        "printf x > /toolchains/tool/new.txt",
+        "rm /toolchains/tool/bin/hello",
+    ] {
+        let write = guest.exec(&shell::sh(script, &[])).unwrap();
+        assert_ne!(write.exit, GuestExit::Code(0), "{script} is refused");
+    }
     let after = guest
         .exec(&shell::sh("ls /toolchains/tool /toolchains/tool/bin", &[]))
         .unwrap();
@@ -433,5 +409,297 @@ fn a_disk_is_seen_at_its_guest_path_and_takes_no_write() {
         fs::read(&image).unwrap(),
         before,
         "the disk's image changed"
+    );
+}
+
+/// A stand-in HTTP server on this machine's loopback that answers each request with
+/// `<prefix><the Authorization header it got>`, and keeps each request's head.
+fn stand_in(
+    prefix: &'static str,
+) -> (
+    std::net::SocketAddr,
+    std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let received: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+    let seen = received.clone();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap_or(0) == 1 {
+                head.push(byte[0]);
+            }
+            let text = String::from_utf8_lossy(&head).into_owned();
+            let auth = text
+                .lines()
+                .find_map(|line| line.strip_prefix("Authorization: "))
+                .unwrap_or("none")
+                .to_string();
+            seen.lock().unwrap().push(text);
+            let body = format!("{prefix}{auth}");
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (address, received)
+}
+
+/// A command's HTTP client goes to the guest's proxy at its loopback, belljar's boundary carries
+/// the connection to the relay, and the relay sends an allowed host's request on with the real
+/// secret in place of the placeholder, and refuses any other host. Both are decisions.
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::{Egress, EgressRules, Host, HostRule, Secret, SecretBinding};
+
+    let (address, _) = stand_in("auth=");
+    let folder = tempfile::tempdir().unwrap();
+    let host = |name: &str| Host::new(name).unwrap();
+    let rules = EgressRules::new(
+        vec![HostRule::Name(host("stand-in.test"))],
+        vec![SecretBinding {
+            name: "TOKEN".into(),
+            hosts: vec![host("stand-in.test")],
+        }],
+        vec![Secret::new("TOKEN", "real-secret-value").unwrap()],
+    )
+    .unwrap();
+    let relay = RelayEgress::with_local_resolver(folder.path(), move |name: &str| {
+        if name.starts_with("stand-in.test:") {
+            Ok(address)
+        } else {
+            Err(std::io::Error::other("not a stand-in host"))
+        }
+    })
+    .open(&rules)
+    .unwrap();
+    let world = World {
+        relay: Some(relay.address().to_path_buf()),
+        trust: relay.trust_anchor(),
+        ..Real.world(vec![])
+    };
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let allowed = guest
+        .exec(&command(&[
+            "wget",
+            "-q",
+            "-O",
+            "-",
+            "--header",
+            "Authorization: Bearer ampoule-placeholder-TOKEN",
+            "http://stand-in.test/data",
+        ]))
+        .unwrap();
+    assert_eq!(
+        allowed.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&allowed.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&allowed.stdout),
+        "auth=Bearer real-secret-value"
+    );
+    let refused = guest
+        .exec(&command(&["wget", "-q", "-O", "-", "http://evil.test/"]))
+        .unwrap();
+    assert_ne!(
+        refused.exit,
+        GuestExit::Code(0),
+        "a host not allowed answered"
+    );
+    // Straight to an address, past the proxy: the boundary refuses anything not on the loopback.
+    let direct = guest
+        .exec(&command(&[
+            "wget",
+            "-Y",
+            "off",
+            "-q",
+            "-O",
+            "-",
+            &format!("http://{address}/"),
+        ]))
+        .unwrap();
+    assert_ne!(
+        direct.exit,
+        GuestExit::Code(0),
+        "the guest reached the host past the relay"
+    );
+    guest.stop().unwrap();
+    let decisions = relay.close().unwrap();
+    let seen: Vec<(&str, bool)> = decisions
+        .iter()
+        .map(|d| (d.host.as_str(), d.allowed))
+        .collect();
+    assert_eq!(seen, [("stand-in.test", true), ("evil.test", false)]);
+}
+
+/// A granted host port is reached at the guest's own 127.0.0.1 and the same port; a port not
+/// granted is refused.
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_granted_host_port_is_reached_at_the_guests_loopback() {
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::Egress;
+
+    let (address, _) = stand_in("hello-port ");
+    let port = address.port();
+    let folder = tempfile::tempdir().unwrap();
+    let link = RelayEgress::new(folder.path()).open_port(port).unwrap();
+    let world = World {
+        ports: vec![(port, link.address().to_path_buf())],
+        ..Real.world(vec![])
+    };
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let reached = guest
+        .exec(&command(&[
+            "wget",
+            "-Y",
+            "off",
+            "-q",
+            "-O",
+            "-",
+            &format!("http://127.0.0.1:{port}/"),
+        ]))
+        .unwrap();
+    assert_eq!(
+        reached.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&reached.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&reached.stdout), "hello-port none");
+    let other = if port == 65535 { port - 1 } else { port + 1 };
+    let refused = guest
+        .exec(&command(&[
+            "wget",
+            "-Y",
+            "off",
+            "-q",
+            "-O",
+            "-",
+            &format!("http://127.0.0.1:{other}/"),
+        ]))
+        .unwrap();
+    assert_ne!(
+        refused.exit,
+        GuestExit::Code(0),
+        "a port not granted answered"
+    );
+    guest.stop().unwrap();
+    link.close();
+}
+
+/// A world's memory and processors hold on the tier: a command is told of them, and one that
+/// touches more memory than the world may use is ended by `SIGKILL`, as Linux's out-of-memory
+/// killer ends it; the guest's next command runs.
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_world_holds_its_commands_to_its_memory_and_tells_them_its_processors() {
+    let world = World {
+        memory_mib: 128,
+        cpus: 1,
+        ..Real.world(vec![])
+    };
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let told = guest
+        .exec(&shell::sh(
+            "nproc; grep MemTotal /proc/meminfo && free -k >/dev/null",
+            &[],
+        ))
+        .unwrap();
+    let text = String::from_utf8_lossy(&told.stdout).into_owned();
+    assert_eq!(told.exit, GuestExit::Code(0), "{text}");
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("1"), "{text}");
+    let total_kib: u64 = lines
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("no total in {text}"));
+    assert_eq!(total_kib, 128 << 10, "{text}");
+    let hog = guest
+        .exec(&command(&[
+            "dd",
+            "if=/dev/zero",
+            "of=/dev/null",
+            "bs=256M",
+            "count=1",
+        ]))
+        .unwrap();
+    assert_eq!(hog.exit, GuestExit::Signal(9));
+    let after = guest.exec(&command(&["echo", "on"])).unwrap();
+    assert_eq!(after.stdout, b"on\n");
+    guest.stop().unwrap();
+}
+
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_layer_shows_the_callers_folder_under_its_upper_folder_and_takes_the_writes_there() {
+    use ampoule_sandbox::{Overlay, LAYER_UPPER};
+    let dir = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(dir.path()).unwrap();
+    let (lower, layer) = (base.join("project"), base.join("layer"));
+    fs::create_dir_all(lower.join("src")).unwrap();
+    fs::write(lower.join("src/main.rs"), "fn main() {}").unwrap();
+    fs::write(lower.join("old.txt"), "old").unwrap();
+    fs::create_dir_all(layer.join(LAYER_UPPER)).unwrap();
+    let world = World {
+        overlay: Some(Overlay {
+            target: "/work".into(),
+            lower: "/.ampoule/lower".into(),
+            upper: format!("/.ampoule/layer/{LAYER_UPPER}"),
+            work: "/.ampoule/layer/work".into(),
+        }),
+        ..Real.world(vec![
+            Grant {
+                host: lower.clone(),
+                guest: "/.ampoule/lower".into(),
+                access: Access::ReadOnly,
+            },
+            Grant {
+                host: layer.clone(),
+                guest: "/.ampoule/layer".into(),
+                access: Access::ReadWrite,
+            },
+        ])
+    };
+    let (mut guest, report) =
+        boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    assert!(report
+        .mounts
+        .iter()
+        .any(|mount| mount.path == "/work" && !mount.read_only));
+    let first = guest
+        .exec(&shell::sh(
+            "cat /work/src/main.rs && printf new > /work/new.txt && rm /work/old.txt",
+            &[],
+        ))
+        .unwrap();
+    assert_eq!(first.exit, GuestExit::Code(0), "{first:?}");
+    assert_eq!(first.stdout, b"fn main() {}");
+    let second = guest
+        .exec(&shell::sh("ls /work; cat /work/new.txt", &[]))
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&second.stdout), "new.txt\nsrc\nnew");
+    guest.stop().unwrap();
+    // The caller's folder is never written; the changes are in the upper folder, in overlayfs's
+    // form.
+    assert_eq!(fs::read_to_string(lower.join("old.txt")).unwrap(), "old");
+    assert!(!lower.join("new.txt").exists());
+    let upper = layer.join(LAYER_UPPER);
+    assert_eq!(fs::read_to_string(upper.join("new.txt")).unwrap(), "new");
+    assert_eq!(
+        ampoule_upper::classify(&upper.join("old.txt"))
+            .unwrap()
+            .map(|(kind, _)| kind),
+        Some(ampoule_upper::Upper::Whiteout)
     );
 }

@@ -229,6 +229,11 @@ impl VmInstallWorld {
             .prepare(into, file, &source, &|_| {})
             .map_err(unavailable)?;
         prepared.place_layer_in(layer);
+        // Rust's toolchain writes more than a belljar world's layer holds (512 MiB of data), so
+        // an install runs on the microVM until the belljar tier has that room (ADR kk9u).
+        prepared.choose_tier(ampoule_sandbox::TierChoice::Only(
+            ampoule_sandbox::Tier::MicroVm,
+        ));
         let mut session = self.vm.open(prepared).map_err(unavailable)?;
         let mut command = GuestCommand::new(plan.program.iter().map(OsString::from));
         command.timeout = Some(self.timeout);

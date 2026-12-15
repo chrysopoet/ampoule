@@ -1,0 +1,14 @@
+commit = "714fb408de255f38313c8396933c32d3a005d1cc"
+date = 2026-12-15
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_layer_shows_the_callers_folder_under_its_upper_folder_and_takes_the_writes_there"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/src/compose.rs::an_overlay_shows_the_lower_folder_under_the_upper_one_as_overlayfs_does"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/src/protocol.rs::a_wrong_command_line_says_what_is_wrong"
+verdict = "pass"

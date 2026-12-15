@@ -21,8 +21,8 @@ The machine adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on libk
 - **Freed memory goes back to the host.** On macOS the runner sets libkrun's free page reporting to replace mode, so the pages the guest reports free through its balloon device are swapped for fresh ones, which macOS takes back; in libkrun's default mode a world holds the most it ever touched until it ends. On Linux, libkrun's documentation says the default mode gives them back already; this was not measured here.
 - **Each page of guest memory is charged once.** macOS charges a page twice while both the guest and the VMM have it mapped, as after a virtio-fs write; the patched libkrun drops the VMM's own mappings every 2 s, so the runner's `phys_footprint` is the memory the world holds ([ADR 494k](../../docs/adr/2026-12-08-145326-494k-the-vm-runner-its-errors-memory-and-workspace-walk.md)).
 - **No network device.** The implicit vsock device that passes the guest's sockets to the host is off. The vsock ports are the agent's (5000, reached at a Unix socket the runner makes) and, with a relay, the relay's (6000, which the guest connects to and libkrun passes to the relay's Unix socket).
-- **With a relay,** the runner sets `AMPOULE_PROXY_PORT` to the world's proxy port (`--proxy-port`) and `HTTP_PROXY`/`http_proxy` (and the HTTPS ones) for the agent and its commands, so their HTTP clients go through the agent's loopback port to the relay.
-- **A world's `trust`** (the relay's authority) is added to `/etc/ssl/certs/ca-certificates.crt` of the world's root before it boots. The root is the run's own clone of the image.
+- **With a relay,** the runner sets `AMPOULE_PROXY_PORT` to the world's proxy port (`--proxy-port`) and `HTTP_PROXY`/`http_proxy` (and the HTTPS ones) for the agent and its commands, so their HTTP clients go through the agent's loopback port to the relay (`guest_network_env` of the core).
+- **A world's `trust`** (the relay's authority) is added to `/etc/ssl/certs/ca-certificates.crt` of the world's root before it boots (`trust_in` of the core). The root is the run's own clone of the image.
 
 ## Errors
 

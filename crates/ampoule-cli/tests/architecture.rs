@@ -15,7 +15,8 @@ use std::path::PathBuf;
 /// network section only by `ampoule-policy`. carboy reads folders, another product: its walk lists
 /// the workspace's folders, its digest checks the guest image (ADRs 494k and cz6e), and its image
 /// and sidecar are the disks (ADR m8p3), so only those three adapters take it. belljar runs a program in a process VM, another product: only the
-/// belljar tier takes it, with carboy's image and layer (ADR nbn5).
+/// belljar tier takes it, with carboy's image and layer (ADR nbn5). The form of a layer's upper
+/// folder is one crate, read by the layer workspace and read and written by the belljar tier.
 fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
         "ampoule-testkit" => &[
@@ -27,7 +28,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         ],
         // The core of the sandbox knows no adapter, and an adapter knows only the core.
         "ampoule-sandbox" => &["sequester", "spile"],
-        "ampoule-clone" => &["ampoule-sandbox", "carboy", "carboy-walk"],
+        "ampoule-clone" => &["ampoule-sandbox", "ampoule-upper", "carboy", "carboy-walk"],
+        "ampoule-upper" => &[],
         "ampoule-wire" => &[],
         "ampoule-agent" => &["ampoule-wire"],
         // ADR 34ff: the typed channel frames as the wire does, and knows nothing else, so a program
@@ -38,6 +40,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         "ampoule-belljar" => &[
             "sequester",
             "ampoule-sandbox",
+            "ampoule-upper",
             "ampoule-wire",
             "belljar",
             "belljar-hvf",
@@ -178,7 +181,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 24, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 25, "every crate in crates/ must have a rule");
 }
 
 /// Whether a source file uses `unsafe` code, as a block, a function or an implementation.
@@ -207,9 +210,11 @@ fn only_the_platform_adapters_have_unsafe_code() {
             let text = fs::read_to_string(&path).unwrap_or_default();
             if !matches!(
                 name.as_str(),
-                // The Keychain adapter reads the user's record to find the login keychain, and the
-                // belljar tier maps a run's layer file (ADR nbn5).
+                // The Keychain adapter reads the user's record to find the login keychain, the
+                // belljar tier maps a run's layer file (ADR nbn5), and the upper folder's form
+                // reads and writes extended attributes, which the clone's copies did before it.
                 "ampoule-clone"
+                    | "ampoule-upper"
                     | "ampoule-agent"
                     | "ampoule-krun"
                     | "ampoule-keychain"

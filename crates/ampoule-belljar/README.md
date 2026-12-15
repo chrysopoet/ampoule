@@ -1,37 +1,41 @@
 # ampoule-belljar
 
-The belljar tier: an adapter of the machine port of [`ampoule-sandbox`](../ampoule-sandbox/README.md) whose guest runs each command in belljar's process VM, with no guest kernel ([ADR nbn5](../../docs/adr/2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md)). It depends on `sequester`, `ampoule-sandbox`, `ampoule-wire`, belljar (`belljar`, `belljar-hvf`) and carboy (`carboy`, `carboy-fs`, `carboy-walk`), and must not depend on any other adapter: the program that starts the runner is given by the caller.
+The belljar tier: an adapter of the machine port of [`ampoule-sandbox`](../ampoule-sandbox/README.md) whose guest runs each command in belljar's process VM, with no guest kernel ([ADR nbn5](../../docs/adr/2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md)). It depends on `sequester`, `ampoule-sandbox`, `ampoule-upper`, `ampoule-wire`, belljar (`belljar`, `belljar-hvf`) and carboy (`carboy`, `carboy-fs`, `carboy-walk`), and must not depend on any other adapter: the program that starts the runner is given by the caller.
 
 ## What it does
 
-`BelljarMachine::new(program, runner)` is a `Machine`. `boot` refuses what the tier cannot give, then starts the runner with the caller's `Program`, as a service, and waits until it answers a ping. Use `boot_checked` of the core to get a guest that may run a command.
+`BelljarMachine::new(program, runner)` is a `Machine`. `boot` starts the runner with the caller's `Program`, as a service, and waits until it answers a ping. Use `boot_checked` of the core to get a guest that may run a command.
 
 | Item | Is |
 |---|---|
 | `BelljarMachine` | The `Machine`. `with_socket_folder` and `with_boot_timeout` change where each guest's socket and scratch folder go (keep the path short: 104 bytes on macOS) and how long the runner may take to pack the world and answer |
 | `ampoule-belljar-runner` | The binary that holds one guest's VM, or one clone's, and answers the host on a Unix socket until it is stopped. `--help` prints its protocol and exit codes. Its command line is `protocol::RunnerLine`: a world's (`RunnerArgs`, `--root`) or a clone's (`CloneArgs`, `--clone STATE --image IMAGE`), and starts with `--protocol N` (`protocol::PROTOCOL`); its exit codes are `protocol::EXIT_*`. With `EXIT_PROTOCOL` its standard error is its own protocol number, alone |
-| `protocol` | The runner's command line, its requests beside the wire's (`Asked`: `Keep`, `Clone`, with `write_asked` and `read_asked`), and its answers (`Answer`: `Pong`, `Checked`, `Ran`, `Kept`), each one frame of the wire's form |
-| `compose` | The world's image as a carboy `Source`: the root folder with each grant's folder at its guest path |
-| `command` | Finding a program in the image as a shell would, and the shell line that gives a command its environment, its folder and a standard error of its own |
-| `apply` | Writing a run's layer changes to the folders they belong to |
+| `protocol` | The runner's command line, its requests beside the wire's (`Asked`: `Keep`, `Clone`, with `write_asked` and `read_asked`), and its answers (`Answer`: `Pong`, `Checked`, `Output`, `Ran`, `Kept`), each one frame of the wire's form; a run's output comes in `Output` frames of at most `OUTPUT_PIECE` bytes before its `Ran` |
+| `compose` | The world's image as a carboy `Source`: the root folder with each grant's folder at its guest path, each disk's image (`ImageSource`), and a layer's overlay (`OverlaySource`) |
+| `command` | Finding a program in the image as a shell would, and the environment a command starts with |
+| `terminal` | A terminal command's pseudo-terminal (`Pty`, its `Controller`), and the keys that send signals (`signal_of`) |
+| `apply` | Writing a run's layer changes to the folders they belong to, and under an overlay into its upper folder |
 | `runner` | The runner's loops over any belljar `Platform`: a world's (`serve`) and a clone's (`serve_clone`) |
 
 ## What a guest gets
 
 - **One carboy image of the root, the grants and the disks,** packed by the runner when it starts, in its scratch folder. A grant's folder lies at its guest path, over what the root has there. A disk (a pack, `--disk IMAGE GUEST`) is a carboy image: the runner maps it once and packs its contents at its guest path, read-only, with no folder written out; its sidecar is not read ([ADR kk9u](../../docs/adr/2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)). `compose::ImageSource` reads such an image as carboy's `Source`.
-- **Each command as one belljar run** of the image's `/bin/sh`, which sets the command's environment over `HOME=/root` and `PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, changes to its folder, sends standard error to `/.ampoule-belljar-stderr` in the run's layer, and replaces itself with the program.
-- **The run's writes reach the host when it ends:** under a read-write grant into the grant's folder, elsewhere into the root folder. A caller passes a clone of the image as the root, never the image. Writes under a read-only grant or a disk succeed in the run and are dropped.
+- **A layer's overlay** (`World::overlay`, `--overlay TARGET LOWER UPPER`): the world sees at its target the lower folder under the upper one, read as overlayfs reads them (`compose::OverlaySource`): an upper entry hides the lower one, a whiteout hides it and shows nothing, an opaque folder hides every lower entry under it, and the guest's mode is the one `ampoule-upper` reads. The two grants that hold the folders are not packed; the start checks see them and the target, read-write. A run's changes under the target go into the upper folder in the same form ([`ampoule-upper`](../ampoule-upper/README.md)): a removed path the lower folder has becomes a whiteout, the folders a change lies in are copied up with the lower folder's mode, and a folder made where a path was removed, or over a lower entry that is no folder, is opaque. The caller's folder is never written, and the layer workspace reads the changes as it reads the microVM's.
+- **Each command as one belljar run** of its program, found in the image as a shell finds it and started at its path, a `#!` script by its interpreter: its environment is `HOME=/root` and `PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, then the network's, then its own, a later value of a name replacing an earlier one; it starts in its folder; its standard output and error are the runner's pipes. The image needs no shell. A variable whose name is empty or holds `=`, or that holds a zero byte, is not started (`NotStarted::Other`).
+- **The run's writes reach the host when it ends:** under a read-write grant into the grant's folder, elsewhere into the root folder. A caller passes a clone of the image as the root, never the image. A write under a read-only grant or a disk is refused in the run with `EROFS`, as under a folder mounted read-only.
 - **The host's edits at each command:** before each command, a turn, the runner refreshes the image with carboy's refresh against it, a walk of the root and the grants that reads no unchanged file. When nothing changed the image stays; when anything did, a host's edit or the last run's write, the world is packed again whole, since belljar maps one image with no base. So a command sees the root and the grants as the host has them when it starts, and its image does not change while it runs.
-- **The output when the run ends,** to the outcome and then to the command's sink, standard output first.
-- **A time limit or an interruption** ends the connection; the runner cancels the run, which leaves no layer, so nothing it wrote reaches a folder, and the outcome has no output.
+- **The output while the command runs:** the runner sends each piece as the command writes it, to the command's sink, and the outcome keeps up to `OUTPUT_LIMIT` bytes of each stream.
+- **A time limit or an interruption** ends the connection; the runner cancels the run, which leaves no layer, so nothing it wrote reaches a folder; the outcome has the output that came before.
 - **A command kept for clones** (`Guest::keep`, [ADR nm3g](../../docs/adr/2026-12-14-230132-nm3g-a-swarm-clones-of-a-kept-command-on-the-belljar-tier-each-it.md)) runs with no layer, its standard error with its output, until it reads its standard input; belljar keeps the world in the runner's scratch folder as `kept-N.state`, beside a link `kept-N.img` to the image it saw. Each clone (`Guest::start_clone`) is a runner of its own, started with `--clone`, which runs the clone with the host's input: its writes fail, its output is both streams together, and its runner's peak is its memory. A command with more than one thread when it waits is `tier_unsupported` with `clones`.
-- **No network device, no host port, no terminal,** and no ceiling on memory or processors: the world's `memory_mib` and `cpus` are not enforced.
+- **The relay and the host ports at the loopback,** through belljar's boundary port: a connection to `127.0.0.1` at the proxy port goes to the relay's socket, and one at a granted port to that port's socket; any other is refused (`ECONNREFUSED`, `ENETUNREACH`, or `ENOENT` for a Unix path). A command gets the proxy variables of `guest_network_env`, and the relay's certificate is in its trust bundle. A world with neither makes no socket.
+- **A command on a terminal** (`Guest::terminal`) runs on a pseudo-terminal of the runner's (`terminal::Pty`), of the size asked, given to the world as its three standard streams; what it shows comes back as standard output. The host's keys are written to it, except the interrupt and quit keys while it sends signals, which go to the world as belljar's `Interrupt` and `Quit`; a resize sets its size and sends `WindowChanged`. A program that computes without system calls takes the interrupt at its next call.
+- **No network device.** The world's `memory_mib` is belljar's memory ceiling, and a command past it ends with `SIGKILL`; its `cpus` are the processors a command is told of.
 
 ## Errors
 
 | Code | When |
 |---|---|
-| `tier_unsupported` | The world asks for what belljar cannot give (`TierFeature`: `network`, `host_ports`, `overlay`, `trust`), refused before the runner starts; a terminal; a program that makes a system call belljar does not answer (`system_call`, with its number); an image with no runnable `/bin/sh` (`shell`); a command kept with more than one thread (`clones`) |
+| `tier_unsupported` | A program that makes a system call belljar does not answer (`TierFeature::SystemCall`, with its number); a command kept with more than one thread (`Clones`) |
 | `sandbox_unavailable` | The runner is not there, or no folder could be made for the guest |
 | `sandbox_unsupported` | The runner exited with `EXIT_NO_PLATFORM`: belljar runs on macOS on Apple silicon. On Windows `boot` says so without a runner |
 | `guest_lost` | The runner ended for another reason, did not answer in time, the connection broke, or belljar failed a run (the detail says how) |
@@ -45,7 +49,7 @@ The belljar tier: an adapter of the machine port of [`ampoule-sandbox`](../ampou
 
 ## Tests
 
-The machine contract of [`ampoule-testkit`](../ampoule-testkit/README.md) runs against real belljar guests, all of its cases but the three ADR nbn5 names, with cases of the tier's own (a read-only grant, writes seen by a later command, the host's edits seen by the next command, a terminal, an unknown system call, a swarm of clones of a kept command). They are ignored by default, because they need macOS on Apple silicon, the image of [`image/`](../../image/README.md) and the entitlement:
+The machine contract of [`ampoule-testkit`](../ampoule-testkit/README.md) runs against real belljar guests, all of its cases but the one ADR nbn5 names, with cases of the tier's own (a read-only grant, writes seen by a later command, the host's edits seen by the next command, an unknown system call, a swarm of clones of a kept command). They are ignored by default, because they need macOS on Apple silicon, the image of [`image/`](../../image/README.md) and the entitlement:
 
 ```sh
 AMPOULE_TEST_IMAGE=PATH/rootfs cargo test -p ampoule-belljar --test machine -- --ignored

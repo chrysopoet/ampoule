@@ -1,6 +1,6 @@
-//! The world's image: its root folder with each grant's folder at its guest path, and each disk's
-//! carboy image at its own (ADR kk9u), as one carboy [`Source`], which carboy packs into the one
-//! image a belljar world maps (ADR nbn5).
+//! The world's image: its root folder with each grant's folder at its guest path, each disk's
+//! carboy image at its own, and a layer's overlay at its target (ADR kk9u), as one carboy
+//! [`Source`], which carboy packs into the one image a belljar world maps (ADR nbn5).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,6 +24,119 @@ impl Place {
         Place {
             at: guest.trim_start_matches('/').as_bytes().to_vec(),
             host: host.into(),
+        }
+    }
+}
+
+/// A layer's two folders as one: the lower folder under the upper one, read as overlayfs reads
+/// them (`ampoule_upper`). An entry of the upper folder hides the lower one at its path, a whiteout
+/// hides it and shows nothing, and an opaque folder hides every lower entry under it.
+pub struct OverlaySource {
+    lower: DirSource,
+    upper: DirSource,
+    upper_root: PathBuf,
+}
+
+impl OverlaySource {
+    /// The folder `lower` under the folder `upper`.
+    pub fn new(lower: impl Into<PathBuf>, upper: impl Into<PathBuf>) -> OverlaySource {
+        let upper = upper.into();
+        OverlaySource {
+            lower: DirSource::new(lower.into()),
+            upper: DirSource::new(upper.clone()),
+            upper_root: upper,
+        }
+    }
+
+    fn upper_path(&self, path: &[u8]) -> Result<PathBuf, SourceError> {
+        let text = std::str::from_utf8(path).map_err(|_| SourceError {
+            kind: SourceErrorKind::UnsupportedName,
+            detail: "a path that is not UTF-8".into(),
+        })?;
+        Ok(if text.is_empty() {
+            self.upper_root.clone()
+        } else {
+            self.upper_root.join(text)
+        })
+    }
+
+    /// What the upper folder has at `path`, if anything.
+    fn upper_at(&self, path: &[u8]) -> Result<Option<ampoule_upper::Upper>, SourceError> {
+        let host = self.upper_path(path)?;
+        ampoule_upper::classify(&host)
+            .map(|found| found.map(|(kind, _)| kind))
+            .map_err(carboy_walk::source_error)
+    }
+}
+
+fn joined(path: &[u8], name: &[u8]) -> Vec<u8> {
+    if path.is_empty() {
+        name.to_vec()
+    } else {
+        [path, b"/", name].concat()
+    }
+}
+
+impl Source for OverlaySource {
+    fn list(&self, path: &[u8]) -> Result<Vec<SourceEntry>, SourceError> {
+        use ampoule_upper::Upper;
+        let (mut entries, opaque, in_upper) = match self.upper_at(path)? {
+            Some(Upper::Directory { opaque }) => {
+                let mut entries = vec![];
+                for mut entry in self.upper.list(path)? {
+                    let host = self.upper_path(&joined(path, &entry.name))?;
+                    match ampoule_upper::classify(&host).map_err(carboy_walk::source_error)? {
+                        // A whiteout is no entry, and hides the lower one below.
+                        Some((Upper::Whiteout, _)) => entry.kind = None,
+                        Some((_, meta)) => {
+                            entry.mode = ampoule_upper::guest_permissions(&host, &meta);
+                        }
+                        None => {}
+                    }
+                    entries.push(entry);
+                }
+                (entries, opaque, true)
+            }
+            // The folder is the lower one's alone.
+            None => (vec![], false, false),
+            Some(_) => {
+                return Err(SourceError {
+                    kind: SourceErrorKind::NotFound,
+                    detail: "not a folder of the layer".into(),
+                })
+            }
+        };
+        if !opaque {
+            match self.lower.list(path) {
+                Ok(lower) => {
+                    for entry in lower {
+                        if !entries.iter().any(|e| e.name == entry.name) {
+                            entries.push(entry);
+                        }
+                    }
+                }
+                // A folder the run made has no lower one.
+                Err(error) if error.kind == SourceErrorKind::NotFound && in_upper => {}
+                Err(error) => return Err(error),
+            }
+        }
+        entries.retain(|entry| entry.kind.is_some());
+        Ok(entries)
+    }
+
+    fn open(&self, path: &[u8]) -> Result<Box<dyn SourceFile + '_>, SourceError> {
+        match self.upper_at(path)? {
+            Some(ampoule_upper::Upper::Whiteout) => Err(not_found()),
+            Some(_) => self.upper.open(path),
+            None => self.lower.open(path),
+        }
+    }
+
+    fn read_link(&self, path: &[u8]) -> Result<Vec<u8>, SourceError> {
+        match self.upper_at(path)? {
+            Some(ampoule_upper::Upper::Whiteout) => Err(not_found()),
+            Some(_) => self.upper.read_link(path),
+            None => self.lower.read_link(path),
         }
     }
 }
@@ -207,6 +320,14 @@ impl Composed {
         self
     }
 
+    /// This, with a layer's `overlay` at the guest path `guest`, which the core's rules have
+    /// already checked; `lower` gives the folder's own times and mode.
+    pub fn with_overlay(mut self, guest: &str, lower: &Path, overlay: OverlaySource) -> Composed {
+        let at = guest.trim_start_matches('/').as_bytes().to_vec();
+        self.add(at, Some(lower.to_path_buf()), Box::new(overlay));
+        self
+    }
+
     fn add(&mut self, at: Vec<u8>, host: Option<PathBuf>, source: Box<dyn Source>) {
         self.places.push(Over { at, host, source });
         // The deepest place first, so a path finds the place nearest to it.
@@ -378,6 +499,61 @@ mod tests {
         let link = image.find(b"toolchains/rust/cargo").unwrap().unwrap();
         assert_eq!(image.link_target(&link).unwrap(), b"bin/cargo");
         assert!(ImageSource::new(Arc::new(b"not an image".to_vec())).is_err());
+    }
+
+    // The form of the upper folder is written with extended attributes, which the tests set on macOS.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_overlay_shows_the_lower_folder_under_the_upper_one_as_overlayfs_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, lower, upper) = (
+            dir.path().join("root"),
+            dir.path().join("lower"),
+            dir.path().join("upper"),
+        );
+        for (path, text) in [
+            ("kept.txt", "lower"),
+            ("shadowed.txt", "lower"),
+            ("gone.txt", "lower"),
+            ("redone/old.txt", "lower"),
+        ] {
+            let path = lower.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        fs::create_dir_all(upper.join("redone")).unwrap();
+        ampoule_upper::set_opaque(&upper.join("redone")).unwrap();
+        fs::write(upper.join("redone/new.txt"), "upper").unwrap();
+        fs::write(upper.join("shadowed.txt"), "upper").unwrap();
+        ampoule_upper::set_override(&upper.join("shadowed.txt"), 0o100_755).unwrap();
+        ampoule_upper::write_whiteout(&upper.join("gone.txt")).unwrap();
+        fs::create_dir(&root).unwrap();
+        let composed = Composed::new(&root, vec![]).with_overlay(
+            "/work",
+            &lower,
+            OverlaySource::new(&lower, &upper),
+        );
+        let out = dir.path().join("out");
+        fs::create_dir(&out).unwrap();
+        let mapped = image_of(&composed, &out);
+        let image = mapped.image();
+        assert_eq!(
+            read(&image, b"work/kept.txt").as_deref(),
+            Some(&b"lower"[..])
+        );
+        assert_eq!(
+            read(&image, b"work/shadowed.txt").as_deref(),
+            Some(&b"upper"[..])
+        );
+        let shadowed = image.find(b"work/shadowed.txt").unwrap().unwrap();
+        assert_eq!(
+            shadowed.mode() & 0o777,
+            0o755,
+            "the guest's mode, from the mark"
+        );
+        assert!(image.find(b"work/gone.txt").unwrap().is_none());
+        assert!(image.find(b"work/redone/old.txt").unwrap().is_none());
+        assert!(image.find(b"work/redone/new.txt").unwrap().is_some());
     }
 
     #[test]

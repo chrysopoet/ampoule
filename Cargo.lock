@@ -64,9 +64,12 @@ dependencies = [
 name = "ampoule-belljar"
 version = "0.1.0"
 dependencies = [
+ "ampoule-clone",
  "ampoule-krun",
+ "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-testkit",
+ "ampoule-upper",
  "ampoule-wire",
  "belljar",
  "belljar-hvf",
@@ -139,6 +142,7 @@ version = "0.1.0"
 dependencies = [
  "ampoule-sandbox",
  "ampoule-testkit",
+ "ampoule-upper",
  "carboy",
  "carboy-fs",
  "carboy-walk",
@@ -361,6 +365,14 @@ dependencies = [
  "sequester",
  "sequester-testkit",
  "sha2 0.11.3",
+ "tempfile",
+]
+
+[[package]]
+name = "ampoule-upper"
+version = "0.1.0"
+dependencies = [
+ "libc",
  "tempfile",
 ]
 

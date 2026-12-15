@@ -23,7 +23,7 @@ workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to dele
 
 | Entry | What it is |
 |---|---|
-| `upper/` | What the command wrote, as overlayfs writes it. On macOS a whiteout or a special file is an empty file with the `user.containers.override_stat` attribute; a folder made again has `trusted.overlay.opaque` |
+| `upper/` | What the command wrote, as overlayfs writes it, in the form [`ampoule-upper`](../ampoule-upper/README.md) reads and writes: on macOS a whiteout or a special file is an empty file with the `user.containers.override_stat` attribute; a folder made again has `trusted.overlay.opaque`. The microVM's guest writes it through overlayfs, and the belljar tier's runner writes it itself |
 | `work/` | overlayfs's own folder |
 | `state.json` | Its source, when it was made, the starting point after the last apply, when the session started, and when each path was first listed |
 

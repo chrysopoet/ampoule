@@ -1,0 +1,125 @@
+commit = "52b92c3762108c1ca9d359d6c60faaad0c1495aa"
+date = 2026-12-15
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::the_machine_contract_passes_for_the_belljar_tier"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_write_under_a_read_only_grant_is_refused_and_never_reaches_its_folder"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_later_command_sees_what_an_earlier_one_wrote"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/runner.rs::a_terminal_commands_resize_and_interrupt_key_reach_its_world_as_signals"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_system_call_belljar_does_not_answer_is_named_by_its_number"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/refusals.rs::each_feature_the_tier_cannot_give_is_refused_before_a_runner_starts"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/src/apply.rs::each_change_reaches_the_folder_it_belongs_to"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/src/compose.rs::each_grant_is_packed_at_its_guest_path_over_the_root"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/runner.rs::each_way_a_runner_ends_before_it_answers_has_its_own_code"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/properties.rs::every_answer_decodes_to_itself_and_random_bytes_never_panic"
+verdict = "pass"
+
+[[result]]
+check = "measurement ampoule-tiers total_ms belljar-start microvm-start"
+verdict = "pass"
+note = "total_ms gains 60.2%, the bound is 40%"
+
+[[result]]
+check = "measurement ampoule-tiers peak_footprint_mib belljar-start microvm-start"
+verdict = "pass"
+note = "peak_footprint_mib gains 79.2%, the bound is 50%"
+
+[[result]]
+check = "measurement ampoule-tiers total_ms belljar-read microvm-read"
+verdict = "pass"
+note = "total_ms gains 87.9%, the bound is 50%"
+
+[[result]]
+check = "measurement ampoule-tiers peak_footprint_mib belljar-read microvm-read"
+verdict = "pass"
+note = "peak_footprint_mib gains 72.1%, the bound is 50%"
+
+[[result]]
+check = "measurement ampoule-tiers exec_ms belljar-build microvm-build"
+verdict = "pass"
+note = "exec_ms gains 41.6%, the bound is 25%"
+
+[[result]]
+check = "measurement ampoule-tiers peak_footprint_mib belljar-build microvm-build"
+verdict = "pass"
+note = "peak_footprint_mib gains 54.5%, the bound is 30%"
+
+[[result]]
+check = "measurement ampoule-tiers boot_ms microvm-build belljar-build"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_turn_sees_the_hosts_edits_refreshed_by_carboy"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/runner.rs::each_command_sees_the_folders_as_the_host_has_them_when_it_starts"
+verdict = "pass"
+
+[[result]]
+check = "measurement ampoule-turns turn_ms after-still after-edit"
+verdict = "pass"
+note = "turn_ms gains 93.7%, the bound is 80%"
+
+[[result]]
+check = "measurement ampoule-turns turn_ms before-still after-still"
+verdict = "pass"
+
+[[result]]
+check = "measurement ampoule-turns tree_peak_footprint before-still after-still"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_command_reaches_an_allowed_host_through_the_relay_and_no_other"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_granted_host_port_is_reached_at_the_guests_loopback"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/src/protocol.rs::a_worlds_relay_and_ports_read_back_and_a_bad_port_is_refused"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/runner.rs::the_runner_answers_each_request_of_the_host"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/src/command.rs::the_environment_starts_with_home_and_path_and_takes_the_last_value_of_a_name"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/src/terminal.rs::the_interrupt_and_quit_keys_send_signals_only_while_the_terminal_sends_them"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/src/terminal.rs::a_new_terminal_sends_signals_on_its_usual_keys_and_takes_a_size"
+verdict = "pass"

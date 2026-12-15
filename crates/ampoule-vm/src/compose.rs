@@ -293,9 +293,6 @@ impl Vm {
         let cloner =
             LayerCloner::new(layers.as_ref().unwrap_or(&copies)).with_kept(locations.kept_dir());
         let image_cloner = DiskCloner::new(&copies);
-        // The belljar tier mounts no layer, so its session works on a copy of the project of its
-        // own, cloned where the system can, beside the other copies.
-        let copy_cloner = DiskCloner::new(&copies);
         let store = self.kept();
         let folder = std::env::temp_dir();
         let egress = RelayEgress::new(folder.join("ampoule-relays"));
@@ -327,7 +324,6 @@ impl Vm {
         let sandbox = match &belljar {
             Some(machine) => sandbox.with_belljar(BelljarPorts {
                 machine,
-                cloner: &copy_cloner,
                 expected_build: ampoule_belljar::build(),
             }),
             None => sandbox,
@@ -378,18 +374,17 @@ impl Prepared {
     }
 
     /// Names the tier the session runs on, or [`TierChoice::Auto`] (the default) for the core's
-    /// choice: the belljar tier when the world asks for nothing it lacks and its runner is there,
-    /// otherwise the microVM (ADR kk9u).
+    /// choice: the belljar tier when its runner is there, otherwise the microVM (ADR kk9u).
     pub fn choose_tier(&mut self, tier: TierChoice) {
         self.request.tier = tier;
     }
 
-    /// Says that the session runs a command on a terminal, which only the microVM gives.
+    /// Says that the session runs a command on a terminal.
     pub fn use_terminal(&mut self) {
         self.request.terminal = true;
     }
 
-    /// Says that the session's copy is kept when it ends, which only the microVM's layer gives.
+    /// Says that the session's copy is kept when it ends, which a layer gives.
     pub fn keep_copy(&mut self) {
         self.request.layer = true;
     }
@@ -398,7 +393,6 @@ impl Prepared {
     /// of the workspace's copies folder. `dir` must exist. What the command writes lands on `dir`'s
     /// file system, so it tells apart names that differ only in case exactly when that file system
     /// does: a caller whose folder is on a case-sensitive volume puts `dir` on that volume too.
-    /// The session runs on the microVM, the tier with a layer.
     pub fn place_layer_in(&mut self, dir: impl Into<PathBuf>) {
         self.request.layer = true;
         self.layers = Some(dir.into());

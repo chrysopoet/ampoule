@@ -3,21 +3,22 @@
 //!
 //! The host asks with the wire's requests (`Ping`, `Check`, `Run`) over the guest's Unix socket,
 //! and with two of the runner's own ([`Asked`]): keep a command for clones, and run a clone. The
-//! runner answers each in one frame of the wire's form: a kind byte, then the kind's fields.
+//! runner answers each in one frame of the wire's form: a kind byte, then the kind's fields. A run's
+//! output comes first, in [`Answer::Output`] frames as the command writes it, then its end.
 //!
 //! A runner holds a world (`--root`), or one clone of a kept command (`--clone`), as its command
 //! line says ([`RunnerLine`]).
 
 use std::path::PathBuf;
 
-use ampoule_sandbox::{Access, World, OUTPUT_LIMIT};
+use ampoule_sandbox::{Access, Stream, World, OUTPUT_LIMIT};
 #[cfg(unix)]
 use ampoule_wire::{read_frame, read_request, write_frame, write_request, Request, RunRequest};
 use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 6;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -29,6 +30,9 @@ pub const EXIT_PROTOCOL: i32 = 5;
 
 /// The most bytes of one answer: both streams at their limit, and room for the rest.
 pub const ANSWER_LIMIT: usize = 2 * OUTPUT_LIMIT + (64 << 10);
+
+/// The most bytes of one [`Answer::Output`].
+pub const OUTPUT_PIECE: usize = 64 << 10;
 
 /// The most bytes of a clone's standard input.
 pub const INPUT_LIMIT: usize = 16 << 20;
@@ -133,12 +137,16 @@ pub fn help() -> String {
          \n\
          Usage: ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --scratch DIR --root DIR\n\
          \x20                             [--grant HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
+         \x20                             [--overlay TARGET LOWER UPPER] [--memory-mib MIB] [--cpus N]\n\
          \x20      ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --clone STATE --image IMAGE\n\
          \n\
          It packs the root folder, each grant at its guest path, and the contents of each disk's\n\
          carboy image IMAGE at its guest path, read-only, into one carboy image in DIR,\n\
          then answers the host on the Unix socket PATH, a command at a time; a command it is asked to\n\
-         keep is kept in DIR. With --clone it runs one clone of the command kept in STATE, over the\n\
+         keep is kept in DIR. With --overlay the world sees at TARGET the grant at LOWER under the\n\
+         folder UPPER, a guest path under a read-write grant, and its changes there are written to\n\
+         UPPER in overlayfs's form; the grants that hold LOWER and UPPER are not shown. A world uses at most MIB MiB of memory, and is told of at most N\n\
+         processors. With --clone it runs one clone of the command kept in STATE, over the\n\
          carboy image IMAGE it was kept with, when the host sends its input. It must be signed with\n\
          the hypervisor entitlement on macOS.\n\
          \n\
@@ -156,8 +164,19 @@ pub struct GrantArg {
     pub host: PathBuf,
     /// Its guest path.
     pub guest: String,
-    /// Whether the guest's writes to it are dropped.
+    /// Whether the guest's writes to it are refused.
     pub read_only: bool,
+}
+
+/// A layer's overlay as the runner takes it: three guest paths, each a grant's or under one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlayArg {
+    /// Where the world sees it.
+    pub target: String,
+    /// The guest path of the read-only folder under it.
+    pub lower: String,
+    /// The guest path of the folder its changes are written to.
+    pub upper: String,
 }
 
 /// A disk as the runner takes it: a carboy image whose contents the world sees, read-only, at a
@@ -184,6 +203,18 @@ pub struct RunnerArgs {
     pub grants: Vec<GrantArg>,
     /// The disks.
     pub disks: Vec<DiskArg>,
+    /// The relay's Unix socket, which the guest reaches at its proxy port.
+    pub relay: Option<PathBuf>,
+    /// The loopback port in the guest where the relay is reached.
+    pub proxy_port: u16,
+    /// The host ports the guest reaches at its loopback, each with its link's Unix socket.
+    pub ports: Vec<(u16, PathBuf)>,
+    /// The overlay of a layer, if the world has one.
+    pub overlay: Option<OverlayArg>,
+    /// The most memory the world may use, in MiB; the machine's when `None`.
+    pub memory_mib: Option<u32>,
+    /// The most processors the world is told of, 1 or more; belljar's count when `None`.
+    pub cpus: Option<u8>,
 }
 
 impl RunnerArgs {
@@ -210,6 +241,16 @@ impl RunnerArgs {
                     guest: disk.guest.clone(),
                 })
                 .collect(),
+            relay: world.relay.clone(),
+            proxy_port: world.proxy_port,
+            ports: world.ports.clone(),
+            overlay: world.overlay.as_ref().map(|overlay| OverlayArg {
+                target: overlay.target.clone(),
+                lower: overlay.lower.clone(),
+                upper: overlay.upper.clone(),
+            }),
+            memory_mib: Some(world.memory_mib),
+            cpus: Some(world.cpus),
         }
     }
 
@@ -236,15 +277,50 @@ impl RunnerArgs {
             words.push(disk.image.clone().into());
             words.push(disk.guest.clone().into());
         }
+        if let Some(relay) = &self.relay {
+            words.push("--relay".into());
+            words.push(relay.clone().into());
+        }
+        words.push("--proxy-port".into());
+        words.push(self.proxy_port.to_string().into());
+        for (port, link) in &self.ports {
+            words.push("--port".into());
+            words.push(port.to_string().into());
+            words.push(link.clone().into());
+        }
+        if let Some(overlay) = &self.overlay {
+            words.push("--overlay".into());
+            for path in [&overlay.target, &overlay.lower, &overlay.upper] {
+                words.push(path.clone().into());
+            }
+        }
+        if let Some(mib) = self.memory_mib {
+            words.push("--memory-mib".into());
+            words.push(mib.to_string().into());
+        }
+        if let Some(cpus) = self.cpus {
+            words.push("--cpus".into());
+            words.push(cpus.to_string().into());
+        }
         words
     }
 
-    /// Reads a command line, `--protocol` already taken off. Every flag but `--grant` and `--disk`
-    /// once.
+    /// Reads a command line, `--protocol` already taken off. Every flag but `--grant`, `--disk`
+    /// and `--port` once.
     pub fn parse(words: &[std::ffi::OsString]) -> Result<RunnerArgs, String> {
-        let (mut socket, mut scratch, mut root) = (None, None, None);
+        let (mut socket, mut scratch, mut root, mut relay) = (None, None, None, None);
+        let mut proxy_port: Option<u16> = None;
+        let (mut memory_mib, mut cpus): (Option<u32>, Option<u8>) = (None, None);
         let mut grants = vec![];
         let mut disks = vec![];
+        let mut ports = vec![];
+        let mut overlay: Option<OverlayArg> = None;
+        let port_of = |v: std::ffi::OsString| {
+            v.to_str()
+                .and_then(|t| t.parse::<u16>().ok())
+                .filter(|p| *p != 0)
+                .ok_or_else(|| "a port is a number from 1 to 65535".to_string())
+        };
         let mut at = 0;
         let value = |at: usize| {
             words
@@ -265,6 +341,36 @@ impl RunnerArgs {
                 "--socket" => once(&mut socket, value(at + 1)?)?,
                 "--scratch" => once(&mut scratch, value(at + 1)?)?,
                 "--root" => once(&mut root, value(at + 1)?)?,
+                "--relay" => once(&mut relay, value(at + 1)?)?,
+                "--proxy-port" => {
+                    if proxy_port.replace(port_of(value(at + 1)?)?).is_some() {
+                        return Err("--proxy-port twice".to_string());
+                    }
+                }
+                "--memory-mib" => {
+                    let mib = value(at + 1)?
+                        .to_str()
+                        .and_then(|t| t.parse::<u32>().ok())
+                        .filter(|m| *m != 0)
+                        .ok_or("the memory is a number of MiB from 1")?;
+                    if memory_mib.replace(mib).is_some() {
+                        return Err("--memory-mib twice".to_string());
+                    }
+                }
+                "--cpus" => {
+                    let n = value(at + 1)?
+                        .to_str()
+                        .and_then(|t| t.parse::<u8>().ok())
+                        .filter(|n| *n != 0)
+                        .ok_or("the processors are a number from 1 to 255")?;
+                    if cpus.replace(n).is_some() {
+                        return Err("--cpus twice".to_string());
+                    }
+                }
+                "--port" => {
+                    ports.push((port_of(value(at + 1)?)?, PathBuf::from(value(at + 2)?)));
+                    at += 1;
+                }
                 "--grant" => {
                     let access = value(at + 3)?;
                     let read_only = match access.to_str() {
@@ -280,6 +386,22 @@ impl RunnerArgs {
                         guest,
                         read_only,
                     });
+                    at += 2;
+                }
+                "--overlay" => {
+                    let path = |n: usize| {
+                        value(at + n)?
+                            .into_string()
+                            .map_err(|_| "a guest path is text".to_string())
+                    };
+                    let given = OverlayArg {
+                        target: path(1)?,
+                        lower: path(2)?,
+                        upper: path(3)?,
+                    };
+                    if overlay.replace(given).is_some() {
+                        return Err("--overlay twice".to_string());
+                    }
                     at += 2;
                 }
                 "--disk" => {
@@ -302,6 +424,12 @@ impl RunnerArgs {
             root: root.ok_or("no --root")?,
             grants,
             disks,
+            relay,
+            proxy_port: proxy_port.unwrap_or(ampoule_sandbox::DEFAULT_PROXY_PORT),
+            ports,
+            overlay,
+            memory_mib,
+            cpus,
         })
     }
 }
@@ -381,12 +509,12 @@ pub enum End {
     NotStarted(NotStarted),
     /// The program made a system call belljar does not answer, by its number.
     UnknownCall(u64),
-    /// The world has no `/bin/sh`, which a command runs through.
-    NoShell,
     /// The run failed for a reason of the platform or the host; the detail is for people.
     Failed(String),
     /// The command waited, but belljar cannot keep its world there, as with more than one thread.
     KeepRefused,
+    /// The world needed more memory than its ceiling, and was ended.
+    OutOfMemory,
 }
 
 /// One answer of the runner.
@@ -399,14 +527,23 @@ pub enum Answer {
     Checked {
         /// The runner's build.
         build: String,
-        /// Each grant's guest path, and whether the world's writes to it are dropped.
+        /// Each grant's guest path, and whether the world's writes to it are refused.
         mounts: Vec<(String, bool)>,
     },
-    /// The answer to `Run`.
+    /// A piece of a running command's output, as it wrote it on one stream: a run's output comes
+    /// in these, before its [`Answer::Ran`]. At most [`OUTPUT_PIECE`] bytes.
+    Output {
+        /// The stream it was written on.
+        stream: Stream,
+        /// The bytes.
+        data: Vec<u8>,
+    },
+    /// The answer to `Run`, after its output.
     Ran {
         /// How it ended.
         end: End,
-        /// Its standard output, at most `OUTPUT_LIMIT` bytes.
+        /// Its standard output, at most `OUTPUT_LIMIT` bytes: empty for a run, whose output came in
+        /// [`Answer::Output`] frames.
         stdout: Vec<u8>,
         /// Its standard error, at most `OUTPUT_LIMIT` bytes.
         stderr: Vec<u8>,
@@ -448,12 +585,15 @@ const PONG: u8 = 0;
 const RAN: u8 = 1;
 const CHECKED: u8 = 2;
 const KEPT: u8 = 3;
+const OUTPUT: u8 = 4;
+const STDOUT: u8 = 1;
+const STDERR: u8 = 2;
 const END_CODE: u8 = 0;
 const END_NOT_STARTED: u8 = 1;
 const END_UNKNOWN_CALL: u8 = 2;
-const END_NO_SHELL: u8 = 3;
 const END_FAILED: u8 = 4;
 const END_KEEP_REFUSED: u8 = 5;
+const END_OUT_OF_MEMORY: u8 = 6;
 
 fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
@@ -483,6 +623,14 @@ impl Answer {
                     out.push(u8::from(*read_only));
                 }
             }
+            Answer::Output { stream, data } => {
+                out.push(OUTPUT);
+                out.push(match stream {
+                    Stream::Stdout => STDOUT,
+                    Stream::Stderr => STDERR,
+                });
+                put_bytes(&mut out, data);
+            }
             Answer::Ran {
                 end,
                 stdout,
@@ -503,12 +651,12 @@ impl Answer {
                         out.push(END_UNKNOWN_CALL);
                         out.extend_from_slice(&nr.to_be_bytes());
                     }
-                    End::NoShell => out.push(END_NO_SHELL),
                     End::Failed(detail) => {
                         out.push(END_FAILED);
                         put_bytes(&mut out, detail.as_bytes());
                     }
                     End::KeepRefused => out.push(END_KEEP_REFUSED),
+                    End::OutOfMemory => out.push(END_OUT_OF_MEMORY),
                 }
                 out.push(u8::from(*truncated));
                 put_bytes(&mut out, stdout);
@@ -568,12 +716,12 @@ impl Answer {
                         _ => return Err(AnswerError::Malformed),
                     }),
                     END_UNKNOWN_CALL => End::UnknownCall(u64::from_be_bytes(reader.array()?)),
-                    END_NO_SHELL => End::NoShell,
                     END_FAILED => End::Failed(
                         String::from_utf8(reader.bytes()?.to_vec())
                             .map_err(|_| AnswerError::Malformed)?,
                     ),
                     END_KEEP_REFUSED => End::KeepRefused,
+                    END_OUT_OF_MEMORY => End::OutOfMemory,
                     _ => return Err(AnswerError::Malformed),
                 };
                 let truncated = match reader.byte()? {
@@ -592,6 +740,18 @@ impl Answer {
                     stderr,
                     truncated,
                 }
+            }
+            OUTPUT => {
+                let stream = match reader.byte()? {
+                    STDOUT => Stream::Stdout,
+                    STDERR => Stream::Stderr,
+                    _ => return Err(AnswerError::Malformed),
+                };
+                let data = reader.bytes()?.to_vec();
+                if data.len() > OUTPUT_PIECE {
+                    return Err(AnswerError::Malformed);
+                }
+                Answer::Output { stream, data }
             }
             KEPT => {
                 let number = u32::from_be_bytes(reader.array()?);
@@ -670,6 +830,16 @@ mod tests {
                 image: "/packs/rust.img".into(),
                 guest: "/toolchains/rust".into(),
             }],
+            relay: None,
+            proxy_port: 27631,
+            ports: vec![],
+            overlay: Some(OverlayArg {
+                target: "/work".into(),
+                lower: "/.ampoule/lower".into(),
+                upper: "/.ampoule/layer/upper".into(),
+            }),
+            memory_mib: Some(2048),
+            cpus: Some(4),
         };
         let words = args.to_command_line();
         let text: Vec<String> = words
@@ -694,8 +864,59 @@ mod tests {
         assert!(parse(&["--grant", "/h", "/g", "rx"])
             .unwrap_err()
             .contains("ro or rw"));
+        assert!(parse(&["--memory-mib", "0"]).unwrap_err().contains("MiB"));
+        assert!(parse(&["--cpus", "0"]).unwrap_err().contains("processors"));
+        assert!(parse(&["--cpus", "1", "--cpus", "2"])
+            .unwrap_err()
+            .contains("twice"));
+        assert!(parse(&["--overlay", "/w", "/l"])
+            .unwrap_err()
+            .contains("value"));
+        assert!(
+            parse(&["--overlay", "/w", "/l", "/u", "--overlay", "/w", "/l", "/u"])
+                .unwrap_err()
+                .contains("twice")
+        );
         assert!(parse(&["--other"]).unwrap_err().contains("unknown"));
         assert!(parse(&["--socket"]).unwrap_err().contains("value"));
+    }
+
+    #[test]
+    fn a_worlds_relay_and_ports_read_back_and_a_bad_port_is_refused() {
+        let args = RunnerArgs {
+            socket: "/tmp/a.sock".into(),
+            scratch: "/tmp/s".into(),
+            root: "/tmp/r".into(),
+            grants: vec![],
+            disks: vec![],
+            relay: Some("/tmp/relay.sock".into()),
+            proxy_port: 3128,
+            ports: vec![
+                (8080, "/tmp/p8080.sock".into()),
+                (9000, "/tmp/p9000.sock".into()),
+            ],
+            overlay: None,
+            memory_mib: None,
+            cpus: None,
+        };
+        let words = args.to_command_line();
+        assert_eq!(RunnerLine::parse(&words[2..]), Ok(RunnerLine::World(args)));
+        let parse = |words: &[&str]| {
+            RunnerLine::parse(&words.iter().map(OsString::from).collect::<Vec<_>>())
+        };
+        let base = ["--socket", "a", "--scratch", "s", "--root", "r"];
+        let with = |more: &[&str]| parse(&[&base[..], more].concat());
+        assert!(with(&["--port", "0", "/p"]).unwrap_err().contains("port"));
+        assert!(with(&["--proxy-port", "70000"])
+            .unwrap_err()
+            .contains("port"));
+        assert!(with(&["--proxy-port", "1", "--proxy-port", "2"])
+            .unwrap_err()
+            .contains("twice"));
+        assert!(matches!(
+            with(&[]),
+            Ok(RunnerLine::World(RunnerArgs { proxy_port, .. })) if proxy_port == ampoule_sandbox::DEFAULT_PROXY_PORT
+        ));
     }
 
     #[test]

@@ -1,0 +1,10 @@
+commit = "3386e5c699c484f528a93e59ae8236f2058b9a88"
+date = 2026-12-15
+
+[[result]]
+check = "test crates/ampoule-consumer/tests/tiers.rs::a_world_that_asks_for_what_the_belljar_tier_lacks_runs_on_the_microvm"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-consumer/tests/tiers.rs::a_world_with_a_terminal_runs_on_the_belljar_tier"
+verdict = "pass"

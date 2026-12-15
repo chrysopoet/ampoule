@@ -8,6 +8,7 @@ members = [
     "crates/ampoule-cli",
     "crates/ampoule-sandbox",
     "crates/ampoule-clone",
+    "crates/ampoule-upper",
     "crates/ampoule-wire",
     "crates/ampoule-channel",
     "crates/ampoule-agent",

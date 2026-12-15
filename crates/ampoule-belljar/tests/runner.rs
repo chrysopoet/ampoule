@@ -108,11 +108,36 @@ fn the_runner_refuses_another_protocol_and_a_wrong_line_by_its_exit_code() {
 }
 
 /// A platform that runs nothing: it answers each world with the status and output it is given, or
-/// waits for the world's cancel. `cat PATH` answers with the file's bytes in the world's image, and
-/// `image` with the image's file name. It keeps `wait` (which writes `ready`) and refuses to keep
+/// waits for the world's cancel, writing to the world's streams when it has them. `cat PATH`
+/// answers with the file's bytes in the world's image, `image` with the image's file name, `both`
+/// writes `out` and `err` apart, `env` writes its folder and environment, and `speak` writes
+/// `first`, then waits for the cancel. It keeps `wait` (which writes `ready`) and refuses to keep
 /// `threads`; any other command ends before it waits, with status 7. A clone writes `got:`, its
 /// input and its image's file name, and ends with status 0.
 struct FakePlatform;
+
+/// Writes `bytes` to the world's descriptor `n`, or gives them back to keep when it has no streams.
+fn emit(world: &belljar::World, n: u8, bytes: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    match world.streams.as_ref().and_then(|s| s.of(n)) {
+        Some(stream) => {
+            let fd = stream.as_fd().try_clone_to_owned().unwrap();
+            fs::File::from(fd).write_all(bytes).unwrap();
+            vec![]
+        }
+        None => bytes.to_vec(),
+    }
+}
+
+/// Waits for the world's cancel, at most 10 seconds.
+fn wait_for_cancel(world: &belljar::World) -> Result<belljar::Outcome, belljar::Error> {
+    let cancel = world.cancel.clone().expect("a run can be cancelled");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !cancel.is_cancelled() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Err(belljar::Error::Cancelled)
+}
 
 fn outcome(status: i32, output: Vec<u8>) -> belljar::Outcome {
     belljar::Outcome {
@@ -136,10 +161,10 @@ impl belljar::Platform for FakePlatform {
     ) -> Result<belljar::Snapshot, belljar::Error> {
         assert!(world.layer.is_none(), "a kept world has no layer");
         assert!(
-            !String::from_utf8_lossy(&world.args[2]).contains("2>"),
+            world.streams.is_none(),
             "a kept command's standard error goes with its output"
         );
-        match world.args[4..].first().map(Vec::as_slice) {
+        match world.args.first().map(Vec::as_slice) {
             Some(b"wait") => {
                 fs::write(path, b"state").unwrap();
                 Ok(belljar::Snapshot {
@@ -165,42 +190,112 @@ impl belljar::Platform for FakePlatform {
             output.extend_from_slice(image.file_name().unwrap().as_encoded_bytes());
             return Ok(outcome(0, output));
         }
-        // The command's own words follow `sh -c LINE sh`.
-        let words = &world.args[4..];
-        if words.first().map(Vec::as_slice) == Some(b"sleep") {
-            let cancel = world.cancel.clone().expect("a run can be cancelled");
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while !cancel.is_cancelled() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            return Err(belljar::Error::Cancelled);
-        }
+        // The program is started at the path the runner found, with the command's own words.
+        let words = &world.args;
+        let name = words.first().expect("a command has its name");
+        assert_eq!(
+            world.program_at.as_deref(),
+            Some([b"/bin/", name.as_slice()].concat().as_slice()),
+            "the program is found in the path"
+        );
         let image = world.image.as_ref().expect("a world has its image");
-        match words.first().map(Vec::as_slice) {
-            Some(b"cat") => {
+        let out = |bytes: &[u8]| emit(world, 1, bytes);
+        match name.as_slice() {
+            b"sleep" => wait_for_cancel(world),
+            b"speak" => {
+                out(b"first");
+                wait_for_cancel(world)
+            }
+            b"term" => {
+                // On a terminal: writes "ready", then "winch" at each window change, and ends with
+                // 130 at an interrupt.
+                let (tx, rx) = std::sync::mpsc::channel();
+                let signals = world
+                    .signals
+                    .as_ref()
+                    .expect("a terminal command takes signals");
+                let _watch = signals.watch(move |s| {
+                    let _ = tx.send(s);
+                });
+                out(b"ready");
+                loop {
+                    match rx.recv_timeout(Duration::from_secs(10)) {
+                        Ok(belljar::TerminalSignal::WindowChanged) => {
+                            out(b"winch");
+                        }
+                        Ok(belljar::TerminalSignal::Interrupt) => return Ok(outcome(130, vec![])),
+                        Ok(_) | Err(_) => return Ok(outcome(1, vec![])),
+                    }
+                }
+            }
+            b"cat" => {
                 let mapped = carboy_fs::MappedImage::open(image).unwrap();
                 let image = mapped.image();
                 let path = words[1].strip_prefix(b"/").unwrap_or(&words[1]);
                 Ok(match image.find(path).unwrap() {
-                    Some(entry) => outcome(0, image.content(&entry).unwrap().to_vec()),
+                    Some(entry) => outcome(0, out(image.content(&entry).unwrap())),
                     None => outcome(1, vec![]),
                 })
             }
-            Some(b"image") => Ok(outcome(
+            b"image" => Ok(outcome(
                 0,
-                image.file_name().unwrap().as_encoded_bytes().to_vec(),
+                out(image.file_name().unwrap().as_encoded_bytes()),
             )),
-            _ => Ok(outcome(7, words.concat())),
+            b"limits" => {
+                let text = format!("{:?} {:?} {:?}", world.memory, world.cpus, world.read_only);
+                Ok(outcome(0, emit(world, 1, text.as_bytes())))
+            }
+            b"hog" => Err(belljar::Error::OutOfMemory { limit: 1 << 20 }),
+            b"both" => {
+                out(b"out");
+                emit(world, 2, b"err");
+                Ok(outcome(0, vec![]))
+            }
+            b"env" => {
+                let mut text = world.dir.clone().unwrap_or_default();
+                for entry in &world.env {
+                    text.push(b' ');
+                    text.extend_from_slice(entry);
+                }
+                Ok(outcome(0, out(&text)))
+            }
+            _ => Ok(outcome(7, out(&words.concat()))),
         }
     }
 }
 
+/// Asks the runner, and gives its answer, a run's output pieces put into its end's streams.
 fn ask(socket: &Path, request: &Request) -> Option<Answer> {
     let mut stream = UnixStream::connect(socket).unwrap();
     write_request(&mut stream, request).unwrap();
-    read_frame(&mut stream, ANSWER_LIMIT)
-        .unwrap()
-        .map(|frame| Answer::decode(&frame).unwrap())
+    let (mut out, mut err) = (vec![], vec![]);
+    loop {
+        let answer = read_frame(&mut stream, ANSWER_LIMIT)
+            .unwrap()
+            .map(|frame| Answer::decode(&frame).unwrap());
+        match answer {
+            Some(Answer::Output { stream, data }) => match stream {
+                ampoule_sandbox::Stream::Stdout => out.extend(data),
+                ampoule_sandbox::Stream::Stderr => err.extend(data),
+            },
+            Some(Answer::Ran {
+                end,
+                stdout,
+                stderr,
+                truncated,
+            }) => {
+                out.extend(stdout);
+                err.extend(stderr);
+                return Some(Answer::Ran {
+                    end,
+                    stdout: out,
+                    stderr: err,
+                    truncated,
+                });
+            }
+            other => return other,
+        }
+    }
 }
 
 fn run(argv: &[&str]) -> Request {
@@ -225,10 +320,11 @@ fn the_runner_answers_each_request_of_the_host() {
         dir.path().join("vendor"),
         dir.path().join("s"),
     );
-    executable(&root.join("bin/sh"));
-    executable(&root.join("bin/echo"));
-    executable(&root.join("bin/sleep"));
+    for program in ["echo", "sleep", "both", "env", "speak", "limits", "hog"] {
+        executable(&root.join("bin").join(program));
+    }
     fs::write(root.join("bin/plain"), "x").unwrap();
+    fs::create_dir_all(root.join("work")).unwrap();
     fs::create_dir_all(&vendor).unwrap();
     fs::create_dir_all(&scratch).unwrap();
     let socket = dir.path().join("a.sock");
@@ -242,6 +338,12 @@ fn the_runner_answers_each_request_of_the_host() {
             read_only: true,
         }],
         disks: vec![],
+        relay: None,
+        proxy_port: 27631,
+        ports: vec![],
+        overlay: None,
+        memory_mib: Some(512),
+        cpus: Some(2),
     };
     std::thread::spawn(move || ampoule_belljar::runner::serve(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -253,6 +355,20 @@ fn the_runner_answers_each_request_of_the_host() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(ask(&socket, &Request::Ping), Some(Answer::Pong));
+    // The world has the memory and the processors of the command line, and its read-only grant
+    // takes no write; a world past its memory ends so.
+    let limits = ask(&socket, &run(&["limits"]));
+    let Some(Answer::Ran { stdout, .. }) = limits else {
+        panic!("{limits:?}")
+    };
+    assert_eq!(
+        String::from_utf8(stdout).unwrap(),
+        format!(
+            "{:?} Some(2) {:?}",
+            Some(512u64 << 20),
+            vec![b"/vendor".to_vec()]
+        )
+    );
     assert_eq!(
         ask(&socket, &Request::Check),
         Some(Answer::Checked {
@@ -268,6 +384,7 @@ fn the_runner_answers_each_request_of_the_host() {
             truncated: false,
         })
     };
+    assert_eq!(ask(&socket, &run(&["hog"])), ran(End::OutOfMemory));
     assert_eq!(
         ask(&socket, &run(&["nothing"])),
         ran(End::NotStarted(NotStarted::NotFound))
@@ -303,9 +420,129 @@ fn the_runner_answers_each_request_of_the_host() {
         ran(End::NotStarted(NotStarted::NotFound))
     );
     request.dir = None;
-    fs::remove_file(root.join("bin/sh")).unwrap();
-    // The shell went from the root, and the next command's image is refreshed from it.
-    assert_eq!(ask(&socket, &Request::Run(request)), ran(End::NoShell));
+    fs::remove_file(root.join("bin/echo")).unwrap();
+    // The program went from the root, and the next command's image is refreshed from it.
+    assert_eq!(
+        ask(&socket, &Request::Run(request)),
+        ran(End::NotStarted(NotStarted::NotFound))
+    );
+    // Standard error comes apart from the output.
+    assert_eq!(
+        ask(&socket, &run(&["both"])),
+        Some(Answer::Ran {
+            end: End::Code(0),
+            stdout: b"out".to_vec(),
+            stderr: b"err".to_vec(),
+            truncated: false,
+        })
+    );
+    // The command starts in its folder with the environment: HOME and PATH, the network's, then
+    // its own, a later value of a name in the place of the first.
+    let request = RunRequest {
+        argv: vec![b"env".to_vec()],
+        dir: Some(b"/work".to_vec()),
+        env: vec![
+            (b"A".to_vec(), b"1".to_vec()),
+            (b"HOME".to_vec(), b"/home".to_vec()),
+        ],
+    };
+    let Some(Answer::Ran { stdout, .. }) = ask(&socket, &Request::Run(request)) else {
+        panic!("env did not run");
+    };
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(
+        text.starts_with("/work HOME=/home PATH=/usr/local/bin:"),
+        "{text}"
+    );
+    assert!(text.ends_with(" A=1"), "{text}");
+    // A name a program cannot be given is not started.
+    let request = RunRequest {
+        argv: vec![b"env".to_vec()],
+        dir: None,
+        env: vec![(b"A=B".to_vec(), b"1".to_vec())],
+    };
+    assert_eq!(
+        ask(&socket, &Request::Run(request)),
+        ran(End::NotStarted(NotStarted::Other))
+    );
+    // Output reaches the host while the command runs, and a host that ends the connection then has
+    // it already.
+    let mut stream = UnixStream::connect(&socket).unwrap();
+    write_request(&mut stream, &run(&["speak"])).unwrap();
+    let first = read_frame(&mut stream, ANSWER_LIMIT).unwrap().unwrap();
+    assert_eq!(
+        Answer::decode(&first).unwrap(),
+        Answer::Output {
+            stream: ampoule_sandbox::Stream::Stdout,
+            data: b"first".to_vec()
+        }
+    );
+    drop(stream);
+    assert_eq!(ask(&socket, &Request::Ping), Some(Answer::Pong));
+}
+
+/// On a terminal, the runner's pseudo-terminal carries the command's output, a resize is a window
+/// change the world is sent, and the interrupt key an interrupt, not a byte.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_terminal_commands_resize_and_interrupt_key_reach_its_world_as_signals() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("root");
+    executable(&root.join("bin/term"));
+    let socket = serve(dir.path(), &root, vec![]);
+    let ran = |end| {
+        Some(Answer::Ran {
+            end,
+            stdout: vec![],
+            stderr: vec![],
+            truncated: false,
+        })
+    };
+    let mut stream = UnixStream::connect(&socket).unwrap();
+    let terminal = Request::Terminal {
+        run: RunRequest {
+            argv: vec![b"term".to_vec()],
+            dir: None,
+            env: vec![],
+        },
+        rows: 24,
+        cols: 80,
+    };
+    write_request(&mut stream, &terminal).unwrap();
+    let mut shown = String::new();
+    let next = |stream: &mut UnixStream| {
+        Answer::decode(&read_frame(stream, ANSWER_LIMIT).unwrap().unwrap()).unwrap()
+    };
+    while !shown.contains("ready") {
+        match next(&mut stream) {
+            Answer::Output { data, .. } => shown.push_str(&String::from_utf8_lossy(&data)),
+            other => panic!("{other:?}"),
+        }
+    }
+    write_request(
+        &mut stream,
+        &Request::Resize {
+            rows: 40,
+            cols: 100,
+        },
+    )
+    .unwrap();
+    while !shown.contains("winch") {
+        match next(&mut stream) {
+            Answer::Output { data, .. } => shown.push_str(&String::from_utf8_lossy(&data)),
+            other => panic!("{other:?}"),
+        }
+    }
+    write_request(&mut stream, &Request::Input(b"\x03".to_vec())).unwrap();
+    loop {
+        match next(&mut stream) {
+            Answer::Output { .. } => continue,
+            end => {
+                assert_eq!(Some(end), ran(End::Code(130)));
+                break;
+            }
+        }
+    }
 }
 
 /// Starts the runner over the fake platform on `root` with `grants`, and waits for its socket.
@@ -319,6 +556,12 @@ fn serve(dir: &Path, root: &Path, grants: Vec<GrantArg>) -> PathBuf {
         root: root.to_path_buf(),
         grants,
         disks: vec![],
+        relay: None,
+        proxy_port: 27631,
+        ports: vec![],
+        overlay: None,
+        memory_mib: None,
+        cpus: None,
     };
     std::thread::spawn(move || ampoule_belljar::runner::serve(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -347,7 +590,6 @@ fn stdout_of(answer: Option<Answer>) -> Vec<u8> {
 fn each_command_sees_the_folders_as_the_host_has_them_when_it_starts() {
     let dir = tempfile::tempdir().unwrap();
     let (root, docs) = (dir.path().join("root"), dir.path().join("docs"));
-    executable(&root.join("bin/sh"));
     executable(&root.join("bin/cat"));
     executable(&root.join("bin/image"));
     fs::create_dir_all(&docs).unwrap();
@@ -396,7 +638,7 @@ fn a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_
     use ampoule_belljar::protocol::{kept_files, write_asked, Asked, CloneArgs};
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("root");
-    for program in ["sh", "wait", "threads", "echo", "image"] {
+    for program in ["wait", "threads", "echo", "image"] {
         executable(&root.join("bin").join(program));
     }
     let socket = serve(dir.path(), &root, vec![]);

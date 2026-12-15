@@ -101,25 +101,12 @@ fn main() {
     if let Some(overlay) = args.overlay_variable() {
         env.push(format!("AMPOULE_OVERLAY={overlay}"));
     }
-    if args.relay.is_some() {
-        let proxy = format!("http://127.0.0.1:{}", args.proxy_port);
-        env.push(format!("AMPOULE_PROXY_PORT={}", args.proxy_port));
-        env.push(format!("HTTP_PROXY={proxy}"));
-        env.push(format!("http_proxy={proxy}"));
-        // HTTPS goes through the same port, as a tunnel.
-        env.push(format!("HTTPS_PROXY={proxy}"));
-        env.push(format!("https_proxy={proxy}"));
-    }
-    if !args.ports.is_empty() {
-        let ports: Vec<String> = args
-            .ports
-            .iter()
-            .map(|(port, _)| port.to_string())
-            .collect();
-        env.push(format!("AMPOULE_PORTS={}", ports.join(",")));
-        // A granted port is reached directly at the guest's loopback, not through the relay.
-        env.push("no_proxy=127.0.0.1,localhost".to_string());
-        env.push("NO_PROXY=127.0.0.1,localhost".to_string());
+    // The network's environment is every tier's: the proxy for HTTP and HTTPS, and the ports.
+    let ports: Vec<u16> = args.ports.iter().map(|(port, _)| *port).collect();
+    for (name, value) in
+        ampoule_sandbox::guest_network_env(args.relay.is_some(), args.proxy_port, &ports)
+    {
+        env.push(format!("{name}={value}"));
     }
     check("set_exec", krun.set_exec(ctx, "/sbin/ampoule-agent", &env));
     let result = krun.start_enter(ctx);

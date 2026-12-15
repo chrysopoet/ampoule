@@ -4,9 +4,9 @@
 //! a listing and an apply cost what was changed, not the size of the caller's folder.
 //!
 //! The upper folder is written by the guest's kernel through the file-sharing server. A special file
-//! the guest makes is an empty regular file here, with its real type in [`OVERRIDE`]; a deleted path
+//! the guest makes is an empty regular file here, with its real type in [`ampoule_upper::OVERRIDE`]; a deleted path
 //! is such a file of the character-device type (a whiteout), and a folder that replaced a deleted one
-//! carries [`OPAQUE`]. The overlay is mounted with redirects, metadata-only copies and the index off,
+//! carries [`ampoule_upper::OPAQUE`]. The overlay is mounted with redirects, metadata-only copies and the index off,
 //! so nothing else is written.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,18 +22,9 @@ use ampoule_sandbox::{
 use serde_json::{json, Map, Value as Json};
 use tempfile::TempDir;
 
-use crate::{git, sys, write};
+use ampoule_upper::{classify, guest_permissions, host_permissions, Upper};
 
-/// The attribute in which the file-sharing server keeps the owner and the mode the guest gave a
-/// path: `UID:GID:0MODE`, the mode in octal with its type bits.
-const OVERRIDE: &str = "user.containers.override_stat";
-/// The attribute overlayfs sets on a folder that replaced a deleted folder of the lower layer.
-const OPAQUE: &str = "trusted.overlay.opaque";
-/// The type bits of a mode, and the character-device type a whiteout has.
-#[cfg(unix)]
-const TYPE_BITS: u32 = 0o170_000;
-#[cfg(unix)]
-const CHAR_DEVICE: u32 = 0o020_000;
+use crate::{git, sys, write};
 
 /// The layer's folder, under a workspace's own folder.
 const LAYER: &str = "layer";
@@ -278,42 +269,6 @@ fn take_lease(home: &Path) -> Result<Option<File>, Error> {
     }
 }
 
-/// What an entry of the upper folder is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Upper {
-    File,
-    Symlink,
-    Directory {
-        opaque: bool,
-    },
-    /// The path is deleted.
-    Whiteout,
-}
-
-/// The mode the guest gave `path`, from [`OVERRIDE`], with its type bits.
-fn override_mode(path: &Path) -> Option<u32> {
-    let value = sys::xattr(path, OVERRIDE)?;
-    let text = std::str::from_utf8(&value).ok()?;
-    let mode = text.trim_end_matches('\0').rsplit(':').next()?;
-    u32::from_str_radix(mode, 8).ok()
-}
-
-/// The permission bits of a file of the upper folder as the guest sees them.
-fn guest_permissions(path: &Path, meta: &fs::Metadata) -> u32 {
-    override_mode(path).map_or_else(|| host_permissions(meta), |mode| mode & 0o7777)
-}
-
-#[cfg(unix)]
-fn host_permissions(meta: &fs::Metadata) -> u32 {
-    use std::os::unix::fs::PermissionsExt;
-    meta.permissions().mode() & 0o7777
-}
-
-#[cfg(not(unix))]
-fn host_permissions(_meta: &fs::Metadata) -> u32 {
-    0o644
-}
-
 #[cfg(unix)]
 fn set_permissions(path: &Path, mode: u32) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -323,46 +278,6 @@ fn set_permissions(path: &Path, mode: u32) -> io::Result<()> {
 #[cfg(not(unix))]
 fn set_permissions(_path: &Path, _mode: u32) -> io::Result<()> {
     Ok(())
-}
-
-/// A whiteout: a real character device numbered 0, or an empty file the server marked as one.
-#[cfg(unix)]
-fn is_whiteout(path: &Path, meta: &fs::Metadata) -> bool {
-    use std::os::unix::fs::{FileTypeExt, MetadataExt};
-    if meta.file_type().is_char_device() {
-        return meta.rdev() == 0;
-    }
-    meta.is_file()
-        && meta.len() == 0
-        && override_mode(path).is_some_and(|mode| mode & TYPE_BITS == CHAR_DEVICE)
-}
-
-#[cfg(not(unix))]
-fn is_whiteout(_path: &Path, _meta: &fs::Metadata) -> bool {
-    false
-}
-
-fn classify(path: &Path) -> io::Result<Option<(Upper, fs::Metadata)>> {
-    let meta = match fs::symlink_metadata(path) {
-        Ok(meta) => meta,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
-    };
-    let kind = if is_whiteout(path, &meta) {
-        Upper::Whiteout
-    } else if meta.is_symlink() {
-        Upper::Symlink
-    } else if meta.is_dir() {
-        Upper::Directory {
-            opaque: sys::xattr(path, OPAQUE).is_some_and(|value| value.starts_with(b"y")),
-        }
-    } else if meta.is_file() {
-        Upper::File
-    } else {
-        // A device, a pipe or a socket the guest made is not a change of the project.
-        return Ok(None);
-    };
-    Ok(Some((kind, meta)))
 }
 
 #[cfg(unix)]
@@ -399,10 +314,19 @@ fn kind_of(meta: &fs::Metadata) -> Option<Kind> {
     }
 }
 
+/// What the caller's folder has at `path`; nothing also when a folder on its way is a file there,
+/// as when the layer made a folder where the caller has a file.
 fn lstat(path: &Path) -> io::Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(meta) => Ok(Some(meta)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(None)
+        }
         Err(error) => Err(error),
     }
 }
@@ -1171,17 +1095,17 @@ mod tests {
         fs::create_dir_all(upper.join(path)).unwrap();
         mark(&upper.join(path), 0o040_755);
         if opaque {
-            sys::set_xattr(&upper.join(path), OPAQUE, b"y").unwrap();
+            ampoule_upper::set_opaque(&upper.join(path)).unwrap();
         }
     }
 
     fn whiteout(upper: &Path, path: &str) {
         put(upper, path, "");
-        mark(&upper.join(path), CHAR_DEVICE);
+        ampoule_upper::write_whiteout(&upper.join(path)).unwrap();
     }
 
     fn mark(path: &Path, mode: u32) {
-        sys::set_xattr(path, OVERRIDE, format!("0:0:0{mode:o}").as_bytes()).unwrap();
+        ampoule_upper::set_override(path, mode).unwrap();
     }
 
     fn names(list: &[Change]) -> Vec<String> {
@@ -1242,6 +1166,22 @@ mod tests {
         );
         assert_eq!(set.deleted[0].kind, Kind::Directory);
         assert_eq!(set.added[0].kind, Kind::Directory);
+    }
+
+    /// A folder the guest made where the project has a file is one change, and what the guest put
+    /// in it is added, though the project's path to it runs through a file.
+    #[test]
+    fn a_folder_made_where_the_project_has_a_file_lists_what_it_holds_as_added() {
+        let s = scratch();
+        let workspace = LayerCloner::new(&s.base)
+            .clone_workspace(&s.source)
+            .unwrap();
+        guest_dir(workspace.root(), "old.txt", true);
+        guest_file(workspace.root(), "old.txt/in.txt", "in\n", 0o100_644);
+        let set = workspace.list().unwrap().changeset;
+        assert_eq!(names(&set.changed), ["old.txt"]);
+        assert_eq!(set.changed[0].kind, Kind::Directory);
+        assert_eq!(names(&set.added), ["old.txt/in.txt"]);
     }
 
     #[test]

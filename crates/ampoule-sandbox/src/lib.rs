@@ -31,9 +31,10 @@ pub use disk::{
     sidecar_path, DiskImage, DiskWriter, FolderStats, DISK_MAX_AVERAGE_FILE_BYTES, DISK_MIN_FILES,
 };
 pub use egress::{
-    egress_failed, is_public, placeholder_for, Decision, Egress, EgressRules, Host, HostRule,
-    HostSocket, NetworkSection, PortLink, Relay, Secret, SecretBinding, Tunnel, DEFAULT_PROXY_PORT,
-    PLACEHOLDER_PREFIX, PLAIN_PORT, TUNNEL_PORT,
+    egress_failed, guest_network_env, is_public, placeholder_for, trust_in, Decision, Egress,
+    EgressRules, Host, HostRule, HostSocket, NetworkSection, PortLink, Relay, Secret,
+    SecretBinding, Tunnel, DEFAULT_PROXY_PORT, PLACEHOLDER_PREFIX, PLAIN_PORT, TRUST_BUNDLE,
+    TUNNEL_PORT,
 };
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure, TierFeature};
 pub use guest::{
@@ -63,4 +64,4 @@ pub use run::{
     CloneEnd, PackMount, Request, Run, Sandbox, Session, DEFAULT_PATH, NON_INTERACTIVE,
     WORKSPACE_GUEST_PATH,
 };
-pub use tier::{belljar_lacks, choose_tier, BelljarPorts, Tier, TierChoice};
+pub use tier::{choose_tier, BelljarPorts, Tier, TierChoice};

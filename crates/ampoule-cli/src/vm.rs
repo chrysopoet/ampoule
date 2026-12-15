@@ -571,6 +571,8 @@ pub struct ShellArgs {
     pub policy: Option<PathBuf>,
     /// Whether to apply the changes at the end.
     pub apply: bool,
+    /// The tier the program runs on.
+    pub tier: TierChoice,
     /// The program and its arguments; `sh` when empty.
     pub argv: Vec<OsString>,
 }
@@ -626,6 +628,7 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
     let vm = here(interrupted.clone())?;
     let (source, file) = session_policy(&vm, &args.policy, &args.workspace)?;
     let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
+    prepared.choose_tier(args.tier);
     prepared.use_terminal();
     let argv = if args.argv.is_empty() {
         vec![OsString::from("sh")]

@@ -56,25 +56,13 @@ codes! {
     GitUnavailable => "git_unavailable", Error::GitUnavailable(io::Error::other("example"));
     BranchExists => "branch_exists", Error::BranchExists { name: "feature".to_string() };
     BranchInvalid => "branch_invalid", Error::BranchInvalid { name: "a..b".to_string() };
-    TierUnsupported => "tier_unsupported", Error::TierUnsupported { tier: "belljar", feature: TierFeature::Terminal };
+    TierUnsupported => "tier_unsupported", Error::TierUnsupported { tier: "belljar", feature: TierFeature::Clones };
 }
 
 /// What a machine's tier cannot give a world or a command (ADR nbn5). A caller decides on it as
 /// data: another tier gives it, or the world goes without it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TierFeature {
-    /// A relay, and so any network.
-    Network,
-    /// Host ports or sockets the guest reaches at its loopback.
-    HostPorts,
-    /// An overlay over a layer's folders.
-    Overlay,
-    /// A certificate the guest's clients must trust.
-    Trust,
-    /// A command on a terminal.
-    Terminal,
-    /// A shell at `/bin/sh` in the world, which the tier runs each command through.
-    Shell,
     /// A system call the tier does not answer, by its Linux number.
     SystemCall(u64),
     /// Keeping a running world for clones: no clone on the microVM, and on the belljar tier none
@@ -86,12 +74,6 @@ impl TierFeature {
     /// The feature's stable name, as a caller or a log reads it; a system call is `system_call`.
     pub fn as_str(self) -> &'static str {
         match self {
-            TierFeature::Network => "network",
-            TierFeature::HostPorts => "host_ports",
-            TierFeature::Overlay => "overlay",
-            TierFeature::Trust => "trust",
-            TierFeature::Terminal => "terminal",
-            TierFeature::Shell => "shell",
             TierFeature::SystemCall(_) => "system_call",
             TierFeature::Clones => "clones",
         }

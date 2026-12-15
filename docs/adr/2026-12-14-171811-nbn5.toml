@@ -3,13 +3,13 @@ needs = ["cz6e", "494k"]
 
 [[claim]]
 id = "c1"
-text = "Every case of the machine contract except the three this ADR names passes on the belljar tier"
+text = "Every case of the machine contract passes on the belljar tier, a read-only grant that cannot be written, output reaching the sink before the command ends and a command on a terminal getting its input and its size among them"
 check = "test crates/ampoule-belljar/tests/machine.rs::the_machine_contract_passes_for_the_belljar_tier"
 
 [[claim]]
 id = "c2"
-text = "A write under a read-only grant never reaches the grant's folder"
-check = "test crates/ampoule-belljar/tests/machine.rs::a_write_under_a_read_only_grant_never_reaches_its_folder"
+text = "A write, a removal, a folder made or a rename under a read-only grant is refused in the world as a read-only file system, and never reaches the grant's folder"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_write_under_a_read_only_grant_is_refused_and_never_reaches_its_folder"
 
 [[claim]]
 id = "c3"
@@ -18,8 +18,8 @@ check = "test crates/ampoule-belljar/tests/machine.rs::a_later_command_sees_what
 
 [[claim]]
 id = "c4"
-text = "A terminal is refused with tier_unsupported, and the guest goes on"
-check = "test crates/ampoule-belljar/tests/machine.rs::a_terminal_is_refused_and_the_guest_goes_on"
+text = "On a terminal, the runner's pseudo-terminal carries the command's output, a resize is a window change the world is sent, and the interrupt key an interrupt, not a byte"
+check = "test crates/ampoule-belljar/tests/runner.rs::a_terminal_commands_resize_and_interrupt_key_reach_its_world_as_signals"
 
 [[claim]]
 id = "c5"
@@ -28,8 +28,8 @@ check = "test crates/ampoule-belljar/tests/machine.rs::a_system_call_belljar_doe
 
 [[claim]]
 id = "c6"
-text = "A world with a relay, host ports, an overlay or a trust certificate is refused with its feature before a runner starts"
-check = "test crates/ampoule-belljar/tests/refusals.rs::each_feature_the_tier_cannot_give_is_refused_before_a_runner_starts"
+text = "On a real belljar guest a layer shows the caller's folder under its upper folder, reported read-write at its target, and a run's writes reach the upper folder in overlayfs's form while the caller's folder is never written"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_layer_shows_the_callers_folder_under_its_upper_folder_and_takes_the_writes_there"
 
 [[claim]]
 id = "c7"
@@ -118,3 +118,58 @@ check = "measurement ampoule-turns turn_ms before-still after-still"
 id = "c22"
 text = "The gap: the walk's tables raise the runner's peak footprint, so a guest that refreshes before each command holds more memory than one that packed again only after a write"
 check = "measurement ampoule-turns tree_peak_footprint before-still after-still"
+
+[[claim]]
+id = "c23"
+text = "On a real belljar guest a command's HTTP client reaches an allowed host through the relay with the secret in place of its placeholder, and neither a host that is not allowed nor an address past the relay answers"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_command_reaches_an_allowed_host_through_the_relay_and_no_other"
+
+[[claim]]
+id = "c24"
+text = "On a real belljar guest a granted host port is reached at the guest's own loopback and the same port, and a port not granted is refused"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_granted_host_port_is_reached_at_the_guests_loopback"
+
+[[claim]]
+id = "c25"
+text = "A world's relay, proxy port and host ports reach the runner's command line and read back, and a port that is not 1 to 65535 is refused"
+check = "test crates/ampoule-belljar/src/protocol.rs::a_worlds_relay_and_ports_read_back_and_a_bad_port_is_refused"
+
+[[claim]]
+id = "c26"
+text = "The runner starts a command at the path found in the image with its folder and its environment, a later value of a name in the first's place, refuses a name a program cannot be given, gives standard error apart, and sends output to the host while the command runs"
+check = "test crates/ampoule-belljar/tests/runner.rs::the_runner_answers_each_request_of_the_host"
+
+[[claim]]
+id = "c27"
+text = "A command's environment starts with HOME and PATH, a later value of a name replaces an earlier one in its place, and a name that is empty or holds = or a zero byte is refused"
+check = "test crates/ampoule-belljar/src/command.rs::the_environment_starts_with_home_and_path_and_takes_the_last_value_of_a_name"
+
+[[claim]]
+id = "c28"
+text = "The interrupt and quit keys send signals only while the terminal sends them, read from its controlling side, and a key set to 0 sends none"
+check = "test crates/ampoule-belljar/src/terminal.rs::the_interrupt_and_quit_keys_send_signals_only_while_the_terminal_sends_them"
+
+[[claim]]
+id = "c29"
+text = "A new pseudo-terminal sends signals on its usual keys, takes a size, and once raw sends none"
+check = "test crates/ampoule-belljar/src/terminal.rs::a_new_terminal_sends_signals_on_its_usual_keys_and_takes_a_size"
+
+[[claim]]
+id = "c30"
+text = "On a real belljar guest a command is told of its world's processors and memory, a command past the memory ends with SIGKILL, and the guest's next command runs"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_world_holds_its_commands_to_its_memory_and_tells_them_its_processors"
+
+[[claim]]
+id = "c31"
+text = "The runner gives each world the memory, the processors and the read-only paths of its command line, and a world past its memory ends as out of memory"
+check = "test crates/ampoule-belljar/tests/runner.rs::the_runner_answers_each_request_of_the_host"
+
+[[claim]]
+id = "c32"
+text = "An overlay packs the lower folder under the upper one as overlayfs shows them: an upper entry hides the lower one with the guest's mode, a whiteout and an opaque folder hide what is below"
+check = "test crates/ampoule-belljar/src/compose.rs::an_overlay_shows_the_lower_folder_under_the_upper_one_as_overlayfs_does"
+
+[[claim]]
+id = "c33"
+text = "The runner's command line refuses an overlay given twice or without its three paths"
+check = "test crates/ampoule-belljar/src/protocol.rs::a_wrong_command_line_says_what_is_wrong"
