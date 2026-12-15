@@ -1,0 +1,11 @@
+commit = "5068e29e544378876b1f63845c6a2ce25566f1c2"
+date = 2026-12-15
+
+[[result]]
+check = "measurement ampoule-world-run wall_time start-after start-before"
+verdict = "pass"
+note = "wall_time gains 25.7%, the bound is 15%"
+
+[[result]]
+check = "test crates/ampoule-receipt/tests/receipt.rs::a_warmed_key_signs_a_receipt_that_verifies_and_has_the_same_public_key"
+verdict = "pass"
