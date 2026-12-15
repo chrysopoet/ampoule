@@ -303,7 +303,7 @@ fn a_swarm_starts_from_clones_of_a_running_world() {
     let world = Real.world(grants);
     let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
     let warm = shell::sh(
-        r#"read seen < /work/task.txt; echo "ready $seen"; line=$(head -n 1); if { printf x > /work/clone.txt; } 2>/dev/null; then w=wrote; else w=refused; fi; read now < /work/task.txt; echo "got $line $seen $w $now"; exit 3"#,
+        r#"read seen < /work/task.txt; echo "ready $seen"; read line; if { printf x > /work/clone.txt; } 2>/dev/null; then w=wrote; else w=refused; fi; read now < /work/task.txt; echo "got $line $seen $w $now"; exit 3"#,
         &[],
     );
     let source = match guest.keep(&warm).unwrap() {

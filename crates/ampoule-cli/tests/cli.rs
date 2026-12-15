@@ -297,6 +297,22 @@ mod vm {
         }
     }
 
+    /// Starts the copy of the binary that `first_use` made. On Linux a copy just written can be
+    /// busy for a moment, while a process another test forked still holds the copy's handle until
+    /// it runs its own program, so a start refused as busy is tried again.
+    #[cfg(unix)]
+    fn spawn_copy(command: &mut Command) -> std::process::Child {
+        for _ in 0..100 {
+            match command.spawn() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(std::time::Duration::from_millis(10))
+                }
+                started => return started.unwrap(),
+            }
+        }
+        panic!("the copy of the binary stayed busy")
+    }
+
     /// With no policy, `vm session`, and `vm run` on a terminal, take the default policy, and
     /// standard error says so.
     #[cfg(unix)]
@@ -333,7 +349,9 @@ mod vm {
             if terminal {
                 command.env("AMPOULE_ASSUME_TERMINAL", "1");
             }
-            let output = command.output().unwrap();
+            let output = spawn_copy(command.stdout(Stdio::piped()).stderr(Stdio::piped()))
+                .wait_with_output()
+                .unwrap();
             let err = stderr(&output);
             assert!(
                 err.contains("no policy given: the default"),
@@ -349,13 +367,17 @@ mod vm {
     #[test]
     fn a_shell_with_no_terminal_is_refused_and_names_vm_session() {
         let place = first_use();
-        let output = Command::new(&place.ampoule)
-            .args(["--json", "vm", "shell", "--workspace"])
-            .arg(&place.project)
-            .env("HOME", &place.home)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        let output = spawn_copy(
+            Command::new(&place.ampoule)
+                .args(["--json", "vm", "shell", "--workspace"])
+                .arg(&place.project)
+                .env("HOME", &place.home)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        )
+        .wait_with_output()
+        .unwrap();
         assert_eq!(output.status.code(), Some(2));
         let error: Json = serde_json::from_str(stderr(&output).trim()).unwrap();
         assert_eq!(error["error"]["code"], "usage");
@@ -389,7 +411,7 @@ mod vm {
                     command.stdin(Stdio::null());
                 }
             }
-            let mut child = command.spawn().unwrap();
+            let mut child = spawn_copy(&mut command);
             if let Some(text) = answers {
                 use std::io::Write;
                 child

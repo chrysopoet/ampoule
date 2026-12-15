@@ -464,7 +464,8 @@ impl Source for Composed {
 /// Copies the root image's trust bundle into the world's root folder, its upper folder, when the
 /// folder has none of its own, so that the relay's authority appended there adds to the
 /// image's certificates rather than hiding them. A root image with no bundle leaves the folder
-/// as it was.
+/// as it was. Only the machine calls it, on a system that has the tier.
+#[cfg(unix)]
 pub fn seed_trust_bundle(root: &Path, root_image: &Path) -> std::io::Result<()> {
     let bundle = root.join(ampoule_sandbox::TRUST_BUNDLE);
     if bundle.symlink_metadata().is_ok() {
@@ -496,6 +497,7 @@ mod tests {
 
     /// A world rooted in an image keeps the image's certificates when the relay's authority is
     /// added: the bundle is copied up first, and a bundle the folder has already is kept.
+    #[cfg(unix)]
     #[test]
     fn the_relays_authority_is_added_to_the_root_images_bundle_not_in_its_place() {
         let dir = tempfile::tempdir().unwrap();
