@@ -52,6 +52,14 @@ impl ReceiptKey {
         }))
     }
 
+    /// Seals an empty log with this key and drops it, so what the first seal of a process sets up
+    /// (about 20 ms) is paid now, off the path of a run, and not by the run's receipt. It changes
+    /// nothing: a seal after it is the same as one without it.
+    pub fn warm(&self) {
+        let chain = touchmark::Chain::new(touchmark_aws_lc::AwsLc);
+        let _ = self.seal(&chain);
+    }
+
     /// The public key, in hex: the Ed25519 key, then the ML-DSA-65 key.
     pub fn public_key(&self) -> String {
         touchmark::encode_public_key(&self.key)

@@ -136,6 +136,17 @@ fn new_key() -> (FakeSecretStore, ReceiptKey) {
     (store, key)
 }
 
+#[test]
+fn a_warmed_key_signs_a_receipt_that_verifies_and_has_the_same_public_key() {
+    let key = fixed_key();
+    let before = key.public_key();
+    key.warm();
+    key.warm();
+    assert_eq!(key.public_key(), before);
+    let document = signed(&key);
+    assert_eq!(verify(&document).unwrap().public_key, before);
+}
+
 /// The signed bytes of a receipt are pinned, its boundary log's seal aside: a signature of the
 /// randomised kind differs on each run. The log's link is the SHA-512 of 64 zero bytes and the
 /// decision's canonical bytes.

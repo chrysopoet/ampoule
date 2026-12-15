@@ -272,7 +272,10 @@ impl Vm {
             Root::Pack(self.root_pack(progress)?)
         };
         // The key is read, or made, now, so a key that cannot be used costs no run.
-        self.secrets.receipt_key()?;
+        let key = self.secrets.receipt_key()?;
+        // Its first seal sets up what a seal needs. That runs beside the world's boot, so the
+        // receipt at the end does not wait for it.
+        std::thread::spawn(move || key.warm());
         let mut ready = self.ensure_packs(&packs, source, progress)?;
         let root_image = match root {
             Root::Pack(pack) => {
