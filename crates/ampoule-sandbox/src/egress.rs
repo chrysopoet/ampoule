@@ -84,6 +84,47 @@ pub struct HostSocket {
 /// the agent takes HTTP and HTTPS requests to the relay. A host port may not be the proxy port.
 pub const DEFAULT_PROXY_PORT: u16 = 27631;
 
+/// The trust bundle of a guest's root, which its HTTPS clients check certificates against.
+pub const TRUST_BUNDLE: &str = "etc/ssl/certs/ca-certificates.crt";
+
+/// Adds the certificate `pem` to the trust bundle of the root `image`. The root is the run's own
+/// clone of the image, so the image itself is never changed. Every tier does this for a world
+/// with a relay that inspects its tunnels.
+pub fn trust_in(image: &Path, pem: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let bundle = image.join(TRUST_BUNDLE);
+    if let Some(folder) = bundle.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&bundle)?;
+    write!(file, "\n{}\n", pem.trim())
+}
+
+/// The environment a guest's commands get for its network, on every tier: with a relay, the proxy
+/// at its loopback port for HTTP and HTTPS; with host ports, the ports and no proxy for the
+/// loopback. A command's own environment comes after it and wins.
+pub fn guest_network_env(relay: bool, proxy_port: u16, ports: &[u16]) -> Vec<(String, String)> {
+    let mut env = vec![];
+    if relay {
+        let proxy = format!("http://127.0.0.1:{proxy_port}");
+        env.push(("AMPOULE_PROXY_PORT".to_string(), proxy_port.to_string()));
+        for name in ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"] {
+            env.push((name.to_string(), proxy.clone()));
+        }
+    }
+    if !ports.is_empty() {
+        let list: Vec<String> = ports.iter().map(u16::to_string).collect();
+        env.push(("AMPOULE_PORTS".to_string(), list.join(",")));
+        // A granted port is reached directly at the guest's loopback, not through the relay.
+        env.push(("no_proxy".to_string(), "127.0.0.1,localhost".to_string()));
+        env.push(("NO_PROXY".to_string(), "127.0.0.1,localhost".to_string()));
+    }
+    env
+}
+
 /// A relay that is open. Dropping it closes it.
 pub trait Relay {
     /// The address the guest's requests come to: a Unix socket on the host.
@@ -105,6 +146,38 @@ pub trait Relay {
 /// The error an adapter gives when it cannot open a relay, from the system's error.
 pub fn egress_failed(source: io::Error) -> Error {
     Error::EgressFailed(source)
+}
+
+#[cfg(test)]
+mod network_env_tests {
+    use super::*;
+
+    #[test]
+    fn a_certificate_is_added_to_the_bundle_after_what_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        trust_in(
+            dir.path(),
+            "-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----",
+        )
+        .unwrap();
+        trust_in(
+            dir.path(),
+            "-----BEGIN CERTIFICATE-----\nBBB\n-----END CERTIFICATE-----",
+        )
+        .unwrap();
+        let both = std::fs::read_to_string(dir.path().join(TRUST_BUNDLE)).unwrap();
+        assert!(both.find("AAA").unwrap() < both.find("BBB").unwrap());
+    }
+
+    #[test]
+    fn the_network_env_names_the_proxy_and_the_ports() {
+        let env = guest_network_env(true, 3128, &[8080, 9000]);
+        let get = |n: &str| env.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
+        assert_eq!(get("HTTPS_PROXY"), Some("http://127.0.0.1:3128"));
+        assert_eq!(get("AMPOULE_PORTS"), Some("8080,9000"));
+        assert_eq!(get("NO_PROXY"), Some("127.0.0.1,localhost"));
+        assert!(guest_network_env(false, 3128, &[]).is_empty());
+    }
 }
 
 #[cfg(test)]

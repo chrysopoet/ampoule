@@ -42,21 +42,11 @@ pub fn build() -> String {
     format!("ampoule-belljar {}", env!("CARGO_PKG_VERSION"))
 }
 
-/// What of `world` the tier cannot give, if anything: the first of the relay, host ports, an
-/// overlay and a trust certificate that the world asks for. A disk is given: its carboy image's
-/// contents are packed into the world's image at its guest path (ADR kk9u).
+/// What of `world` the tier cannot give, if anything: an overlay. The relay, the host ports and
+/// the trust certificate are given through belljar's boundary port, and a disk's carboy image is
+/// packed into the world's image at its guest path (ADR kk9u).
 pub fn unsupported(world: &World) -> Option<TierFeature> {
-    if world.relay.is_some() {
-        Some(TierFeature::Network)
-    } else if !world.ports.is_empty() {
-        Some(TierFeature::HostPorts)
-    } else if world.overlay.is_some() {
-        Some(TierFeature::Overlay)
-    } else if world.trust.is_some() {
-        Some(TierFeature::Trust)
-    } else {
-        None
-    }
+    world.overlay.as_ref().map(|_| TierFeature::Overlay)
 }
 
 /// The error for a feature the tier cannot give.

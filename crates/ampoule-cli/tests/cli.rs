@@ -777,14 +777,13 @@ mod vm {
         assert!(real.project.join("added.txt").exists());
     }
 
-    /// A real run with no host, port or socket runs on the belljar tier when neither `--tier`
-    /// nor `AMPOULE_TIER` names one (ADR kk9u): its receipt names the tier's build, its copy is
-    /// written and applied as on the microVM, and a request that names the belljar tier with a
-    /// host is refused before anything starts.
+    /// A real run runs on the belljar tier when neither `--tier` nor `AMPOULE_TIER` names one
+    /// (ADR kk9u): its receipt names the tier's build, its copy is written and applied as on the
+    /// microVM, and a policy with a host runs there too.
     #[test]
     #[ignore = "needs libkrun, the image and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
-    fn a_real_run_with_no_host_runs_on_the_belljar_tier() {
+    fn a_real_run_runs_on_the_belljar_tier_with_or_without_a_host() {
         let real = real();
         let script = [
             "sh",
@@ -822,7 +821,7 @@ mod vm {
         let value: Json = serde_json::from_slice(&output.stdout).unwrap();
         let build = value["receipt"]["checks"]["build"].as_str().unwrap();
         assert!(!build.starts_with("ampoule-belljar"), "{build}");
-        // A host is what the belljar tier lacks.
+        // A host runs on the belljar tier too: its relay is a link of belljar's boundary.
         let with_host = real.home.join("host.toml");
         let policy = fs::read_to_string(&real.policy).unwrap();
         fs::write(&with_host, format!("{policy}hosts = [\"example.com\"]\n")).unwrap();
@@ -836,7 +835,10 @@ mod vm {
             .stdin(Stdio::null())
             .output()
             .unwrap();
-        assert_eq!(json_error(&output, 2), "tier_unsupported");
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+        let build = value["receipt"]["checks"]["build"].as_str().unwrap();
+        assert!(build.starts_with("ampoule-belljar "), "{build}");
     }
 
     /// A real sandbox session through the command: the second command sees the first's

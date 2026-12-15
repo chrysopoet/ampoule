@@ -63,14 +63,8 @@ codes! {
 /// data: another tier gives it, or the world goes without it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TierFeature {
-    /// A relay, and so any network.
-    Network,
-    /// Host ports or sockets the guest reaches at its loopback.
-    HostPorts,
     /// An overlay over a layer's folders.
     Overlay,
-    /// A certificate the guest's clients must trust.
-    Trust,
     /// A command on a terminal.
     Terminal,
     /// A shell at `/bin/sh` in the world, which the tier runs each command through.
@@ -86,10 +80,7 @@ impl TierFeature {
     /// The feature's stable name, as a caller or a log reads it; a system call is `system_call`.
     pub fn as_str(self) -> &'static str {
         match self {
-            TierFeature::Network => "network",
-            TierFeature::HostPorts => "host_ports",
             TierFeature::Overlay => "overlay",
-            TierFeature::Trust => "trust",
             TierFeature::Terminal => "terminal",
             TierFeature::Shell => "shell",
             TierFeature::SystemCall(_) => "system_call",

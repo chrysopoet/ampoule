@@ -65,6 +65,7 @@ name = "ampoule-belljar"
 version = "0.1.0"
 dependencies = [
  "ampoule-krun",
+ "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-testkit",
  "ampoule-wire",

@@ -119,6 +119,10 @@ impl Machine for BelljarMachine {
         if let Some(feature) = unsupported(world) {
             return Err(refused(feature));
         }
+        // The relay's authority, trusted in the run's own clone of the root, as on every tier.
+        if let Some(trust) = &world.trust {
+            ampoule_sandbox::trust_in(&world.image, trust).map_err(Error::WorkspaceFailed)?;
+        }
         let folder = self.starter.folder()?;
         let socket = folder.path().join("a.sock");
         let scratch = folder.path().join("s");

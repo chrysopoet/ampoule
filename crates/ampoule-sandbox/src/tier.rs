@@ -52,17 +52,13 @@ pub struct BelljarPorts<'a> {
     pub expected_build: String,
 }
 
-/// The first thing the request asks for that the belljar tier cannot give, if any: a host the
-/// rules allow (and so the relay, and any secret), a host port or socket, a terminal, or a layer
-/// under an overlay (`kept`, opening on a kept copy; or the request's `layer`). The
+/// The first thing the request asks for that the belljar tier cannot give, if any: a terminal,
+/// or a layer under an overlay. A host the rules allow, a secret, a host port and a socket are
+/// given through belljar's boundary port (`kept`, opening on a kept copy; or the request's `layer`). The
 /// guest's memory and processors are not among them: they size a microVM, and the belljar tier
 /// sets no ceiling of either.
 pub fn belljar_lacks(request: &Request, kept: bool) -> Option<TierFeature> {
-    if !request.rules.hosts().is_empty() {
-        Some(TierFeature::Network)
-    } else if !request.ports.is_empty() || !request.sockets.is_empty() {
-        Some(TierFeature::HostPorts)
-    } else if request.terminal {
+    if request.terminal {
         Some(TierFeature::Terminal)
     } else if kept || request.layer {
         Some(TierFeature::Overlay)

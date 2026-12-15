@@ -142,7 +142,7 @@ fn with_tiers<T>(
     test(&sandbox, &microvm_machine, &belljar_machine)
 }
 
-/// A world that asks for nothing the belljar tier lacks runs there: no relay, its copy from the
+/// A world that asks for nothing the belljar tier lacks runs there: the relay, its copy from the
 /// tier's own cloner, every grant a share for the tier to pack, and the start checks of its build.
 #[test]
 fn a_world_that_asks_for_nothing_the_belljar_tier_lacks_runs_there() {
@@ -151,7 +151,7 @@ fn a_world_that_asks_for_nothing_the_belljar_tier_lacks_runs_there() {
         let mut session = sandbox.open(request(&place)).unwrap();
         assert_eq!((microvm.booted(), belljar.booted()), (0, 1));
         let world = belljar.worlds.borrow()[0].clone();
-        assert_eq!((world.relay, world.trust), (None, None));
+        assert!(world.relay.is_some(), "every world gets the relay");
         assert!(
             world.disks.is_empty(),
             "a disk was written for the belljar tier"
@@ -190,30 +190,13 @@ fn a_world_that_asks_for_nothing_the_belljar_tier_lacks_runs_there() {
     });
 }
 
-/// A world that asks for what the belljar tier lacks runs on the microVM: a host, a host port or
-/// socket, a terminal, a layer, or a kept copy. So does every world when the sandbox has no belljar
+/// A world that asks for what the belljar tier lacks runs on the microVM: a terminal, a layer, or a
+/// kept copy. So does every world when the sandbox has no belljar
 /// tier, and a request that names the microVM.
 #[test]
 fn a_world_that_asks_for_what_the_belljar_tier_lacks_runs_on_the_microvm() {
     let place = place();
     let mut cases: Vec<(&str, Request)> = vec![];
-    let mut with_host = request(&place);
-    with_host.rules = EgressRules::new(
-        vec![HostRule::Name(Host::new("allowed.example").unwrap())],
-        vec![],
-        vec![],
-    )
-    .unwrap();
-    cases.push(("a host", with_host));
-    let mut with_port = request(&place);
-    with_port.ports = vec![8080];
-    cases.push(("a host port", with_port));
-    let mut with_socket = request(&place);
-    with_socket.sockets = vec![HostSocket {
-        path: place.project.join("s.sock"),
-        port: 9000,
-    }];
-    cases.push(("a socket", with_socket));
     let mut terminal = request(&place);
     terminal.terminal = true;
     cases.push(("a terminal", terminal));
@@ -245,6 +228,45 @@ fn a_world_that_asks_for_what_the_belljar_tier_lacks_runs_on_the_microvm() {
     });
 }
 
+/// A world with a host, a host port or a host socket runs on the belljar tier, with the relay or the
+/// ports in the world it boots.
+#[test]
+fn a_world_with_a_host_a_port_or_a_socket_runs_on_the_belljar_tier() {
+    let place = place();
+    let mut cases: Vec<(&str, Request)> = vec![];
+    let mut with_host = request(&place);
+    with_host.rules = EgressRules::new(
+        vec![HostRule::Name(Host::new("allowed.example").unwrap())],
+        vec![],
+        vec![],
+    )
+    .unwrap();
+    cases.push(("a host", with_host));
+    let mut with_port = request(&place);
+    with_port.ports = vec![8080];
+    cases.push(("a host port", with_port));
+    let mut with_socket = request(&place);
+    with_socket.sockets = vec![HostSocket {
+        path: place.project.join("s.sock"),
+        port: 9000,
+    }];
+    cases.push(("a socket", with_socket));
+    for (what, request) in cases {
+        with_tiers(&place, true, |sandbox, microvm, belljar| {
+            let session = sandbox.open(request).unwrap();
+            assert_eq!((microvm.booted(), belljar.booted()), (0, 1), "{what}");
+            let world = belljar.worlds.borrow()[0].clone();
+            assert!(world.relay.is_some(), "{what}");
+            if what != "a host" {
+                assert_eq!(world.ports.len(), 1, "{what}");
+            }
+            let run = session.finish().unwrap();
+            assert_eq!(run.receipt.checks.build, BELLJAR_BUILD, "{what}");
+            run.workspace.delete().unwrap();
+        });
+    }
+}
+
 /// A request that names the belljar tier is refused before anything is copied or started when the
 /// world asks for what the tier lacks, with the feature; and when the sandbox has no belljar tier.
 #[test]
@@ -257,18 +279,6 @@ fn a_request_that_names_the_belljar_tier_is_refused_before_anything_starts() {
         request
     };
     let cases: Vec<(Request, TierFeature)> = vec![
-        (
-            named(&|r| {
-                r.rules = EgressRules::new(
-                    vec![HostRule::Name(Host::new("allowed.example").unwrap())],
-                    vec![],
-                    vec![],
-                )
-                .unwrap()
-            }),
-            TierFeature::Network,
-        ),
-        (named(&|r| r.ports = vec![8080]), TierFeature::HostPorts),
         (named(&|r| r.terminal = true), TierFeature::Terminal),
         (named(&|r| r.layer = true), TierFeature::Overlay),
     ];
@@ -310,11 +320,18 @@ fn the_core_names_the_first_thing_the_belljar_tier_lacks() {
         Some(TierFeature::Overlay),
         "a kept copy is a layer"
     );
-    request.terminal = true;
     request.ports = vec![8080];
+    assert_eq!(ampoule_sandbox::belljar_lacks(&request, false), None);
+    request.terminal = true;
     assert_eq!(
         ampoule_sandbox::belljar_lacks(&request, false),
-        Some(TierFeature::HostPorts)
+        Some(TierFeature::Terminal)
+    );
+    request.layer = true;
+    assert_eq!(
+        ampoule_sandbox::belljar_lacks(&request, false),
+        Some(TierFeature::Terminal),
+        "a terminal comes before a layer"
     );
     assert_eq!(
         ampoule_sandbox::choose_tier(&request, false, true).unwrap(),

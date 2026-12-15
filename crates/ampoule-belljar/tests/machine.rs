@@ -435,3 +435,188 @@ fn a_disk_is_seen_at_its_guest_path_and_takes_no_write() {
         "the disk's image changed"
     );
 }
+
+/// A stand-in HTTP server on this machine's loopback that answers each request with
+/// `<prefix><the Authorization header it got>`, and keeps each request's head.
+fn stand_in(
+    prefix: &'static str,
+) -> (
+    std::net::SocketAddr,
+    std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let received: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+    let seen = received.clone();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap_or(0) == 1 {
+                head.push(byte[0]);
+            }
+            let text = String::from_utf8_lossy(&head).into_owned();
+            let auth = text
+                .lines()
+                .find_map(|line| line.strip_prefix("Authorization: "))
+                .unwrap_or("none")
+                .to_string();
+            seen.lock().unwrap().push(text);
+            let body = format!("{prefix}{auth}");
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (address, received)
+}
+
+/// A command's HTTP client goes to the guest's proxy at its loopback, belljar's boundary carries
+/// the connection to the relay, and the relay sends an allowed host's request on with the real
+/// secret in place of the placeholder, and refuses any other host. Both are decisions.
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::{Egress, EgressRules, Host, HostRule, Secret, SecretBinding};
+
+    let (address, _) = stand_in("auth=");
+    let folder = tempfile::tempdir().unwrap();
+    let host = |name: &str| Host::new(name).unwrap();
+    let rules = EgressRules::new(
+        vec![HostRule::Name(host("stand-in.test"))],
+        vec![SecretBinding {
+            name: "TOKEN".into(),
+            hosts: vec![host("stand-in.test")],
+        }],
+        vec![Secret::new("TOKEN", "real-secret-value").unwrap()],
+    )
+    .unwrap();
+    let relay = RelayEgress::with_local_resolver(folder.path(), move |name: &str| {
+        if name.starts_with("stand-in.test:") {
+            Ok(address)
+        } else {
+            Err(std::io::Error::other("not a stand-in host"))
+        }
+    })
+    .open(&rules)
+    .unwrap();
+    let world = World {
+        relay: Some(relay.address().to_path_buf()),
+        trust: relay.trust_anchor(),
+        ..Real.world(vec![])
+    };
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let allowed = guest
+        .exec(&command(&[
+            "wget",
+            "-q",
+            "-O",
+            "-",
+            "--header",
+            "Authorization: Bearer ampoule-placeholder-TOKEN",
+            "http://stand-in.test/data",
+        ]))
+        .unwrap();
+    assert_eq!(
+        allowed.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&allowed.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&allowed.stdout),
+        "auth=Bearer real-secret-value"
+    );
+    let refused = guest
+        .exec(&command(&["wget", "-q", "-O", "-", "http://evil.test/"]))
+        .unwrap();
+    assert_ne!(
+        refused.exit,
+        GuestExit::Code(0),
+        "a host not allowed answered"
+    );
+    // Straight to an address, past the proxy: the boundary refuses anything not on the loopback.
+    let direct = guest
+        .exec(&command(&[
+            "wget",
+            "-Y",
+            "off",
+            "-q",
+            "-O",
+            "-",
+            &format!("http://{address}/"),
+        ]))
+        .unwrap();
+    assert_ne!(
+        direct.exit,
+        GuestExit::Code(0),
+        "the guest reached the host past the relay"
+    );
+    guest.stop().unwrap();
+    let decisions = relay.close().unwrap();
+    let seen: Vec<(&str, bool)> = decisions
+        .iter()
+        .map(|d| (d.host.as_str(), d.allowed))
+        .collect();
+    assert_eq!(seen, [("stand-in.test", true), ("evil.test", false)]);
+}
+
+/// A granted host port is reached at the guest's own 127.0.0.1 and the same port; a port not
+/// granted is refused.
+#[test]
+#[ignore = "needs macOS on Apple silicon, the guest image and the hypervisor entitlement"]
+fn a_granted_host_port_is_reached_at_the_guests_loopback() {
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::Egress;
+
+    let (address, _) = stand_in("hello-port ");
+    let port = address.port();
+    let folder = tempfile::tempdir().unwrap();
+    let link = RelayEgress::new(folder.path()).open_port(port).unwrap();
+    let world = World {
+        ports: vec![(port, link.address().to_path_buf())],
+        ..Real.world(vec![])
+    };
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let reached = guest
+        .exec(&command(&[
+            "wget",
+            "-Y",
+            "off",
+            "-q",
+            "-O",
+            "-",
+            &format!("http://127.0.0.1:{port}/"),
+        ]))
+        .unwrap();
+    assert_eq!(
+        reached.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&reached.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&reached.stdout), "hello-port none");
+    let other = if port == 65535 { port - 1 } else { port + 1 };
+    let refused = guest
+        .exec(&command(&[
+            "wget",
+            "-Y",
+            "off",
+            "-q",
+            "-O",
+            "-",
+            &format!("http://127.0.0.1:{other}/"),
+        ]))
+        .unwrap();
+    assert_ne!(
+        refused.exit,
+        GuestExit::Code(0),
+        "a port not granted answered"
+    );
+    guest.stop().unwrap();
+    link.close();
+}

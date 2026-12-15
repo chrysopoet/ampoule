@@ -25,13 +25,14 @@ The belljar tier: an adapter of the machine port of [`ampoule-sandbox`](../ampou
 - **The output when the run ends,** to the outcome and then to the command's sink, standard output first.
 - **A time limit or an interruption** ends the connection; the runner cancels the run, which leaves no layer, so nothing it wrote reaches a folder, and the outcome has no output.
 - **A command kept for clones** (`Guest::keep`, [ADR nm3g](../../docs/adr/2026-12-14-230132-nm3g-a-swarm-clones-of-a-kept-command-on-the-belljar-tier-each-it.md)) runs with no layer, its standard error with its output, until it reads its standard input; belljar keeps the world in the runner's scratch folder as `kept-N.state`, beside a link `kept-N.img` to the image it saw. Each clone (`Guest::start_clone`) is a runner of its own, started with `--clone`, which runs the clone with the host's input: its writes fail, its output is both streams together, and its runner's peak is its memory. A command with more than one thread when it waits is `tier_unsupported` with `clones`.
-- **No network device, no host port, no terminal,** and no ceiling on memory or processors: the world's `memory_mib` and `cpus` are not enforced.
+- **The relay and the host ports at the loopback,** through belljar's boundary port: a connection to `127.0.0.1` at the proxy port goes to the relay's socket, and one at a granted port to that port's socket; any other is refused (`ECONNREFUSED`, `ENETUNREACH`, or `ENOENT` for a Unix path). A command gets the proxy variables of `guest_network_env`, and the relay's certificate is in its trust bundle. A world with neither makes no socket.
+- **No network device and no terminal,** and no ceiling on memory or processors: the world's `memory_mib` and `cpus` are not enforced.
 
 ## Errors
 
 | Code | When |
 |---|---|
-| `tier_unsupported` | The world asks for what belljar cannot give (`TierFeature`: `network`, `host_ports`, `overlay`, `trust`), refused before the runner starts; a terminal; a program that makes a system call belljar does not answer (`system_call`, with its number); an image with no runnable `/bin/sh` (`shell`); a command kept with more than one thread (`clones`) |
+| `tier_unsupported` | The world asks for what belljar cannot give (`TierFeature`: `overlay`), refused before the runner starts; a terminal; a program that makes a system call belljar does not answer (`system_call`, with its number); an image with no runnable `/bin/sh` (`shell`); a command kept with more than one thread (`clones`) |
 | `sandbox_unavailable` | The runner is not there, or no folder could be made for the guest |
 | `sandbox_unsupported` | The runner exited with `EXIT_NO_PLATFORM`: belljar runs on macOS on Apple silicon. On Windows `boot` says so without a runner |
 | `guest_lost` | The runner ended for another reason, did not answer in time, the connection broke, or belljar failed a run (the detail says how) |

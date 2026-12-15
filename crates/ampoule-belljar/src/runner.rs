@@ -49,6 +49,51 @@ fn failed(what: &str, detail: impl std::fmt::Display) -> Failure {
 }
 
 /// The world as the runner keeps it: the folders it is made of, and its image as packed last.
+/// The world's boundary port: the guest's loopback reaches the relay at the proxy port and each
+/// host port's link at its own port, over the Unix sockets the host opened; nothing else is
+/// reached (ADR nbn5).
+#[derive(Clone)]
+struct Loopback {
+    links: Vec<(u16, PathBuf)>,
+}
+
+/// `ECONNREFUSED`, `ENETUNREACH` and `ENOENT`, as a guest with no such link gets them.
+const REFUSED: i32 = 111;
+const UNREACHABLE: i32 = 101;
+const NO_SUCH_PATH: i32 = 2;
+
+impl Loopback {
+    /// The port of `args`, or `None` when the world reaches nothing: then no socket is made.
+    fn of(args: &RunnerArgs) -> Option<Loopback> {
+        let mut links = args.ports.clone();
+        if let Some(relay) = &args.relay {
+            links.push((args.proxy_port, relay.clone()));
+        }
+        (!links.is_empty()).then_some(Loopback { links })
+    }
+}
+
+impl belljar::boundary::Boundary for Loopback {
+    fn decide(&self, crossing: &belljar::boundary::Crossing) -> belljar::boundary::Decision {
+        use belljar::boundary::{Address, Crossing, Decision, Link};
+        let Crossing::Connect { address } = crossing;
+        let refuse = |errno| Decision::Refuse { errno };
+        match address {
+            Address::Inet { ip, port } if ip.is_loopback() => {
+                match self.links.iter().find(|(p, _)| p == port) {
+                    Some((_, path)) => match std::os::unix::net::UnixStream::connect(path) {
+                        Ok(stream) => Decision::Link(Link::from(stream)),
+                        Err(_) => refuse(REFUSED),
+                    },
+                    None => refuse(REFUSED),
+                }
+            }
+            Address::Inet { .. } => refuse(UNREACHABLE),
+            Address::Unix { .. } => refuse(NO_SUCH_PATH),
+        }
+    }
+}
+
 struct WorldState {
     args: RunnerArgs,
     targets: Vec<Target>,
@@ -266,7 +311,18 @@ impl WorldState {
         if let Err(reason) = find_program(&image, &dir, &path_of(&request.env), name) {
             return Ok(Err(not_run(End::NotStarted(reason))));
         }
-        let line = match shell_line(&request.env, &dir, stderr) {
+        // The network's environment first, as on every tier; the command's own comes after it.
+        let ports: Vec<u16> = self.args.ports.iter().map(|(port, _)| *port).collect();
+        let mut env: Vec<(Vec<u8>, Vec<u8>)> = ampoule_sandbox::guest_network_env(
+            self.args.relay.is_some(),
+            self.args.proxy_port,
+            &ports,
+        )
+        .into_iter()
+        .map(|(name, value)| (name.into_bytes(), value.into_bytes()))
+        .collect();
+        env.extend(request.env.iter().cloned());
+        let line = match shell_line(&env, &dir, stderr) {
             Ok(line) => line,
             Err(reason) => return Ok(Err(not_run(End::NotStarted(reason)))),
         };
@@ -296,11 +352,14 @@ impl WorldState {
         let _ = fs::remove_file(&layer);
         let cancel = Cancel::new();
         watch_connection(connection, &cancel)?;
-        let world = belljar::World::new(program)
+        let mut world = belljar::World::new(program)
             .args(args)
             .image(&self.image_path)
             .layer(&layer)
             .cancelled_by(&cancel);
+        if let Some(port) = Loopback::of(&self.args) {
+            world = world.boundary(port);
+        }
         let result = platform.run(&world);
         let answer = match result {
             Err(belljar::Error::Cancelled) => None,

@@ -9,7 +9,7 @@ belljar, another product, runs a Linux program in a process VM with no guest ker
 - **One program for each run,** given as its bytes with its arguments. Its environment is empty and its working folder is the root.
 - **Its files are one carboy image,** mapped read-only, and its writes go to a carboy layer file made new for the run. A run cannot start from an earlier layer, and a world has one image.
 - **Its output is descriptors 1 and 2 together,** given when the run ends.
-- **No network, no terminal, no other crossing,** and no ceiling on memory or processors.
+- **No terminal,** and no ceiling on memory or processors. Read again at its commit `d33e47d` on 2026-12-15: its boundary port carries each outbound stream connection of a world to a port of the caller, which links it to a stream of the host or refuses it with an errno, and a world with no port makes no socket. A process's real-time timer (`setitimer`) is answered.
 - **A `Cancel` ends a run from outside;** a cancelled run leaves no layer file.
 - **One VM for each process,** which needs the hypervisor entitlement. It runs on macOS on Apple silicon; elsewhere the platform is `NoPlatform`.
 
@@ -52,9 +52,15 @@ Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`) on a world
 - **A command when nothing changed costs a walk,** at least 80 % less than a command after a host's edit, which packs the world again (claim c20).
 - **The gap:** the walk is paid at every command, so such a command is slower than before the refresh, which did nothing between commands (claim c21), and the walk's tables raise the runner's peak footprint (claim c22).
 
+### The network
+
+- **The relay and the host ports are links of belljar's boundary port.** The runner gives belljar a port when the world has a relay or a host port: a connection to the loopback at the guest's proxy port goes to the relay's Unix socket, and one to the loopback at a granted port to that port's socket. Another loopback port is refused with `ECONNREFUSED`, any other address with `ENETUNREACH`, and a Unix path with `ENOENT`. A world with neither gets no port, so its programs make no socket.
+- **A command gets the microVM's variables** (`guest_network_env` in the core): the proxy at `http://127.0.0.1:<proxy port>` for HTTP and HTTPS, and `no_proxy` for the loopback when a port is granted, before the request's own environment.
+- **The relay's certificate is added to the world's trust bundle** in the run's clone of the root (`trust_in` in the core), as on the microVM, before the image is packed.
+
 ### What the tier refuses
 
-- **`tier_unsupported`, a code of the core,** with what the tier cannot give as data (`TierFeature`): the relay (`network`), host ports, an overlay, a trust certificate, a terminal, a system call belljar does not answer (with its number), and an image with no `/bin/sh`. A world is refused before the runner starts, and a terminal before anything runs.
+- **`tier_unsupported`, a code of the core,** with what the tier cannot give as data (`TierFeature`): an overlay, a terminal, a system call belljar does not answer (with its number), and an image with no `/bin/sh`. A world is refused before the runner starts, and a terminal before anything runs.
 - **Not refused, and not enforced:** the world's memory and processors. belljar has no ceiling for either, so the tier records neither.
 
 ### The machine contract
@@ -96,10 +102,13 @@ ampoule's benchmarks run for both tiers through the machine port, with ledgerboo
 - Inside a run, a read-only grant is writable; only the host is protected.
 - Standard error and standard output are not ordered against each other, and neither is seen while the program runs.
 - A world asks for memory and processors that the tier does not limit.
+- A connection goes through the runner's process for each byte, as the relay's does on the microVM; a world reaches only the relay and the granted ports, by their loopback addresses.
 - The build of ampoule needs belljar's: the sentry's target (`aarch64-unknown-none-softfloat`) and `ld.lld` on macOS.
 - Not verified: Linux and Windows, where only the refusal is built and tested.
 
 ## Alternatives considered
+
+- **No network on the tier, and a world with a host sent to the microVM.** The solution before belljar's boundary port. Rejected now that belljar carries a connection: a world with a host would boot a guest kernel for nothing.
 
 - **A tier beside the VM sandbox, at the sandbox's level,** with a run of its own. It would repeat the composition of the policy, the workspace, the start checks and the receipt for a second run type. Rejected for an adapter of the port.
 - **belljar in the caller's process.** No runner to start, but the product that uses ampoule would need the hypervisor entitlement, and only one session could run in a process. Rejected, as for the microVM in ADR 494k.

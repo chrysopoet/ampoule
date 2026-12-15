@@ -242,6 +242,9 @@ fn the_runner_answers_each_request_of_the_host() {
             read_only: true,
         }],
         disks: vec![],
+        relay: None,
+        proxy_port: 27631,
+        ports: vec![],
     };
     std::thread::spawn(move || ampoule_belljar::runner::serve(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -319,6 +322,9 @@ fn serve(dir: &Path, root: &Path, grants: Vec<GrantArg>) -> PathBuf {
         root: root.to_path_buf(),
         grants,
         disks: vec![],
+        relay: None,
+        proxy_port: 27631,
+        ports: vec![],
     };
     std::thread::spawn(move || ampoule_belljar::runner::serve(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);

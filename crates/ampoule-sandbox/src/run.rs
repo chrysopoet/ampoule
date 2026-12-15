@@ -750,18 +750,15 @@ impl<'a> Sandbox<'a> {
                 return Err(error);
             }
         };
-        // The belljar tier has no network: its world gets no relay, which the choice made sure it
-        // needs none of.
-        let relay = match tier {
-            Tier::Belljar => None,
-            Tier::MicroVm => match self.egress.open(&request.rules) {
-                Ok(relay) => Some(relay),
-                Err(error) => {
-                    let _ = image.delete();
-                    let _ = workspace.delete();
-                    return Err(error);
-                }
-            },
+        // Every world gets the relay, on either tier, so a refused host is a decision in the receipt
+        // wherever the command runs.
+        let relay = match self.egress.open(&request.rules) {
+            Ok(relay) => Some(relay),
+            Err(error) => {
+                let _ = image.delete();
+                let _ = workspace.delete();
+                return Err(error);
+            }
         };
         let close_relay = |relay: Option<Box<dyn Relay>>| {
             if let Some(relay) = relay {

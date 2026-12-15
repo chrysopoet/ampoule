@@ -17,7 +17,7 @@ use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -184,6 +184,12 @@ pub struct RunnerArgs {
     pub grants: Vec<GrantArg>,
     /// The disks.
     pub disks: Vec<DiskArg>,
+    /// The relay's Unix socket, which the guest reaches at its proxy port.
+    pub relay: Option<PathBuf>,
+    /// The loopback port in the guest where the relay is reached.
+    pub proxy_port: u16,
+    /// The host ports the guest reaches at its loopback, each with its link's Unix socket.
+    pub ports: Vec<(u16, PathBuf)>,
 }
 
 impl RunnerArgs {
@@ -210,6 +216,9 @@ impl RunnerArgs {
                     guest: disk.guest.clone(),
                 })
                 .collect(),
+            relay: world.relay.clone(),
+            proxy_port: world.proxy_port,
+            ports: world.ports.clone(),
         }
     }
 
@@ -236,15 +245,34 @@ impl RunnerArgs {
             words.push(disk.image.clone().into());
             words.push(disk.guest.clone().into());
         }
+        if let Some(relay) = &self.relay {
+            words.push("--relay".into());
+            words.push(relay.clone().into());
+        }
+        words.push("--proxy-port".into());
+        words.push(self.proxy_port.to_string().into());
+        for (port, link) in &self.ports {
+            words.push("--port".into());
+            words.push(port.to_string().into());
+            words.push(link.clone().into());
+        }
         words
     }
 
-    /// Reads a command line, `--protocol` already taken off. Every flag but `--grant` and `--disk`
-    /// once.
+    /// Reads a command line, `--protocol` already taken off. Every flag but `--grant`, `--disk`
+    /// and `--port` once.
     pub fn parse(words: &[std::ffi::OsString]) -> Result<RunnerArgs, String> {
-        let (mut socket, mut scratch, mut root) = (None, None, None);
+        let (mut socket, mut scratch, mut root, mut relay) = (None, None, None, None);
+        let mut proxy_port: Option<u16> = None;
         let mut grants = vec![];
         let mut disks = vec![];
+        let mut ports = vec![];
+        let port_of = |v: std::ffi::OsString| {
+            v.to_str()
+                .and_then(|t| t.parse::<u16>().ok())
+                .filter(|p| *p != 0)
+                .ok_or_else(|| "a port is a number from 1 to 65535".to_string())
+        };
         let mut at = 0;
         let value = |at: usize| {
             words
@@ -265,6 +293,16 @@ impl RunnerArgs {
                 "--socket" => once(&mut socket, value(at + 1)?)?,
                 "--scratch" => once(&mut scratch, value(at + 1)?)?,
                 "--root" => once(&mut root, value(at + 1)?)?,
+                "--relay" => once(&mut relay, value(at + 1)?)?,
+                "--proxy-port" => {
+                    if proxy_port.replace(port_of(value(at + 1)?)?).is_some() {
+                        return Err("--proxy-port twice".to_string());
+                    }
+                }
+                "--port" => {
+                    ports.push((port_of(value(at + 1)?)?, PathBuf::from(value(at + 2)?)));
+                    at += 1;
+                }
                 "--grant" => {
                     let access = value(at + 3)?;
                     let read_only = match access.to_str() {
@@ -302,6 +340,9 @@ impl RunnerArgs {
             root: root.ok_or("no --root")?,
             grants,
             disks,
+            relay,
+            proxy_port: proxy_port.unwrap_or(ampoule_sandbox::DEFAULT_PROXY_PORT),
+            ports,
         })
     }
 }
@@ -670,6 +711,9 @@ mod tests {
                 image: "/packs/rust.img".into(),
                 guest: "/toolchains/rust".into(),
             }],
+            relay: None,
+            proxy_port: 27631,
+            ports: vec![],
         };
         let words = args.to_command_line();
         let text: Vec<String> = words
@@ -696,6 +740,41 @@ mod tests {
             .contains("ro or rw"));
         assert!(parse(&["--other"]).unwrap_err().contains("unknown"));
         assert!(parse(&["--socket"]).unwrap_err().contains("value"));
+    }
+
+    #[test]
+    fn a_worlds_relay_and_ports_read_back_and_a_bad_port_is_refused() {
+        let args = RunnerArgs {
+            socket: "/tmp/a.sock".into(),
+            scratch: "/tmp/s".into(),
+            root: "/tmp/r".into(),
+            grants: vec![],
+            disks: vec![],
+            relay: Some("/tmp/relay.sock".into()),
+            proxy_port: 3128,
+            ports: vec![
+                (8080, "/tmp/p8080.sock".into()),
+                (9000, "/tmp/p9000.sock".into()),
+            ],
+        };
+        let words = args.to_command_line();
+        assert_eq!(RunnerLine::parse(&words[2..]), Ok(RunnerLine::World(args)));
+        let parse = |words: &[&str]| {
+            RunnerLine::parse(&words.iter().map(OsString::from).collect::<Vec<_>>())
+        };
+        let base = ["--socket", "a", "--scratch", "s", "--root", "r"];
+        let with = |more: &[&str]| parse(&[&base[..], more].concat());
+        assert!(with(&["--port", "0", "/p"]).unwrap_err().contains("port"));
+        assert!(with(&["--proxy-port", "70000"])
+            .unwrap_err()
+            .contains("port"));
+        assert!(with(&["--proxy-port", "1", "--proxy-port", "2"])
+            .unwrap_err()
+            .contains("twice"));
+        assert!(matches!(
+            with(&[]),
+            Ok(RunnerLine::World(RunnerArgs { proxy_port, .. })) if proxy_port == ampoule_sandbox::DEFAULT_PROXY_PORT
+        ));
     }
 
     #[test]

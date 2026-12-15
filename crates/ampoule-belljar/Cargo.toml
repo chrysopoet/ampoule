@@ -28,6 +28,8 @@ memmap2 = "0.9.12"
 
 [dev-dependencies]
 ampoule-testkit = { path = "../ampoule-testkit" }
+# The relay and the host ports a real guest reaches.
+ampoule-relay = { path = "../ampoule-relay", features = ["test-stand-ins"] }
 # The tests of the image and the writes pack images on every system.
 carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }
 # The microVM's machine, which the comparison of examples/tiers.rs boots beside the belljar tier.

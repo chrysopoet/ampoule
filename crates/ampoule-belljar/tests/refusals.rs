@@ -42,41 +42,18 @@ fn world() -> World {
 
 #[test]
 fn each_feature_the_tier_cannot_give_is_refused_before_a_runner_starts() {
-    let cases: Vec<(World, TierFeature)> = vec![
-        (
-            World {
-                relay: Some("/tmp/relay.sock".into()),
-                ..world()
-            },
-            TierFeature::Network,
-        ),
-        (
-            World {
-                ports: vec![(8080, "/tmp/port.sock".into())],
-                ..world()
-            },
-            TierFeature::HostPorts,
-        ),
-        (
-            World {
-                overlay: Some(Overlay {
-                    target: "/opt".into(),
-                    lower: "/opt/lower".into(),
-                    upper: "/opt/upper".into(),
-                    work: "/opt/work".into(),
-                }),
-                ..world()
-            },
-            TierFeature::Overlay,
-        ),
-        (
-            World {
-                trust: Some("-----BEGIN CERTIFICATE-----".into()),
-                ..world()
-            },
-            TierFeature::Trust,
-        ),
-    ];
+    let cases: Vec<(World, TierFeature)> = vec![(
+        World {
+            overlay: Some(Overlay {
+                target: "/opt".into(),
+                lower: "/opt/lower".into(),
+                upper: "/opt/upper".into(),
+                work: "/opt/work".into(),
+            }),
+            ..world()
+        },
+        TierFeature::Overlay,
+    )];
     let machine = BelljarMachine::new(Box::new(NothingStarts), "/nonexistent/runner");
     for (world, feature) in cases {
         match machine.boot(&world) {
