@@ -30,7 +30,7 @@ The belljar tier shows a layer's overlay, the caller's folder under the layer's 
 - **The runner is `ampoule-belljar-runner` beside `ampoule`,** found as the microVM's runner is (`belljar_runner_beside`) and signed with its crate's `hypervisor.entitlements`. `Vm::here` finds it; the composition offers the tier to the core's choice only on a system with a belljar platform (macOS on Apple silicon) and while the file is there, and its copies go in the workspace's copies folder. The tier named on another system is `sandbox_unsupported`; named with no runner, `sandbox_unavailable`, naming the file.
 - **A caller tells the composition what the request cannot show:** `Prepared::choose_tier`, `use_terminal` (`vm shell`), and `keep_copy` (`vm session --keep`). `place_layer_in` asks for a layer too. None of them changes the tier.
 - **The command takes `--tier auto|microvm|belljar` on `vm run`, `vm session` and `vm shell`,** else `AMPOULE_TIER`, else `auto`. A value that is not one is `usage`.
-- **potion's install world names the microVM.** On the belljar tier the userland's installer makes a node with `mknodat`, which belljar does not answer, and the unpack of Go's toolchain runs out of room in a world's layer.
+- **potion's install world names the microVM.** On the belljar tier Node's and Go's toolchains install, but Rust's toolchain writes more than a world's layer holds, 512 MiB of data (`No space left on device`).
 
 ### What the choice gives
 

@@ -1,6 +1,6 @@
 # ampoule-install
 
-The install world of potion on ampoule's VM sandbox (ADR 34ff). It implements potion's `InstallWorld`: one VM session runs a plan's program, with the network limited to the plan's hosts, and the changes of an exit-0 run are applied to the folder the caller gives. The session runs on the microVM, which it names: on the belljar tier the userland's installer makes a node with `mknodat`, which belljar does not answer, and Go's unpack runs out of room in a world's layer ([ADR kk9u](../../docs/adr/2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)).
+The install world of potion on ampoule's VM sandbox (ADR 34ff). It implements potion's `InstallWorld`: one VM session runs a plan's program, with the network limited to the plan's hosts, and the changes of an exit-0 run are applied to the folder the caller gives. The session runs on the microVM, which it names: Rust's toolchain writes more than a belljar world's layer holds ([ADR kk9u](../../docs/adr/2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)).
 
 **Depends on:** `ampoule-data`, `ampoule-policy`, `ampoule-sandbox`, `ampoule-vm`, and potion's core crate. **Must not depend on:** the command, or any other adapter.
 
