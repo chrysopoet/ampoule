@@ -991,9 +991,8 @@ fn a_clone_is_stopped_when_its_interrupted_flag_is_set() {
         .start_clone(
             &source,
             &CloneCommand {
-                input: b"go\n".to_vec(),
-                timeout: None,
                 interrupted: Some(interrupted.clone()),
+                ..CloneCommand::new("go\n")
             },
         )
         .unwrap();

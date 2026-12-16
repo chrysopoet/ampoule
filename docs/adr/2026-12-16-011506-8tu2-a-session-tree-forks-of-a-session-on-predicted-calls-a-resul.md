@@ -17,6 +17,7 @@ A session can already keep a command that waits for its input and start clones o
 - **A missed fork costs no time:** it is told to stop and the caller has its answer at once; the session waits for it at the next discard or at its end. `finish`, an error that ends the session, and a dropped session stop every fork.
 - **One level:** a fork keeps nothing and cannot be forked.
 - **Read-only, with no network:** a fork is a clone, so its writes fail and, on the belljar tier, its connections are refused. It changes nothing the session sees.
+- **A fork runs at background priority** (`ForkRequest::priority`, `ClonePriority::Background` by default), so a guess yields the processors to the session and to whatever else the machine runs that someone waits for. A caller that waits on a fork may ask for `Utility` or `Normal`. On the belljar tier the clone's runner takes it as `--priority` and gives it to belljar's priority for the clone's world (claims c9, c10).
 - **The guess is the caller's.** ampoule decides only when a fork's result may be given. What to predict, and whether to fork at all, is for the program that uses it.
 
 ### What it costs
@@ -37,7 +38,8 @@ Measured with ledgerbook (`examples/fork.rs`, `examples/fork.toml`, measurement 
 **Negative**
 
 - Keeping the tool costs about as much as a command, on every turn the caller forks; it pays only when the lead is longer than that.
-- Forks share the machine with the session: a missed guess gives its result later than no fork, since the forks still run beside the real call, and on a loaded machine they slow it more. A lower priority for speculative forks waits on the machine's priority, belljar's `background-priority`.
+- Forks share the machine with the session: a missed guess gives its result later than no fork, since the forks still run beside the real call, and on a loaded machine they slow it more. Background priority lowers that cost but does not remove it, and how much it lowers it was not measured: the measurement above ran before forks had a priority.
+- The runner's command line gained `--priority`, so its protocol number rose: a runner built before it is refused with `runner_mismatch` until rebuilt.
 - A fork cannot write and cannot reach the network, so only read-only calls are forked, until belljar's `clone-layer`.
 - The measurement ran with belljar's working tree as it was, which its conditions record.
 - Linux and Windows are not verified: the belljar tier is macOS only.
@@ -48,4 +50,5 @@ Measured with ledgerbook (`examples/fork.rs`, `examples/fork.toml`, measurement 
 - **Let the caller check the match.** Every caller would carry the rule, and one that got it wrong would give a stale or wrong answer. Rejected for the check in the session.
 - **Wait for a missed fork before answering.** The caller would pay the fork's remaining time for a guess that failed. Rejected for a fork told to stop and waited for later.
 - **Forks of forks.** A tree of guesses multiplies the forks and the keep's cost for each level, with no use case yet. Not taken: one level.
+- **Forks at the session's own priority.** A wrong guess would take processors from the real call as much as the call itself does. Rejected for background by default, which the caller can raise.
 - **A swarm with the results kept back by the caller.** A swarm waits for every clone, so the caller cannot have one result while the others run, nor stop the rest. Rejected for a fork held one by one.

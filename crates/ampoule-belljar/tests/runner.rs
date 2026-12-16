@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use ampoule_belljar::protocol::{Answer, End, GrantArg, RunnerArgs, ANSWER_LIMIT, PROTOCOL};
 use ampoule_belljar::BelljarMachine;
-use ampoule_sandbox::{Error, ErrorCode, Machine, World};
+use ampoule_sandbox::{ClonePriority, Error, ErrorCode, Machine, World};
 use ampoule_wire::{read_frame, write_request, Request, RunRequest};
 use sequester::NotStarted;
 use sequester_process::System;
@@ -172,6 +172,7 @@ impl belljar::Platform for FakePlatform {
                 Ok(belljar::Snapshot {
                     path: path.to_path_buf(),
                     digest: [0xab; 32],
+                    checked: belljar::Checked::from_words([0; 7]),
                     memory: 4 << 20,
                     output: b"ready\n".to_vec(),
                 })
@@ -190,6 +191,7 @@ impl belljar::Platform for FakePlatform {
             let mut output = b"got:".to_vec();
             output.extend_from_slice(&world.input);
             output.extend_from_slice(image.file_name().unwrap().as_encoded_bytes());
+            output.extend_from_slice(format!(":{:?}", world.priority).as_bytes());
             return Ok(outcome(0, output));
         }
         // The program is started at the path the runner found, with the command's own words.
@@ -775,6 +777,7 @@ fn a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_
         socket: clone_socket.clone(),
         state,
         image: image.clone(),
+        priority: ClonePriority::Background,
     };
     std::thread::spawn(move || ampoule_belljar::runner::serve_clone(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -791,7 +794,9 @@ fn a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_
     let answer = read_frame(&mut stream, ANSWER_LIMIT)
         .unwrap()
         .map(|frame| Answer::decode(&frame).unwrap());
+    // The clone runs at the priority its command line gave.
     let mut expected = b"got:task".to_vec();
     expected.extend_from_slice(image.file_name().unwrap().as_encoded_bytes());
+    expected.extend_from_slice(b":Background");
     assert_eq!(stdout_of(answer), expected);
 }

@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ampoule_sandbox::{Stream, OUTPUT_LIMIT};
+use ampoule_sandbox::{ClonePriority, Stream, OUTPUT_LIMIT};
 use ampoule_wire::{read_request, write_frame, Request, RunRequest};
 use belljar::{Cancel, Platform, Signaller, Streams, TerminalSignal};
 use carboy::build::{Previous, Refresh};
@@ -1002,6 +1002,15 @@ pub fn serve(args: RunnerArgs, platform: &mut dyn Platform) -> Result<(), Failur
     Ok(())
 }
 
+/// belljar's priority of a clone's.
+pub fn priority_of(priority: ClonePriority) -> belljar::Priority {
+    match priority {
+        ClonePriority::Normal => belljar::Priority::Normal,
+        ClonePriority::Utility => belljar::Priority::Utility,
+        ClonePriority::Background => belljar::Priority::Background,
+    }
+}
+
 /// Answers on the socket of `args` as the runner of one clone of a kept command: a ping at once, and
 /// the clone's run when the host sends its input, with the output of both streams together. Returns
 /// only when it cannot go on.
@@ -1019,7 +1028,8 @@ pub fn serve_clone(args: CloneArgs, platform: &mut dyn Platform) -> Result<(), F
                 let world = belljar::World::clone_of(&args.state)
                     .image(&args.image)
                     .input(input)
-                    .cancelled_by(&cancel);
+                    .cancelled_by(&cancel)
+                    .priority(priority_of(args.priority));
                 match platform.run(&world) {
                     Ok(outcome) => {
                         let mut stdout = outcome.output;

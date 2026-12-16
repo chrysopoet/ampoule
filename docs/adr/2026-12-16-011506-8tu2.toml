@@ -41,3 +41,13 @@ id = "c8"
 text = "With 4 forks and one right guess, the result comes at least 50 % sooner than the call run after the lead"
 check = "measurement ampoule-session-tree time_to_result_ms forked-4 direct-4"
 bound = { min_gain_percent = 50 }
+
+[[claim]]
+id = "c9"
+text = "A fork's clone is started at background priority unless its request names another"
+check = "test crates/ampoule-consumer/tests/consumer.rs::a_fork_runs_at_background_priority_unless_its_request_names_another"
+
+[[claim]]
+id = "c10"
+text = "On the belljar tier, a clone's runner gives the priority of its command line to the clone's world"
+check = "test crates/ampoule-belljar/tests/runner.rs::a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_its_input"

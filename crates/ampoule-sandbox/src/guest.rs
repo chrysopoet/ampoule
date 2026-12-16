@@ -466,6 +466,44 @@ pub struct CloneCommand {
     /// Set by the caller when it is interrupted. A set flag stops the clone, and
     /// [`CloneRun::wait`] gives [`GuestExit::Interrupted`].
     pub interrupted: Option<Arc<AtomicBool>>,
+    /// How the clone stands against other work on the machine for a processor. A tier that cannot
+    /// set it runs the clone as its caller's own work.
+    pub priority: ClonePriority,
+}
+
+/// How a clone's processors stand against other work on the machine when both want one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ClonePriority {
+    /// As the caller's own work.
+    #[default]
+    Normal,
+    /// Work the caller waits for, but not at once: below the caller's own work, never above it.
+    Utility,
+    /// Work no one waits for yet, such as a fork on a predicted call: it runs on what the machine
+    /// has spare, so the caller's own work keeps its speed.
+    Background,
+}
+
+impl ClonePriority {
+    /// Its name: `normal`, `utility` or `background`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ClonePriority::Normal => "normal",
+            ClonePriority::Utility => "utility",
+            ClonePriority::Background => "background",
+        }
+    }
+
+    /// The priority of that name, or `None`.
+    pub fn from_name(name: &str) -> Option<ClonePriority> {
+        [
+            ClonePriority::Normal,
+            ClonePriority::Utility,
+            ClonePriority::Background,
+        ]
+        .into_iter()
+        .find(|p| p.as_str() == name)
+    }
 }
 
 impl CloneCommand {

@@ -860,6 +860,35 @@ mod vm_run {
         assert_eq!(clones.load(Ordering::SeqCst), 0);
     }
 
+    /// A fork runs at background priority unless its request names another, so a guess yields
+    /// the processors to the work someone waits for.
+    #[test]
+    fn a_fork_runs_at_background_priority_unless_its_request_names_another() {
+        use ampoule_sandbox::{ClonePriority, ForkRequest};
+        let place = place();
+        let machine = FakeMachine::default();
+        let priorities = machine.priorities.clone();
+        with_sandbox(&place, machine, |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let source = kept(&mut session);
+            session.fork(&source, ForkRequest::new("a")).unwrap();
+            session
+                .fork(
+                    &source,
+                    ForkRequest {
+                        priority: ClonePriority::Normal,
+                        ..ForkRequest::new("b")
+                    },
+                )
+                .unwrap();
+            session.finish().unwrap().workspace.delete().unwrap();
+        });
+        assert_eq!(
+            *priorities.lock().unwrap(),
+            [ClonePriority::Background, ClonePriority::Normal]
+        );
+    }
+
     /// A fork is charged the memory its source keeps until a fork of the session has ended, then
     /// the largest peak footprint a fork held, so the same budget holds more forks once the
     /// session has seen what they hold.

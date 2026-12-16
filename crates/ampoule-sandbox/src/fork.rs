@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::{
-    CloneCommand, CloneEnd, CloneRun, CloneSource, Error, ForkResource, Guest, GuestOutcome, Usage,
+    CloneCommand, CloneEnd, ClonePriority, CloneRun, CloneSource, Error, ForkResource, Guest,
+    GuestOutcome, Usage,
 };
 
 /// A fork of a sandbox session, by its number in that session ([`crate::Session::fork`]).
@@ -23,23 +24,34 @@ impl ForkId {
 }
 
 /// What a fork is started with: the call it predicts, which the kept command reads on its standard
-/// input, and how long it may run.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// input, how long it may run, and how it stands against other work on the machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForkRequest {
     /// The predicted call. The fork's result is given only for a real call of exactly these bytes.
     pub call: Vec<u8>,
     /// How long the fork may run, from its start. At the limit it is stopped, and its outcome, if
     /// adopted, is [`crate::GuestExit::TimedOut`].
     pub timeout: Option<Duration>,
+    /// How the fork stands against other work for a processor: by default
+    /// [`ClonePriority::Background`], since no one waits for a guess yet.
+    pub priority: ClonePriority,
 }
 
 impl ForkRequest {
-    /// A fork that predicts `call`, with no limit.
+    /// A fork that predicts `call`, with no limit, at [`ClonePriority::Background`].
     pub fn new(call: impl Into<Vec<u8>>) -> ForkRequest {
         ForkRequest {
             call: call.into(),
             timeout: None,
+            priority: ClonePriority::Background,
         }
+    }
+}
+
+impl Default for ForkRequest {
+    /// A fork with an empty call, as [`ForkRequest::new`] makes one.
+    fn default() -> ForkRequest {
+        ForkRequest::new(Vec::new())
     }
 }
 
@@ -226,6 +238,7 @@ impl Forks {
                 input: request.call.clone(),
                 timeout: request.timeout,
                 interrupted: Some(interrupted.clone()),
+                priority: request.priority,
             },
         )?;
         self.next += 1;
