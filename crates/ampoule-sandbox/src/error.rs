@@ -58,6 +58,29 @@ codes! {
     TierUnsupported => "tier_unsupported", Error::TierUnsupported { tier: "belljar", feature: TierFeature::Clones };
     ForkUnknown => "fork_unknown", Error::ForkUnknown { fork: 3 };
     ForkStale => "fork_stale", Error::ForkStale { digest: "c".repeat(64) };
+    ForkBudgetExceeded => "fork_budget_exceeded", Error::ForkBudgetExceeded { resource: ForkResource::Memory, limit: 1 << 30, wanted: (1 << 30) + (20 << 20) };
+}
+
+/// What a sandbox session's fork budget bounds ([`crate::ForkBudget`], ADR t5dg).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForkResource {
+    /// The count of forks.
+    Forks,
+    /// The bytes of memory the forks hold.
+    Memory,
+    /// The processors the forks run on.
+    Processors,
+}
+
+impl ForkResource {
+    /// The resource's stable name, as a caller or a log reads it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ForkResource::Forks => "forks",
+            ForkResource::Memory => "memory",
+            ForkResource::Processors => "processors",
+        }
+    }
 }
 
 /// What a machine's tier cannot give a world or a command (ADR nbn5). A caller decides on it as
@@ -300,6 +323,16 @@ pub enum Error {
         /// The digest of the source's kept state.
         digest: String,
     },
+    /// The fork would take the session's forks past the budget the caller set. Nothing was
+    /// started, and the forks held are untouched.
+    ForkBudgetExceeded {
+        /// The resource the fork would take past its limit.
+        resource: ForkResource,
+        /// The budget's limit: a count of forks or processors, or bytes of memory.
+        limit: u64,
+        /// What the forks would hold with this one, in the same unit.
+        wanted: u64,
+    },
 }
 
 impl Error {
@@ -332,6 +365,7 @@ impl Error {
             Error::TierUnsupported { .. } => ErrorCode::TierUnsupported,
             Error::ForkUnknown { .. } => ErrorCode::ForkUnknown,
             Error::ForkStale { .. } => ErrorCode::ForkStale,
+            Error::ForkBudgetExceeded { .. } => ErrorCode::ForkBudgetExceeded,
         }
     }
 }
@@ -425,6 +459,15 @@ impl fmt::Display for Error {
                 f,
                 "the kept state {digest} is not this sandbox session's at its current command"
             ),
+            Error::ForkBudgetExceeded {
+                resource,
+                limit,
+                wanted,
+            } => write!(
+                f,
+                "a fork would take the sandbox session's {} to {wanted}, past its budget of {limit}",
+                resource.as_str()
+            ),
         }
     }
 }
@@ -457,7 +500,8 @@ impl std::error::Error for Error {
             | Error::BranchInvalid { .. }
             | Error::TierUnsupported { .. }
             | Error::ForkUnknown { .. }
-            | Error::ForkStale { .. } => None,
+            | Error::ForkStale { .. }
+            | Error::ForkBudgetExceeded { .. } => None,
         }
     }
 }

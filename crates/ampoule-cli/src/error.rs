@@ -140,7 +140,8 @@ impl CliError {
                 | SandboxError::BranchInvalid { .. }
                 | SandboxError::TierUnsupported { .. }
                 | SandboxError::ForkUnknown { .. }
-                | SandboxError::ForkStale { .. } => 2,
+                | SandboxError::ForkStale { .. }
+                | SandboxError::ForkBudgetExceeded { .. } => 2,
                 _ => 1,
             },
             Self::Data(DataError::NoWorkspace { .. }) => 2,

@@ -7,7 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::{CloneCommand, CloneEnd, CloneRun, CloneSource, Error, Guest, GuestOutcome, Usage};
+use crate::{
+    CloneCommand, CloneEnd, CloneRun, CloneSource, Error, ForkResource, Guest, GuestOutcome, Usage,
+};
 
 /// A fork of a sandbox session, by its number in that session ([`crate::Session::fork`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -39,6 +41,21 @@ impl ForkRequest {
             timeout: None,
         }
     }
+}
+
+/// The most a sandbox session's forks may hold at once ([`crate::Session::set_fork_budget`]):
+/// a fork past any limit is refused with [`Error::ForkBudgetExceeded`]. Each limit is `None` for
+/// none, and the default has none. Every fork the session has not waited for counts, a missed one
+/// too.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ForkBudget {
+    /// The most forks.
+    pub forks: Option<u64>,
+    /// The most bytes of memory. A fork is charged the largest peak footprint of a fork of the
+    /// session that ended, or, before one has, the memory its source keeps.
+    pub memory: Option<u64>,
+    /// The most processors. A fork is charged the world's processors.
+    pub processors: Option<u64>,
 }
 
 /// What adopting a fork gave ([`crate::Session::adopt`]).
@@ -82,6 +99,10 @@ pub(crate) struct Fork {
     digest: String,
     /// The kept command, as the receipt records it.
     command: Vec<String>,
+    /// The memory its source keeps: its charge until a fork of the session has ended.
+    kept_memory: u64,
+    /// The processors it runs on.
+    processors: u64,
     /// Stops the clone when set.
     interrupted: Arc<AtomicBool>,
     run: Box<dyn CloneRun>,
@@ -112,23 +133,81 @@ pub(crate) struct Forks {
     /// Forks that missed: told to stop, not yet waited for.
     stopping: Vec<Fork>,
     kept: Vec<(String, usize)>,
+    budget: ForkBudget,
+    /// The largest peak footprint of a fork that ended.
+    measured: Option<u64>,
 }
 
 impl Forks {
+    /// Sets the budget the forks started from now on are checked against.
+    pub fn set_budget(&mut self, budget: ForkBudget) {
+        self.budget = budget;
+    }
+
+    /// Notes what a fork held when it ended, so later forks are charged it.
+    pub fn ended(&mut self, usage: &Usage) {
+        if let Some(peak) = usage.peak_footprint.or(usage.peak_memory) {
+            self.measured = Some(self.measured.map_or(peak, |seen| seen.max(peak)));
+        }
+    }
+
+    /// Refuses a fork of a source that keeps `kept_memory`, on `processors`, when the forks not
+    /// yet waited for would hold more with it than the budget allows.
+    fn check_budget(&self, kept_memory: u64, processors: u64) -> Result<(), Error> {
+        let outstanding = || {
+            self.held
+                .iter()
+                .map(|(_, fork)| fork)
+                .chain(self.stopping.iter())
+        };
+        let memory = |kept: u64| self.measured.unwrap_or(kept);
+        let wanted = [
+            (
+                ForkResource::Forks,
+                self.budget.forks,
+                outstanding().count() as u64 + 1,
+            ),
+            (
+                ForkResource::Memory,
+                self.budget.memory,
+                outstanding()
+                    .map(|fork| memory(fork.kept_memory))
+                    .sum::<u64>()
+                    + memory(kept_memory),
+            ),
+            (
+                ForkResource::Processors,
+                self.budget.processors,
+                outstanding().map(|fork| fork.processors).sum::<u64>() + processors,
+            ),
+        ];
+        for (resource, limit, wanted) in wanted {
+            if let Some(limit) = limit.filter(|limit| wanted > *limit) {
+                return Err(Error::ForkBudgetExceeded {
+                    resource,
+                    limit,
+                    wanted,
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Notes that the session kept `digest` when it had run `turn` commands.
     pub fn kept(&mut self, digest: &str, turn: usize) {
         self.kept.retain(|(seen, _)| seen != digest);
         self.kept.push((digest.to_string(), turn));
     }
 
-    /// Starts a fork of `source` on `guest`, when the session kept it at `turn`, its current
-    /// command count.
+    /// Starts a fork of `source` on `guest`, with `processors`, when the session kept it at
+    /// `turn`, its current command count, and the budget allows it.
     pub fn start(
         &mut self,
         guest: &mut dyn Guest,
         source: &CloneSource,
         request: ForkRequest,
         turn: usize,
+        processors: u64,
     ) -> Result<ForkId, Error> {
         let current = self
             .kept
@@ -139,6 +218,7 @@ impl Forks {
                 digest: source.digest.clone(),
             });
         }
+        self.check_budget(source.memory, processors)?;
         let interrupted = Arc::new(AtomicBool::new(false));
         let run = guest.start_clone(
             source,
@@ -157,6 +237,8 @@ impl Forks {
                 turn,
                 digest: source.digest.clone(),
                 command: source.command.clone(),
+                kept_memory: source.memory,
+                processors,
                 interrupted,
                 run,
             },
@@ -204,7 +286,7 @@ impl Forks {
     pub fn discard(&mut self, ids: &[ForkId]) -> Result<(), Error> {
         let mut forks = self.take(ids)?;
         forks.append(&mut self.stopping);
-        stop(forks);
+        self.stop(forks);
         Ok(())
     }
 
@@ -215,7 +297,14 @@ impl Forks {
             .map(|(_, fork)| fork)
             .collect();
         forks.append(&mut self.stopping);
-        stop(forks);
+        self.stop(forks);
+    }
+
+    /// Stops `forks` together, and notes what each held.
+    fn stop(&mut self, forks: Vec<Fork>) {
+        for usage in stop(forks) {
+            self.ended(&usage);
+        }
     }
 
     /// Takes the forks `ids` out, or none of them when one is not held or is named twice.
@@ -240,12 +329,15 @@ impl Forks {
 }
 
 /// Tells every fork to stop, then waits for each, so they stop together. What a stopped fork gave
-/// is dropped: it was not asked for.
-fn stop(forks: Vec<Fork>) {
+/// is dropped: it was not asked for. What each held is returned, for the memory charge of later
+/// forks.
+fn stop(forks: Vec<Fork>) -> Vec<Usage> {
     for fork in &forks {
         fork.interrupted.store(true, Ordering::SeqCst);
     }
-    for fork in forks {
-        let _ = fork.run.wait();
-    }
+    forks
+        .into_iter()
+        .filter_map(|fork| fork.run.wait().ok())
+        .map(|(_, usage)| usage)
+        .collect()
 }

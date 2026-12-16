@@ -32,8 +32,8 @@ pub use egress::{
     SecretBinding, Tunnel, DEFAULT_PROXY_PORT, PLACEHOLDER_PREFIX, PLAIN_PORT, TRUST_BUNDLE,
     TUNNEL_PORT,
 };
-pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure, TierFeature};
-pub use fork::{Adoption, ForkId, ForkRequest, Miss};
+pub use error::{Error, ErrorCode, ForkResource, PolicyProblem, StartCheckFailure, TierFeature};
+pub use fork::{Adoption, ForkBudget, ForkId, ForkRequest, Miss};
 pub use guest::{
     boot_checked, host_port_allowed, is_guest_path, verify_start, Access, CloneCommand, CloneRun,
     CloneSource, CommandWatch, Disk, Grant, Guest, GuestCommand, GuestExit, GuestOutcome,

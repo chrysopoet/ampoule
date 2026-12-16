@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use crate::fork::Forks;
 use crate::{
     boot_checked, Adoption, Applied, Changes, Changeset, CloneCommand, CloneSource, Cloner,
-    CommandRecord, Decision, Egress, EgressRules, Error, ForkId, ForkRequest, Grant, GrantRecord,
-    Guest, GuestCommand, GuestOutcome, GuestReport, IgnoreRules, KeepOutcome, Machine, Receipt,
-    Relay, Usage, Workspace, World,
+    CommandRecord, Decision, Egress, EgressRules, Error, ForkBudget, ForkId, ForkRequest, Grant,
+    GrantRecord, Guest, GuestCommand, GuestOutcome, GuestReport, IgnoreRules, KeepOutcome, Machine,
+    Receipt, Relay, Usage, Workspace, World,
 };
 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
@@ -449,11 +449,24 @@ impl Session {
     /// level deep: it keeps nothing and cannot be forked. On a clone its writes fail and it has no
     /// network, so a fork changes nothing the session sees, and a fork that is discarded costs
     /// only the processor time it used. A tier's refusal, or a clone that cannot start, is the
-    /// fork's own error, and the session goes on.
+    /// fork's own error, and the session goes on. A fork past the session's budget
+    /// ([`Session::set_fork_budget`]) is refused with [`Error::ForkBudgetExceeded`].
     pub fn fork(&mut self, source: &CloneSource, request: ForkRequest) -> Result<ForkId, Error> {
         let open = self.open.as_mut().ok_or_else(ended)?;
-        self.forks
-            .start(&mut *open.guest, source, request, self.commands.len())
+        self.forks.start(
+            &mut *open.guest,
+            source,
+            request,
+            self.commands.len(),
+            u64::from(self.request.cpus),
+        )
+    }
+
+    /// Sets the most the session's forks may hold at once, checked at each later
+    /// [`Session::fork`]. The forks held are not stopped; `discard(&[])` waits for the forks that
+    /// missed, which count until then.
+    pub fn set_fork_budget(&mut self, budget: ForkBudget) {
+        self.forks.set_budget(budget);
     }
 
     /// Adopts the fork `id` for the real `call`. When `call` is the fork's predicted call, byte
@@ -471,6 +484,7 @@ impl Session {
         };
         let (command, digest) = (held.command.clone(), held.digest.clone());
         let (outcome, usage) = held.wait()?;
+        self.forks.ended(&usage);
         Ok(Adoption::Matched(Box::new(
             self.clone_end(&command, &digest, outcome, usage),
         )))

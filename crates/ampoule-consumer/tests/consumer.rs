@@ -790,6 +790,121 @@ mod vm_run {
         assert_eq!(clones.load(Ordering::SeqCst), 0);
     }
 
+    /// The resource, limit and want of a refusal by the fork budget, or a panic.
+    fn over_budget(error: ampoule_sandbox::Error) -> (ampoule_sandbox::ForkResource, u64, u64) {
+        match error {
+            ampoule_sandbox::Error::ForkBudgetExceeded {
+                resource,
+                limit,
+                wanted,
+            } => (resource, limit, wanted),
+            other => panic!("not a refusal by the budget: {other}"),
+        }
+    }
+
+    /// A fork past the count or the processors of the session's budget is refused before it
+    /// starts, and the forks held go on; a missed fork counts until a discard waits for it, and
+    /// then there is room again. A world of two processors charges each fork two.
+    #[test]
+    fn a_fork_past_the_count_or_the_processors_of_the_budget_is_refused() {
+        use ampoule_sandbox::{Adoption, ForkBudget, ForkRequest, ForkResource};
+        use std::sync::atomic::Ordering;
+        let place = place();
+        let machine = FakeMachine::default();
+        let clones = machine.clones.clone();
+        with_sandbox(&place, machine.clone(), |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            session.set_fork_budget(ForkBudget {
+                forks: Some(2),
+                ..ForkBudget::default()
+            });
+            let source = kept(&mut session);
+            let a = session.fork(&source, ForkRequest::new("a")).unwrap();
+            let b = session.fork(&source, ForkRequest::new("b")).unwrap();
+            let refused = session.fork(&source, ForkRequest::new("c")).unwrap_err();
+            assert_eq!(refused.code(), ErrorCode::ForkBudgetExceeded);
+            assert_eq!(over_budget(refused), (ForkResource::Forks, 2, 3));
+            assert_eq!(clones.load(Ordering::SeqCst), 2, "nothing was started");
+            assert_eq!(session.forks(), [a, b], "the forks held go on");
+            assert!(matches!(
+                session.adopt(a, b"other").unwrap(),
+                Adoption::Missed(_)
+            ));
+            let refused = session.fork(&source, ForkRequest::new("c")).unwrap_err();
+            assert_eq!(
+                over_budget(refused),
+                (ForkResource::Forks, 2, 3),
+                "a missed fork counts until it is waited for"
+            );
+            session.discard(&[]).unwrap();
+            session.fork(&source, ForkRequest::new("c")).unwrap();
+            session.finish().unwrap().workspace.delete().unwrap();
+        });
+        with_sandbox(&place, machine, |sandbox| {
+            let mut session = sandbox
+                .open(Request {
+                    cpus: 2,
+                    ..world(&place)
+                })
+                .unwrap();
+            session.set_fork_budget(ForkBudget {
+                processors: Some(3),
+                ..ForkBudget::default()
+            });
+            let source = kept(&mut session);
+            session.fork(&source, ForkRequest::new("a")).unwrap();
+            let refused = session.fork(&source, ForkRequest::new("b")).unwrap_err();
+            assert_eq!(over_budget(refused), (ForkResource::Processors, 3, 4));
+            session.finish().unwrap().workspace.delete().unwrap();
+        });
+        assert_eq!(clones.load(Ordering::SeqCst), 0);
+    }
+
+    /// A fork is charged the memory its source keeps until a fork of the session has ended, then
+    /// the largest peak footprint a fork held, so the same budget holds more forks once the
+    /// session has seen what they hold.
+    #[test]
+    fn a_forks_memory_charge_starts_at_its_source_and_falls_to_what_forks_held() {
+        use ampoule_sandbox::{Adoption, ForkBudget, ForkRequest, ForkResource, Usage};
+        let place = place();
+        let machine = FakeMachine {
+            usage: Usage {
+                peak_footprint: Some(256 << 10),
+                ..Usage::default()
+            },
+            ..FakeMachine::default()
+        };
+        with_sandbox(&place, machine, |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            session.set_fork_budget(ForkBudget {
+                memory: Some(2 << 20),
+                ..ForkBudget::default()
+            });
+            let source = kept(&mut session);
+            assert_eq!(source.memory, 1 << 20);
+            let first = session.fork(&source, ForkRequest::new("a")).unwrap();
+            session.fork(&source, ForkRequest::new("b")).unwrap();
+            let refused = session.fork(&source, ForkRequest::new("c")).unwrap_err();
+            assert_eq!(
+                over_budget(refused),
+                (ForkResource::Memory, 2 << 20, 3 << 20)
+            );
+            assert!(matches!(
+                session.adopt(first, b"a").unwrap(),
+                Adoption::Matched(_)
+            ));
+            for call in ["c", "d", "e", "f", "g", "h", "i"] {
+                session.fork(&source, ForkRequest::new(call)).unwrap();
+            }
+            let refused = session.fork(&source, ForkRequest::new("j")).unwrap_err();
+            assert_eq!(
+                over_budget(refused),
+                (ForkResource::Memory, 2 << 20, 9 * (256 << 10))
+            );
+            session.finish().unwrap().workspace.delete().unwrap();
+        });
+    }
+
     /// A command's time limit is its outcome: the sandbox session goes on, and its receipt says how
     /// each command ended.
     #[test]
