@@ -210,3 +210,11 @@ adr = ["8tu2"]
 design = '''
 The session tree's measurement (`ampoule-session-tree`) ran before forks had a priority: with 4 missed forks the real call was slower than with none. Measure the `missed-4` and `direct-4` groups again with forks at `ClonePriority::Background` and at `Normal`, on an idle machine and under a processor load, with ledgerbook's compare, and state in ADR 8tu2 the bound the difference meets. Needs nothing else.
 '''
+
+[[item]]
+id = "sandbox-bootstrap-held-files"
+horizon = "later"
+title = "The bootstrap image holds the files the userland's plan fetches"
+design = '''
+ampoule writes its bootstrap image with `write_image(potion_apk::PACKAGES, ...)`, so its world still fetches the set again for `apk`. Passing `potion_apk::bootstrap::root_packages()` puts every file the plan names in the image's held folder, and its first install fetches each once (potion ADR n5rb, decision 16). Measured with ledgerbook against potion's measurement `potion-first-install`. Needs nothing else.
+'''
