@@ -250,6 +250,93 @@ fn four_programs_of_four_profiles_at_once_each_have_a_container() {
 }
 
 #[test]
+#[ignore = "makes and signs App Sandbox helpers, whose containers stay"]
+fn many_programs_of_many_profiles_start_and_stop_together_and_share_the_pools_containers() {
+    // Eight programs of four profiles start together on eight threads, each with a sandbox of its
+    // own as separate callers have, then stop together, three times over. The free list's lock is
+    // the only thing they share.
+    const PROGRAMS: usize = 8;
+    const PROFILES: usize = 4;
+    const ROUNDS: usize = 3;
+    let dir = tempfile::tempdir().unwrap();
+    let script =
+        r#"pwd >&2; ls "$(pwd)" | tr '\n' ' ' >&2; echo >&2; touch "$(pwd)/left-by-a-run""#;
+    // Profile 0 is the plain program; each other profile reads a folder of its own, so its
+    // entitlements, and its helper, differ.
+    let requests: Vec<NativeRequest> = (0..PROFILES)
+        .map(|p| {
+            let mut request = program(dir.path(), script);
+            if p > 0 {
+                let library = dir.path().join(format!("library-{p}"));
+                std::fs::create_dir_all(&library).unwrap();
+                request.read_only = vec![library];
+            }
+            request
+        })
+        .collect();
+    let container_of = |report: &str| {
+        report
+            .lines()
+            .find(|line| line.contains("/Library/Containers/"))
+            .unwrap_or_else(|| panic!("no container in {report}"))
+            .to_string()
+    };
+    let barrier = std::sync::Barrier::new(PROGRAMS);
+    let mut used = std::collections::BTreeSet::new();
+    for round in 0..ROUNDS {
+        let reports: Vec<String> = thread::scope(|scope| {
+            let runs: Vec<_> = (0..PROGRAMS)
+                .map(|i| {
+                    let (request, barrier) = (&requests[i % PROFILES], &barrier);
+                    scope.spawn(move || {
+                        barrier.wait();
+                        let mut service = sandbox().start(request).unwrap().service;
+                        let said = report(&mut service);
+                        // Every program runs before any stops, so all eight hold a container.
+                        barrier.wait();
+                        service.stop().unwrap();
+                        said
+                    })
+                })
+                .collect();
+            runs.into_iter().map(|run| run.join().unwrap()).collect()
+        });
+        let containers: std::collections::BTreeSet<String> =
+            reports.iter().map(|r| container_of(r)).collect();
+        assert_eq!(
+            containers.len(),
+            PROGRAMS,
+            "round {round}: programs at once must not share a container: {containers:?}"
+        );
+        for said in &reports {
+            assert!(
+                !said.contains("left-by-a-run"),
+                "round {round}: a run saw the one before it: {said}"
+            );
+        }
+        used.extend(containers);
+    }
+    assert_eq!(
+        used.len(),
+        PROGRAMS,
+        "the pool grows only with the programs running at once: {used:?}"
+    );
+    // With all stopped, each profile in turn takes the lowest idle container: one container serves
+    // every profile.
+    let serial: std::collections::BTreeSet<String> = requests
+        .iter()
+        .map(|request| {
+            let mut service = sandbox().start(request).unwrap().service;
+            let said = report(&mut service);
+            service.stop().unwrap();
+            assert!(!said.contains("left-by-a-run"), "{said}");
+            container_of(&said)
+        })
+        .collect();
+    assert_eq!(serial.len(), 1, "{serial:?}");
+}
+
+#[test]
 #[ignore = "signs a helper without the App Sandbox"]
 fn a_helper_without_the_app_sandbox_refuses_to_run() {
     let dir = tempfile::tempdir().unwrap();

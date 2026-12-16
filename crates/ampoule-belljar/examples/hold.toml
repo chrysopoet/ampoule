@@ -1,0 +1,73 @@
+# The fork budget's ADR: how many forks of a session this machine holds at once, on the belljar
+# tier (examples/hold.rs). The session keeps a tool that sleeps for the seconds it reads, and forks
+# it at once on a hold of 6 s: 16, 64 or 112 forks with no budget (`hold-N`); as many as the machine
+# starts, up to 256 (`limit`); or up to 64 under a budget of 256 MiB of memory, after one fork has
+# run to its end (`budget-256`). A run passes only when every fork held answered.
+#
+# Run from ampoule's root, after
+#   cargo build --release -p ampoule-belljar --example hold --bin ampoule-belljar-runner
+# with the runner copied to a folder and signed with crates/ampoule-belljar/hypervisor.entitlements,
+# and these set:
+#   FORK_IMAGE    a userland pack's carboy image, such as potion's
+#                 (~/.chrysopoet/ampoule/toolchains/<digest>/pack.img)
+#   FORK_RUNNER   the signed runner
+#   FORK_SCRATCH  a folder for the session's project, copies and relay
+#   ledgerbook spec run crates/ampoule-belljar/examples/hold.toml
+spec = 1
+measurement = "ampoule-fork-hold"
+command = ["sh", "-c", '''
+exec target/release/examples/hold --runner "$FORK_RUNNER" --image "$FORK_IMAGE" \
+  --scratch "$FORK_SCRATCH" --hold-s 6 $HOLD_ARGS
+''']
+timeout = "5m"
+repeat = 5
+warmup = 1
+order = "shuffled"
+seed = 20261216
+observe = [
+  { name = "held", pointer = "/held", unit = "count", better = "higher" },
+  { name = "stopped", pointer = "/stopped", kind = "text" },
+  { name = "start_ms", pointer = "/start_ms", unit = "ms", better = "lower" },
+  { name = "per_fork_mib", pointer = "/per_fork_mib", unit = "MiB", better = "lower" },
+  { name = "forks_mib", pointer = "/forks_mib", unit = "MiB", better = "lower" },
+  { name = "free_drop_mib", pointer = "/free_drop_mib", unit = "MiB", better = "lower" },
+  { name = "load_1m", pointer = "/load_1m", unit = "count", better = "none" },
+  { name = "ok", pointer = "/ok", kind = "flag", equals = true },
+]
+conditions_from = { ampoule = ["git", "rev-parse", "--short", "HEAD"], belljar = ["git", "-C", "../../belljar/src", "describe", "--always", "--dirty"], uptime = ["uptime"] }
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "the fork budget's ADR: the most forks of one session the machine holds at once, what each holds, and the forks a memory budget lets start"
+world = "a session over potion's userland pack 2026.12.15, 512 MiB, 1 processor, no network; the kept tool sleeps for the seconds it reads; other programs, such as a container engine's virtual machine, may run beside it"
+memory = "per_fork_mib and forks_mib from each fork's peak footprint; free_drop_mib from vm.page_free_count before the forks and halfway through their hold"
+
+[[cell]]
+name = "hold-16"
+env = { HOLD_ARGS = "--forks 16" }
+[cell.conditions]
+session = "16 forks at once, no budget"
+
+[[cell]]
+name = "hold-64"
+env = { HOLD_ARGS = "--forks 64" }
+[cell.conditions]
+session = "64 forks at once, no budget"
+
+[[cell]]
+name = "hold-112"
+env = { HOLD_ARGS = "--forks 112" }
+[cell.conditions]
+session = "112 forks at once, no budget"
+
+[[cell]]
+name = "limit"
+env = { HOLD_ARGS = "--forks 256 --to-limit" }
+[cell.conditions]
+session = "forks until the machine cannot start one, up to 256, no budget"
+
+[[cell]]
+name = "budget-256"
+env = { HOLD_ARGS = "--forks 64 --budget-mib 256" }
+[cell.conditions]
+session = "one fork to its end, then forks under a memory budget of 256 MiB until it refuses one, up to 64"

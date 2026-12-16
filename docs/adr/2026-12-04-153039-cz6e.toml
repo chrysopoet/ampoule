@@ -79,3 +79,8 @@ check = "test crates/ampoule-cli/tests/cli.rs::the_c_compiler_pack_builds_c_rust
 id = "c18"
 text = "ampoule keeps no walk and no tree digest of its own"
 check = "test crates/ampoule-cli/tests/architecture.rs::no_walk_or_tree_digest_of_ampoules_own_is_left"
+
+[[claim]]
+id = "c19"
+text = "Programs of many profiles started and stopped together each get their own empty container, and every profile shares the pool's containers"
+check = "test crates/ampoule-appsandbox/tests/confinement.rs::many_programs_of_many_profiles_start_and_stop_together_and_share_the_pools_containers"

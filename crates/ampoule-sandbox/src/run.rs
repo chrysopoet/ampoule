@@ -4,10 +4,12 @@
 
 use std::path::PathBuf;
 
+use crate::fork::Forks;
 use crate::{
-    boot_checked, Applied, Changes, Changeset, CloneCommand, CloneSource, Cloner, CommandRecord,
-    Decision, Egress, EgressRules, Error, Grant, GrantRecord, Guest, GuestCommand, GuestOutcome,
-    GuestReport, IgnoreRules, KeepOutcome, Machine, Receipt, Relay, Usage, Workspace, World,
+    boot_checked, Adoption, Applied, Changes, Changeset, CloneCommand, CloneSource, Cloner,
+    CommandRecord, Decision, Egress, EgressRules, Error, ForkBudget, ForkId, ForkRequest, Grant,
+    GrantRecord, Guest, GuestCommand, GuestOutcome, GuestReport, IgnoreRules, KeepOutcome, Machine,
+    Receipt, Relay, Usage, Workspace, World,
 };
 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
@@ -189,6 +191,8 @@ pub struct Session {
     commands: Vec<CommandRecord>,
     /// The digest of what the guest's root was: the image's, or the root image file's.
     root_digest: String,
+    /// The session tree: the sources kept and the forks held.
+    forks: Forks,
 }
 
 /// What a sandbox session holds while it is open.
@@ -353,6 +357,7 @@ impl Session {
                 Ok(outcome)
             }
             Err(error) => {
+                self.forks.discard_all();
                 if let Some(open) = self.open.take() {
                     open.delete();
                 }
@@ -372,11 +377,13 @@ impl Session {
         match open.guest.keep(&command) {
             Ok(KeepOutcome::Kept(mut source)) => {
                 source.command = argv_text(&command);
+                self.forks.kept(&source.digest, self.commands.len());
                 Ok(KeepOutcome::Kept(source))
             }
             Ok(ended) => Ok(ended),
             Err(error @ Error::TierUnsupported { .. }) => Err(error),
             Err(error) => {
+                self.forks.discard_all();
                 if let Some(open) = self.open.take() {
                     open.delete();
                 }
@@ -405,23 +412,94 @@ impl Session {
             .into_iter()
             .map(|run| {
                 let (outcome, usage) = run?.wait()?;
-                let mut receipt = self.receipt(
-                    vec![],
-                    Changeset::default(),
-                    vec![CommandRecord {
-                        argv: source.command.clone(),
-                        exit: outcome.exit,
-                    }],
-                );
-                receipt.clone_of = Some(source.digest.clone());
-                Ok(CloneEnd {
-                    outcome,
-                    usage,
-                    receipt,
-                })
+                Ok(self.clone_end(&source.command, &source.digest, outcome, usage))
             })
             .collect();
         Ok(ended)
+    }
+
+    /// A clone's end, with its own receipt: the session's grants, rules and start checks, the
+    /// kept `command` with the clone's exit, the kept state's `digest`, and no change.
+    fn clone_end(
+        &self,
+        command: &[String],
+        digest: &str,
+        outcome: GuestOutcome,
+        usage: Usage,
+    ) -> CloneEnd {
+        let mut receipt = self.receipt(
+            vec![],
+            Changeset::default(),
+            vec![CommandRecord {
+                argv: command.to_vec(),
+                exit: outcome.exit,
+            }],
+        );
+        receipt.clone_of = Some(digest.to_string());
+        CloneEnd {
+            outcome,
+            usage,
+            receipt,
+        }
+    }
+
+    /// Forks the session: starts a clone of `source` on the call `request` predicts, and holds it
+    /// until [`Session::adopt`] or [`Session::discard`]. The source must be one this session kept
+    /// since its last command, or the fork is refused with [`Error::ForkStale`]. A fork is one
+    /// level deep: it keeps nothing and cannot be forked. On a clone its writes fail and it has no
+    /// network, so a fork changes nothing the session sees, and a fork that is discarded costs
+    /// only the processor time it used. A tier's refusal, or a clone that cannot start, is the
+    /// fork's own error, and the session goes on. A fork past the session's budget
+    /// ([`Session::set_fork_budget`]) is refused with [`Error::ForkBudgetExceeded`].
+    pub fn fork(&mut self, source: &CloneSource, request: ForkRequest) -> Result<ForkId, Error> {
+        let open = self.open.as_mut().ok_or_else(ended)?;
+        self.forks.start(
+            &mut *open.guest,
+            source,
+            request,
+            self.commands.len(),
+            u64::from(self.request.cpus),
+        )
+    }
+
+    /// Sets the most the session's forks may hold at once, checked at each later
+    /// [`Session::fork`]. The forks held are not stopped; `discard(&[])` waits for the forks that
+    /// missed, which count until then.
+    pub fn set_fork_budget(&mut self, budget: ForkBudget) {
+        self.forks.set_budget(budget);
+    }
+
+    /// Adopts the fork `id` for the real `call`. When `call` is the fork's predicted call, byte
+    /// for byte, and no command ran in the session since the fork's source was kept, it waits for
+    /// the fork and gives its outcome, memory and own receipt, as [`Session::swarm`] gives a
+    /// clone's. Otherwise the fork is told to stop and [`Adoption::Missed`] says why, at once: the
+    /// caller runs the call itself, and the session waits for the stopped fork at the next
+    /// [`Session::discard`] or at its end. Either way the session no longer holds the fork.
+    /// Adopting changes nothing in the session, so other forks of the same source stay adoptable.
+    /// A clone that fails is this call's error, and the session goes on.
+    pub fn adopt(&mut self, id: ForkId, call: &[u8]) -> Result<Adoption, Error> {
+        let held = match self.forks.adopt(id, call, self.commands.len())? {
+            Ok(held) => held,
+            Err(miss) => return Ok(Adoption::Missed(miss)),
+        };
+        let (command, digest) = (held.command.clone(), held.digest.clone());
+        let (outcome, usage) = held.wait()?;
+        self.forks.ended(&usage);
+        Ok(Adoption::Matched(Box::new(
+            self.clone_end(&command, &digest, outcome, usage),
+        )))
+    }
+
+    /// Discards the forks `ids`: every one is told to stop before any is waited for, so they stop
+    /// together, and nothing of them is given. An id this session does not hold, or one named
+    /// twice, is refused with [`Error::ForkUnknown`], and no fork is stopped.
+    pub fn discard(&mut self, ids: &[ForkId]) -> Result<(), Error> {
+        self.forks.discard(ids)
+    }
+
+    /// The forks the session holds, in the order they were started.
+    pub fn forks(&self) -> Vec<ForkId> {
+        self.forks.ids()
     }
 
     /// A receipt of this session's request, grants and start checks, with these decisions,
@@ -468,6 +546,8 @@ impl Session {
     /// Ends the sandbox session: stops the guest, closes the relay, removes the image's clone, and
     /// returns one receipt for every command and the workspace to apply or delete.
     pub fn finish(mut self) -> Result<Run, Error> {
+        // A fork's clone runs from the guest's kept state, so the forks stop first.
+        self.forks.discard_all();
         let open = self.open.take().ok_or_else(ended)?;
         let Closed {
             decisions,
@@ -505,6 +585,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        self.forks.discard_all();
         if let Some(open) = self.open.take() {
             open.delete();
         }
@@ -748,6 +829,7 @@ impl<'a> Sandbox<'a> {
                 report,
                 commands: vec![],
                 root_digest,
+                forks: Forks::default(),
             }),
             Err(error) => {
                 for link in links {

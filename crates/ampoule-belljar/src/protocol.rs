@@ -11,14 +11,14 @@
 
 use std::path::PathBuf;
 
-use ampoule_sandbox::{Access, Stream, World, OUTPUT_LIMIT};
+use ampoule_sandbox::{Access, ClonePriority, Stream, World, OUTPUT_LIMIT};
 #[cfg(unix)]
 use ampoule_wire::{read_frame, read_request, write_frame, write_request, Request, RunRequest};
 use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 8;
+pub const PROTOCOL: u32 = 9;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -139,6 +139,7 @@ pub fn help() -> String {
          \x20                             [--root-image IMAGE] [--grant HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
          \x20                             [--overlay TARGET LOWER UPPER] [--memory-mib MIB] [--cpus N]\n\
          \x20      ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --clone STATE --image IMAGE\n\
+         \x20                             [--priority normal|utility|background]\n\
          \n\
          It packs the root folder, each grant at its guest path, and the contents of each disk's\n\
          carboy image IMAGE at its guest path, read-only, into one carboy image in DIR, whose files\n\
@@ -149,7 +150,9 @@ pub fn help() -> String {
          folder UPPER, a guest path under a read-write grant, and its changes there are written to\n\
          UPPER in overlayfs's form; the grants that hold LOWER and UPPER are not shown. A world uses at most MIB MiB of memory, and is told of at most N\n\
          processors. With --clone it runs one clone of the command kept in STATE, over the\n\
-         carboy image IMAGE it was kept with, when the host sends its input. It must be signed with\n\
+         carboy image IMAGE it was kept with, when the host sends its input, its processors at\n\
+         --priority against other work (normal by default; background runs on what the machine has\n\
+         spare). It must be signed with\n\
          the hypervisor entitlement on macOS.\n\
          \n\
          Exit codes: {EXIT_USAGE} the command line was wrong; {EXIT_NO_PLATFORM} this system has no belljar \
@@ -456,6 +459,8 @@ pub struct CloneArgs {
     pub state: PathBuf,
     /// The carboy image the world was kept with.
     pub image: PathBuf,
+    /// How the clone's processors stand against other work on the machine.
+    pub priority: ClonePriority,
 }
 
 impl CloneArgs {
@@ -470,6 +475,8 @@ impl CloneArgs {
             self.state.clone().into(),
             "--image".into(),
             self.image.clone().into(),
+            "--priority".into(),
+            self.priority.as_str().into(),
         ]
     }
 }
@@ -490,11 +497,27 @@ impl RunnerLine {
             return RunnerArgs::parse(words).map(|args| RunnerLine::World(Box::new(args)));
         }
         let (mut socket, mut state, mut image) = (None, None, None);
+        let mut priority = None;
         let mut pairs = words.chunks(2);
         for pair in &mut pairs {
             let [flag, value] = pair else {
                 return Err("a flag without its value".to_string());
             };
+            if flag == "--priority" {
+                let named = value
+                    .to_str()
+                    .and_then(ClonePriority::from_name)
+                    .ok_or_else(|| {
+                        format!(
+                            "--priority is normal, utility or background, not {}",
+                            value.to_string_lossy()
+                        )
+                    })?;
+                if priority.replace(named).is_some() {
+                    return Err("--priority twice".to_string());
+                }
+                continue;
+            }
             let slot = match flag.to_str() {
                 Some("--socket") => &mut socket,
                 Some("--clone") => &mut state,
@@ -509,6 +532,7 @@ impl RunnerLine {
             socket: socket.ok_or("no --socket")?,
             state: state.ok_or("no --clone")?,
             image: image.ok_or("no --image")?,
+            priority: priority.unwrap_or_default(),
         }))
     }
 }
@@ -957,12 +981,34 @@ mod tests {
             socket: "/tmp/c.sock".into(),
             state: "/tmp/s/kept-1.state".into(),
             image: "/tmp/s/kept-1.img".into(),
+            priority: ClonePriority::Background,
         };
         let words = args.to_command_line();
         assert_eq!(RunnerLine::parse(&words[2..]), Ok(RunnerLine::Clone(args)));
         let parse = |words: &[&str]| {
             RunnerLine::parse(&words.iter().map(OsString::from).collect::<Vec<_>>())
         };
+        assert!(matches!(
+            parse(&["--clone", "s", "--socket", "a", "--image", "i"]),
+            Ok(RunnerLine::Clone(args)) if args.priority == ClonePriority::Normal
+        ));
+        assert!(matches!(
+            parse(&["--clone", "s", "--socket", "a", "--image", "i", "--priority", "utility"]),
+            Ok(RunnerLine::Clone(args)) if args.priority == ClonePriority::Utility
+        ));
+        assert!(parse(&["--clone", "s", "--priority", "idle"])
+            .unwrap_err()
+            .contains("--priority"));
+        assert!(parse(&[
+            "--clone",
+            "s",
+            "--priority",
+            "normal",
+            "--priority",
+            "utility"
+        ])
+        .unwrap_err()
+        .contains("twice"));
         assert!(parse(&["--clone", "s", "--socket", "a"])
             .unwrap_err()
             .contains("--image"));

@@ -2,11 +2,13 @@
 
 use std::fs;
 use std::io;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ampoule_sandbox::{
-    Access, CloneCommand, CloneRun, CloneSource, Error, Grant, Guest, GuestCommand, GuestExit,
-    GuestOutcome, GuestReport, KeepOutcome, Machine, Mount, Stream, TierFeature, Usage, World,
-    OUTPUT_LIMIT,
+    Access, CloneCommand, ClonePriority, CloneRun, CloneSource, Error, Grant, Guest, GuestCommand,
+    GuestExit, GuestOutcome, GuestReport, KeepOutcome, Machine, Mount, Stream, TierFeature, Usage,
+    World, OUTPUT_LIMIT,
 };
 use sequester::NotStarted;
 
@@ -30,7 +32,9 @@ pub const FAKE_BUILD: &str = "fake-agent 1";
 /// | anything else | | is not found |
 ///
 /// A clone of a kept `wait-input` writes `got:` and its input, and exits 0; with the input
-/// `exit N` it exits N, and with `lose` it is lost.
+/// `exit N` it exits N, and with `lose` it is lost. A clone whose interruption is set when it is
+/// waited for is interrupted. [`FakeMachine::clones`] counts the clones started and not yet
+/// waited for, and [`FakeMachine::priorities`] lists the priority of each clone started.
 #[derive(Debug, Clone, Default)]
 pub struct FakeMachine {
     /// A network interface that the guest claims to have.
@@ -47,6 +51,11 @@ pub struct FakeMachine {
     pub usage: Usage,
     /// The guest keeps no world for clones, as a tier without them refuses.
     pub no_clones: bool,
+    /// The clones started and not yet waited for, shared by every copy of this machine and its
+    /// guests.
+    pub clones: Arc<AtomicUsize>,
+    /// The priority of every clone started, in order, shared as [`FakeMachine::clones`] is.
+    pub priorities: Arc<Mutex<Vec<ClonePriority>>>,
 }
 
 /// The tier a fake guest names when it refuses.
@@ -330,9 +339,17 @@ impl Guest for FakeGuest {
                 feature: TierFeature::Clones,
             });
         }
+        self.machine.clones.fetch_add(1, Ordering::SeqCst);
+        self.machine
+            .priorities
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(command.priority);
         Ok(Box::new(FakeClone {
             input: command.input.clone(),
             usage: self.machine.usage,
+            interrupted: command.interrupted.clone(),
+            clones: self.machine.clones.clone(),
         }))
     }
 
@@ -345,15 +362,23 @@ impl Guest for FakeGuest {
 struct FakeClone {
     input: Vec<u8>,
     usage: Usage,
+    interrupted: Option<Arc<AtomicBool>>,
+    clones: Arc<AtomicUsize>,
 }
 
 impl CloneRun for FakeClone {
     fn wait(self: Box<Self>) -> Result<(GuestOutcome, Usage), Error> {
+        self.clones.fetch_sub(1, Ordering::SeqCst);
         let text = String::from_utf8_lossy(&self.input).into_owned();
         if text == "lose" {
             return Err(Error::GuestLost(io::Error::other("the clone ended")));
         }
+        let stopped = self
+            .interrupted
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::SeqCst));
         let exit = match text.strip_prefix("exit ") {
+            _ if stopped => GuestExit::Interrupted,
             Some(code) => GuestExit::Code(code.trim().parse().unwrap_or(1)),
             None => GuestExit::Code(0),
         };

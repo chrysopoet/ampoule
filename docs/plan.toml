@@ -77,15 +77,6 @@ Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 req
 '''
 
 [[item]]
-id = "concurrency-helpers"
-horizon = "later"
-title = "Test many helpers of many profiles sharing one container"
-adr = ["cz6e"]
-design = '''
-Whether runs starting and stopping together can share one container is not measured. It needs a test before implementation.
-'''
-
-[[item]]
 id = "slower-disk"
 horizon = "later"
 title = "Measure the cold cost on a slower host disk"
@@ -212,18 +203,18 @@ Tried in the loop of 2026-12-15 and not kept: the two together gave about 4 ms (
 '''
 
 [[item]]
-id = "session-tree"
+id = "fork-priority-cost"
 horizon = "later"
-title = "A session tree: fork a run at a tool call, run read-only tools ahead in forks, adopt one fork or discard the rest"
+title = "Measure what background priority saves the real call when guesses miss"
+adr = ["8tu2"]
 design = '''
-ampoule's port for a tree of forks of one session: `fork`, `adopt`, `discard`, each fork returning its exact changes as a change does now. It starts with one level and read-only tools, the network refused in every fork, a result held back until the real call matches exactly, and a miss costing only CPU. The predictor and the decision to speculate are not ampoule's; it runs what it is told, within the budget the caller gives. Measured with ledgerbook: time to result and the CPU of discarded forks, with and without.
+The session tree's measurement (`ampoule-session-tree`) ran before forks had a priority: with 4 missed forks the real call was slower than with none. Measure the `missed-4` and `direct-4` groups again with forks at `ClonePriority::Background` and at `Normal`, on an idle machine and under a processor load, with ledgerbook's compare, and state in ADR 8tu2 the bound the difference meets. Needs nothing else.
 '''
 
 [[item]]
-id = "many-sessions-on-a-weak-machine"
+id = "sandbox-bootstrap-held-files"
 horizon = "later"
-title = "Many sessions and forks at once under a memory and CPU budget, refused with a clear error beyond it"
-after = ["concurrency-helpers"]
+title = "The bootstrap image holds the files the userland's plan fetches"
 design = '''
-The helpers of many forks share one container and one set of images. Past the budget a fork is refused with its own error code, not slowed or killed by the host. Tested with fake adapters for the refusal, and measured on the reference machine for the most forks it holds.
+ampoule writes its bootstrap image with `write_image(potion_apk::PACKAGES, ...)`, so its world still fetches the set again for `apk`. Passing `potion_apk::bootstrap::root_packages()` puts every file the plan names in the image's held folder, and its first install fetches each once (potion ADR n5rb, decision 16). Measured with ledgerbook against potion's measurement `potion-first-install`. Needs nothing else.
 '''

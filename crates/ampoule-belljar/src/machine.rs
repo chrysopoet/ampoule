@@ -573,6 +573,7 @@ impl Guest for BelljarGuest {
             socket: socket.clone(),
             state: source.state.clone(),
             image: source.image.clone(),
+            priority: command.priority,
         };
         let mut service = self.starter.start(args.to_command_line(), &socket)?;
         let sent = UnixStream::connect(&socket).and_then(|mut stream| {

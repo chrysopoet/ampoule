@@ -56,6 +56,31 @@ codes! {
     BranchExists => "branch_exists", Error::BranchExists { name: "feature".to_string() };
     BranchInvalid => "branch_invalid", Error::BranchInvalid { name: "a..b".to_string() };
     TierUnsupported => "tier_unsupported", Error::TierUnsupported { tier: "belljar", feature: TierFeature::Clones };
+    ForkUnknown => "fork_unknown", Error::ForkUnknown { fork: 3 };
+    ForkStale => "fork_stale", Error::ForkStale { digest: "c".repeat(64) };
+    ForkBudgetExceeded => "fork_budget_exceeded", Error::ForkBudgetExceeded { resource: ForkResource::Memory, limit: 1 << 30, wanted: (1 << 30) + (20 << 20) };
+}
+
+/// What a sandbox session's fork budget bounds ([`crate::ForkBudget`], ADR t5dg).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForkResource {
+    /// The count of forks.
+    Forks,
+    /// The bytes of memory the forks hold.
+    Memory,
+    /// The processors the forks run on.
+    Processors,
+}
+
+impl ForkResource {
+    /// The resource's stable name, as a caller or a log reads it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ForkResource::Forks => "forks",
+            ForkResource::Memory => "memory",
+            ForkResource::Processors => "processors",
+        }
+    }
 }
 
 /// What a machine's tier cannot give a world or a command (ADR nbn5). A caller decides on it as
@@ -285,6 +310,29 @@ pub enum Error {
         /// What it cannot give.
         feature: TierFeature,
     },
+    /// The sandbox session holds no such fork: it was adopted or discarded, or is another
+    /// session's. Nothing was stopped.
+    ForkUnknown {
+        /// The fork's number in the session.
+        fork: u64,
+    },
+    /// The source was not kept by this sandbox session at its current command: a command ran
+    /// since, or another session kept it. A fork of it would answer from a world that is gone, so
+    /// nothing was started; keep the command again.
+    ForkStale {
+        /// The digest of the source's kept state.
+        digest: String,
+    },
+    /// The fork would take the session's forks past the budget the caller set. Nothing was
+    /// started, and the forks held are untouched.
+    ForkBudgetExceeded {
+        /// The resource the fork would take past its limit.
+        resource: ForkResource,
+        /// The budget's limit: a count of forks or processors, or bytes of memory.
+        limit: u64,
+        /// What the forks would hold with this one, in the same unit.
+        wanted: u64,
+    },
 }
 
 impl Error {
@@ -315,6 +363,9 @@ impl Error {
             Error::BranchExists { .. } => ErrorCode::BranchExists,
             Error::BranchInvalid { .. } => ErrorCode::BranchInvalid,
             Error::TierUnsupported { .. } => ErrorCode::TierUnsupported,
+            Error::ForkUnknown { .. } => ErrorCode::ForkUnknown,
+            Error::ForkStale { .. } => ErrorCode::ForkStale,
+            Error::ForkBudgetExceeded { .. } => ErrorCode::ForkBudgetExceeded,
         }
     }
 }
@@ -401,6 +452,22 @@ impl fmt::Display for Error {
             Error::TierUnsupported { tier, feature } => {
                 write!(f, "the {tier} tier cannot give {}", feature.as_str())
             }
+            Error::ForkUnknown { fork } => {
+                write!(f, "the sandbox session holds no fork {fork}")
+            }
+            Error::ForkStale { digest } => write!(
+                f,
+                "the kept state {digest} is not this sandbox session's at its current command"
+            ),
+            Error::ForkBudgetExceeded {
+                resource,
+                limit,
+                wanted,
+            } => write!(
+                f,
+                "a fork would take the sandbox session's {} to {wanted}, past its budget of {limit}",
+                resource.as_str()
+            ),
         }
     }
 }
@@ -431,7 +498,10 @@ impl std::error::Error for Error {
             | Error::NotARepository
             | Error::BranchExists { .. }
             | Error::BranchInvalid { .. }
-            | Error::TierUnsupported { .. } => None,
+            | Error::TierUnsupported { .. }
+            | Error::ForkUnknown { .. }
+            | Error::ForkStale { .. }
+            | Error::ForkBudgetExceeded { .. } => None,
         }
     }
 }
