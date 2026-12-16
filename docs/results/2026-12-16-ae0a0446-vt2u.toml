@@ -1,0 +1,35 @@
+commit = "ae0a04467b979d2f1056a9e03f9efd84b66804e3"
+date = 2026-12-16
+
+[[result]]
+check = "test crates/ampoule-consumer/tests/consumer.rs::a_fork_is_adopted_only_for_the_exact_call_it_predicted"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-consumer/tests/consumer.rs::a_fork_from_before_the_sessions_last_command_is_stale"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-consumer/tests/consumer.rs::discarded_forks_are_stopped_and_a_session_stops_its_forks_when_it_ends"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_fork_answers_its_predicted_call_with_no_network_and_a_missed_fork_gives_nothing"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-belljar/tests/machine.rs::a_clone_is_stopped_when_its_interrupted_flag_is_set"
+verdict = "pass"
+
+[[result]]
+check = "test crates/ampoule-cli/tests/cli.rs::the_schema_lists_every_error_code_and_matches_its_snapshot"
+verdict = "pass"
+
+[[result]]
+check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-session-tree --group direct-4 --require-passed && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-session-tree --group forked-1 --require-passed && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-session-tree --group forked-4 --require-passed && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-session-tree --group forked-8 --require-passed && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-session-tree --group missed-4 --require-passed"
+verdict = "pass"
+
+[[result]]
+check = "measurement ampoule-session-tree time_to_result_ms forked-4 direct-4"
+verdict = "pass"
+note = "time_to_result_ms gains 91.3%, the bound is 50%"

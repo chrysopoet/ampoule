@@ -37,7 +37,7 @@ Measured with ledgerbook (`examples/fork.rs`, `examples/fork.toml`, measurement 
 **Negative**
 
 - Keeping the tool costs about as much as a command, on every turn the caller forks; it pays only when the lead is longer than that.
-- Forks share the machine with the session: on a loaded machine they slow it. A lower priority for speculative forks waits on the machine's priority, belljar's `background-priority`.
+- Forks share the machine with the session: a missed guess gives its result later than no fork, since the forks still run beside the real call, and on a loaded machine they slow it more. A lower priority for speculative forks waits on the machine's priority, belljar's `background-priority`.
 - A fork cannot write and cannot reach the network, so only read-only calls are forked, until belljar's `clone-layer`.
 - The measurement ran with belljar's working tree as it was, which its conditions record.
 - Linux and Windows are not verified: the belljar tier is macOS only.
