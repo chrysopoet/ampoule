@@ -692,6 +692,9 @@ impl Workspace for LayerWorkspace {
                 .map(|change| (change.clone(), false))
                 .collect();
             order.sort_by(|a, b| a.0.path.cmp(&b.0.path));
+            // Looked up once per path: a scan of every added path for each one is quadratic in the
+            // size of the tree, which an install's tree can be in the tens of thousands.
+            let added: BTreeSet<&Path> = listed.added.iter().map(|c| c.path.as_path()).collect();
             let mut deleted: Vec<(Change, bool)> = listed
                 .deleted
                 .iter()
@@ -735,7 +738,7 @@ impl Workspace for LayerWorkspace {
                 }
                 let list = if is_deleted {
                     &mut written.deleted
-                } else if listed.added.iter().any(|c| c.path == path) {
+                } else if added.contains(path.as_path()) {
                     &mut written.added
                 } else {
                     &mut written.changed
