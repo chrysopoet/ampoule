@@ -653,6 +653,143 @@ mod vm_run {
         });
     }
 
+    /// Keeps `wait-input` in `session`, the source of its forks.
+    fn kept(session: &mut ampoule_sandbox::Session) -> ampoule_sandbox::CloneSource {
+        match session.keep(GuestCommand::new(["wait-input"])).unwrap() {
+            ampoule_sandbox::KeepOutcome::Kept(source) => source,
+            other => panic!("the command was not kept: {other:?}"),
+        }
+    }
+
+    /// A session tree: a fork's result is given only for the real call it predicted, byte for
+    /// byte, with its own receipt; a fork of another call is a miss and is stopped; adopting
+    /// changes nothing in the session, so a second fork of the same source is still adoptable;
+    /// the session's own receipt holds none of the forks.
+    #[test]
+    fn a_fork_is_adopted_only_for_the_exact_call_it_predicted() {
+        use ampoule_sandbox::{Adoption, ForkRequest, Miss};
+        let place = place();
+        let machine = FakeMachine::default();
+        let clones = machine.clones.clone();
+        let run = with_sandbox(&place, machine, |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let source = kept(&mut session);
+            let read = session.fork(&source, ForkRequest::new("read a")).unwrap();
+            let list = session.fork(&source, ForkRequest::new("list b")).unwrap();
+            let other = session.fork(&source, ForkRequest::new("read c")).unwrap();
+            assert_eq!(session.forks(), [read, list, other]);
+            assert_eq!(clones.load(std::sync::atomic::Ordering::SeqCst), 3);
+            let Adoption::Matched(end) = session.adopt(read, b"read a").unwrap() else {
+                panic!("the exact call missed");
+            };
+            assert_eq!(end.outcome.stdout, b"got:read a");
+            assert_eq!(
+                end.receipt.clone_of.as_deref(),
+                Some(source.digest.as_str())
+            );
+            assert_eq!(end.receipt.commands[0].argv, ["wait-input"]);
+            assert_eq!(end.receipt.changeset, Changeset::default());
+            // One byte more is another call.
+            assert_eq!(
+                session.adopt(list, b"list b\n").unwrap(),
+                Adoption::Missed(Miss::Call)
+            );
+            // The first adoption changed nothing, so the third fork still stands.
+            assert!(matches!(
+                session.adopt(other, b"read c").unwrap(),
+                Adoption::Matched(end) if end.outcome.stdout == b"got:read c"
+            ));
+            assert!(session.forks().is_empty());
+            // The fork that missed was told to stop; the session waits for it later.
+            assert_eq!(clones.load(std::sync::atomic::Ordering::SeqCst), 1);
+            session.finish().unwrap()
+        });
+        assert_eq!(clones.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(run.receipt.clone_of, None);
+        assert!(run.receipt.commands.is_empty(), "no fork is the session's");
+        run.workspace.delete().unwrap();
+    }
+
+    /// A command run in the session after its source was kept makes a fork stale: one started
+    /// before it misses as `stale` even for the exact call, and a new fork of the old source is
+    /// refused with `fork_stale` until the command is kept again.
+    #[test]
+    fn a_fork_from_before_the_sessions_last_command_is_stale() {
+        use ampoule_sandbox::{Adoption, ForkRequest, Miss};
+        let place = place();
+        with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let source = kept(&mut session);
+            let early = session.fork(&source, ForkRequest::new("read a")).unwrap();
+            session
+                .exec(GuestCommand::new(["write", "/work/made.txt", "x"]))
+                .unwrap();
+            assert_eq!(
+                session.adopt(early, b"read a").unwrap(),
+                Adoption::Missed(Miss::Stale)
+            );
+            assert_eq!(
+                session
+                    .fork(&source, ForkRequest::new("read a"))
+                    .unwrap_err()
+                    .code(),
+                ErrorCode::ForkStale
+            );
+            let again = kept(&mut session);
+            let fork = session.fork(&again, ForkRequest::new("read a")).unwrap();
+            assert!(matches!(
+                session.adopt(fork, b"read a").unwrap(),
+                Adoption::Matched(_)
+            ));
+            session.finish().unwrap().workspace.delete().unwrap();
+        });
+    }
+
+    /// Discarding forks stops them together and gives nothing of them; an id the session does
+    /// not hold refuses the whole call with `fork_unknown` and stops none; finishing or dropping a
+    /// session stops the forks it still holds.
+    #[test]
+    fn discarded_forks_are_stopped_and_a_session_stops_its_forks_when_it_ends() {
+        use ampoule_sandbox::ForkRequest;
+        use std::sync::atomic::Ordering;
+        let place = place();
+        let machine = FakeMachine::default();
+        let clones = machine.clones.clone();
+        with_sandbox(&place, machine, |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let source = kept(&mut session);
+            let forks: Vec<_> = (0..4)
+                .map(|n| {
+                    session
+                        .fork(&source, ForkRequest::new(format!("call {n}")))
+                        .unwrap()
+                })
+                .collect();
+            let error = session.discard(&[forks[0], forks[0]]).unwrap_err();
+            assert_eq!(error.code(), ErrorCode::ForkUnknown);
+            assert_eq!(session.forks().len(), 4, "a refused discard stops none");
+            session.discard(&forks[..2]).unwrap();
+            assert_eq!(clones.load(Ordering::SeqCst), 2);
+            assert_eq!(
+                session.adopt(forks[0], b"call 0").unwrap_err().code(),
+                ErrorCode::ForkUnknown
+            );
+            session.finish().unwrap().workspace.delete().unwrap();
+        });
+        assert_eq!(clones.load(Ordering::SeqCst), 0, "finish stopped the rest");
+        let machine = FakeMachine {
+            clones: clones.clone(),
+            ..FakeMachine::default()
+        };
+        with_sandbox(&place, machine, |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let source = kept(&mut session);
+            session.fork(&source, ForkRequest::new("x")).unwrap();
+            drop(session);
+        });
+        assert_eq!(clones.load(Ordering::SeqCst), 0);
+    }
+
     /// A command's time limit is its outcome: the sandbox session goes on, and its receipt says how
     /// each command ended.
     #[test]

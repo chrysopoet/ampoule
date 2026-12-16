@@ -15,6 +15,7 @@ mod changeset;
 mod disk;
 mod egress;
 mod error;
+mod fork;
 mod guest;
 mod ignore;
 mod links;
@@ -32,6 +33,7 @@ pub use egress::{
     TUNNEL_PORT,
 };
 pub use error::{Error, ErrorCode, PolicyProblem, StartCheckFailure, TierFeature};
+pub use fork::{Adoption, ForkId, ForkRequest, Miss};
 pub use guest::{
     boot_checked, host_port_allowed, is_guest_path, verify_start, Access, CloneCommand, CloneRun,
     CloneSource, CommandWatch, Disk, Grant, Guest, GuestCommand, GuestExit, GuestOutcome,

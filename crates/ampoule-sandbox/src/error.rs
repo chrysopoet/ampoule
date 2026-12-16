@@ -56,6 +56,8 @@ codes! {
     BranchExists => "branch_exists", Error::BranchExists { name: "feature".to_string() };
     BranchInvalid => "branch_invalid", Error::BranchInvalid { name: "a..b".to_string() };
     TierUnsupported => "tier_unsupported", Error::TierUnsupported { tier: "belljar", feature: TierFeature::Clones };
+    ForkUnknown => "fork_unknown", Error::ForkUnknown { fork: 3 };
+    ForkStale => "fork_stale", Error::ForkStale { digest: "c".repeat(64) };
 }
 
 /// What a machine's tier cannot give a world or a command (ADR nbn5). A caller decides on it as
@@ -285,6 +287,19 @@ pub enum Error {
         /// What it cannot give.
         feature: TierFeature,
     },
+    /// The sandbox session holds no such fork: it was adopted or discarded, or is another
+    /// session's. Nothing was stopped.
+    ForkUnknown {
+        /// The fork's number in the session.
+        fork: u64,
+    },
+    /// The source was not kept by this sandbox session at its current command: a command ran
+    /// since, or another session kept it. A fork of it would answer from a world that is gone, so
+    /// nothing was started; keep the command again.
+    ForkStale {
+        /// The digest of the source's kept state.
+        digest: String,
+    },
 }
 
 impl Error {
@@ -315,6 +330,8 @@ impl Error {
             Error::BranchExists { .. } => ErrorCode::BranchExists,
             Error::BranchInvalid { .. } => ErrorCode::BranchInvalid,
             Error::TierUnsupported { .. } => ErrorCode::TierUnsupported,
+            Error::ForkUnknown { .. } => ErrorCode::ForkUnknown,
+            Error::ForkStale { .. } => ErrorCode::ForkStale,
         }
     }
 }
@@ -401,6 +418,13 @@ impl fmt::Display for Error {
             Error::TierUnsupported { tier, feature } => {
                 write!(f, "the {tier} tier cannot give {}", feature.as_str())
             }
+            Error::ForkUnknown { fork } => {
+                write!(f, "the sandbox session holds no fork {fork}")
+            }
+            Error::ForkStale { digest } => write!(
+                f,
+                "the kept state {digest} is not this sandbox session's at its current command"
+            ),
         }
     }
 }
@@ -431,7 +455,9 @@ impl std::error::Error for Error {
             | Error::NotARepository
             | Error::BranchExists { .. }
             | Error::BranchInvalid { .. }
-            | Error::TierUnsupported { .. } => None,
+            | Error::TierUnsupported { .. }
+            | Error::ForkUnknown { .. }
+            | Error::ForkStale { .. } => None,
         }
     }
 }

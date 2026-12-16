@@ -850,3 +850,158 @@ fn a_world_rooted_in_an_image_keeps_its_changes_in_its_root_folder() {
     assert!(!root.join("usr").exists(), "the image is not copied out");
     assert_eq!(fs::metadata(&image).unwrap().modified().unwrap(), before);
 }
+
+/// A session tree on real guests: the session's own command reaches an allowed host through the
+/// relay; a fork of a command the session kept answers the call it predicted from the world as it
+/// was kept, its write refused and the host out of its reach, and the relay records no decision
+/// for it; a fork whose call is not the real one is stopped and gives nothing.
+#[test]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
+fn a_fork_answers_its_predicted_call_with_no_network_and_a_missed_fork_gives_nothing() {
+    use ampoule_clone::DiskCloner;
+    use ampoule_relay::RelayEgress;
+    use ampoule_sandbox::{
+        Adoption, EgressRules, ForkRequest, Host, HostRule, KeepOutcome, Miss, Request, RootImage,
+        Sandbox,
+    };
+
+    let (address, received) = stand_in("hello ");
+    let dir = tempfile::tempdir().unwrap();
+    let place = fs::canonicalize(dir.path()).unwrap();
+    let (project, copies, relays) = (
+        place.join("project"),
+        place.join("copies"),
+        place.join("relays"),
+    );
+    for folder in [&project, &copies, &relays] {
+        fs::create_dir(folder).unwrap();
+    }
+    fs::write(project.join("task.txt"), "kept").unwrap();
+    let egress = RelayEgress::with_local_resolver(&relays, move |name: &str| {
+        if name.starts_with("stand-in.test:") {
+            Ok(address)
+        } else {
+            Err(std::io::Error::other("not a stand-in host"))
+        }
+    });
+    let cloner = DiskCloner::new(&copies);
+    let machine = Real.machine();
+    let sandbox = Sandbox::new(&cloner, &*machine, &egress, Real.expected_build());
+    let mut session = sandbox
+        .open(Request {
+            source: project.clone(),
+            grants: vec![],
+            rules: EgressRules::new(
+                vec![HostRule::Name(Host::new("stand-in.test").unwrap())],
+                vec![],
+                vec![],
+            )
+            .unwrap(),
+            memory_mib: 512,
+            cpus: 2,
+            review: vec![],
+            toolchains: vec![],
+            ports: vec![],
+            proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+            sockets: vec![],
+            terminal: false,
+            layer: false,
+            root_image: RootImage {
+                image: root_image(),
+                image_digest: "0".repeat(64),
+            },
+        })
+        .unwrap();
+    let reached = session
+        .exec(command(&[
+            "wget",
+            "-q",
+            "-O",
+            "-",
+            "http://stand-in.test/session",
+        ]))
+        .unwrap();
+    assert_eq!(
+        reached.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&reached.stderr)
+    );
+    assert_eq!(reached.stdout, b"hello none");
+    let tool = shell::sh(
+        r#"read seen < /work/task.txt; echo ready; read call; if wget -q -t 1 -O -"http://stand-in.test/$call" >/dev/null 2>&1; then n=reached; else n=refused; fi; if { printf x > /work/fork.txt; } 2>/dev/null; then w=wrote; else w=refused; fi; echo "$call $seen $n $w""#,
+        &[],
+    );
+    let KeepOutcome::Kept(source) = session.keep(tool).unwrap() else {
+        panic!("the command was not kept");
+    };
+    let hit = session.fork(&source, ForkRequest::new("fetch\n")).unwrap();
+    let miss = session.fork(&source, ForkRequest::new("other\n")).unwrap();
+    assert_eq!(session.forks(), [hit, miss]);
+    assert_eq!(
+        session.adopt(miss, b"fetch\n").unwrap(),
+        Adoption::Missed(Miss::Call)
+    );
+    let Adoption::Matched(end) = session.adopt(hit, b"fetch\n").unwrap() else {
+        panic!("the fork's call was the real one");
+    };
+    assert_eq!(
+        end.outcome.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&end.outcome.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&end.outcome.stdout),
+        "fetch kept refused refused\n"
+    );
+    assert_eq!(
+        end.receipt.clone_of.as_deref(),
+        Some(source.digest.as_str())
+    );
+    assert!(session.forks().is_empty());
+    let decisions: Vec<(String, bool)> = session
+        .decisions()
+        .into_iter()
+        .map(|d| (d.host.as_str().to_string(), d.allowed))
+        .collect();
+    assert_eq!(decisions, [("stand-in.test".to_string(), true)]);
+    assert_eq!(received.lock().unwrap().len(), 1, "a fork reached the host");
+    let run = session.finish().unwrap();
+    assert!(run.receipt.changeset.is_empty(), "a fork wrote to the copy");
+    assert!(!project.join("fork.txt").exists());
+}
+
+/// A clone whose interrupted flag is set is stopped, and its wait says so: how a session discards
+/// a fork. The guest goes on.
+#[test]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
+fn a_clone_is_stopped_when_its_interrupted_flag_is_set() {
+    use ampoule_sandbox::{CloneCommand, KeepOutcome};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let world = Real.world(vec![]);
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let waits = shell::sh("echo ready; read line; sleep 60; echo late", &[]);
+    let KeepOutcome::Kept(source) = guest.keep(&waits).unwrap() else {
+        panic!("the command was not kept");
+    };
+    let interrupted = Arc::new(AtomicBool::new(false));
+    let run = guest
+        .start_clone(
+            &source,
+            &CloneCommand {
+                input: b"go\n".to_vec(),
+                timeout: None,
+                interrupted: Some(interrupted.clone()),
+            },
+        )
+        .unwrap();
+    interrupted.store(true, Ordering::SeqCst);
+    let (outcome, _) = run.wait().unwrap();
+    assert_eq!(outcome.exit, GuestExit::Interrupted);
+    assert!(!String::from_utf8_lossy(&outcome.stdout).contains("late"));
+    let after = guest.exec(&shell::exits(0, "still here", "")).unwrap();
+    assert_eq!(after.stdout, b"still here");
+    guest.stop().unwrap();
+}

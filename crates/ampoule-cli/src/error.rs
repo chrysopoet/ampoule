@@ -138,7 +138,9 @@ impl CliError {
                 | SandboxError::NotARepository
                 | SandboxError::BranchExists { .. }
                 | SandboxError::BranchInvalid { .. }
-                | SandboxError::TierUnsupported { .. } => 2,
+                | SandboxError::TierUnsupported { .. }
+                | SandboxError::ForkUnknown { .. }
+                | SandboxError::ForkStale { .. } => 2,
                 _ => 1,
             },
             Self::Data(DataError::NoWorkspace { .. }) => 2,

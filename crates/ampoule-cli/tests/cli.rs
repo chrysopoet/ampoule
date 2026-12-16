@@ -243,10 +243,11 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
     // Seven of the command's own, then the sandbox's (among them the two of a
     // grant's image, `socket_path_too_long`, `change_moved`, `kept_copy_busy` and
     // `kept_copy_unknown`, the patch's and the branch's four, `runner_refused` and
-    // `runner_mismatch`, and `tier_unsupported` of a machine's tier), the locations' two, the receipt's seven (four of its boundary log),
-    // the secret store's two and the toolchains' seven; and `policy_exists`. The sandbox's and the
-    // toolchains' `interrupted` is the command's, listed once.
-    assert_eq!(codes, 48);
+    // `runner_mismatch`, `tier_unsupported` of a machine's tier, and the session tree's
+    // `fork_unknown` and `fork_stale`), the locations' two, the receipt's seven (four of its
+    // boundary log), the secret store's two and the toolchains' seven; and `policy_exists`. The
+    // sandbox's and the toolchains' `interrupted` is the command's, listed once.
+    assert_eq!(codes, 50);
 }
 
 /// `ampoule vm run`. The refusals need no machine; the real run is opt-in below.
