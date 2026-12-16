@@ -18,6 +18,8 @@
 # adr      ids of the ADRs the item concerns, other than those of the claims it delivers.
 # delivers "<adr id>/<claim id>" of the claims the item gives a check.
 
+# ---- goals
+
 # --------------------------------------------------------------- next
 
 [[item]]
@@ -54,6 +56,14 @@ title = "Check the three criteria that need a Rust toolchain in the guest, with 
 adr = ["cz6e", "p34v"]
 design = '''
 cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). The Rust toolchain is potion's Rust pack with the userland's linker, built through the install world and placed in the world as a shared image (ADR kk9u). Measured with ledgerbook.
+'''
+
+[[item]]
+id = "apply-speed"
+horizon = "next"
+title = "Apply a run's changes to the folder faster"
+design = '''
+Applying the changes of a VM run to the host folder takes 7.3 s of a 14.3 s Go install (about half; potion's measurement install-vm-phases, 2026-12-16): the same script that fails, so is not applied, takes 6.9 s. Find where the apply spends it (per path syscalls, hashing, copies, one file at a time), and make it faster without changing what it refuses or the order it applies in. Claim to measure before and after: the apply of a Go archive's tree. potion's plan item install-without-vm waits for this.
 '''
 
 # --------------------------------------------------------------- later
