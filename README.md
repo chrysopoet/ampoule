@@ -32,12 +32,14 @@ for p in ampoule workroom sequester spile touchmark potion carboy belljar; do gi
 cd ampoule/src
 
 rustup target add aarch64-unknown-none-softfloat   # macOS: belljar's sentry, for the VM sandbox
-cargo build --release -p ampoule-cli -p ampoule-belljar -p ampoule-appsandbox -p ampoule-landlock
-codesign -s - -f --entitlements crates/ampoule-belljar/hypervisor.entitlements target/release/ampoule-belljar-runner   # macOS only
-export PATH="$PWD/target/release:$PATH"  # ampoule and its helpers, side by side
+for c in ampoule-cli ampoule-belljar ampoule-appsandbox ampoule-landlock; do
+  CARGO_TARGET_DIR=target cargo install --locked --path crates/$c --root ~/.local
+done
+codesign -s - -f --entitlements crates/ampoule-belljar/hypervisor.entitlements ~/.local/bin/ampoule-belljar-runner   # macOS only
+export PATH="$HOME/.local/bin:$PATH"  # ampoule and its helpers, side by side
 ```
 
-The helpers must stay beside `ampoule`: a run looks for them in the same folder, so a plain `cargo install` of the command is not enough. The first VM run builds potion's userland pack, the root of every world, and keeps it.
+The helpers must stay beside `ampoule`: a run looks for them in the same folder, so one `--root` takes all four crates, and one target folder builds them once. The first VM run builds potion's userland pack, the root of every world, and keeps it.
 
 ### Use
 
