@@ -771,6 +771,26 @@ pub fn policy_init(dir: Option<PathBuf>, init: bool) -> Result<Answer, CliError>
             path.display()
         );
     }
+    for g in &proposal.grants {
+        eprintln!(
+            "ampoule: proposed read-only folder {} at {} (path dependency {})",
+            g.host.display(),
+            g.guest,
+            g.dependency.escape_debug()
+        );
+    }
+    for host in &proposal.grants_left_out {
+        eprintln!(
+            "ampoule: no folder is proposed for {}: its place in the guest is not allowed or is taken",
+            host.display().to_string().escape_debug()
+        );
+    }
+    if !proposal.grants.is_empty() {
+        eprintln!(
+            "ampoule: the proposed folders are not granted: remove the # of a `[[grants]]` block in {} to grant it",
+            path.display()
+        );
+    }
     Ok(Answer {
         exit: 0,
         text,
@@ -802,6 +822,13 @@ pub fn policy_init(dir: Option<PathBuf>, init: bool) -> Result<Answer, CliError>
                 "name": s.name,
                 "hosts": s.hosts.iter().map(|h| h.as_str()).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
+            "grants": proposal.grants.iter().map(|g| json!({
+                "host": g.host.display().to_string(),
+                "guest": g.guest,
+                "dependency": g.dependency,
+            })).collect::<Vec<_>>(),
+            "grants_left_out": proposal.grants_left_out.iter()
+                .map(|h| h.display().to_string()).collect::<Vec<_>>(),
             "git_remote": remote.map(|r| json!({
                 "name": r.name,
                 "transport": r.transport.name(),

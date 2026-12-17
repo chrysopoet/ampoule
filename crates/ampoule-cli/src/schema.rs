@@ -106,6 +106,8 @@ pub fn document() -> Json {
         "toolchains",
         "hosts",
         "secrets",
+        "grants",
+        "grants_left_out",
         "git_remote"
     ]);
     init["description"] = json!("The workspace's policy file, written, the project's toolchains it names, locked beside it, and the hosts and secrets it proposes, written commented out so none is allowed until the user removes its #.");
@@ -120,6 +122,14 @@ pub fn document() -> Json {
     init["properties"]["secrets"] = json!({"type": "array", "description": "The secrets proposed, written commented out: a git token bound to the git host. No value is read or written.", "items": {
     "type": "object", "required": ["name", "hosts"], "additionalProperties": false,
     "properties": {"name": {"type": "string"}, "hosts": {"type": "array", "items": {"type": "string"}}}}});
+    init["properties"]["grants"] = json!({"type": "array", "description": "The read-only folders proposed from the project's Cargo path dependencies, written commented out as `[[grants]]` blocks: not granted. Each is a dependency's workspace root, packed whole into the guest's world, at the place the guest resolves the dependency's path from /work.", "items": {
+    "type": "object", "required": ["host", "guest", "dependency"], "additionalProperties": false,
+    "properties": {
+        "host": {"type": "string", "description": "The folder on the host."},
+        "guest": {"type": "string", "description": "Where it is mounted in the guest."},
+        "dependency": {"type": "string", "description": "The name of the first path dependency that showed it."}
+    }}});
+    init["properties"]["grants_left_out"] = json!({"type": "array", "description": "The folders of path dependencies that no grant is proposed for: their place in the guest is not allowed (a system folder, /work, a name the policy cannot hold) or is taken by another folder.", "items": {"type": "string"}});
     init["properties"]["git_remote"] = json!({"type": ["object", "null"], "description": "The project's git remote (origin, else the first), with no user name or password; null without one.",
     "required": ["name", "transport", "host", "https_url", "port_not_carried"], "additionalProperties": false,
     "properties": {
