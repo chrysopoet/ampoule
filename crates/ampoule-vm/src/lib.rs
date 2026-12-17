@@ -23,8 +23,13 @@ pub use ampoule_channel as channel;
 #[cfg(unix)]
 mod compose;
 mod secrets;
+#[cfg(unix)]
+mod seeds;
 
 pub use secrets::{system_store, Secrets};
+
+#[cfg(unix)]
+pub use seeds::{MadeSeed, SeedInfo, Seeds};
 
 #[cfg(unix)]
 pub use compose::{Event, Prepared, Vm, VmSession, ROOT_LOCK};

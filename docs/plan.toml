@@ -82,6 +82,14 @@ design = '''
 A Rust `target/` is hidden today only when it carries `CACHEDIR.TAG` (ADR 47ha). Also hide, by a fixed rule and with no setting, `target/` beside a `Cargo.toml`, `__pycache__/`, and a `.venv/` with a `pyvenv.cfg`, so an untagged one does not weigh into the image (the limit is 16 GiB). Risk: none added, the guest is shown less; the only failure is a wrong guess that hides a folder a command needs, which fails loudly, and the rule names only folders by marker, so nothing in a project can widen what is shown. A test per marker, a test that a folder beside no marker is still shown, and a measurement of the image size and the copy time before and after with ledgerbook.
 '''
 
+[[item]]
+id = "timeout-keeps-earlier-writes"
+horizon = "next"
+title = "A command stopped at its timeout reports the writes it made before"
+design = '''
+The real-VM test `vm::a_command_past_its_timeout_is_stopped_and_reported_and_changes_nothing` (crates/ampoule-cli/tests/cli.rs) fails at 9df243f and after: `echo x > /work/notes.txt; sleep 60` with `--timeout 2s` is stopped and reported as timed out, but its changeset is empty where the test expects `notes.txt`. Either the guest's write has not reached the layer's upper folder when the world is stopped, or the stop drops it. The guest should be asked to sync its writes before it is stopped at its limit, or the test's expectation should change with an ADR if a stopped run is meant to lose them. Needs only this machine.
+'''
+
 # --------------------------------------------------------------- later
 
 [[item]]
@@ -251,14 +259,6 @@ horizon = "later"
 title = "A policy setting that leaves every git-ignored path out of the guest's view, except the `review` paths"
 design = '''
 Smallest images, no list to keep: one boolean in the policy, off by default. Not on by default because an ignored file is sometimes an input (generated code, vendored data, a local `.env`), and a guest without it fails with a confusing error. Risk: no added exposure, the guest is shown less; the cost is correctness, so the help text and the `workspace_too_large` hint name it as the other way to shrink a folder. Tests with a fixture repository whose ignore rules cover a folder and a `review` path.
-'''
-
-[[item]]
-id = "warm-cache-grant"
-horizon = "later"
-title = "A writable cache folder per workspace for the build folder and the registry, named by the policy"
-design = '''
-The ampoule half of the chrysopoet item `sandboxed-warm-cache`: a Linux build folder and fetched crates kept between runs, outside the image, so nothing of them is packed or rebuilt. Risk, and it is a real one: a run can leave something in the shared cache (a changed object in the build folder, a changed crate in the registry cache) that a later run, even of another command, trusts and runs. Needs a decision first on what one run may leave for the next: for example a read-only registry cache that checks each crate against its checksum, one cache per command set, or a build folder that is rebuilt when its inputs' digests differ, and a security test that a poisoned cache is not trusted. Measured with the sandboxed-commands spec in ledgerbook.
 '''
 
 [[item]]

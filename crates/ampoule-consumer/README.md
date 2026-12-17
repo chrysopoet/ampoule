@@ -11,5 +11,6 @@ A stand-in for a product that starts programs. It has no code: its tests are the
 5. Talk to its own program in a real guest over a typed channel: a listener granted with `add_channel`, the channel's guest example, messages whole and in order, and two in a row not held back by Nagle's algorithm (`tests/vm_library.rs`, ignored by default, ADR 34ff).
 6. Keep a workspace's secret and the receipt key through `ampoule-vm`'s `Secrets`, with the secret store the product composes: the secret reaches the policy's rules, and a receipt signed with the kept key verifies (`tests/secrets.rs`).
 7. Boot a world over its root image with a fake machine: the relay, the sandbox's copy and every grant a share, and a world with a host, a port or a socket with the relay and its links (`tests/world.rs`, ADR kk9u).
+8. Show a seed to a session over a layer with a fake machine: the receipt names it, what the guest wrote at its path is neither reviewed nor applied nor kept, and a seed at a path the guest is shown is refused before a copy is made (`tests/seeds.rs`).
 
 It is also the shortest example of how a product uses ampoule: read `tests/consumer.rs`.

@@ -418,6 +418,15 @@ impl Composed {
         self
     }
 
+    /// This, with a seed at the guest path `guest`, under a layer's overlay: `seed` is the seed's
+    /// image under its folder `folder` in the overlay's upper folder, which gives the folder's
+    /// own times and mode.
+    pub fn with_seed(mut self, guest: &str, folder: &Path, seed: OverlaySource) -> Composed {
+        let at = guest.trim_start_matches('/').as_bytes().to_vec();
+        self.add(at, Some(folder.to_path_buf()), Box::new(seed));
+        self
+    }
+
     fn add(&mut self, at: Vec<u8>, host: Option<PathBuf>, source: Box<dyn Source>) {
         self.places.push(Over { at, host, source });
         // The deepest place first, so a path finds the place nearest to it.
@@ -770,6 +779,116 @@ mod tests {
         assert!(image.find(b"work/gone.txt").unwrap().is_none());
         assert!(image.find(b"work/redone/old.txt").unwrap().is_none());
         assert!(image.find(b"work/redone/new.txt").unwrap().is_some());
+    }
+
+    /// A seed at a path the project hides, a cache, is shown there in place of the project's
+    /// cache, and the guest's writes under it go to its folder in the upper folder: its image is
+    /// unchanged, and so is the project.
+    #[test]
+    fn a_seed_shows_under_a_hidden_path_and_takes_no_write() {
+        use carboy::layer::{Capacity, Layer, LayerLayout};
+        let dir = tempfile::tempdir().unwrap();
+        let (root, lower, upper, tree) = (
+            dir.path().join("root"),
+            dir.path().join("lower"),
+            dir.path().join("upper"),
+            dir.path().join("tree"),
+        );
+        let tag = "Signature: 8a477f597d28d172789f06886806bc55\n";
+        for (path, text) in [
+            (".gitignore", "target/\n"),
+            ("src/main.rs", "fn main() {}"),
+            ("target/CACHEDIR.TAG", tag),
+            ("target/debug/stale", "the project's cache"),
+        ] {
+            let path = lower.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        fs::create_dir_all(tree.join("debug")).unwrap();
+        fs::write(tree.join("debug/out.bin"), "built").unwrap();
+        for folder in [&root, &upper] {
+            fs::create_dir(folder).unwrap();
+        }
+        let seed_image = dir.path().join("seed.img");
+        carboy_fs::snapshot(&DirSource::new(&tree), &seed_image).unwrap();
+        let seed_bytes = fs::read(&seed_image).unwrap();
+        let bytes: ImageBytes = Arc::new(seed_bytes.clone());
+
+        let folder = crate::apply::seed_folder(&upper, &lower, "target").unwrap();
+        let hide = ampoule_sandbox::Hide {
+            review: vec![],
+            skip: vec![],
+        };
+        let project =
+            OverlaySource::new(&lower, &upper).hiding(Arc::new(Unseen::new(&lower, &hide)));
+        let seed = OverlaySource::over(Box::new(ImageSource::new(bytes.clone()).unwrap()), &folder);
+        let composed = Composed::new(&root, vec![])
+            .with_overlay("/work", &lower, project)
+            .with_seed("/work/target", &folder, seed);
+        let out = dir.path().join("out");
+        fs::create_dir(&out).unwrap();
+        let mapped = image_of(&composed, &out);
+        let image = mapped.image();
+        assert_eq!(
+            read(&image, b"work/target/debug/out.bin").as_deref(),
+            Some(&b"built"[..])
+        );
+        assert!(image.find(b"work/target/debug/stale").unwrap().is_none());
+        assert!(image.find(b"work/target/CACHEDIR.TAG").unwrap().is_none());
+        assert!(image.find(b"work/src/main.rs").unwrap().is_some());
+
+        let capacity = Capacity {
+            entries: 64,
+            path_bytes: 4096,
+            extents: 64,
+            data_pages: 64,
+        };
+        let mut mem = vec![0u8; LayerLayout::new(capacity).unwrap().total as usize];
+        let mut layer = Layer::new(&mut mem, &image, capacity, 64).unwrap();
+        const NS: i64 = 1_700_000_000_000_000_000;
+        layer
+            .write(b"work/target/debug/out.bin", 0, b"CHANGED", NS)
+            .unwrap();
+        layer
+            .create_file(b"work/target/new.txt", 0o644, NS)
+            .unwrap();
+        let targets = [
+            crate::apply::Target {
+                at: vec![],
+                host: root.clone(),
+                writable: true,
+                lower: None,
+            },
+            crate::apply::Target {
+                at: b"work".to_vec(),
+                host: upper.clone(),
+                writable: true,
+                lower: Some(crate::apply::Lower::Folder(lower.clone())),
+            },
+            crate::apply::Target {
+                at: b"work/target".to_vec(),
+                host: folder.clone(),
+                writable: true,
+                lower: Some(crate::apply::Lower::Image(bytes)),
+            },
+        ];
+        crate::apply::write_changes(&layer.view(), &targets).unwrap();
+        assert_eq!(
+            fs::read_to_string(folder.join("debug/out.bin")).unwrap(),
+            "CHANGED"
+        );
+        assert!(folder.join("new.txt").is_file());
+        assert_eq!(
+            fs::read(&seed_image).unwrap(),
+            seed_bytes,
+            "the image takes no write"
+        );
+        assert_eq!(
+            fs::read_to_string(lower.join("target/debug/stale")).unwrap(),
+            "the project's cache"
+        );
+        assert!(!lower.join("target/new.txt").exists());
     }
 
     #[test]

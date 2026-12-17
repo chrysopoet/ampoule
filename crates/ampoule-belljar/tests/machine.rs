@@ -654,6 +654,7 @@ fn a_layer_shows_the_callers_folder_under_its_upper_folder_and_takes_the_writes_
             upper: format!("/.ampoule/layer/{LAYER_UPPER}"),
             work: "/.ampoule/layer/work".into(),
             hide: Default::default(),
+            seeds: vec![],
         }),
         ..Real.world(vec![
             Grant {
@@ -908,6 +909,7 @@ fn a_fork_answers_its_predicted_call_with_no_network_and_a_missed_fork_gives_not
             sockets: vec![],
             terminal: false,
             layer: false,
+            seeds: vec![],
             root_image: RootImage {
                 image: root_image(),
                 image_digest: "0".repeat(64),

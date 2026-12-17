@@ -38,8 +38,8 @@ pub use fork::{Adoption, ForkBudget, ForkId, ForkRequest, Miss};
 pub use guest::{
     boot_checked, host_port_allowed, is_guest_path, verify_start, Access, CloneCommand,
     ClonePriority, CloneRun, CloneSource, CommandWatch, Disk, Grant, Guest, GuestCommand,
-    GuestExit, GuestOutcome, GuestReport, KeepOutcome, Machine, Mount, OutputSink, Overlay, Stream,
-    TerminalEvent, Usage, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
+    GuestExit, GuestOutcome, GuestReport, KeepOutcome, Machine, Mount, OutputSink, Overlay,
+    OverlaySeed, Stream, TerminalEvent, Usage, World, GUEST_PATH_PATTERN, OUTPUT_LIMIT,
 };
 pub use ignore::{IgnoreFile, IgnoreRules};
 pub use links::{is_absolute_text, make_symlink};
@@ -55,9 +55,9 @@ pub use workspace::{
 };
 
 pub use receipt::{
-    ChecksRecord, CommandRecord, GrantRecord, IgnoredCount, Receipt, ToolchainRecord,
+    ChecksRecord, CommandRecord, GrantRecord, IgnoredCount, Receipt, SeedRecord, ToolchainRecord,
 };
 pub use run::{
-    CloneEnd, PackMount, Request, RootImage, Run, Sandbox, Session, DEFAULT_PATH, NON_INTERACTIVE,
-    WORKSPACE_GUEST_PATH,
+    check_seeds, is_seed_path, is_sha256, CloneEnd, PackMount, Request, RootImage, Run, Sandbox,
+    Seed, Session, DEFAULT_PATH, NON_INTERACTIVE, WORKSPACE_GUEST_PATH,
 };

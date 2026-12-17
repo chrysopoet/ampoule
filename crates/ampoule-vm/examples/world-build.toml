@@ -1,0 +1,37 @@
+# What one cold Rust build costs in a world as `ampoule vm run` composes it today: the root is
+# potion's userland pack as a shared image and the rust pack a read-only disk, so nothing is packed
+# at boot. Each run is the whole command, from the policy read to the receipt, of
+# `cargo build --release --offline` into a target folder in the guest, which starts empty in every
+# world. The project is carboy at commit 182da39 with its dependencies vendored (`cargo vendor`, and
+# `.cargo/config.toml` pointing crates.io at `vendor`), so no run reaches the network. The world's
+# JSON gives its peak footprint; ledgerbook records the wall time.
+#
+# Run from ampoule's root, after `cargo build --release -p ampoule-cli -p ampoule-belljar
+# -p ampoule-appsandbox -p ampoule-landlock`, with
+# target/release/ampoule-belljar-runner signed with crates/ampoule-belljar/hypervisor.entitlements, and
+# these set:
+#   LOOP_PROJECT  the vendored carboy checkout
+#   LOOP_POLICY   the policy: memory_mib = 8192, cpus = 14, toolchains = ["rust@1.100.1",
+#                 "userland@2026.12.15"], with its lock beside it
+#   ledgerbook spec run crates/ampoule-vm/examples/world-build.toml
+spec = 1
+measurement = "ampoule-world-build"
+command = ["sh", "-c", '''
+exec target/release/ampoule --json vm run --init --workspace "$LOOP_PROJECT" --policy "$LOOP_POLICY" \
+  -- sh -c 'CARGO_TARGET_DIR=/tmp/target cargo build --release --offline --quiet' </dev/null
+''']
+group = "build"
+timeout = "5m"
+repeat = 10
+warmup = 1
+observe = [
+  { name = "peak_footprint_bytes", pointer = "/usage/peak_footprint_bytes", unit = "bytes", better = "lower" },
+  { name = "exit_code", pointer = "/outcome/exit/code", equals = 0, unit = "count" },
+]
+conditions_from = { ampoule = ["git", "rev-parse", "--short", "HEAD"], uptime = ["uptime"] }
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "one cold build in a world as runs compose it"
+project = "carboy 182da39, vendored"
+image = "potion's userland pack 2026.12.15, rust 1.100.1"

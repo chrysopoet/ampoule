@@ -6,7 +6,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::{Change, Changeset, Entry, Error, IgnoreFile};
+use crate::{Change, Changeset, Entry, Error, IgnoreFile, PolicyProblem};
 
 /// Makes a [`Workspace`]. An adapter clones where the file system can, and copies where it cannot.
 pub trait Cloner {
@@ -113,6 +113,14 @@ pub trait Workspace: Send {
         None
     }
 
+    /// Holds the copy against every sandbox session until the returned guard is dropped, for a
+    /// read of it that no guest may change meanwhile, such as a seed made of its layer. Refused
+    /// with [`Error::KeptCopyBusy`] while a session holds it. A copy that no other session can
+    /// open holds nothing.
+    fn hold(&self) -> Result<Box<dyn Send>, Error> {
+        Ok(Box::new(()))
+    }
+
     /// What was added, changed and deleted in the copy since its starting point, with what each
     /// listed path is in the copy now. The starting point of a path is when the copy was made, or
     /// when that path was last applied or discarded.
@@ -155,6 +163,16 @@ pub trait Workspace: Send {
     /// Keeps the copy on disk under an id, so it outlives this value. Keeping a kept copy
     /// returns its id.
     fn keep(&mut self) -> Result<KeptId, Error>;
+
+    /// Removes what the copy holds of its own at or under each seed path in `paths`, and each
+    /// folder made only to hold one, and puts nothing of the caller's folder back: the copy then
+    /// shows there what it showed before its guest ran. A path under a folder that is not one of
+    /// the layer, such as a link the guest made, has nothing of a seed and is left. Only a
+    /// [`Layer`] takes a seed; another copy refuses with [`PolicyProblem::SeedWithoutLayer`].
+    fn drop_seeds(&mut self, paths: &[String]) -> Result<(), Error> {
+        let _ = paths;
+        Err(Error::PolicyInvalid(PolicyProblem::SeedWithoutLayer))
+    }
 
     /// Ends the sandbox session's hold on the copy, once its guest is stopped: a kept
     /// copy's session lease is released, so the copy can be discarded and opened by another session
@@ -251,6 +269,9 @@ pub struct ChangesLog {
 pub struct Changes {
     workspace: Arc<Mutex<Option<Box<dyn Workspace>>>>,
     log: Arc<Mutex<ChangesLog>>,
+    /// The paths of the copy's seeds, relative to it: never applied, and discarded before the copy
+    /// is kept.
+    seeds: Arc<Vec<String>>,
 }
 
 impl fmt::Debug for Changes {
@@ -270,6 +291,39 @@ impl Changes {
         Changes {
             workspace: Arc::new(Mutex::new(Some(workspace))),
             log: Arc::default(),
+            seeds: Arc::default(),
+        }
+    }
+
+    /// This handle, for a copy with seeds at `paths`: what lies at or under one is never applied
+    /// ([`Changes::apply`]) or kept ([`Changes::keep`]).
+    pub fn with_seeds(mut self, paths: Vec<String>) -> Changes {
+        self.seeds = Arc::new(paths);
+        self
+    }
+
+    /// `pending` less every path at or under a seed's path.
+    fn without_seeds(&self, pending: &Pending) -> Pending {
+        let under = |path: &Path| self.seeds.iter().any(|seed| path.starts_with(seed));
+        let keep = |changes: &[Change]| -> Vec<Change> {
+            changes
+                .iter()
+                .filter(|change| !under(&change.path))
+                .cloned()
+                .collect()
+        };
+        Pending {
+            changeset: Changeset {
+                added: keep(&pending.changeset.added),
+                changed: keep(&pending.changeset.changed),
+                deleted: keep(&pending.changeset.deleted),
+            },
+            seen: pending
+                .seen
+                .iter()
+                .filter(|(path, _)| !under(path))
+                .map(|(path, entry)| (path.clone(), *entry))
+                .collect(),
         }
     }
 
@@ -296,9 +350,11 @@ impl Changes {
         self.with(|workspace| workspace.list())
     }
 
-    /// See [`Workspace::apply`]. What it wrote is kept for the receipt.
+    /// See [`Workspace::apply`]. What it wrote is kept for the receipt. A path at or under a
+    /// seed's path is left out: it is an ignored change.
     pub fn apply(&self, pending: &Pending) -> Result<Applied, Error> {
-        let applied = self.with(|workspace| workspace.apply(pending))?;
+        let pending = self.without_seeds(pending);
+        let applied = self.with(|workspace| workspace.apply(&pending))?;
         let mut log = self.log.lock().unwrap_or_else(|p| p.into_inner());
         log.applied.extend(all(&applied.written));
         Ok(applied)
@@ -322,9 +378,18 @@ impl Changes {
         self.with(|workspace| workspace.branch(name))
     }
 
-    /// See [`Workspace::keep`].
+    /// See [`Workspace::keep`]. In a copy with seeds, what lies at or under a seed's path is
+    /// dropped first ([`Workspace::drop_seeds`]), so the kept copy holds nothing a seed showed or
+    /// the guest wrote over one: its patch, its apply and a later session never see it. It is not
+    /// a discard, which would put the caller's hidden files back into the copy, and it is not
+    /// logged as one, since it was never reviewed.
     pub fn keep(&self) -> Result<KeptId, Error> {
-        self.with(|workspace| workspace.keep())
+        self.with(|workspace| {
+            if !self.seeds.is_empty() {
+                workspace.drop_seeds(&self.seeds)?;
+            }
+            workspace.keep()
+        })
     }
 
     /// See [`Workspace::ignore_files`].

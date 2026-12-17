@@ -6,9 +6,10 @@ The `ampoule` command. It parses arguments, calls the ampoule libraries, with [`
 
 | Command | Does |
 |---|---|
-| `ampoule vm run --workspace DIR [--init] [--policy FILE] [--timeout D] [--apply] [--json] -- PROGRAM [ARGS...]` | The VM sandbox: runs a command in a belljar world, a process VM with no guest kernel, over a copy of the project in `DIR`, with only what the TOML policy grants. The copy is deleted unless `--apply`. No GPU. Unix only. |
+| `ampoule vm run --workspace DIR [--init] [--policy FILE] [--timeout D] [--apply] [--seed PATH=DIGEST]... [--json] -- PROGRAM [ARGS...]` | The VM sandbox: runs a command in a belljar world, a process VM with no guest kernel, over a copy of the project in `DIR`, with only what the TOML policy grants. The copy is deleted unless `--apply`. `--seed` shows a seed, see [Seeds](#seeds). No GPU. Unix only. |
 | `ampoule vm shell --workspace DIR [--policy FILE] [--init] [--apply] [-- PROGRAM [ARGS...]]` | A program (`sh` by default) on a terminal in the VM sandbox, with this terminal attached: keys and window sizes go to the guest. Needs a terminal; refuses with `usage` otherwise, naming `vm session`. The changes and receipt as for `vm run`. |
-| `ampoule vm session --workspace DIR [--policy FILE] [--init] [--apply] [--keep] [--kept ID]` | A sandbox session: many commands, one per line of standard input as JSON, in one VM sandbox over one copy of the project; one JSON event per line on standard output. `--keep` keeps the copy, `--kept` opens on a kept copy, as it was left. See below |
+| `ampoule vm session --workspace DIR [--policy FILE] [--init] [--apply] [--keep] [--kept ID] [--seed PATH=DIGEST]...` | A sandbox session: many commands, one per line of standard input as JSON, in one VM sandbox over one copy of the project; one JSON event per line on standard output. `--keep` keeps the copy, `--kept` opens on a kept copy, as it was left; `--seed` goes with `--keep` but not with `--kept`. See below |
+| `ampoule seed make --kept ID --path PATH [--only SUB]... --label TEXT`, `ampoule seed list [--workspace DIR]`, `ampoule seed delete DIGEST [--workspace DIR] [--yes]` | Seeds, see [Seeds](#seeds): make one from a kept copy, list the workspace's, delete one (after its digest is typed, or `--yes`). The answers are `seed_make`, `seed_list` and `seed_delete` in `ampoule schema`. Unix only |
 | `ampoule kept list\|show ID\|apply ID [PATH...] [--yes]\|discard ID [PATH...] [--yes]\|delete ID [--yes]\|patch ID [--out FILE]\|branch ID NAME` | Kept copies: list them, show one's changes, apply or discard them in part or whole (whole after a confirmation or `--yes`), delete one (after its id is typed, or `--yes`). `patch` writes the changes as a git patch against the commit the copy was made from, to standard output or `--out`; `branch` makes a branch in the project's repository holding them as one commit, without touching the working tree, the index or the current branch. Both need a project with a commit and `git` on the `PATH`, and `branch` a name that does not exist (see [`ampoule-clone`](../ampoule-clone/README.md#git)). Unix only |
 | `ampoule native run --folder DIR [--file NAME=PATH]... [--read-only DIR]... [--listen] [--socket NAME] [--gpu] [--json] -- PROGRAM [ARGS...]` | The native sandbox: runs a program (a path inside `DIR`) under the system's own sandbox (the App Sandbox on macOS, Landlock on Linux) until it exits or Ctrl-C, and reports how it ended, its peak memory, its standard error's tail and its GPU and socket grants. `{files}` in an argument is the folder of the `--file` files, `{socket}` the path it binds its socket at. macOS and Linux. |
 | `ampoule receipt verify [--file FILE] [--json]` | Checks the signature of a run's receipt, from the document `vm run --json` printed or the `finished` event of `vm session`. A receipt that does not verify exits 3. |
@@ -47,6 +48,17 @@ The `ampoule` command. It parses arguments, calls the ampoule libraries, with [`
 | A failure | Ends the session, deletes the copy, and is the command's error, as for `vm run` |
 | Interrupted (Ctrl-C) | The running command is stopped, the copy deleted, and the command exits 130 |
 
+## Seeds
+
+A seed is a folder a guest made once, such as dependencies or a build's output, kept as a read-only image and named by its SHA-256, so a later run does not make it again.
+
+| | |
+|---|---|
+| Making one | `seed make` writes an image of the folder `--path` of a kept copy, as its guest left it, or only of the paths `--only` names under it; one that is not there is listed in `missing`, and the rest are kept. Links stay links and are never followed; devices, sockets and pipes are left out. Refused while a session holds the copy (`kept_copy_busy`), and when the copy has no folder of its own at the path (`seed_source_missing`) |
+| The store | `~/.chrysopoet/workspaces/<name>/ampoule/seeds/` (owner only): `<digest>.img`, written in one step with mode 0600, and `<digest>.toml` beside it with the label, the path and when it was made |
+| Using one | `--seed PATH=DIGEST` on `vm run` and `vm session`, repeatable. `PATH` is relative to the project, not empty, with no `..`; `DIGEST` is 64 lowercase hex digits; a seed may not lie in another. Checked before a world starts: the store has the image (`seed_not_found`), its SHA-256 is still `DIGEST` (`seed_changed`), and the project has nothing at `PATH` that the guest is shown, a path the policy's `skip` hides being free (`seed_path_shown`) |
+| In the run | The guest sees the seed at `/work/PATH`, under its copy's upper folder: it reads it, and what it writes there stays in the copy. Those changes are counted in `ignored`, and never reviewed, applied or kept: `--keep` discards what lies at a seed's path before the copy is kept, so `kept patch` and `kept apply` never reach it, and `--kept` takes no seed. The receipt's `seeds` names each by path and digest |
+
 ## `native run`
 
 | | |
@@ -71,8 +83,8 @@ The `ampoule` command. It parses arguments, calls the ampoule libraries, with [`
 | Code | When |
 |---|---|
 | 0 | The program ran, whatever its own exit code or its time limit; the report says how it ended |
-| 1 | The program could not be started, the machine failed, or the secret store refused (`secret_store_failed`) |
-| 2 | The request was wrong, such as a time limit with no unit; for `vm run` and `native run`, also a policy or request that is not valid, no workspace, a secret with no value, an unsupported system (`secret_store_unsupported` too), or a changed file on `--apply` |
+| 1 | The program could not be started, the machine failed, the secret store refused (`secret_store_failed`), or a seed's image changed in the store (`seed_changed`) |
+| 2 | The request was wrong, such as a time limit with no unit; for `vm run` and `native run`, also a policy or request that is not valid, no workspace, a secret with no value, an unsupported system (`secret_store_unsupported` too), or a changed file on `--apply`; for seeds, a seed the store lacks (`seed_not_found`), one at a path the guest is shown (`seed_path_shown`), or a kept copy with no folder at the path (`seed_source_missing`) |
 | 3 | `receipt verify`: the receipt does not verify: its signature (`receipt_invalid`), or its boundary log (`receipt_log_broken` with the index of the first changed decision, `receipt_log_seal`, `receipt_log_head`, `receipt_log_malformed`) |
 | 130 | Interrupted (Ctrl-C or SIGTERM); the program and everything it started were stopped, or a disk image being written was stopped and removed |
 | 141 | Standard output was closed |

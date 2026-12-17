@@ -93,6 +93,10 @@
                 "fork_stale",
                 "fork_budget_exceeded",
                 "workspace_too_large",
+                "seed_not_found",
+                "seed_changed",
+                "seed_path_shown",
+                "seed_source_missing",
                 "no_workspace",
                 "data",
                 "receipt_invalid",
@@ -998,6 +1002,105 @@
       ],
       "type": "object"
     },
+    "seed_delete": {
+      "additionalProperties": false,
+      "properties": {
+        "deleted": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "deleted"
+      ],
+      "type": "object"
+    },
+    "seed_list": {
+      "additionalProperties": false,
+      "properties": {
+        "seeds": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "bytes": {
+                "description": "The size of the seed's image.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "digest": {
+                "description": "The SHA-256 of the seed's image, which names it; `--seed PATH=DIGEST` gives it back.",
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "label": {
+                "description": "The note given to `seed make --label`.",
+                "type": "string"
+              },
+              "made": {
+                "description": "When it was made, in seconds since the Unix epoch.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "path": {
+                "description": "The folder the seed was made from, relative to the project.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "digest",
+              "bytes",
+              "label",
+              "path",
+              "made"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seeds"
+      ],
+      "type": "object"
+    },
+    "seed_make": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "description": "The size of the seed's image.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "digest": {
+          "description": "The SHA-256 of the seed's image, which names it; `--seed PATH=DIGEST` gives it back.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "label": {
+          "description": "The note given to `seed make --label`.",
+          "type": "string"
+        },
+        "missing": {
+          "description": "What `--only` named that the copy does not have under the path, so the seed does not hold it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "path": {
+          "description": "The folder the seed was made from, relative to the project.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "bytes",
+        "label",
+        "path",
+        "missing"
+      ],
+      "type": "object"
+    },
     "toolchain_lock": {
       "additionalProperties": false,
       "description": "What `toolchain lock` did: the lock file beside the policy, and each pack asked for.",
@@ -1352,6 +1455,29 @@
                 "maximum": 65535,
                 "minimum": 1,
                 "type": "integer"
+              },
+              "type": "array"
+            },
+            "seeds": {
+              "description": "The seeds the guest was shown, each read only at its path; what the guest wrote there was never applied.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "description": "The SHA-256 of the seed's image, checked before the world started.",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "Where the guest saw it, relative to the project.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "digest"
+                ],
+                "type": "object"
               },
               "type": "array"
             },
@@ -1883,6 +2009,29 @@
                     "maximum": 65535,
                     "minimum": 1,
                     "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "seeds": {
+                  "description": "The seeds the guest was shown, each read only at its path; what the guest wrote there was never applied.",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "digest": {
+                        "description": "The SHA-256 of the seed's image, checked before the world started.",
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "path": {
+                        "description": "Where the guest saw it, relative to the project.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "digest"
+                    ],
+                    "type": "object"
                   },
                   "type": "array"
                 },

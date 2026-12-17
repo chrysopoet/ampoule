@@ -76,6 +76,22 @@ fn the_copies_are_in_the_workspace_and_made_when_asked_for() {
 }
 
 #[test]
+fn the_seeds_are_in_the_workspace_for_its_owner_only() {
+    let home = home();
+    let workspace = create_workspace(&home, &home.project);
+    let seeds = locations(&home).seeds_dir(&workspace).unwrap();
+    assert!(seeds.is_dir());
+    assert!(seeds.ends_with("anvil/ampoule/seeds"));
+    assert!(seeds.starts_with(home.home.join(".chrysopoet/workspaces")));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&seeds).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+}
+
+#[test]
 fn a_hold_keeps_the_workspace_from_being_deleted() {
     let home = home();
     let workspace = create_workspace(&home, &home.project);

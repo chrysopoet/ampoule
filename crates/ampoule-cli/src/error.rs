@@ -142,7 +142,11 @@ impl CliError {
                 | SandboxError::ForkUnknown { .. }
                 | SandboxError::ForkStale { .. }
                 | SandboxError::ForkBudgetExceeded { .. }
-                | SandboxError::WorkspaceTooLarge { .. } => 2,
+                | SandboxError::WorkspaceTooLarge { .. }
+                | SandboxError::SeedNotFound { .. }
+                | SandboxError::SeedPathShown { .. }
+                | SandboxError::SeedSourceMissing { .. } => 2,
+                // A seed's image that no longer has its digest is a store that changed under it.
                 _ => 1,
             },
             Self::Data(DataError::NoWorkspace { .. }) => 2,
@@ -204,6 +208,18 @@ impl fmt::Display for CliError {
             Self::Sandbox(error @ SandboxError::WorkspaceTooLarge { .. }) => write!(
                 f,
                 "{error}; list what the commands do not need in `skip` in the policy"
+            ),
+            Self::Sandbox(error @ SandboxError::SeedNotFound { .. }) => write!(
+                f,
+                "{error}; `ampoule seed list` shows the workspace's seeds, and `ampoule seed make` makes one"
+            ),
+            Self::Sandbox(error @ SandboxError::SeedChanged { .. }) => write!(
+                f,
+                "{error}; delete it with `ampoule seed delete` and make it again"
+            ),
+            Self::Sandbox(error @ SandboxError::SeedPathShown { .. }) => write!(
+                f,
+                "{error}; give the seed at a path the project has nothing at, or list the path in `skip` in the policy"
             ),
             Self::Sandbox(error) => write!(f, "{error}"),
             Self::Data(DataError::NoWorkspace { dir }) => write!(
@@ -316,6 +332,22 @@ mod tests {
             CliError::Sandbox(SandboxError::GuestLost(io::Error::other("x"))).exit_code(),
             1
         );
+    }
+
+    /// A seed that is not there, at a path the guest is shown, or of a folder the copy does not
+    /// have is a request that cannot be met; an image that lost its digest is a failure.
+    #[test]
+    fn each_seed_error_has_the_exit_code_of_its_kind() {
+        for (code, exit) in [
+            (ErrorCode::SeedNotFound, 2),
+            (ErrorCode::SeedPathShown, 2),
+            (ErrorCode::SeedSourceMissing, 2),
+            (ErrorCode::SeedChanged, 1),
+        ] {
+            let error = CliError::Sandbox(code.example());
+            assert_eq!(error.exit_code(), exit, "{}", code.as_str());
+            assert_eq!(error.code(), code.as_str());
+        }
     }
 
     #[test]

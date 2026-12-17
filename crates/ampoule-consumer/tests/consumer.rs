@@ -188,6 +188,7 @@ mod vm_run {
             },
             terminal: false,
             layer: false,
+            seeds: vec![],
         }
     }
 
@@ -1290,6 +1291,7 @@ mod toolchains {
             },
             terminal: false,
             layer: false,
+            seeds: vec![],
             toolchains: vec![ready.mount()],
         };
         let (outcome, run) = sandbox.run(request, GuestCommand::new(["env"])).unwrap();

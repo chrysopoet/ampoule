@@ -11,6 +11,8 @@ mod receipt;
 mod schema;
 #[cfg(unix)]
 mod secret;
+#[cfg(unix)]
+mod seed;
 mod session;
 #[cfg(unix)]
 mod toolchain;
@@ -93,6 +95,15 @@ enum Command {
         #[command(subcommand)]
         command: KeptCommand,
     },
+    /// Seeds of the VM sandbox: a folder a guest made once, such as dependencies or a build's
+    /// output, kept as a read-only image per workspace and named by its SHA-256. A later `vm run`
+    /// or `vm session` shows it at a path with --seed PATH=DIGEST, where the project has nothing,
+    /// so the guest does not make it again. What the guest writes there stays in its copy and is
+    /// never applied.
+    Seed {
+        #[command(subcommand)]
+        command: SeedCommand,
+    },
     /// The workspace's policy: the file the VM sandbox reads when no --policy is given.
     Policy {
         #[command(subcommand)]
@@ -174,6 +185,50 @@ enum KeptCommand {
         id: String,
         /// The new branch's name, which must not exist in the project (branch_exists).
         name: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SeedCommand {
+    /// Make a seed of the folder at PATH of a kept copy, as its guest left it, and keep it in the
+    /// store of the workspace of the copy's project. Links are kept as links and never followed;
+    /// devices, sockets and pipes are left out. Refused while a sandbox session runs on the copy
+    /// (kept_copy_busy), and when the copy has no folder of its own at PATH (seed_source_missing).
+    /// The answer's schema is `seed_make` in `ampoule schema`.
+    Make {
+        /// The kept copy's id, as `ampoule kept list` shows it.
+        #[arg(long, value_name = "ID")]
+        kept: String,
+        /// The folder to keep, relative to the copy, as the guest sees it under /work, such as
+        /// node_modules or target.
+        #[arg(long, value_name = "PATH")]
+        path: String,
+        /// Keep only this path under PATH, relative to it, with what is under it. Repeat for
+        /// several. One that is not there is listed as missing, and the rest are kept.
+        #[arg(long, value_name = "SUB")]
+        only: Vec<String>,
+        /// A note on what the seed holds, for `ampoule seed list`.
+        #[arg(long, value_name = "TEXT")]
+        label: String,
+    },
+    /// List the seeds of the workspace: each digest, size, path and label. The answer's schema is
+    /// `seed_list` in `ampoule schema`.
+    List {
+        /// The project folder. Without it, the current folder.
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+    },
+    /// Remove a seed of the workspace, after the user types its digest (or --yes). A seed that is
+    /// not there is seed_not_found. The answer's schema is `seed_delete` in `ampoule schema`.
+    Delete {
+        /// The seed's digest, as `ampoule seed list` shows it.
+        digest: String,
+        /// The project folder. Without it, the current folder.
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+        /// Remove it without asking.
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -325,6 +380,12 @@ enum VmCommand {
         /// in the project meanwhile is left out and named (exit code 2); the others are applied.
         #[arg(long)]
         apply: bool,
+        /// Show the workspace's seed DIGEST at PATH, relative to the project, read only; what the
+        /// command writes there stays in the copy and is never applied. PATH must be one the
+        /// project has nothing at, or that the guest is not shown (seed_path_shown). Repeat for
+        /// several. `ampoule seed list` shows the digests.
+        #[arg(long = "seed", value_name = "PATH=DIGEST")]
+        seeds: Vec<String>,
         /// The command, then its arguments, after --. It runs with no shell.
         #[arg(required = true, last = true, value_name = "PROGRAM")]
         argv: Vec<OsString>,
@@ -381,6 +442,12 @@ enum VmCommand {
         /// project the copy was made from.
         #[arg(long, value_name = "ID")]
         kept: Option<String>,
+        /// Show the workspace's seed DIGEST at PATH, relative to the project, read only; what the
+        /// commands write there stays in the copy and is never applied. PATH must be one the
+        /// project has nothing at, or that the guest is not shown (seed_path_shown). Repeat for
+        /// several. Not with --kept or --keep.
+        #[arg(long = "seed", value_name = "PATH=DIGEST")]
+        seeds: Vec<String>,
     },
 }
 
@@ -533,6 +600,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     policy,
                     timeout,
                     apply,
+                    seeds,
                     argv,
                 },
         } => {
@@ -545,6 +613,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                         policy,
                         timeout,
                         apply,
+                        seeds,
                         argv,
                     },
                     interrupt_flag(),
@@ -553,7 +622,9 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             }
             #[cfg(not(unix))]
             {
-                let _ = (workspace, init, policy, timeout, apply, argv, as_json);
+                let _ = (
+                    workspace, init, policy, timeout, apply, seeds, argv, as_json,
+                );
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR p34v)",
@@ -570,6 +641,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     apply,
                     keep,
                     kept,
+                    seeds,
                 },
         } => {
             #[cfg(unix)]
@@ -582,13 +654,14 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                         apply,
                         keep,
                         kept,
+                        seeds,
                     },
                     interrupt_flag(),
                 )
             }
             #[cfg(not(unix))]
             {
-                let _ = (workspace, init, policy, apply, keep, kept);
+                let _ = (workspace, init, policy, apply, keep, kept, seeds);
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR p34v)",
@@ -671,6 +744,43 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     KeptCommand::Delete { id, yes } => kept::Action::Delete { id, yes },
                     KeptCommand::Patch { id, out } => kept::Action::Patch { id, out },
                     KeptCommand::Branch { id, name } => kept::Action::Branch { id, name },
+                })
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = command;
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
+                    },
+                ))
+            }
+        }
+        Command::Seed { command } => {
+            #[cfg(unix)]
+            {
+                seed::run(match command {
+                    SeedCommand::Make {
+                        kept,
+                        path,
+                        only,
+                        label,
+                    } => seed::Action::Make {
+                        kept,
+                        path,
+                        only,
+                        label,
+                    },
+                    SeedCommand::List { workspace } => seed::Action::List { workspace },
+                    SeedCommand::Delete {
+                        digest,
+                        workspace,
+                        yes,
+                    } => seed::Action::Delete {
+                        digest,
+                        workspace,
+                        yes,
+                    },
                 })
             }
             #[cfg(not(unix))]

@@ -114,6 +114,19 @@ pub struct Overlay {
     pub work: String,
     /// What the guest is not shown of `lower`.
     pub hide: crate::Hide,
+    /// The carboy images the guest sees under `target`, each read only at its path, its writes
+    /// going to `upper`.
+    pub seeds: Vec<OverlaySeed>,
+}
+
+/// A carboy image an overlay shows, read only, at `path` under its target. What the guest writes
+/// there goes to the overlay's upper folder at the same path, never to the image.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlaySeed {
+    /// Where it shows, relative to the overlay's target, as [`crate::is_seed_path`] accepts.
+    pub path: String,
+    /// The image file on the host.
+    pub image: PathBuf,
 }
 
 impl World {
@@ -166,6 +179,14 @@ impl World {
             ] {
                 if !is_guest_path(path) {
                     return invalid(PolicyProblem::GuestPath(path.clone()));
+                }
+            }
+            for seed in &overlay.seeds {
+                if !crate::is_seed_path(&seed.path) {
+                    return invalid(PolicyProblem::BadSeedPath(seed.path.clone()));
+                }
+                if !seed.image.is_file() {
+                    return invalid(PolicyProblem::FileMissing(seed.image.clone()));
                 }
             }
             seen.push(overlay.target.as_str());

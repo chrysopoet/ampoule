@@ -155,6 +155,69 @@ fn depth(path: &Path) -> usize {
     path.components().count()
 }
 
+/// Whether the world's path `path`, written to the host path `host`, lies above another target
+/// whose host folder lies in `host`.
+fn holds_a_target(targets: &[Target], path: &[u8], host: &Path) -> bool {
+    targets.iter().any(|other| {
+        other.at.len() > path.len()
+            && other.at.starts_with(path)
+            && other.at[path.len()] == b'/'
+            && other.host.starts_with(host)
+    })
+}
+
+/// Makes the folder of a seed at `path`, relative and checked by the core, in the upper folder
+/// `upper`: each folder on the way that is not there is made with the mode of the lower folder
+/// `lower` at its path. Gives the seed's folder. A file, a link or a whiteout on the way is
+/// refused, so the folder never leads out of `upper`.
+pub fn seed_folder(upper: &Path, lower: &Path, path: &str) -> io::Result<PathBuf> {
+    walk_seed(upper, Some(&Lower::Folder(lower.to_path_buf())), path)
+}
+
+/// Checks that every folder from the upper folder `upper` to its seed's folder at `path` is a
+/// folder, not a link: what [`seed_folder`] made is still there. Gives the seed's folder.
+pub fn check_seed_folder(upper: &Path, path: &str) -> io::Result<PathBuf> {
+    walk_seed(upper, None, path)
+}
+
+/// [`seed_folder`] when `lower` is given, [`check_seed_folder`] when not.
+fn walk_seed(upper: &Path, lower: Option<&Lower>, path: &str) -> io::Result<PathBuf> {
+    let refused = |at: &Path| {
+        io::Error::other(format!(
+            "{} is not a folder on the way to a seed",
+            at.display()
+        ))
+    };
+    if !fs::symlink_metadata(upper)?.is_dir() {
+        return Err(refused(upper));
+    }
+    let mut host = upper.to_path_buf();
+    let mut rest = PathBuf::new();
+    for part in path.split('/') {
+        if part.is_empty() || part == "." || part == ".." {
+            return Err(io::Error::other(format!(
+                "a seed's path that is not normal: {path}"
+            )));
+        }
+        host.push(part);
+        rest.push(part);
+        match fs::symlink_metadata(&host) {
+            Ok(meta) if meta.is_dir() => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound && lower.is_some() => {
+                fs::create_dir(&host)?;
+                let mode = lower
+                    .and_then(|lower| lower.at(&rest))
+                    .filter(|(folder, _)| *folder)
+                    .map_or(0o755, |(_, mode)| mode);
+                set_mode(&host, mode)?;
+            }
+            Ok(_) => return Err(refused(&host)),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(host)
+}
+
 /// Writes every change of `view` to the target it belongs to. Gives how many changes were written. Removals go first, deepest first, then folders, shallowest
 /// first, then files and links, so each change finds its folder there.
 pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Result<usize> {
@@ -178,6 +241,12 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
                 return;
             }
         };
+        // A folder that holds another target's host folder, such as a seed's folder in the upper
+        // folder, stays as it is: removed or made a link, it would take the other target with it,
+        // or lead that target's writes out of its folder.
+        if holds_a_target(targets, path, &host) {
+            return;
+        }
         let overlaid = target.lower.as_ref().map(|lower| Overlaid {
             upper: target.host.clone(),
             lower: lower.clone(),
@@ -585,6 +654,173 @@ mod tests {
             fs::symlink_metadata(lower.join("sub/pipe")).is_err(),
             "the lower folder is unchanged"
         );
+    }
+
+    /// A project at `project`, its layer's upper folder, and a seed at `project/a/b` made from
+    /// `seed`'s files: the folders, the world's image as a run begins, and the targets.
+    #[cfg(unix)]
+    struct Seeded {
+        dir: tempfile::TempDir,
+        upper: PathBuf,
+        seed_image: PathBuf,
+        world: PathBuf,
+        targets: Vec<Target>,
+    }
+
+    #[cfg(unix)]
+    fn seeded(seed: &[(&str, &str)]) -> Seeded {
+        use crate::compose::{Composed, ImageSource, OverlaySource};
+        let dir = tempfile::tempdir().unwrap();
+        let (root, lower, upper, tree) = (
+            dir.path().join("root"),
+            dir.path().join("lower"),
+            dir.path().join("upper"),
+            dir.path().join("tree"),
+        );
+        for folder in [&root, &lower, &upper, &tree] {
+            fs::create_dir(folder).unwrap();
+        }
+        fs::write(lower.join("kept.txt"), "the project's").unwrap();
+        for (path, text) in seed {
+            fs::write(tree.join(path), text).unwrap();
+        }
+        let seed_image = dir.path().join("seed.img");
+        carboy_fs::snapshot(&carboy_walk::DirSource::new(&tree), &seed_image).unwrap();
+        let bytes: crate::compose::ImageBytes = std::sync::Arc::new(fs::read(&seed_image).unwrap());
+        let folder = seed_folder(&upper, &lower, "a/b").unwrap();
+        let composed = Composed::new(&root, vec![])
+            .with_overlay("/project", &lower, OverlaySource::new(&lower, &upper))
+            .with_seed(
+                "/project/a/b",
+                &folder,
+                OverlaySource::over(Box::new(ImageSource::new(bytes.clone()).unwrap()), &folder),
+            );
+        let world = dir.path().join("world.img");
+        carboy_fs::snapshot(&composed, &world).unwrap();
+        let targets = vec![
+            Target {
+                at: vec![],
+                host: root,
+                writable: true,
+                lower: None,
+            },
+            Target {
+                at: b"project".to_vec(),
+                host: upper.clone(),
+                writable: true,
+                lower: Some(Lower::Folder(lower)),
+            },
+            Target {
+                at: b"project/a/b".to_vec(),
+                host: folder,
+                writable: true,
+                lower: Some(Lower::Image(bytes)),
+            },
+        ];
+        Seeded {
+            dir,
+            upper,
+            seed_image,
+            world,
+            targets,
+        }
+    }
+
+    #[cfg(unix)]
+    const CAPACITY: Capacity = Capacity {
+        entries: 64,
+        path_bytes: 4096,
+        extents: 64,
+        data_pages: 64,
+    };
+
+    /// A guest's write and delete under a seed reach the seed's folder in the upper folder, a
+    /// delete as a whiteout, and its image is unchanged. Whiteouts are written with the marks the
+    /// tests set on macOS.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_guest_write_and_delete_under_a_seed_go_to_the_upper_folder() {
+        let world = seeded(&[("x.txt", "seeded"), ("gone.txt", "seeded")]);
+        let before = fs::read(&world.seed_image).unwrap();
+        let mapped = carboy_fs::MappedImage::open(&world.world).unwrap();
+        let image = mapped.image();
+        let total = carboy::layer::LayerLayout::new(CAPACITY).unwrap().total as usize;
+        let mut mem = vec![0u8; total];
+        let mut layer = Layer::new(&mut mem, &image, CAPACITY, 64).unwrap();
+        layer.write(b"project/a/b/x.txt", 0, b"GUEST", NS).unwrap();
+        layer
+            .create_file(b"project/a/b/new.txt", 0o644, NS)
+            .unwrap();
+        layer.remove(b"project/a/b/gone.txt").unwrap();
+        write_changes(&layer.view(), &world.targets).unwrap();
+        let folder = world.upper.join("a/b");
+        assert_eq!(fs::read_to_string(folder.join("x.txt")).unwrap(), "GUESTd");
+        assert!(folder.join("new.txt").is_file());
+        assert!(matches!(
+            ampoule_upper::classify(&folder.join("gone.txt")).unwrap(),
+            Some((ampoule_upper::Upper::Whiteout, _))
+        ));
+        assert_eq!(fs::read(&world.seed_image).unwrap(), before);
+    }
+
+    /// The folders on the way to a seed take no change: a guest that removes them and puts a link
+    /// to a folder outside in their place changes nothing there, so a later write under the seed
+    /// cannot follow the link out of the upper folder, and the seed's image is unchanged.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_on_the_way_to_a_seed_takes_no_change_and_no_link() {
+        let world = seeded(&[]);
+        let before = fs::read(&world.seed_image).unwrap();
+        let outside = world.dir.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        let mapped = carboy_fs::MappedImage::open(&world.world).unwrap();
+        let image = mapped.image();
+        let total = carboy::layer::LayerLayout::new(CAPACITY).unwrap().total as usize;
+        let mut mem = vec![0u8; total];
+        let mut layer = Layer::new(&mut mem, &image, CAPACITY, 64).unwrap();
+        layer.remove(b"project/a/b").unwrap();
+        layer.remove(b"project/a").unwrap();
+        layer
+            .symlink(b"project/a", outside.to_str().unwrap().as_bytes(), NS)
+            .unwrap();
+        layer.create_file(b"project/c.txt", 0o644, NS).unwrap();
+        write_changes(&layer.view(), &world.targets).unwrap();
+        let meta = fs::symlink_metadata(world.upper.join("a")).unwrap();
+        assert!(meta.is_dir(), "still a folder, not a link");
+        assert_eq!(
+            check_seed_folder(&world.upper, "a/b").unwrap(),
+            world.upper.join("a/b")
+        );
+        assert!(world.upper.join("c.txt").is_file(), "the rest is written");
+        assert!(fs::read_dir(&outside).unwrap().next().is_none());
+        assert_eq!(fs::read(&world.seed_image).unwrap(), before);
+    }
+
+    /// A seed's folder is made in the upper folder with its folders on the way, and a link on the
+    /// way is refused, when it is made and when it is checked.
+    #[cfg(unix)]
+    #[test]
+    fn a_seed_folder_with_a_link_on_the_way_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (upper, lower, outside) = (
+            dir.path().join("upper"),
+            dir.path().join("lower"),
+            dir.path().join("outside"),
+        );
+        for folder in [&upper, &lower, &outside] {
+            fs::create_dir(folder).unwrap();
+        }
+        assert_eq!(
+            seed_folder(&upper, &lower, "a/b").unwrap(),
+            upper.join("a/b")
+        );
+        assert!(check_seed_folder(&upper, "a/b").is_ok());
+        fs::remove_dir_all(upper.join("a")).unwrap();
+        std::os::unix::fs::symlink(&outside, upper.join("a")).unwrap();
+        assert!(check_seed_folder(&upper, "a/b").is_err());
+        assert!(seed_folder(&upper, &lower, "a/b").is_err());
+        assert!(seed_folder(&upper, &lower, "a/../b").is_err());
+        assert!(fs::read_dir(&outside).unwrap().next().is_none());
     }
 
     #[test]

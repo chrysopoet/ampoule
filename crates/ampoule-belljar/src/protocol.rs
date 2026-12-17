@@ -18,7 +18,7 @@ use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 10;
+pub const PROTOCOL: u32 = 11;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -137,7 +137,8 @@ pub fn help() -> String {
          \n\
          Usage: ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --scratch DIR --root DIR\n\
          \x20                             [--root-image IMAGE] [--grant HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
-         \x20                             [--overlay TARGET LOWER UPPER [--review PATTERN]... [--skip PATTERN]...]\n\
+         \x20                             [--overlay TARGET LOWER UPPER [--review PATTERN]... [--skip PATTERN]...\n\
+         \x20                              [--seed IMAGE PATH]...]\n\
          \x20                             [--memory-mib MIB] [--cpus N]\n\
          \x20      ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --clone STATE --image IMAGE\n\
          \x20                             [--priority normal|utility|background]\n\
@@ -151,7 +152,9 @@ pub fn help() -> String {
          folder UPPER, a guest path under a read-write grant, and its changes there are written to\n\
          UPPER in overlayfs's form; the grants that hold LOWER and UPPER are not shown. Of LOWER\n\
          it does not show a skipped path, nor a cache folder (one with a CACHEDIR.TAG) that a\n\
-         .gitignore ignores, unless a review pattern names it. A world uses at most MIB MiB of memory, and is told of at most N\n\
+         .gitignore ignores, unless a review pattern names it. With --seed it sees the contents of\n\
+         the carboy image IMAGE, read-only, at PATH under TARGET, a relative path, its changes there\n\
+         written to UPPER at PATH in overlayfs's form. A world uses at most MIB MiB of memory, and is told of at most N\n\
          processors. With --clone it runs one clone of the command kept in STATE, over the\n\
          carboy image IMAGE it was kept with, when the host sends its input, its processors at\n\
          --priority against other work (normal by default; background runs on what the machine has\n\
@@ -187,6 +190,18 @@ pub struct OverlayArg {
     pub upper: String,
     /// What the world is not shown of the lower folder.
     pub hide: Hide,
+    /// The seeds the world sees under the target.
+    pub seeds: Vec<SeedArg>,
+}
+
+/// A seed as the runner takes it: a carboy image the world sees, read-only, at a path under the
+/// overlay's target, its changes going to the upper folder at the same path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeedArg {
+    /// The carboy image on the host.
+    pub image: PathBuf,
+    /// Its path under the target, as [`ampoule_sandbox::is_seed_path`] accepts.
+    pub path: String,
 }
 
 /// A disk as the runner takes it: a carboy image whose contents the world sees, read-only, at a
@@ -263,6 +278,14 @@ impl RunnerArgs {
                 lower: overlay.lower.clone(),
                 upper: overlay.upper.clone(),
                 hide: overlay.hide.clone(),
+                seeds: overlay
+                    .seeds
+                    .iter()
+                    .map(|seed| SeedArg {
+                        image: seed.image.clone(),
+                        path: seed.path.clone(),
+                    })
+                    .collect(),
             }),
             memory_mib: Some(world.memory_mib),
             cpus: Some(world.cpus),
@@ -320,6 +343,11 @@ impl RunnerArgs {
                 words.push("--skip".into());
                 words.push(pattern.clone().into());
             }
+            for seed in &overlay.seeds {
+                words.push("--seed".into());
+                words.push(seed.image.clone().into());
+                words.push(seed.path.clone().into());
+            }
         }
         if let Some(mib) = self.memory_mib {
             words.push("--memory-mib".into());
@@ -344,6 +372,7 @@ impl RunnerArgs {
         let mut ports = vec![];
         let mut overlay: Option<OverlayArg> = None;
         let mut hide = Hide::default();
+        let mut seeds: Vec<SeedArg> = vec![];
         let port_of = |v: std::ffi::OsString| {
             v.to_str()
                 .and_then(|t| t.parse::<u16>().ok())
@@ -429,6 +458,7 @@ impl RunnerArgs {
                         lower: path(2)?,
                         upper: path(3)?,
                         hide: Hide::default(),
+                        seeds: vec![],
                     };
                     if overlay.replace(given).is_some() {
                         return Err("--overlay twice".to_string());
@@ -445,6 +475,18 @@ impl RunnerArgs {
                         hide.review.push(pattern);
                     }
                 }
+                "--seed" => {
+                    let path = value(at + 2)?
+                        .into_string()
+                        .ok()
+                        .filter(|path| ampoule_sandbox::is_seed_path(path))
+                        .ok_or("a seed's path is relative, without . or ..")?;
+                    seeds.push(SeedArg {
+                        image: PathBuf::from(value(at + 1)?),
+                        path,
+                    });
+                    at += 1;
+                }
                 "--disk" => {
                     let guest = value(at + 2)?
                         .into_string()
@@ -460,9 +502,12 @@ impl RunnerArgs {
             at += 2;
         }
         match overlay.as_mut() {
-            Some(overlay) => overlay.hide = hide,
-            None if hide == Hide::default() => {}
-            None => return Err("--review and --skip need --overlay".to_string()),
+            Some(overlay) => {
+                overlay.hide = hide;
+                overlay.seeds = seeds;
+            }
+            None if hide == Hide::default() && seeds.is_empty() => {}
+            None => return Err("--review, --skip and --seed need --overlay".to_string()),
         }
         Ok(RunnerArgs {
             socket: socket.ok_or("no --socket")?,
@@ -924,6 +969,16 @@ mod tests {
                     review: vec!["target".into()],
                     skip: vec!["repos/".into(), "a b".into()],
                 },
+                seeds: vec![
+                    SeedArg {
+                        image: "/seeds/a.img".into(),
+                        path: "target".into(),
+                    },
+                    SeedArg {
+                        image: "/seeds/b c.img".into(),
+                        path: "web/node_modules".into(),
+                    },
+                ],
             }),
             memory_mib: Some(2048),
             cpus: Some(4),
@@ -965,6 +1020,17 @@ mod tests {
                 .contains("twice")
         );
         assert!(parse(&["--skip", "x"]).unwrap_err().contains("--overlay"));
+        assert!(parse(&["--seed", "/i", "target"])
+            .unwrap_err()
+            .contains("--overlay"));
+        for bad in ["/etc", "../x", "a/../b", "", "a//b", "a/."] {
+            assert!(
+                parse(&["--overlay", "/w", "/l", "/u", "--seed", "/i", bad])
+                    .unwrap_err()
+                    .contains("seed"),
+                "{bad}"
+            );
+        }
         assert!(parse(&["--other"]).unwrap_err().contains("unknown"));
         assert!(parse(&["--socket"]).unwrap_err().contains("value"));
     }

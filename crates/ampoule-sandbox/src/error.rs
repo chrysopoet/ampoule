@@ -60,6 +60,10 @@ codes! {
     ForkStale => "fork_stale", Error::ForkStale { digest: "c".repeat(64) };
     ForkBudgetExceeded => "fork_budget_exceeded", Error::ForkBudgetExceeded { resource: ForkResource::Memory, limit: 1 << 30, wanted: (1 << 30) + (20 << 20) };
     WorkspaceTooLarge => "workspace_too_large", Error::WorkspaceTooLarge { shown: 17 << 30, limit: 16 << 30, largest: vec![(PathBuf::from("repos"), 12 << 30)] };
+    SeedNotFound => "seed_not_found", Error::SeedNotFound { digest: "a".repeat(64) };
+    SeedChanged => "seed_changed", Error::SeedChanged { digest: "a".repeat(64), found: "b".repeat(64) };
+    SeedPathShown => "seed_path_shown", Error::SeedPathShown { path: "src".to_string() };
+    SeedSourceMissing => "seed_source_missing", Error::SeedSourceMissing { path: "target".to_string() };
 }
 
 /// What a sandbox session's fork budget bounds ([`crate::ForkBudget`], ADR t5dg).
@@ -168,6 +172,14 @@ pub enum PolicyProblem {
     /// A request to open a sandbox session on a kept copy names another source than the copy's
     ///.
     KeptSourceDiffers(PathBuf),
+    /// A seed's path that is not relative names of letters, digits, `.`, `_` and `-` joined by
+    /// `/`, none of them `.` or `..`, or that is at or under another seed's path ([`crate::Seed`]).
+    BadSeedPath(String),
+    /// A seed for a session on a kept copy, which opens as it was left: a kept copy holds nothing
+    /// at a seed's path.
+    SeedWithKeptCopy,
+    /// A seed for a copy that is not a layer, which has no upper folder to put it under.
+    SeedWithoutLayer,
     /// A secret bound to a host that the rules do not allow.
     BindingOutsideHosts {
         /// The secret.
@@ -346,6 +358,31 @@ pub enum Error {
         /// The folder's biggest entries and the bytes shown under each, biggest first.
         largest: Vec<(PathBuf, u64)>,
     },
+    /// The workspace's store holds no seed image of this digest (ADR zkbg). Nothing was started.
+    SeedNotFound {
+        /// The digest asked for.
+        digest: String,
+    },
+    /// A seed's image is not the one its digest names: its SHA-256 differs (ADR zkbg). Nothing
+    /// was started.
+    SeedChanged {
+        /// The digest asked for.
+        digest: String,
+        /// The SHA-256 of the image as it is now.
+        found: String,
+    },
+    /// A seed's path is one where the caller's folder has something the guest is shown, which the
+    /// seed would hide (ADR zkbg). Only an absent or hidden path takes a seed. Nothing was started.
+    SeedPathShown {
+        /// The seed's path, relative to the caller's folder.
+        path: String,
+    },
+    /// A seed is made of what a guest wrote at a path of a kept copy, and the copy holds no
+    /// folder of its own there: nothing, a file, or a link (ADR zkbg). Nothing was written.
+    SeedSourceMissing {
+        /// The path, relative to the copy.
+        path: String,
+    },
 }
 
 impl Error {
@@ -380,6 +417,10 @@ impl Error {
             Error::ForkStale { .. } => ErrorCode::ForkStale,
             Error::ForkBudgetExceeded { .. } => ErrorCode::ForkBudgetExceeded,
             Error::WorkspaceTooLarge { .. } => ErrorCode::WorkspaceTooLarge,
+            Error::SeedNotFound { .. } => ErrorCode::SeedNotFound,
+            Error::SeedChanged { .. } => ErrorCode::SeedChanged,
+            Error::SeedPathShown { .. } => ErrorCode::SeedPathShown,
+            Error::SeedSourceMissing { .. } => ErrorCode::SeedSourceMissing,
         }
     }
 }
@@ -497,6 +538,21 @@ impl fmt::Display for Error {
                 }
                 Ok(())
             }
+            Error::SeedNotFound { digest } => {
+                write!(f, "the workspace keeps no seed {digest}")
+            }
+            Error::SeedChanged { digest, found } => write!(
+                f,
+                "the seed {digest} changed on disk: its image's SHA-256 is now {found}"
+            ),
+            Error::SeedPathShown { path } => write!(
+                f,
+                "a seed cannot go at {path}: the folder has something there that the guest is shown"
+            ),
+            Error::SeedSourceMissing { path } => write!(
+                f,
+                "the kept copy has no folder of its own at {path} to make a seed of"
+            ),
         }
     }
 }
@@ -531,7 +587,11 @@ impl std::error::Error for Error {
             | Error::ForkUnknown { .. }
             | Error::ForkStale { .. }
             | Error::ForkBudgetExceeded { .. }
-            | Error::WorkspaceTooLarge { .. } => None,
+            | Error::WorkspaceTooLarge { .. }
+            | Error::SeedNotFound { .. }
+            | Error::SeedChanged { .. }
+            | Error::SeedPathShown { .. }
+            | Error::SeedSourceMissing { .. } => None,
         }
     }
 }

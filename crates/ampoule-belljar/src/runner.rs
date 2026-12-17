@@ -29,7 +29,7 @@ use carboy::layer::LayerView;
 use carboy::Kind;
 use sequester::NotStarted;
 
-use crate::apply::{write_changes, Lower, Target};
+use crate::apply::{check_seed_folder, seed_folder, write_changes, Lower, Target};
 use crate::command::{environment, find_program, lookup, path_of};
 use crate::compose::{Composed, ImageBytes, ImageSource, OverlaySource, Place};
 use crate::protocol::{
@@ -109,6 +109,8 @@ struct WorldState {
     unseen: Option<Arc<Unseen>>,
     /// Each disk's image, mapped once, by its guest path.
     disks: Vec<(String, ImageBytes)>,
+    /// Each seed of the overlay, its image mapped once.
+    seeds: Vec<Seeded>,
     /// The root image, mapped once, when the root folder lies over one.
     root_image: Option<ImageBytes>,
     /// Whether the image now mapped takes files from the shared images: not when it was packed
@@ -127,6 +129,20 @@ struct WorldState {
     checked: (i64, u32),
     /// How many worlds were kept for clones.
     kept: u32,
+}
+
+/// A seed as the runner keeps it: its image under its folder in the overlay's upper folder, which
+/// takes the guest's writes there.
+struct Seeded {
+    /// The seed's path under the overlay's target, relative.
+    path: String,
+    /// Its guest path: the overlay's target and `path`.
+    guest: String,
+    /// Its folder in the overlay's upper folder.
+    folder: PathBuf,
+    /// Its image's file, and its bytes, mapped once.
+    image: PathBuf,
+    bytes: ImageBytes,
 }
 
 /// A command ready to run: its program's path in the image, its arguments, its environment and its
@@ -339,6 +355,32 @@ impl WorldState {
                 lower: Some(Lower::Folder(lower.clone())),
             });
         }
+        // Each seed lies over its folder in the upper folder, which takes the guest's writes under
+        // it; the image takes none.
+        let mut seeds = vec![];
+        if let (Some((guest, lower, upper)), Some(arg)) = (&overlay, &args.overlay) {
+            for seed in &arg.seeds {
+                let bytes = map_disk(&seed.image)?;
+                ImageSource::new(bytes.clone())
+                    .map_err(|e| failed(&format!("the seed {}", seed.image.display()), e.detail))?;
+                let folder = seed_folder(upper, lower, &seed.path)
+                    .map_err(|e| failed(&format!("making the seed's folder {}", seed.path), e))?;
+                let at = format!("{}/{}", guest.trim_end_matches('/'), seed.path);
+                targets.push(Target {
+                    at: Place::new(&at, &folder).at,
+                    host: folder.clone(),
+                    writable: true,
+                    lower: Some(Lower::Image(bytes.clone())),
+                });
+                seeds.push(Seeded {
+                    path: seed.path.clone(),
+                    guest: at,
+                    folder,
+                    image: seed.image.clone(),
+                    bytes,
+                });
+            }
+        }
         let mut disks = vec![];
         for disk in &args.disks {
             let bytes = map_disk(&disk.image)?;
@@ -365,6 +407,7 @@ impl WorldState {
             },
             overlay,
             disks,
+            seeds,
             root_image,
             image_shares: false,
             args,
@@ -375,9 +418,9 @@ impl WorldState {
         })
     }
 
-    /// The root, the grants, the disks and the overlay, as one source. The root image is shared
-    /// image 0 when there is one, and the disks' images are the shared images after it, in
-    /// order ([`WorldState::shared_paths`]).
+    /// The root, the grants, the disks, the overlay and its seeds, as one source. The root image
+    /// is shared image 0 when there is one, and the disks' images, then the seeds', are the shared
+    /// images after it, in order ([`WorldState::shared_paths`]).
     fn composed(&self) -> Composed {
         let places = shown(&self.args.grants, self.args.overlay.as_ref())
             .map(|grant| Place::new(&grant.guest, &grant.host))
@@ -403,7 +446,7 @@ impl WorldState {
                         .shared_as(index);
                     composed.with_image(guest, image)
                 });
-        match &self.overlay {
+        let composed = match &self.overlay {
             Some((guest, lower, upper)) => {
                 let mut source = OverlaySource::new(lower, upper);
                 if let Some(unseen) = &self.unseen {
@@ -412,7 +455,32 @@ impl WorldState {
                 composed.with_overlay(guest, lower, source)
             }
             None => composed,
+        };
+        let first = first + self.disks.len() as u16;
+        self.seeds
+            .iter()
+            .zip(first..)
+            .fold(composed, |composed, (seed, index)| {
+                let image = ImageSource::new(seed.bytes.clone())
+                    .expect("checked when mapped")
+                    .shared_as(index);
+                let source = OverlaySource::over(Box::new(image), &seed.folder);
+                composed.with_seed(&seed.guest, &seed.folder, source)
+            })
+    }
+
+    /// Checks that each seed's folder, and every folder on the way to it in the upper folder, is
+    /// still a folder: the world's image is never packed through a link there, nor its changes
+    /// written through one.
+    fn check_seeds(&self) -> Result<(), Failure> {
+        let Some((_, _, upper)) = &self.overlay else {
+            return Ok(());
+        };
+        for seed in &self.seeds {
+            check_seed_folder(upper, &seed.path)
+                .map_err(|e| failed(&format!("the seed's folder {}", seed.path), e))?;
         }
+        Ok(())
     }
 
     /// What a refresh may trust of the image before: over a root image, every folder but those that
@@ -476,12 +544,13 @@ impl WorldState {
     }
 
     /// The shared images a world's image takes files from, in their order: the root image, then
-    /// each disk's.
+    /// each disk's, then each seed's.
     fn shared_paths(&self) -> Vec<PathBuf> {
         self.args
             .root_image
             .iter()
             .chain(self.args.disks.iter().map(|disk| &disk.image))
+            .chain(self.seeds.iter().map(|seed| &seed.image))
             .cloned()
             .collect()
     }
@@ -491,6 +560,7 @@ impl WorldState {
         self.root_image
             .iter()
             .chain(self.disks.iter().map(|(_, bytes)| bytes))
+            .chain(self.seeds.iter().map(|seed| &seed.bytes))
             .map(|bytes| carboy::Image::open((**bytes).as_ref()).expect("checked when mapped"))
             .collect()
     }
@@ -504,6 +574,7 @@ impl WorldState {
     /// [`WorldState::pack`]; with `shared` false, every file's bytes are copied in, for a runner
     /// that maps one image.
     fn pack_with(&mut self, shared: bool) -> Result<(), Failure> {
+        self.check_seeds()?;
         self.packs += 1;
         let started = now();
         let path = self.args.scratch.join(format!("world-{}.img", self.packs));
@@ -541,6 +612,7 @@ impl WorldState {
     /// image holds only what changed and keeps the rest in the line's base, which the world maps
     /// with it, so a turn costs in proportion to the change, not to the world.
     fn refresh(&mut self) -> Result<(), Failure> {
+        self.check_seeds()?;
         let started = now();
         let composed = self.composed();
         self.packs += 1;
@@ -888,6 +960,7 @@ impl WorldState {
     /// Writes the run's changes, read from its layer, to their folders. A run that left no layer
     /// changed nothing.
     fn take_layer(&mut self, layer: &Path) -> Result<(), Failure> {
+        self.check_seeds()?;
         let file = match fs::File::open(layer) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),

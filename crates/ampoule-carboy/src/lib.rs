@@ -156,8 +156,9 @@ fn make_private(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The SHA-256 of the file, as 64 lowercase hex digits, and its length.
-fn sha256_of(path: &Path) -> io::Result<(String, u64)> {
+/// The SHA-256 of the file, as 64 lowercase hex digits, and its length: the name a disk's image
+/// or a seed's image is kept and checked by.
+pub fn sha256_of(path: &Path) -> io::Result<(String, u64)> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];

@@ -34,8 +34,37 @@ pub struct Args {
     pub timeout: Option<Duration>,
     /// Whether to apply the copy's changes to the project.
     pub apply: bool,
+    /// The seeds, each `PATH=DIGEST` as given.
+    pub seeds: Vec<String>,
     /// The command and its arguments.
     pub argv: Vec<OsString>,
+}
+
+/// The seeds `given`, each `PATH=DIGEST`, as a path and a digest. The path is relative to the
+/// project and the digest is a SHA-256, by the core's rules; anything else is a usage error, before
+/// anything is read or made.
+pub(crate) fn parse_seeds(given: &[String]) -> Result<Vec<(String, String)>, CliError> {
+    given
+        .iter()
+        .map(|text| {
+            let (path, digest) = text.rsplit_once('=').ok_or_else(|| {
+                CliError::Usage(format!(
+                    "--seed '{text}' is not PATH=DIGEST; `ampoule seed list` shows the digests"
+                ))
+            })?;
+            if !ampoule_sandbox::is_seed_path(path) {
+                return Err(CliError::Usage(format!(
+                    "--seed '{text}': the path must be relative to the project, with no `..`"
+                )));
+            }
+            if !ampoule_sandbox::is_sha256(digest) {
+                return Err(CliError::Usage(format!(
+                    "--seed '{text}': the digest must be 64 lowercase hex digits, as `ampoule seed list` shows"
+                )));
+            }
+            Ok((path.to_string(), digest.to_string()))
+        })
+        .collect()
 }
 
 /// The text of the policy file at `path`.
@@ -164,20 +193,25 @@ fn progress(event: Event<'_>) {
 }
 
 /// Checks the policy's packs, finds or makes the workspace of `dir` (asking on a terminal), then lets
-/// `ampoule-vm` prepare the rest. A pack that cannot be named is refused before a workspace is
-/// made.
+/// `ampoule-vm` prepare the rest, with the seeds `seeds`, which the session checks as it opens. A
+/// pack that cannot be named is refused before a workspace is made.
 fn prepare(
     vm: &Vm,
     dir: &Path,
     init: bool,
     file: PolicyFile,
     source: &Source,
+    seeds: Vec<(String, String)>,
 ) -> Result<Prepared, CliError> {
     vm.packs(&file)?;
     let project = fs::canonicalize(dir)
         .map_err(|error| CliError::Usage(format!("{} cannot be used ({error})", dir.display())))?;
     workspace(vm.locations(), &project, init)?;
-    Ok(vm.prepare(&project, file, source, &progress)?)
+    let mut prepared = vm.prepare(&project, file, source, &progress)?;
+    for (path, digest) in seeds {
+        prepared.add_seed(path, digest);
+    }
+    Ok(prepared)
 }
 
 /// A sink that writes a command's output to ampoule's own streams as it comes.
@@ -203,9 +237,10 @@ pub fn here(interrupted: Arc<AtomicBool>) -> Result<Vm, CliError> {
 
 /// Runs the command. `interrupted` is the flag Ctrl-C sets.
 pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<Answer, CliError> {
+    let seeds = parse_seeds(&args.seeds)?;
     let vm = here(interrupted.clone())?;
     let (source, file) = run_policy(&vm, &args.policy, &args.workspace)?;
-    let prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
+    let prepared = prepare(&vm, &args.workspace, args.init, file, &source, seeds)?;
     let command = GuestCommand {
         argv: args.argv,
         timeout: args.timeout,
@@ -318,6 +353,8 @@ pub struct SessionArgs {
     pub keep: bool,
     /// The kept copy to open on, in place of a new copy.
     pub kept: Option<String>,
+    /// The seeds, each `PATH=DIGEST` as given.
+    pub seeds: Vec<String>,
 }
 
 /// Writes one event as one line of standard output.
@@ -335,6 +372,13 @@ const LINE_POLL: Duration = Duration::from_millis(50);
 /// standard output, and the run's document at the end of input. Everything is written as it comes;
 /// the answer is empty.
 pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliError> {
+    let seeds = parse_seeds(&args.seeds)?;
+    // A kept copy was made without seeds, and a later session would open it without them.
+    if !seeds.is_empty() && args.kept.is_some() {
+        return Err(CliError::Usage(
+            "--seed cannot be given with --kept: a kept copy opens as it was left".to_string(),
+        ));
+    }
     let vm = here(interrupted.clone())?;
     let kept_id = match &args.kept {
         Some(id) => Some(ampoule_sandbox::KeptId::parse(id).ok_or_else(|| {
@@ -345,7 +389,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
         None => None,
     };
     let (source, file) = session_policy(&vm, &args.policy, &args.workspace)?;
-    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
+    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source, seeds)?;
     if args.keep {
         prepared.keep_copy();
     }
@@ -614,7 +658,7 @@ pub fn shell(args: ShellArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, Cl
     }
     let vm = here(interrupted.clone())?;
     let (source, file) = session_policy(&vm, &args.policy, &args.workspace)?;
-    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source)?;
+    let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source, vec![])?;
     prepared.use_terminal();
     let argv = if args.argv.is_empty() {
         vec![OsString::from("sh")]
