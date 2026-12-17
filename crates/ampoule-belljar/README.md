@@ -39,6 +39,7 @@ The VM sandbox's machine: an adapter of the machine port of [`ampoule-sandbox`](
 | Code | When |
 |---|---|
 | `tier_unsupported` | A program that makes a system call belljar does not answer (`TierFeature::SystemCall`, with its number); a command kept with more than one thread (`Clones`) |
+| `workspace_too_large` | `boot` found that the overlay's lower folder shows the guest more than the 16 GiB an image holds (what `Unseen` does not hide), before any runner starts. The error names the biggest top-level entries |
 | `sandbox_unavailable` | The runner is not there, or no folder could be made for the guest |
 | `sandbox_unsupported` | The runner exited with `EXIT_NO_PLATFORM`: belljar runs on macOS on Apple silicon. On Windows `boot` says so without a runner |
 | `guest_lost` | The runner ended for another reason, did not answer in time, the connection broke, or belljar failed a run (the detail says how) |

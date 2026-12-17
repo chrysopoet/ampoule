@@ -59,6 +59,7 @@ codes! {
     ForkUnknown => "fork_unknown", Error::ForkUnknown { fork: 3 };
     ForkStale => "fork_stale", Error::ForkStale { digest: "c".repeat(64) };
     ForkBudgetExceeded => "fork_budget_exceeded", Error::ForkBudgetExceeded { resource: ForkResource::Memory, limit: 1 << 30, wanted: (1 << 30) + (20 << 20) };
+    WorkspaceTooLarge => "workspace_too_large", Error::WorkspaceTooLarge { shown: 17 << 30, limit: 16 << 30, largest: vec![(PathBuf::from("repos"), 12 << 30)] };
 }
 
 /// What a sandbox session's fork budget bounds ([`crate::ForkBudget`], ADR t5dg).
@@ -335,6 +336,16 @@ pub enum Error {
         /// What the forks would hold with this one, in the same unit.
         wanted: u64,
     },
+    /// What the world would be shown of the caller's folder is more than a world holds. Nothing
+    /// was started.
+    WorkspaceTooLarge {
+        /// The bytes of the files and links the world would be shown.
+        shown: u64,
+        /// The most a world holds.
+        limit: u64,
+        /// The folder's biggest entries and the bytes shown under each, biggest first.
+        largest: Vec<(PathBuf, u64)>,
+    },
 }
 
 impl Error {
@@ -368,6 +379,7 @@ impl Error {
             Error::ForkUnknown { .. } => ErrorCode::ForkUnknown,
             Error::ForkStale { .. } => ErrorCode::ForkStale,
             Error::ForkBudgetExceeded { .. } => ErrorCode::ForkBudgetExceeded,
+            Error::WorkspaceTooLarge { .. } => ErrorCode::WorkspaceTooLarge,
         }
     }
 }
@@ -470,6 +482,21 @@ impl fmt::Display for Error {
                 "a fork would take the sandbox session's {} to {wanted}, past its budget of {limit}",
                 resource.as_str()
             ),
+            Error::WorkspaceTooLarge {
+                shown,
+                limit,
+                largest,
+            } => {
+                write!(
+                    f,
+                    "the folder shows a world {shown} bytes, more than the {limit} a world holds"
+                )?;
+                for (n, (path, bytes)) in largest.iter().enumerate() {
+                    let lead = if n == 0 { "; the biggest are " } else { ", " };
+                    write!(f, "{lead}{} ({bytes} bytes)", path.display())?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -503,7 +530,8 @@ impl std::error::Error for Error {
             | Error::TierUnsupported { .. }
             | Error::ForkUnknown { .. }
             | Error::ForkStale { .. }
-            | Error::ForkBudgetExceeded { .. } => None,
+            | Error::ForkBudgetExceeded { .. }
+            | Error::WorkspaceTooLarge { .. } => None,
         }
     }
 }
