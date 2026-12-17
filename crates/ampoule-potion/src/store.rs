@@ -11,6 +11,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::time::Instant;
 
 use ampoule_sandbox::{sidecar_path, DiskWriter, PackMount};
 use potion::{hex, Digest, EnsureError, InstallWorld, Kind, LockedPack, NoHost, Store, StoreError};
@@ -208,7 +209,8 @@ impl Packs {
             reference: reference.text(),
         })?;
         progress(&format!(
-            "installing {reference} for the guest, in the install world"
+            "installing {reference} for the guest, in the install world: only the first run on this \
+             machine does this, the image is kept"
         ));
         let digest = self.install(reference, locked.as_ref(), world, writer, progress)?;
         let hex_digest = hex(&digest.0);
@@ -245,6 +247,7 @@ impl Packs {
         let scratch = work.path().join("install");
         fs::create_dir_all(&scratch).map_err(PackError::StoreFailed)?;
         let installer = installer(reference.kind);
+        let started = Instant::now();
         let digest = match locked {
             Some(locked) => {
                 potion::ensure(locked, &NoHost, &store, &*installer, world, &scratch).map_err(
@@ -294,6 +297,10 @@ impl Packs {
                 .digest
             }
         };
+        progress(&format!(
+            "installed {reference} in {} s",
+            started.elapsed().as_secs()
+        ));
         let tree = work.path().join("tree");
         store.write_tree(&digest, &tree).map_err(store_error)?;
         if reference.kind == Kind::Userland {
