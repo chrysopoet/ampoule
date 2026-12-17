@@ -91,6 +91,43 @@ fn an_unlocked_pack_is_installed_kept_as_an_image_and_locked() {
 }
 
 #[test]
+fn a_first_install_says_it_is_the_first_and_how_long_it_took_and_a_kept_pack_says_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = packs_in(dir.path());
+    let lock = lock_path(&dir.path().join("ampoule.toml"));
+    let world = FakeWorld::new(Behaviour::Writes(files()));
+    let said = std::cell::RefCell::new(Vec::<String>::new());
+    let run = |packs: &Packs| {
+        packs
+            .ensure(
+                &node(),
+                Some(&lock),
+                Some(&world),
+                &ampoule_carboy::CarboyWriter,
+                &|line| said.borrow_mut().push(line.to_string()),
+            )
+            .unwrap()
+    };
+    run(&packs);
+    let first = said.borrow().clone();
+    assert_eq!(first.len(), 3, "{first:?}");
+    assert!(
+        first[0].starts_with("installing node@26.14.0 "),
+        "{first:?}"
+    );
+    assert!(first[0].contains("first run"), "{first:?}");
+    assert!(
+        first[1].starts_with("installed node@26.14.0 in "),
+        "{first:?}"
+    );
+    assert!(first[1].ends_with(" s"), "{first:?}");
+    assert!(first[2].starts_with("writing the disk image"), "{first:?}");
+    said.borrow_mut().clear();
+    run(&packs);
+    assert!(said.borrow().is_empty(), "{:?}", said.borrow());
+}
+
+#[test]
 fn a_locked_and_kept_pack_installs_nothing_again() {
     let dir = tempfile::tempdir().unwrap();
     let packs = Packs::new(dir.path().join("toolchains"));
