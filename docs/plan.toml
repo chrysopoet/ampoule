@@ -74,6 +74,14 @@ design = '''
 With no paths, `kept patch`, `kept show` and `kept apply` include the changes that the git ignore rules cover, which the session's change set and its receipt count only as ignored: after one `cargo test` in a session, `kept show` listed 1335 changes and `kept patch` wrote 947 sections (240 MB) beside the one reviewed file. They should give the reviewed change set, with the policy's `review` paths, as the session does, or `kept patch` should take paths as `kept apply` does. A caller filters the patch to the session's change set until then.
 '''
 
+[[item]]
+id = "hide-regenerable-by-marker"
+horizon = "next"
+title = "Hide the folders a tool's marker file names as regenerable, tagged or not"
+design = '''
+A Rust `target/` is hidden today only when it carries `CACHEDIR.TAG` (ADR 47ha). Also hide, by a fixed rule and with no setting, `target/` beside a `Cargo.toml`, `__pycache__/`, and a `.venv/` with a `pyvenv.cfg`, so an untagged one does not weigh into the image (the limit is 16 GiB). Risk: none added, the guest is shown less; the only failure is a wrong guess that hides a folder a command needs, which fails loudly, and the rule names only folders by marker, so nothing in a project can widen what is shown. A test per marker, a test that a folder beside no marker is still shown, and a measurement of the image size and the copy time before and after with ledgerbook.
+'''
+
 # --------------------------------------------------------------- later
 
 [[item]]
@@ -235,4 +243,20 @@ horizon = "later"
 title = "The bootstrap image holds the files the userland's plan fetches"
 design = '''
 ampoule writes its bootstrap image with `write_image(potion_apk::PACKAGES, ...)`, so its world still fetches the set again for `apk`. Passing `potion_apk::bootstrap::root_packages()` puts every file the plan names in the image's held folder, and its first install fetches each once (potion ADR n5rb, decision 16). Measured with ledgerbook against potion's measurement `potion-first-install`. Needs nothing else.
+'''
+
+[[item]]
+id = "skip-ignored-opt-in"
+horizon = "later"
+title = "A policy setting that leaves every git-ignored path out of the guest's view, except the `review` paths"
+design = '''
+Smallest images, no list to keep: one boolean in the policy, off by default. Not on by default because an ignored file is sometimes an input (generated code, vendored data, a local `.env`), and a guest without it fails with a confusing error. Risk: no added exposure, the guest is shown less; the cost is correctness, so the help text and the `workspace_too_large` hint name it as the other way to shrink a folder. Tests with a fixture repository whose ignore rules cover a folder and a `review` path.
+'''
+
+[[item]]
+id = "warm-cache-grant"
+horizon = "later"
+title = "A writable cache folder per workspace for the build folder and the registry, named by the policy"
+design = '''
+The ampoule half of the chrysopoet item `sandboxed-warm-cache`: a Linux build folder and fetched crates kept between runs, outside the image, so nothing of them is packed or rebuilt. Risk, and it is a real one: a run can leave something in the shared cache (a changed object in the build folder, a changed crate in the registry cache) that a later run, even of another command, trusts and runs. Needs a decision first on what one run may leave for the next: for example a read-only registry cache that checks each crate against its checksum, one cache per command set, or a build folder that is rebuilt when its inputs' digests differ, and a security test that a poisoned cache is not trusted. Measured with the sandboxed-commands spec in ledgerbook.
 '''
