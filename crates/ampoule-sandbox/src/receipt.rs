@@ -110,6 +110,17 @@ pub struct Receipt {
     /// For a clone of a swarm, the digest of the kept state it went on from
     /// ([`crate::CloneSource::digest`]); `None` for a run or a sandbox session.
     pub clone_of: Option<String>,
+    /// The seeds the guest saw in its copy, each by its path and the SHA-256 of its image.
+    pub seeds: Vec<SeedRecord>,
+}
+
+/// A seed a run's guest saw: where, and which image.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeedRecord {
+    /// Its path, relative to the workspace.
+    pub path: String,
+    /// The SHA-256 of its image file.
+    pub digest: String,
 }
 
 impl Receipt {
@@ -148,6 +159,7 @@ impl Receipt {
             applied: vec![],
             discarded: vec![],
             clone_of: None,
+            seeds: vec![],
         }
     }
 }

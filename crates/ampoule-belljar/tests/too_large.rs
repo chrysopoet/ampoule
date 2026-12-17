@@ -41,6 +41,7 @@ fn world(lower: &Path, hide: Hide) -> World {
             upper: "/.ampoule/layer/upper".into(),
             work: "/.ampoule/layer/work".into(),
             hide,
+            seeds: vec![],
         }),
         disks: vec![],
     }

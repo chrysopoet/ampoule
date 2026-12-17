@@ -84,6 +84,7 @@ fn request(place: &Place) -> Request {
         },
         terminal: false,
         layer: false,
+        seeds: vec![],
     }
 }
 

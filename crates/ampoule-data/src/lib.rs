@@ -20,6 +20,8 @@ pub const PRODUCT: &str = "ampoule";
 
 /// The folder, in a workspace's ampoule folder, where a run's copies are made.
 pub const COPIES_FOLDER: &str = "copies";
+/// The folder, in a workspace's ampoule folder, where its seeds are kept.
+pub const SEEDS_FOLDER: &str = "seeds";
 /// The name of a workspace's policy file in ampoule's folder of it.
 pub const POLICY_FILE: &str = "policy.toml";
 
@@ -194,6 +196,14 @@ impl Locations {
     pub fn copies_dir(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
         let dir = self.product_dir(workspace)?.join(COPIES_FOLDER);
         fs::create_dir_all(&dir).map_err(DataError::Io)?;
+        Ok(dir)
+    }
+
+    /// The store of the workspace's seeds: `seeds` in ampoule's folder of the workspace, made for
+    /// its owner only when first asked for. Each seed is a carboy image named by its SHA-256.
+    pub fn seeds_dir(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
+        let dir = self.product_dir(workspace)?.join(SEEDS_FOLDER);
+        create_private_dir(&dir)?;
         Ok(dir)
     }
 

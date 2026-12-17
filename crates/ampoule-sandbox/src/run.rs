@@ -107,6 +107,190 @@ pub struct Request {
     /// The carboy image the world's root lies over, read in place, such as potion's userland
     /// pack's. The world's root folder starts empty and takes its changes.
     pub root_image: RootImage,
+    /// The seeds the guest sees in its copy, each a carboy image at a path the project folder does
+    /// not show the guest. Only a new copy that is a layer takes them, and it cannot be kept.
+    pub seeds: Vec<Seed>,
+}
+
+/// A carboy image the guest sees, read only, under its copy at `path`: what it writes there goes to
+/// the copy, never to the image. The caller has checked the image against its digest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seed {
+    /// Where it shows, relative to the workspace: names joined by `/`, as [`is_seed_path`] accepts.
+    pub path: String,
+    /// The image file on the host.
+    pub image: PathBuf,
+    /// The SHA-256 of the image file, which the receipt records.
+    pub digest: String,
+}
+
+/// Whether `path` is a seed's path: relative to the workspace, not empty, names joined by `/`, each
+/// a name a guest path may have ([`crate::is_guest_path`]), none `.` or `..`.
+pub fn is_seed_path(path: &str) -> bool {
+    !path.is_empty() && crate::is_guest_path(&format!("/{path}"))
+}
+
+/// Whether `digest` is a SHA-256 as ampoule writes it: 64 lowercase hexadecimal digits.
+pub fn is_sha256(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Whether the relative path `path` is the seed path `seed`, or lies under it.
+fn at_or_under(path: &std::path::Path, seed: &str) -> bool {
+    path.starts_with(seed)
+}
+
+/// Refuses seeds that cannot be given: a path that is not a seed's path, a digest that is not a
+/// SHA-256, two seeds at one path or one under another, and a path at which the project folder
+/// shows the guest something ([`Error::SeedPathShown`]). [`Sandbox::open`] runs it; a caller runs
+/// it first to refuse a request before it reads any seed's image. It reads no image.
+pub fn check_seeds(request: &Request) -> Result<(), Error> {
+    let bad = |path: &str| {
+        Err(Error::PolicyInvalid(crate::PolicyProblem::BadSeedPath(
+            path.to_string(),
+        )))
+    };
+    for (n, seed) in request.seeds.iter().enumerate() {
+        if !is_seed_path(&seed.path) {
+            return bad(&seed.path);
+        }
+        if !is_sha256(&seed.digest) {
+            return Err(Error::PolicyInvalid(crate::PolicyProblem::BadImageDigest(
+                seed.digest.clone(),
+            )));
+        }
+        let nested = request.seeds[..n].iter().any(|other| {
+            at_or_under(std::path::Path::new(&seed.path), &other.path)
+                || at_or_under(std::path::Path::new(&other.path), &seed.path)
+        });
+        if nested {
+            return bad(&seed.path);
+        }
+    }
+    if request.seeds.is_empty() {
+        return Ok(());
+    }
+    let unseen = crate::Unseen::new(
+        &request.source,
+        &crate::Hide {
+            review: request.review.clone(),
+            skip: request.skip.clone(),
+        },
+    );
+    for seed in &request.seeds {
+        if shows(&request.source, &unseen, &seed.path) {
+            return Err(Error::SeedPathShown {
+                path: seed.path.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Whether the folder `source`, as `unseen` says the guest sees it, shows the guest something at
+/// the relative path `path`: the path itself, or a part of it that is not a folder. A path that is
+/// absent, or under a part the guest is not shown, shows nothing. A part that cannot be read
+/// counts as shown, so a doubt refuses the seed.
+fn shows(source: &std::path::Path, unseen: &crate::Unseen, path: &str) -> bool {
+    let names: Vec<&str> = path.split('/').collect();
+    let mut prefix = PathBuf::new();
+    for (at, name) in names.iter().enumerate() {
+        prefix.push(name);
+        let meta = match std::fs::symlink_metadata(source.join(&prefix)) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
+            Err(_) => return true,
+        };
+        let kind = if meta.is_dir() {
+            crate::Kind::Directory
+        } else if meta.file_type().is_symlink() {
+            crate::Kind::Symlink
+        } else {
+            crate::Kind::File
+        };
+        if unseen.hides_itself(&prefix, kind) {
+            return false;
+        }
+        if at + 1 == names.len() || kind != crate::Kind::Directory {
+            return true;
+        }
+    }
+    true
+}
+
+/// Moves out of `changeset` into `ignored` what the seeds account for: every change at or under a
+/// seed's path, and a folder added or changed above one that holds no other reviewed change, such
+/// as the folders made to hold a seed.
+fn set_aside_seeds(
+    changeset: Changeset,
+    mut ignored: Changeset,
+    seeds: &[Seed],
+) -> (Changeset, Changeset) {
+    if seeds.is_empty() {
+        return (changeset, ignored);
+    }
+    let under_seed = |change: &crate::Change| {
+        seeds
+            .iter()
+            .any(|seed| at_or_under(&change.path, &seed.path))
+    };
+    let mut kept = Changeset::default();
+    let lists = [
+        (changeset.added, &mut kept.added, &mut ignored.added),
+        (changeset.changed, &mut kept.changed, &mut ignored.changed),
+        (changeset.deleted, &mut kept.deleted, &mut ignored.deleted),
+    ];
+    for (changes, to_kept, to_ignored) in lists {
+        for change in changes {
+            if under_seed(&change) {
+                to_ignored.push(change);
+            } else {
+                to_kept.push(change);
+            }
+        }
+    }
+    let above_seed = |change: &crate::Change| {
+        change.kind == crate::Kind::Directory
+            && seeds.iter().any(|seed| {
+                let seed = std::path::Path::new(&seed.path);
+                seed != change.path && seed.starts_with(&change.path)
+            })
+    };
+    // The paths a folder above a seed is kept for: every reviewed change but such folders.
+    let others: Vec<PathBuf> = kept
+        .added
+        .iter()
+        .chain(&kept.changed)
+        .filter(|change| !above_seed(change))
+        .chain(&kept.deleted)
+        .map(|change| change.path.clone())
+        .collect();
+    let holds_other = |folder: &std::path::Path| {
+        others
+            .iter()
+            .any(|path| path != folder && path.starts_with(folder))
+    };
+    let mut result = Changeset {
+        deleted: std::mem::take(&mut kept.deleted),
+        ..Changeset::default()
+    };
+    let lists = [
+        (kept.added, &mut result.added, &mut ignored.added),
+        (kept.changed, &mut result.changed, &mut ignored.changed),
+    ];
+    for (changes, to_result, to_ignored) in lists {
+        for change in changes {
+            if above_seed(&change) && !holds_other(&change.path) {
+                to_ignored.push(change);
+            } else {
+                to_result.push(change);
+            }
+        }
+    }
+    (result, ignored)
 }
 
 /// A carboy image that is a world's root, read in place: its file and the SHA-256 of the file,
@@ -536,6 +720,14 @@ impl Session {
                 image_digest: pack.image_digest.clone(),
             })
             .collect();
+        receipt.seeds = request
+            .seeds
+            .iter()
+            .map(|seed| crate::SeedRecord {
+                path: seed.path.clone(),
+                digest: seed.digest.clone(),
+            })
+            .collect();
         receipt
     }
 
@@ -572,6 +764,7 @@ impl Session {
         // The rules are the project's as the copy was made, so a command cannot hide its changes.
         let rules = IgnoreRules::new(&ignore_files, &request.review);
         let (changeset, ignored) = rules.split(changes);
+        let (changeset, ignored) = set_aside_seeds(changeset, ignored, &request.seeds);
         let commands = std::mem::take(&mut self.commands);
         let mut receipt = self.receipt(decisions, changeset, commands);
         receipt.ignored = crate::IgnoredCount::of(&ignored);
@@ -660,6 +853,10 @@ impl<'a> Sandbox<'a> {
         id: &crate::KeptId,
         request: Request,
     ) -> Result<Session, Error> {
+        // A kept copy was never seeded, and a seed is given only to a new one.
+        if !request.seeds.is_empty() {
+            return Err(Error::PolicyInvalid(crate::PolicyProblem::SeedWithKeptCopy));
+        }
         let info = kept.info(id)?;
         if info.source != request.source {
             return Err(Error::PolicyInvalid(
@@ -686,6 +883,7 @@ impl<'a> Sandbox<'a> {
             ));
         }
         check_sockets(&request)?;
+        check_seeds(&request)?;
         let machine = self.machine;
         let expected_build = &self.expected_build;
         let cloner = self.cloner;
@@ -700,6 +898,11 @@ impl<'a> Sandbox<'a> {
             })
             .collect();
         let workspace = workspace(&request, cloner)?;
+        // A seed lies under a layer's upper folder, so a copy of its own cannot take one.
+        if !request.seeds.is_empty() && workspace.layer().is_none() {
+            let _ = workspace.delete();
+            return Err(Error::PolicyInvalid(crate::PolicyProblem::SeedWithoutLayer));
+        }
         let root_image = request.root_image.clone();
         let image = match self.empty_root() {
             Ok(image) => image,
@@ -772,6 +975,14 @@ impl<'a> Sandbox<'a> {
                         review: request.review.clone(),
                         skip: request.skip.clone(),
                     },
+                    seeds: request
+                        .seeds
+                        .iter()
+                        .map(|seed| crate::OverlaySeed {
+                            path: seed.path.clone(),
+                            image: seed.image.clone(),
+                        })
+                        .collect(),
                 }),
             ),
             None => (
@@ -823,6 +1034,7 @@ impl<'a> Sandbox<'a> {
             proxy_port: request.proxy_port,
             overlay,
         };
+        let seed_paths: Vec<String> = request.seeds.iter().map(|s| s.path.clone()).collect();
         match boot_checked(machine, &world, expected_build) {
             Ok((guest, report)) => Ok(Session {
                 open: Some(Open {
@@ -830,7 +1042,7 @@ impl<'a> Sandbox<'a> {
                     relay,
                     links,
                     image,
-                    workspace: Changes::new(workspace),
+                    workspace: Changes::new(workspace).with_seeds(seed_paths),
                 }),
                 request,
                 grants: records,
@@ -862,5 +1074,137 @@ impl<'a> Sandbox<'a> {
         let outcome = session.exec(command)?;
         let run = session.finish()?;
         Ok((outcome, run))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Change, ErrorCode, PolicyProblem};
+
+    fn request(source: &std::path::Path, seeds: &[&str]) -> Request {
+        Request {
+            source: source.to_path_buf(),
+            grants: vec![],
+            rules: EgressRules::new(vec![], vec![], vec![]).unwrap(),
+            memory_mib: 256,
+            cpus: 1,
+            review: vec![],
+            skip: vec![],
+            toolchains: vec![],
+            ports: vec![],
+            proxy_port: crate::DEFAULT_PROXY_PORT,
+            sockets: vec![],
+            root_image: RootImage {
+                image: PathBuf::from("/root.img"),
+                image_digest: "ab".repeat(32),
+            },
+            terminal: false,
+            layer: true,
+            seeds: seeds
+                .iter()
+                .map(|path| Seed {
+                    path: path.to_string(),
+                    digest: "cd".repeat(32),
+                    image: PathBuf::new(),
+                })
+                .collect(),
+        }
+    }
+
+    fn code(request: &Request) -> Option<ErrorCode> {
+        check_seeds(request).err().map(|error| error.code())
+    }
+
+    /// A seed at a path the project folder shows the guest is refused, whether the path is there
+    /// or a part above it is a file; a path that is absent, or that the guest is not shown, takes
+    /// one.
+    #[test]
+    fn a_seed_at_a_path_the_guest_is_shown_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("target/debug")).unwrap();
+        std::fs::write(dir.path().join("notes.txt"), "a file").unwrap();
+        for shown in ["target", "target/debug", "notes.txt", "notes.txt/below"] {
+            assert_eq!(
+                code(&request(dir.path(), &[shown])),
+                Some(ErrorCode::SeedPathShown),
+                "{shown}"
+            );
+        }
+        for absent in ["node_modules", "target/release", "a/b/c"] {
+            assert_eq!(code(&request(dir.path(), &[absent])), None, "{absent}");
+        }
+        let mut hidden = request(dir.path(), &["target", "target2/x"]);
+        hidden.skip = vec!["target".to_string()];
+        assert_eq!(code(&hidden), None, "a path the guest is never shown");
+    }
+
+    /// A path that is not a seed's, two seeds at one path or one under another, and a digest that
+    /// is not a SHA-256 are refused before the project folder is read.
+    #[test]
+    fn a_seed_that_cannot_be_given_is_refused_as_a_bad_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        for seeds in [
+            &["/abs"][..],
+            &["../up"],
+            &["a/../b"],
+            &[""],
+            &["a//b"],
+            &["a", "a"],
+            &["a", "a/b"],
+            &["a/b", "a"],
+        ] {
+            let error = check_seeds(&request(dir.path(), seeds)).unwrap_err();
+            assert!(
+                matches!(error, Error::PolicyInvalid(PolicyProblem::BadSeedPath(_))),
+                "{seeds:?}: {error:?}"
+            );
+        }
+        let mut bad = request(dir.path(), &["a"]);
+        bad.seeds[0].digest = "AB".repeat(32);
+        assert!(matches!(
+            check_seeds(&bad),
+            Err(Error::PolicyInvalid(PolicyProblem::BadImageDigest(_)))
+        ));
+    }
+
+    /// A change at or under a seed's path, and a folder made only to hold one, are set aside; a
+    /// change beside a seed, or a folder that holds another change, stays to review.
+    #[test]
+    fn a_change_at_a_seed_is_set_aside_and_one_beside_it_is_kept() {
+        let seeds = [Seed {
+            path: "web/node_modules".to_string(),
+            digest: "cd".repeat(32),
+            image: PathBuf::new(),
+        }];
+        let changeset = Changeset {
+            added: vec![
+                Change::directory("web"),
+                Change::directory("web/node_modules"),
+                Change::file("web/node_modules/new.js"),
+            ],
+            changed: vec![Change::file("web/node_modules/left/index.js")],
+            deleted: vec![Change::file("web/node_modules/gone.js")],
+        };
+        let (kept, ignored) = set_aside_seeds(changeset, Changeset::default(), &seeds);
+        assert_eq!(kept, Changeset::default());
+        assert_eq!(ignored.added.len(), 3);
+        assert_eq!(ignored.changed.len(), 1);
+        assert_eq!(ignored.deleted.len(), 1);
+
+        let changeset = Changeset {
+            added: vec![
+                Change::directory("web"),
+                Change::file("web/app.js"),
+                Change::file("web/node_modules/new.js"),
+            ],
+            ..Changeset::default()
+        };
+        let (kept, ignored) = set_aside_seeds(changeset, Changeset::default(), &seeds);
+        assert_eq!(
+            kept.added,
+            [Change::directory("web"), Change::file("web/app.js")]
+        );
+        assert_eq!(ignored.added, [Change::file("web/node_modules/new.js")]);
     }
 }

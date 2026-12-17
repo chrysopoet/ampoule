@@ -12,14 +12,14 @@ use ampoule_policy::{Context, Policy, PolicyFile, Source};
 use ampoule_potion::{PackCheck, PackRef, Packs, ReadyPack};
 use ampoule_relay::RelayEgress;
 use ampoule_sandbox::{
-    Access, Changes, Error as SandboxError, Grant, HostSocket, KeptId, Request, RootImage, Run,
-    Sandbox, Session,
+    Access, Changes, Error as SandboxError, Grant, HostSocket, KeptCopies, KeptId, PolicyProblem,
+    Request, RootImage, Run, Sandbox, Seed, Session,
 };
 use potion::InstallWorld;
 use sequester_process::System;
 use serde_json::Value as Json;
 
-use crate::{Secrets, VmError};
+use crate::{MadeSeed, Secrets, Seeds, VmError};
 
 /// ampoule's lock of the root pack, in the packs' folder, in potion's lock format.
 pub const ROOT_LOCK: &str = "root.lock";
@@ -84,6 +84,9 @@ pub struct Prepared {
     check: PackCheck,
     source: &'static str,
     layers: Option<PathBuf>,
+    /// The seeds asked for, each its path and digest, found in the workspace's store and checked
+    /// when the session opens.
+    seeds: Vec<(String, String)>,
 }
 
 /// A sandbox session of the VM sandbox, open: the core's [`Session`], and the hold on the workspace,
@@ -307,11 +310,13 @@ impl Vm {
                 terminal: false,
                 layer: false,
                 root_image,
+                seeds: vec![],
             },
             workspace,
             check,
             source: source.name(),
             layers: None,
+            seeds: vec![],
         })
     }
 
@@ -389,10 +394,12 @@ impl Vm {
             check,
             source,
             layers,
+            seeds,
         } = prepared;
         self.check_runner()?;
         let locations = self.locations();
         let hold = locations.hold(&workspace)?;
+        let request = self.seeded(request, &workspace, &seeds, kept.is_some())?;
         // The project is not copied: the guest reads it through a layer. The world's root folder
         // starts empty, over its root image.
         let copies = locations.copies_dir(&workspace)?;
@@ -420,6 +427,74 @@ impl Vm {
             source,
             _hold: hold,
         })
+    }
+
+    /// `request` with the seeds `seeds`, each found in the store of `workspace` and checked. A
+    /// session on a kept copy takes none. The core's rules run first, so a path it refuses costs
+    /// no read of an image; then each image is read whole and its SHA-256 compared with its digest.
+    fn seeded(
+        &self,
+        mut request: Request,
+        workspace: &Workspace,
+        seeds: &[(String, String)],
+        kept: bool,
+    ) -> Result<Request, VmError> {
+        if seeds.is_empty() {
+            return Ok(request);
+        }
+        if kept {
+            return Err(SandboxError::PolicyInvalid(PolicyProblem::SeedWithKeptCopy).into());
+        }
+        let store = Seeds::new(self.locations().seeds_dir(workspace)?);
+        request.seeds = seeds
+            .iter()
+            .map(|(path, digest)| Seed {
+                path: path.clone(),
+                image: PathBuf::new(),
+                digest: digest.clone(),
+            })
+            .collect();
+        ampoule_sandbox::check_seeds(&request)?;
+        for seed in &mut request.seeds {
+            seed.image = store.image(&seed.digest)?;
+        }
+        Ok(request)
+    }
+
+    /// The seeds of the workspace of `dir`, which must exist.
+    pub fn seeds(&self, dir: &Path) -> Result<Seeds, VmError> {
+        let project = std::fs::canonicalize(dir).map_err(ampoule_data::DataError::Io)?;
+        let workspace = self.locations().workspace_of(&project)?;
+        Ok(Seeds::new(self.locations().seeds_dir(&workspace)?))
+    }
+
+    /// Makes a seed of what a guest left at `path` of the kept copy `id`, relative to the copy,
+    /// with only the paths `only` under it when any are given, and keeps it with `label` in the
+    /// store of the workspace of the copy's project ([`Seeds::make`]). The copy is held against
+    /// every session while it is read: refused with `kept_copy_busy` while a session holds it.
+    pub fn make_seed(
+        &self,
+        id: &KeptId,
+        path: &str,
+        only: &[String],
+        label: &str,
+    ) -> Result<MadeSeed, VmError> {
+        let store = self.kept();
+        let source = store.info(id)?.source;
+        let workspace = self.locations().workspace_of(&source)?;
+        let _workspace_hold = self.locations().hold(&workspace)?;
+        let seeds = Seeds::new(self.locations().seeds_dir(&workspace)?);
+        let copy = store.open(id)?;
+        let _copy_hold = copy.hold()?;
+        let layer = copy
+            .layer()
+            .ok_or(SandboxError::PolicyInvalid(PolicyProblem::SeedWithoutLayer))?;
+        seeds.make(
+            &layer.dir.join(ampoule_sandbox::LAYER_UPPER),
+            path,
+            only,
+            label,
+        )
     }
 
     /// A run's receipt in its JSON form, its boundary log sealed with this user's key, read from
@@ -452,6 +527,15 @@ impl Prepared {
             guest: guest.into(),
             access: Access::ReadOnly,
         });
+    }
+
+    /// Adds the seed `digest` of the workspace's store at `path`, relative to the project (ADR
+    /// zkbg): the guest sees the seed's image there, read only, and what it writes there goes to
+    /// the copy. When the session opens, a session on a kept copy is refused, then the path is
+    /// checked by the core's rules (`policy_invalid`, `seed_path_shown`), then the image is found
+    /// (`seed_not_found`) and its SHA-256 compared with `digest` (`seed_changed`).
+    pub fn add_seed(&mut self, path: impl Into<String>, digest: impl Into<String>) {
+        self.seeds.push((path.into(), digest.into()));
     }
 
     /// Says that the session runs a command on a terminal.

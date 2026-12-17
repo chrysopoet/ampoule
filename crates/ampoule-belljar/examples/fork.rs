@@ -176,6 +176,7 @@ mod mac {
                 sockets: vec![],
                 terminal: false,
                 layer: false,
+                seeds: vec![],
                 root_image: RootImage {
                     image: image.to_path_buf(),
                     image_digest: "0".repeat(64),

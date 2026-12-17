@@ -698,6 +698,10 @@ impl Workspace for LayerWorkspace {
         })
     }
 
+    fn hold(&self) -> Result<Box<dyn Send>, Error> {
+        Ok(Box::new(self.lease()?))
+    }
+
     fn list(&self) -> Result<Pending, Error> {
         self.with_state(|state| {
             changes(&self.upper, &self.source, &|path| state.reference(path))
@@ -933,6 +937,51 @@ impl Workspace for LayerWorkspace {
             }
         }
         Ok(files)
+    }
+
+    fn drop_seeds(&mut self, paths: &[String]) -> Result<(), Error> {
+        let failed = Error::WorkspaceFailed;
+        let _lease = self.lease()?;
+        let (upper, source) = (self.upper.clone(), self.source.clone());
+        self.with_state(|state| {
+            for seed in paths {
+                let seed = Path::new(seed);
+                // Every folder on the way must be one of the layer: a link the guest made there
+                // would lead out of the upper folder.
+                let mut on_the_way = upper.clone();
+                let mut layer_folders = true;
+                for part in seed.parent().into_iter().flat_map(Path::components) {
+                    on_the_way.push(part);
+                    match lstat(&on_the_way).map_err(failed)? {
+                        Some(meta) if meta.is_dir() => {}
+                        _ => {
+                            layer_folders = false;
+                            break;
+                        }
+                    }
+                }
+                if !layer_folders {
+                    continue;
+                }
+                remove_upper(&upper, seed).map_err(failed)?;
+                state.first_seen.retain(|path, _| !path.starts_with(seed));
+                // The folders made only to hold it: empty, and not the caller's.
+                let mut folder = seed.parent();
+                while let Some(at) = folder.filter(|at| !at.as_os_str().is_empty()) {
+                    let empty = fs::read_dir(upper.join(at))
+                        .map_err(failed)?
+                        .next()
+                        .is_none();
+                    if !empty || lstat(&source.join(at)).map_err(failed)?.is_some() {
+                        break;
+                    }
+                    fs::remove_dir(upper.join(at)).map_err(failed)?;
+                    state.first_seen.remove(at);
+                    folder = at.parent();
+                }
+            }
+            Ok(())
+        })
     }
 
     fn keep(&mut self) -> Result<KeptId, Error> {
@@ -1360,6 +1409,46 @@ mod tests {
     }
 
     #[test]
+    fn dropping_seeds_removes_the_guests_writes_and_puts_back_nothing_of_the_callers_folder() {
+        let s = scratch();
+        // The caller's own build folder, hidden from the guest.
+        put(&s.source, "target/secret.txt", "the caller's\n");
+        let outside = s.base.parent().unwrap().join("outside");
+        put(&outside, "cache/keep.txt", "outside\n");
+        let mut workspace = LayerCloner::new(&s.base)
+            .clone_workspace(&s.source)
+            .unwrap();
+        let upper = workspace.root().to_path_buf();
+        // The guest emptied the seed and wrote over it, as `cargo clean` and a build do.
+        guest_dir(&upper, "target", true);
+        guest_file(&upper, "target/debug/app", "built\n", 0o100_755);
+        // A seed under folders made only to hold it.
+        guest_dir(&upper, "made/for", false);
+        guest_file(&upper, "made/for/cache/x", "x\n", 0o100_644);
+        // A link the guest made where a seed's folder was: the seed is not followed out.
+        std::os::unix::fs::symlink(&outside, upper.join("link")).unwrap();
+        guest_file(&upper, "kept.txt", "a real change\n", 0o100_644);
+
+        let seeds = ["target", "made/for/cache", "link/cache"].map(String::from);
+        workspace.drop_seeds(&seeds).unwrap();
+
+        assert!(lstat(&upper.join("target")).unwrap().is_none());
+        assert!(lstat(&upper.join("made")).unwrap().is_none());
+        assert_eq!(
+            fs::read_to_string(outside.join("cache/keep.txt")).unwrap(),
+            "outside\n"
+        );
+        let set = workspace.list().unwrap().changeset;
+        let all: Vec<String> = set.paths().map(|p| p.display().to_string()).collect();
+        assert!(all.iter().all(|p| !p.starts_with("target")), "{all:?}");
+        assert!(all.contains(&"kept.txt".to_string()), "{all:?}");
+        assert_eq!(
+            fs::read_to_string(s.source.join("target/secret.txt")).unwrap(),
+            "the caller's\n"
+        );
+    }
+
+    #[test]
     fn a_discard_puts_the_projects_version_back_and_a_bulk_discard_skips_a_conflict() {
         let s = scratch();
         let mut workspace = LayerCloner::new(&s.base)
@@ -1398,6 +1487,29 @@ mod tests {
             fs::read_to_string(s.source.join("src/main.rs")).unwrap(),
             "the user's edit\n"
         );
+    }
+
+    #[test]
+    fn a_hold_and_a_session_on_a_kept_layer_refuse_each_other() {
+        let s = scratch();
+        let mut workspace = LayerCloner::new(&s.base)
+            .with_kept(&s.kept)
+            .clone_workspace(&s.source)
+            .unwrap();
+        work(workspace.root());
+        let id = workspace.keep().unwrap();
+        drop(workspace);
+        let store = LayerKept::new(&s.kept);
+        let reader = store.open(&id).unwrap();
+        let hold = reader.hold().unwrap();
+        let busy = store.open_for_session(&id).err().unwrap().code();
+        assert_eq!(busy, ampoule_sandbox::ErrorCode::KeptCopyBusy);
+        drop(hold);
+        let session = store.open_for_session(&id).unwrap();
+        let busy = reader.hold().err().unwrap().code();
+        assert_eq!(busy, ampoule_sandbox::ErrorCode::KeptCopyBusy);
+        drop(session);
+        drop(reader.hold().unwrap());
     }
 
     #[test]

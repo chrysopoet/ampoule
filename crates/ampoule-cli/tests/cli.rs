@@ -245,10 +245,11 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
     // `kept_copy_unknown`, the patch's and the branch's four, `runner_refused` and
     // `runner_mismatch`, `tier_unsupported` of a machine's tier, and the session tree's
     // `fork_unknown`, `fork_stale` and `fork_budget_exceeded`, and `workspace_too_large` of a
-    // folder a world cannot hold), the locations' two, the receipt's seven (four of its
-    // boundary log), the secret store's two and the toolchains' seven; and `policy_exists`. The
-    // sandbox's and the toolchains' `interrupted` is the command's, listed once.
-    assert_eq!(codes, 52);
+    // folder a world cannot hold, and the seeds' four: `seed_not_found`, `seed_changed`,
+    // `seed_path_shown` and `seed_source_missing`), the locations' two, the receipt's seven (four
+    // of its boundary log), the secret store's two and the toolchains' seven; and `policy_exists`.
+    // The sandbox's and the toolchains' `interrupted` is the command's, listed once.
+    assert_eq!(codes, 56);
 }
 
 /// `ampoule vm run`. The refusals need no machine; the real run is opt-in below.
@@ -1455,6 +1456,193 @@ mod vm {
         assert!(stderr(&output).starts_with("err\n"), "{}", stderr(&output));
     }
 
+    /// A seed made from what a kept session's guest built is shown to a later run, read only, at
+    /// its path: the run reads it, links stay links, what the run writes there is set aside and
+    /// never applied, and the receipt names it. A project folder at the path, a changed image and
+    /// a digest the store lacks are each refused before a world starts, by their codes.
+    #[test]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
+    #[cfg(target_os = "macos")]
+    fn a_real_run_is_shown_a_seed_read_only_and_never_applies_it() {
+        let real = real();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args([
+                "vm",
+                "session",
+                "--keep",
+                "--workspace",
+                real.project.to_str().unwrap(),
+                "--policy",
+                real.policy.to_str().unwrap(),
+            ])
+            .env("HOME", &real.home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            let mut input = child.stdin.take().unwrap();
+            writeln!(
+                input,
+                r#"{{"argv":["sh","-c","mkdir -p /work/target/debug && echo built > /work/target/debug/app && ln -s /etc /work/target/debug/out"]}}"#
+            )
+            .unwrap();
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let finished: Json = serde_json::from_str(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .last()
+                .unwrap(),
+        )
+        .unwrap();
+        let kept = finished["kept"].as_str().expect("the kept copy's id");
+
+        let made = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args([
+                "--json", "seed", "make", "--kept", kept, "--path", "target", "--label", "build",
+            ])
+            .env("HOME", &real.home)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(made.status.code(), Some(0), "{}", stderr(&made));
+        let made: Json = serde_json::from_slice(&made.stdout).unwrap();
+        assert_matches("seed_make", &made);
+        let digest = made["digest"].as_str().unwrap().to_string();
+        let seed = format!("target={digest}");
+
+        let script = [
+            "sh",
+            "-c",
+            "cat /work/target/debug/app; test -L /work/target/debug/out && echo link; \
+             echo more > /work/target/debug/new; echo x > /work/out.txt",
+        ];
+        let output = real
+            .command(&["--apply", "--seed", &seed], &script)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
+        assert_matches("vm_run", &value);
+        assert_eq!(value["outcome"]["stdout"], "built\nlink\n");
+        assert_eq!(
+            value["receipt"]["seeds"],
+            serde_json::json!([{"path": "target", "digest": digest}])
+        );
+        assert_eq!(
+            value["changeset"]["added"],
+            serde_json::json!([{"path": "out.txt", "kind": "file"}])
+        );
+        assert!(real.project.join("out.txt").exists());
+        assert!(
+            !real.project.join("target").exists(),
+            "a seed's files were applied"
+        );
+
+        // A seeded session's copy is kept without anything at the seed's path: its patch and an
+        // apply of everything in it never reach the seed or what the guest wrote over it.
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args([
+                "vm",
+                "session",
+                "--keep",
+                "--seed",
+                &seed,
+                "--workspace",
+                real.project.to_str().unwrap(),
+                "--policy",
+                real.policy.to_str().unwrap(),
+            ])
+            .env("HOME", &real.home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            let mut input = child.stdin.take().unwrap();
+            writeln!(
+                input,
+                r#"{{"argv":["sh","-c","echo over > /work/target/debug/app && echo more > /work/target/debug/new && echo y > /work/kept.txt"]}}"#
+            )
+            .unwrap();
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let finished: Json = serde_json::from_str(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .last()
+                .unwrap(),
+        )
+        .unwrap();
+        let seeded_kept = finished["kept"].as_str().expect("the kept copy's id");
+        let kept = |args: &[&str]| {
+            Command::new(env!("CARGO_BIN_EXE_ampoule"))
+                .arg("kept")
+                .args(args)
+                .env("HOME", &real.home)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap()
+        };
+        let shown = kept(&["show", seeded_kept, "--json"]);
+        assert_eq!(shown.status.code(), Some(0), "{}", stderr(&shown));
+        let shown = String::from_utf8(shown.stdout).unwrap();
+        assert!(shown.contains("kept.txt"), "{shown}");
+        assert!(!shown.contains("target"), "{shown}");
+        let applied = kept(&["apply", seeded_kept, "--yes"]);
+        assert_eq!(applied.status.code(), Some(0), "{}", stderr(&applied));
+        assert!(real.project.join("kept.txt").exists());
+        assert!(
+            !real.project.join("target").exists(),
+            "a kept seeded copy applied the seed's path"
+        );
+        let deleted = kept(&["delete", seeded_kept, "--yes"]);
+        assert_eq!(deleted.status.code(), Some(0), "{}", stderr(&deleted));
+
+        // The project has a folder at the path: the guest is shown it, so the seed is refused.
+        fs::create_dir(real.project.join("target")).unwrap();
+        let shown = real
+            .command(&["--seed", &seed], &["true"])
+            .output()
+            .unwrap();
+        assert_eq!(crate::json_error(&shown, 2), "seed_path_shown");
+        fs::remove_dir(real.project.join("target")).unwrap();
+
+        // The image changed in the store since it was made.
+        let locations = ampoule_data::Locations::at(real.home.clone(), real.home.clone());
+        let workspace = locations.workspace_of(&real.project).unwrap();
+        let image = locations
+            .seeds_dir(&workspace)
+            .unwrap()
+            .join(format!("{digest}.img"));
+        {
+            use std::io::Write;
+            let mut file = fs::OpenOptions::new().append(true).open(&image).unwrap();
+            file.write_all(b"x").unwrap();
+        }
+        let changed = real
+            .command(&["--seed", &seed], &["true"])
+            .output()
+            .unwrap();
+        assert_eq!(crate::json_error(&changed, 1), "seed_changed");
+
+        let unknown = format!("target={}", "0".repeat(64));
+        let missing = real
+            .command(&["--seed", &unknown], &["true"])
+            .output()
+            .unwrap();
+        assert_eq!(crate::json_error(&missing, 2), "seed_not_found");
+    }
+
     /// A command cannot change the root image: what it writes outside its grants is lost with the
     /// run, the image's file is untouched, and the next run starts from the same image.
     #[test]
@@ -2343,6 +2531,257 @@ mod kept_commands {
         let id = kept_copy(&home);
         let no_change = kept_in(&home, &["--json", "kept", "apply", &id, "elsewhere"]);
         assert_eq!(json_error(&no_change, 2), "usage");
+    }
+}
+
+/// `ampoule seed`: a seed made from a kept layer in a scratch home, listed and deleted through the
+/// command, each answer checked against its schema and each refusal by its code and exit; and the
+/// `--seed` flag's refusals, which come before any world.
+#[cfg(unix)]
+mod seed_commands {
+    use super::*;
+    use ampoule_sandbox::Cloner;
+
+    const UNKNOWN: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+    struct Home {
+        _dir: tempfile::TempDir,
+        home: std::path::PathBuf,
+        project: std::path::PathBuf,
+    }
+
+    /// A home with a project, its workspace made with workroom's own library.
+    fn home() -> Home {
+        let dir = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(dir.path()).unwrap().join("home");
+        let project = home.parent().unwrap().join("project");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join("notes.txt"), "before").unwrap();
+        workroom::Workroom::new(
+            workroom_fs::FsRegistry::for_home(&home),
+            workroom_fs::FsDirectories,
+            home.clone(),
+        )
+        .create("anvil", &project, false)
+        .unwrap();
+        Home {
+            _dir: dir,
+            home,
+            project,
+        }
+    }
+
+    fn seed_in(home: &Home, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args(args)
+            .env("HOME", &home.home)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    }
+
+    fn json_of(output: &Output) -> Json {
+        assert!(output.status.success(), "{}", stderr(output));
+        serde_json::from_slice(&output.stdout).expect("JSON on standard output")
+    }
+
+    /// A kept layer of the project whose guest left a build's output in `target`, with a link that
+    /// points out of the copy.
+    fn kept_build(home: &Home) -> String {
+        let kept = home.home.join(".chrysopoet/ampoule/kept");
+        let mut copy = ampoule_clone::LayerCloner::new(home.home.join("copies"))
+            .with_kept(&kept)
+            .clone_workspace(&home.project)
+            .unwrap();
+        fs::create_dir_all(copy.root().join("target/debug")).unwrap();
+        fs::write(copy.root().join("target/debug/app"), "built").unwrap();
+        fs::write(copy.root().join("target/notes"), "left out").unwrap();
+        std::os::unix::fs::symlink("/etc", copy.root().join("target/debug/out")).unwrap();
+        copy.keep().unwrap().to_string()
+    }
+
+    #[test]
+    fn a_seed_is_made_listed_and_deleted_and_each_refusal_has_its_code() {
+        let home = home();
+        let workspace = home.project.to_str().unwrap();
+        let empty = json_of(&seed_in(
+            &home,
+            &["--json", "seed", "list", "--workspace", workspace],
+        ));
+        assert_matches("seed_list", &empty);
+        assert_eq!(empty["seeds"], serde_json::json!([]));
+
+        let id = kept_build(&home);
+        let made = json_of(&seed_in(
+            &home,
+            &[
+                "--json", "seed", "make", "--kept", &id, "--path", "target", "--only", "debug",
+                "--only", "gone", "--label", "build",
+            ],
+        ));
+        assert_matches("seed_make", &made);
+        assert_eq!(made["path"], "target");
+        assert_eq!(made["label"], "build");
+        assert_eq!(made["missing"], serde_json::json!(["gone"]));
+        let digest = made["digest"].as_str().unwrap().to_string();
+
+        let list = json_of(&seed_in(
+            &home,
+            &["--json", "seed", "list", "--workspace", workspace],
+        ));
+        assert_matches("seed_list", &list);
+        assert_eq!(list["seeds"].as_array().unwrap().len(), 1);
+        assert_eq!(list["seeds"][0]["digest"], digest.as_str());
+        assert_eq!(list["seeds"][0]["bytes"], made["bytes"]);
+
+        // A path the copy has no folder at, an id that is not one, and a copy that is not there.
+        let missing = seed_in(
+            &home,
+            &[
+                "--json", "seed", "make", "--kept", &id, "--path", "nowhere", "--label", "x",
+            ],
+        );
+        assert_eq!(json_error(&missing, 2), "seed_source_missing");
+        let bad_id = seed_in(
+            &home,
+            &[
+                "--json", "seed", "make", "--kept", "abc", "--path", "target", "--label", "x",
+            ],
+        );
+        assert_eq!(json_error(&bad_id, 2), "usage");
+
+        // Deleting asks; in a script it needs --yes, and removes nothing without it.
+        let unconfirmed = seed_in(
+            &home,
+            &[
+                "--json",
+                "seed",
+                "delete",
+                &digest,
+                "--workspace",
+                workspace,
+            ],
+        );
+        assert_eq!(json_error(&unconfirmed, 2), "usage");
+        assert!(stderr(&unconfirmed).contains("--yes"));
+        let bad_digest = seed_in(
+            &home,
+            &[
+                "--json",
+                "seed",
+                "delete",
+                "ABC",
+                "--workspace",
+                workspace,
+                "--yes",
+            ],
+        );
+        assert_eq!(json_error(&bad_digest, 2), "usage");
+        let unknown = seed_in(
+            &home,
+            &[
+                "--json",
+                "seed",
+                "delete",
+                UNKNOWN,
+                "--workspace",
+                workspace,
+                "--yes",
+            ],
+        );
+        assert_eq!(json_error(&unknown, 2), "seed_not_found");
+
+        let deleted = json_of(&seed_in(
+            &home,
+            &[
+                "--json",
+                "seed",
+                "delete",
+                &digest,
+                "--workspace",
+                workspace,
+                "--yes",
+            ],
+        ));
+        assert_matches("seed_delete", &deleted);
+        assert_eq!(deleted["deleted"], digest.as_str());
+        let after = json_of(&seed_in(
+            &home,
+            &["--json", "seed", "list", "--workspace", workspace],
+        ));
+        assert_eq!(after["seeds"], serde_json::json!([]));
+        let again = seed_in(
+            &home,
+            &[
+                "--json",
+                "seed",
+                "delete",
+                &digest,
+                "--workspace",
+                workspace,
+                "--yes",
+            ],
+        );
+        assert_eq!(json_error(&again, 2), "seed_not_found");
+    }
+
+    /// A `--seed` that cannot be given is refused before the policy is read or a world starts:
+    /// a path that leaves the project, a digest that is not one, and a seed on a kept copy.
+    #[test]
+    fn a_seed_flag_that_cannot_be_given_is_a_usage_error() {
+        let home = home();
+        let workspace = home.project.to_str().unwrap();
+        let good = format!("target={UNKNOWN}");
+        for seed in [
+            format!("../target={UNKNOWN}"),
+            format!("/target={UNKNOWN}"),
+            format!("={UNKNOWN}"),
+            "target=ABC".to_string(),
+            "target".to_string(),
+        ] {
+            let run = seed_in(
+                &home,
+                &[
+                    "--json",
+                    "vm",
+                    "run",
+                    "--workspace",
+                    workspace,
+                    "--seed",
+                    &seed,
+                    "--",
+                    "true",
+                ],
+            );
+            assert_eq!(json_error(&run, 2), "usage", "{seed}");
+            let session = seed_in(
+                &home,
+                &[
+                    "--json",
+                    "vm",
+                    "session",
+                    "--workspace",
+                    workspace,
+                    "--seed",
+                    &seed,
+                ],
+            );
+            assert_eq!(json_error(&session, 2), "usage", "{seed}");
+        }
+        // A kept copy opens as it was left, with nothing at a seed's path.
+        let args = [
+            "--json",
+            "vm",
+            "session",
+            "--workspace",
+            workspace,
+            "--seed",
+            &good,
+            "--kept",
+            "00000000000000000000000000000000",
+        ];
+        assert_eq!(json_error(&seed_in(&home, &args), 2), "usage");
     }
 }
 

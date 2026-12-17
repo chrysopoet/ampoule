@@ -72,7 +72,7 @@ impl Machine for FakeMachine {
         Ok(Box::new(FakeGuest {
             machine: self.clone(),
             grants: world.grants.clone(),
-            disks: world.disks.clone(),
+            mounts: world.expected_mounts(),
         }))
     }
 }
@@ -80,7 +80,8 @@ impl Machine for FakeMachine {
 struct FakeGuest {
     machine: FakeMachine,
     grants: Vec<Grant>,
-    disks: Vec<ampoule_sandbox::Disk>,
+    /// Every mount the world asks for: its grants, its disks and its overlay.
+    mounts: Vec<Grant>,
 }
 
 impl FakeGuest {
@@ -104,16 +105,12 @@ fn arg(command: &GuestCommand, index: usize) -> String {
 impl Guest for FakeGuest {
     fn check(&mut self) -> Result<GuestReport, Error> {
         let mut mounts: Vec<Mount> = self
-            .grants
+            .mounts
             .iter()
             .map(|grant| Mount {
                 path: grant.guest.clone(),
                 read_only: grant.access == Access::ReadOnly,
             })
-            .chain(self.disks.iter().map(|disk| Mount {
-                path: disk.guest.clone(),
-                read_only: true,
-            }))
             .collect();
         if let Some(path) = &self.machine.extra_mount {
             mounts.push(Mount {

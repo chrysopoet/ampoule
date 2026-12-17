@@ -8,11 +8,11 @@ Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, [`ampo
 
 | Item | Is |
 |---|---|
-| `receipt_json(&Receipt, &ReceiptKey)` | The receipt as JSON, in the shape `ampoule schema` describes under `vm_run`: with each command's `published` and `conflicts`, the session's `applied` and `discarded`, the `sockets` it could reach, where its `policy` was read from, for a clone of a swarm the kept state's digest it went on from (`clone_of`, otherwise `null`), and its boundary log. No secret value |
+| `receipt_json(&Receipt, &ReceiptKey)` | The receipt as JSON, in the shape `ampoule schema` describes under `vm_run`: with each command's `published` and `conflicts`, the session's `applied` and `discarded`, the `sockets` it could reach, where its `policy` was read from, for a clone of a swarm the kept state's digest it went on from (`clone_of`, otherwise `null`), each seed the guest saw by its path and digest (`seeds`), and its boundary log. No secret value |
 | `boundary_log(&[Decision], &ReceiptKey)` | The receipt's `decisions`: a touchmark chain record (`touchmark-chain-1`), one event for each network decision in order, each event the decision's fields, sealed with the key under the receipt's domain line |
 | `changes`, `changeset_json` | A list of changes, and a changeset, as JSON: each change `{"path", "kind"}` |
 | `canonical(&Json)` | touchmark's canonical bytes: no spaces, every object's keys in byte order, strings escaped as JSON does, integers only |
-| `signed_bytes(&Json)` | `ampoule-receipt-20`, a newline, then the canonical bytes: what a signature is over. The log's seal is made under the same line followed by touchmark's own, so it is never valid as a receipt's signature |
+| `signed_bytes(&Json)` | `ampoule-receipt-21`, a newline, then the canonical bytes: what a signature is over. The log's seal is made under the same line followed by touchmark's own, so it is never valid as a receipt's signature |
 | `ReceiptKey::load_or_create(store, account)` | The user's key: an Ed25519 seed and an ML-DSA-65 seed, 64 bytes in hex, kept in the secret store under `account`, made from the system's random source and added the first time. When another process adds one meanwhile, that one is used. A kept key of the Ed25519-only form (32 bytes) is refused and left as it is |
 | `ReceiptKey::load(store, account)` | The kept key, or `None`; nothing is made |
 | `ReceiptKey::warm()` | Seals an empty log and drops it, so the one-time set-up of a process's first seal (about 20 ms) is paid off the path of a run. Changes nothing a later seal or signature gives |

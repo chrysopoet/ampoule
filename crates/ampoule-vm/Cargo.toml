@@ -16,6 +16,9 @@ ampoule-potion = { path = "../ampoule-potion" }
 potion = { path = "../../../../potion/src/crates/potion" }
 ampoule-channel = { path = "../ampoule-channel" }
 serde_json.workspace = true
+# The file beside each seed's image: its label, path and time (ADR zkbg). The same version as
+# ampoule-policy's, so the build holds one.
+toml = "0.8"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 ampoule-keychain = { path = "../ampoule-keychain" }

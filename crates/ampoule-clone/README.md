@@ -30,6 +30,7 @@ workspace.apply(&changes)?; // or the reviewed part of them; or drop it, to dele
 - **What changed** is read from `upper/`: a file is changed when its bytes, size or mode differ from the caller's; a whiteout, or a file over a folder, deletes the path and what is under it that the copy saw. A file the caller added or changed under it after the layer first changed the folder is the caller's, not a deletion.
 - **A conflict** is a path of the caller's folder changed after the start of the session in which it was first listed, or after the last apply or discard. Folders are not judged by time: a folder an apply would remove is refused while it holds what the apply does not delete.
 - **The ignore files** are read from the caller's folder, for the folders above the changes.
+- **A hold** (`Workspace::hold`) takes the kept layer's session lease while its caller reads `upper/`, such as to make a seed of it: a session and a hold refuse each other (`kept_copy_busy`), so no guest writes the folder while it is read.
 - **The contracts:** `tests/layer_contract.rs` runs the workspace and kept-copy contracts on the layer, macOS only, writing the upper folder as the overlay does.
 
 ## Kept copies

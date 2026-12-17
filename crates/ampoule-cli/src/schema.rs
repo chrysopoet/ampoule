@@ -148,10 +148,50 @@ pub fn document() -> Json {
     }}});
     document["outputs"]["policy_init"] = init;
     document["outputs"]["policy_path"] = path;
-    for (name, schema) in kept_schemas() {
+    for (name, schema) in kept_schemas().into_iter().chain(seed_schemas()) {
         document["outputs"][name] = schema;
     }
     document
+}
+
+/// The `--json` outputs of `seed make`, `seed list` and `seed delete`.
+fn seed_schemas() -> Vec<(&'static str, Json)> {
+    let digest = json!({"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the seed's image, which names it; `--seed PATH=DIGEST` gives it back."});
+    let bytes =
+        json!({"type": "integer", "minimum": 0, "description": "The size of the seed's image."});
+    let label = json!({"type": "string", "description": "The note given to `seed make --label`."});
+    let path = json!({"type": "string", "description": "The folder the seed was made from, relative to the project."});
+    vec![
+        (
+            "seed_make",
+            json!({"type": "object", "required": ["digest", "bytes", "label", "path", "missing"], "additionalProperties": false,
+            "properties": {
+                "digest": digest,
+                "bytes": bytes,
+                "label": label,
+                "path": path,
+                "missing": {"type": "array", "items": {"type": "string"}, "description": "What `--only` named that the copy does not have under the path, so the seed does not hold it."}
+            }}),
+        ),
+        (
+            "seed_list",
+            json!({"type": "object", "required": ["seeds"], "additionalProperties": false,
+            "properties": {"seeds": {"type": "array", "items": {
+                "type": "object", "required": ["digest", "bytes", "label", "path", "made"], "additionalProperties": false,
+                "properties": {
+                    "digest": digest,
+                    "bytes": bytes,
+                    "label": label,
+                    "path": path,
+                    "made": {"type": "integer", "minimum": 0, "description": "When it was made, in seconds since the Unix epoch."}
+                }}}}}),
+        ),
+        (
+            "seed_delete",
+            json!({"type": "object", "required": ["deleted"], "additionalProperties": false,
+            "properties": {"deleted": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}),
+        ),
+    ]
 }
 
 /// The `--json` output of `vm run`: the outcome, the changes, the receipt,
@@ -200,6 +240,10 @@ fn vm_run_output() -> Json {
                     "version": {"type": "string"},
                     "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "potion's digest of the pack, which the lock names."},
                     "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the pack's disk image, which the guest ran."}
+                }}},
+                "seeds": {"type": "array", "description": "The seeds the guest was shown, each read only at its path; what the guest wrote there was never applied.", "items": {"type": "object", "required": ["path", "digest"], "additionalProperties": false, "properties": {
+                    "path": {"type": "string", "description": "Where the guest saw it, relative to the project."},
+                    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the seed's image, checked before the world started."}
                 }}},
                 "ignored": {"type": "object", "required": ["added", "changed", "deleted"], "additionalProperties": false,
                     "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them.",

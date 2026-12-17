@@ -11,7 +11,7 @@ use ampoule_receipt::{
 };
 use ampoule_sandbox::{
     Access, Changeset, ChecksRecord, CommandRecord, Decision, GrantRecord, GuestExit, Host,
-    IgnoredCount, Receipt, SecretBinding, ToolchainRecord,
+    IgnoredCount, Receipt, SecretBinding, SeedRecord, ToolchainRecord,
 };
 use serde_json::{json, Value as Json};
 
@@ -81,6 +81,10 @@ fn receipt() -> Receipt {
         applied: vec![],
         discarded: vec![],
         clone_of: None,
+        seeds: vec![SeedRecord {
+            path: "target".into(),
+            digest: "c".repeat(64),
+        }],
         sockets: vec![],
         policy: Some("workspace".into()),
     }
@@ -166,11 +170,12 @@ fn the_signed_bytes_of_a_receipt_are_pinned() {
     assert_eq!(
         text,
         format!(
-            "ampoule-receipt-20\n{{\"applied\":[],\"bindings\":[{{\"hosts\":[\"crates.io\"],\"name\":\"TOKEN\"}}],\"changeset\":{{\"added\":[{{\"kind\":\"file\",\"path\":\"new.txt\"}}],\"changed\":[],\"deleted\":[]}},\"checks\":{{\"build\":\"ampoule-belljar 0.1.0\",\"interfaces\":[],\"mounts\":[{{\"path\":\"/work\",\"read_only\":false}}]}},\"clone_of\":null,\"commands\":[{{\"argv\":[\"make\",\"test\"],\"exit\":{{\"code\":0}}}},{{\"argv\":[\"sleep\",\"9\"],\"exit\":{{\"timed_out\":true}}}}],\"decisions\":{{\"count\":1,\"events\":[{{\"event\":{{\"address\":\"93.184.216.34\",\"allowed\":true,\"allowed_by\":\"crates.io\",\"host\":\"crates.io\",\"path\":\"/api\",\"port\":80,\"substitutions\":1}},\"link\":\"{LINK}\"}}],\"form\":\"touchmark-chain-1\",\"head\":\"{LINK}\",\"seal\":\"SEAL\"}},\"discarded\":[],\"grants\":[{{\"access\":\"rw\",\"guest\":\"/work\",\"host\":\"/copies/1/root\"}},{{\"access\":\"ro\",\"guest\":\"/vendor\",\"host\":\"/home/me/vendor\"}}],\"hosts\":[\"crates.io\"],\"ignored\":{{\"added\":2305,\"changed\":0,\"deleted\":1}},\"image_digest\":\"{}\",\"policy\":\"workspace\",\"ports\":[11434],\"sockets\":[],\"toolchains\":[{{\"digest\":\"{}\",\"image_digest\":\"{}\",\"tool\":\"go\",\"version\":\"1.27.4\"}}]}}",
+            "ampoule-receipt-21\n{{\"applied\":[],\"bindings\":[{{\"hosts\":[\"crates.io\"],\"name\":\"TOKEN\"}}],\"changeset\":{{\"added\":[{{\"kind\":\"file\",\"path\":\"new.txt\"}}],\"changed\":[],\"deleted\":[]}},\"checks\":{{\"build\":\"ampoule-belljar 0.1.0\",\"interfaces\":[],\"mounts\":[{{\"path\":\"/work\",\"read_only\":false}}]}},\"clone_of\":null,\"commands\":[{{\"argv\":[\"make\",\"test\"],\"exit\":{{\"code\":0}}}},{{\"argv\":[\"sleep\",\"9\"],\"exit\":{{\"timed_out\":true}}}}],\"decisions\":{{\"count\":1,\"events\":[{{\"event\":{{\"address\":\"93.184.216.34\",\"allowed\":true,\"allowed_by\":\"crates.io\",\"host\":\"crates.io\",\"path\":\"/api\",\"port\":80,\"substitutions\":1}},\"link\":\"{LINK}\"}}],\"form\":\"touchmark-chain-1\",\"head\":\"{LINK}\",\"seal\":\"SEAL\"}},\"discarded\":[],\"grants\":[{{\"access\":\"rw\",\"guest\":\"/work\",\"host\":\"/copies/1/root\"}},{{\"access\":\"ro\",\"guest\":\"/vendor\",\"host\":\"/home/me/vendor\"}}],\"hosts\":[\"crates.io\"],\"ignored\":{{\"added\":2305,\"changed\":0,\"deleted\":1}},\"image_digest\":\"{}\",\"policy\":\"workspace\",\"ports\":[11434],\"seeds\":[{{\"digest\":\"{SEED}\",\"path\":\"target\"}}],\"sockets\":[],\"toolchains\":[{{\"digest\":\"{}\",\"image_digest\":\"{}\",\"tool\":\"go\",\"version\":\"1.27.4\"}}]}}",
             "a".repeat(64),
             "b".repeat(64),
             "c".repeat(64),
             LINK = LINK,
+            SEED = "c".repeat(64),
         )
     );
 }
