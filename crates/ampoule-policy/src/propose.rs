@@ -1,7 +1,9 @@
 //! What a workspace's first policy proposes: the project's toolchains, the
 //! registry hosts each one fetches from, the host of the project's git remote, and a token bound to
-//! that host. The toolchains are written allowed; the hosts and the token are written commented out,
-//! so nothing leaves the guest that the user did not write down.
+//! that host, and the folders outside the project that its Cargo path dependencies need. The
+//! toolchains are written allowed; the hosts, the token and the folders are written commented out,
+//! so nothing leaves the guest, and nothing of the host is shown to it, that the user did not write
+//! down.
 //!
 //! The project's files are not trusted: a host passes the core's rule, and the remote's name and its
 //! HTTPS form are kept only when every character is in a safe set, so nothing read from a project
@@ -12,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use ampoule_sandbox::Host;
 
+use crate::cargo_paths::{cargo_grants, CargoGrants, ProposedGrant};
 use crate::detect::{detect, Detected};
 
 /// The secret a git token is proposed as, bound to the git host. Its value is never read here.
@@ -53,6 +56,11 @@ pub struct Proposal {
     pub secrets: Vec<ProposedSecret>,
     /// The project's git remote, when it has one.
     pub git_remote: Option<GitRemote>,
+    /// The read-only folders the project's Cargo path dependencies need, written commented out.
+    pub grants: Vec<ProposedGrant>,
+    /// The folders of path dependencies no grant is proposed for: their place in the guest is not
+    /// allowed, or is taken.
+    pub grants_left_out: Vec<PathBuf>,
 }
 
 /// A host the policy proposes, and what showed it.
@@ -276,11 +284,14 @@ pub fn propose(folder: &Path) -> Proposal {
             hosts: vec![host],
         });
     }
+    let CargoGrants { grants, left_out } = cargo_grants(folder);
     Proposal {
         toolchains,
         hosts,
         secrets,
         git_remote,
+        grants,
+        grants_left_out: left_out,
     }
 }
 

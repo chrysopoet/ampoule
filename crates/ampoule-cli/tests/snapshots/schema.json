@@ -753,6 +753,40 @@
             "null"
           ]
         },
+        "grants": {
+          "description": "The read-only folders proposed from the project's Cargo path dependencies, written commented out as `[[grants]]` blocks: not granted. Each is a dependency's workspace root, packed whole into the guest's world, at the place the guest resolves the dependency's path from /work.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "dependency": {
+                "description": "The name of the first path dependency that showed it.",
+                "type": "string"
+              },
+              "guest": {
+                "description": "Where it is mounted in the guest.",
+                "type": "string"
+              },
+              "host": {
+                "description": "The folder on the host.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "guest",
+              "dependency"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "grants_left_out": {
+          "description": "The folders of path dependencies that no grant is proposed for: their place in the guest is not allowed (a system folder, /work, a name the policy cannot hold) or is taken by another folder.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "hosts": {
           "description": "The hosts proposed, each once, written commented out in `hosts`: not allowed.",
           "items": {
@@ -852,6 +886,8 @@
         "toolchains",
         "hosts",
         "secrets",
+        "grants",
+        "grants_left_out",
         "git_remote"
       ],
       "type": "object"

@@ -24,7 +24,7 @@ It depends on the core ([`ampoule-sandbox`](../ampoule-sandbox/README.md)), the 
 | `Vm::with_bootstrap_fetch(fetch)` | The bootstrap root's packages fetched through `fetch` in place of the download adapter, each still checked against its pin |
 | `Vm::open(prepared)`, `Vm::open_kept(id, prepared)` | Holds the workspace, composes the adapters, opens a sandbox session (on a kept copy, as it was left), and waits for the packs' check. Gives a `VmSession` |
 | `VmSession::session`, `changes`, `finish` | The core's session, a handle to its copy, and its run, whose receipt says where the policy came from |
-| `propose_policy(project)`, `init_policy(path, project)` | A workspace's first policy: its `Proposal`, the packs it would name and the registry and git hosts and git token it would propose, then the file written, with the hosts and token commented out and nothing locked (a pack is locked when it is first built); `policy_exists` when a file is there, which is never changed |
+| `propose_policy(project)`, `init_policy(path, project)` | A workspace's first policy: its `Proposal`, the packs it would name and the registry and git hosts, git token and Cargo path dependency folders it would propose, then the file written, with the hosts, token and folders commented out and nothing locked (a pack is locked when it is first built); `policy_exists` when a file is there, which is never changed |
 | `Vm::kept()` | The store of kept copies |
 | `Vm::receipt_json(&receipt)`, `Vm::sign(receipt)` | A run's receipt as JSON, its boundary log sealed with this user's key, and its signature with the same key |
 | `VmError` | `Sandbox`, `Data`, `Toolchain`, `Receipt`, `Secrets`; `code()` gives the code `ampoule schema` lists. It names no flag and no command |

@@ -10,8 +10,10 @@
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
 
+mod cargo_paths;
 mod detect;
 mod propose;
+pub use cargo_paths::{cargo_grants, CargoGrants, ProposedGrant};
 pub use detect::{default_version, detect, Detected, DEFAULT_VERSIONS};
 pub use propose::{
     git_remote, propose, remote_of_config, GitRemote, HostReason, Proposal, ProposedHost,
@@ -363,11 +365,7 @@ cpus = {cpus}                     # the guest's processors
 # skip = ["repos/"]                       # never shown to the guest: not packed into its world
 # proxy_port = 3128                       # the guest's proxy port, 27631 when absent
 
-# [[grants]]
-# host = "~/vendor"      # absolute, or starting with ~/
-# guest = "/vendor"
-# access = "ro"          # or "rw"
-
+{grants}
 {secrets}
 # [[sockets]]
 # path = "~/.local/run/db.sock"   # a host Unix socket
@@ -376,6 +374,7 @@ cpus = {cpus}                     # the guest's processors
         memory = file.memory_mib,
         cpus = file.cpus,
         hosts = hosts_lines(proposal),
+        grants = grants_lines(proposal),
         toolchains = toolchains_lines(&proposal.toolchains),
         secrets = secrets_lines(&proposal.secrets),
     )
@@ -430,6 +429,35 @@ fn hosts_lines(proposal: &Proposal) -> String {
         .map(|h| format!("\"{}\"", h.host.as_str()))
         .collect();
     text.push_str(&format!("# hosts = [{}]\n", list.join(", ")));
+    text
+}
+
+/// The `[[grants]]` lines of a policy's text: an example when nothing is proposed, else each
+/// proposed folder as a commented block, after a comment naming the dependency that showed it. A
+/// grant's folder is packed whole into the guest's world. A granted folder has passed the rule that
+/// it holds no control character, quote or backslash; a dependency's name and a folder left out
+/// are written escaped. So no line here ends early.
+fn grants_lines(proposal: &Proposal) -> String {
+    let mut text = String::new();
+    if proposal.grants.is_empty() {
+        text.push_str("# [[grants]]\n# host = \"~/vendor\"      # absolute, or starting with ~/\n# guest = \"/vendor\"\n# access = \"ro\"          # or \"rw\"\n");
+    } else {
+        text.push_str("# Folders proposed from the project's Cargo path dependencies, read only and not granted\n# until you remove the # of a block. Each is packed whole into the guest's world:\n");
+    }
+    for g in &proposal.grants {
+        text.push_str(&format!(
+            "# [[grants]]                  # path dependency {}\n# host = \"{}\"\n# guest = \"{}\"\n# access = \"ro\"\n",
+            g.dependency.escape_debug(),
+            g.host.display(),
+            g.guest
+        ));
+    }
+    for host in &proposal.grants_left_out {
+        text.push_str(&format!(
+            "# Not proposed: {}, whose place in the guest is not allowed or is taken by another folder.\n",
+            host.display().to_string().escape_debug()
+        ));
+    }
     text
 }
 

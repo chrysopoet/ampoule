@@ -742,6 +742,110 @@ fn the_proposed_hosts_are_written_out_but_not_allowed() {
     assert!(ampoule_policy::Policy::from_file(allowed, &context).is_ok());
 }
 
+/// The folder a Cargo path dependency needs is proposed as a commented read-only grant, at the place
+/// the guest resolves the path; the file as written grants nothing, and each block uncommented is a
+/// grant the sandbox's rules accept.
+#[cfg(unix)]
+#[test]
+fn a_path_dependency_is_proposed_as_a_read_only_grant_but_not_granted() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "app/Cargo.toml",
+        "[package]\nname = \"app\"\n[dependencies]\nvendor = { path = \"../vendor/src\" }\n",
+    );
+    write("vendor/src/Cargo.toml", "[package]\nname = \"vendor\"\n");
+    let project = dir.path().join("app");
+    let proposal = ampoule_policy::propose(&project);
+    assert_eq!(proposal.grants.len(), 1, "{proposal:?}");
+    assert_eq!(proposal.grants[0].guest, "/vendor/src");
+    assert_eq!(proposal.grants[0].dependency, "vendor");
+
+    let text = ampoule_policy::proposed_text(4, &proposal);
+    assert!(ampoule_policy::parse(&text).unwrap().grants.is_empty());
+    let granted: String = text
+        .lines()
+        .map(|line| {
+            let uncomment = line.starts_with("# [[grants]]")
+                || line.starts_with("# host = \"/")
+                || line.starts_with("# guest = \"/vendor")
+                || line.starts_with("# access = \"ro\"");
+            format!("{}\n", if uncomment { &line[2..] } else { line })
+        })
+        .collect();
+    let file = ampoule_policy::parse(&granted).unwrap();
+    assert_eq!(file.grants.len(), 1, "{granted}");
+    let secret = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(None) };
+    let context = ampoule_policy::Context {
+        home: dir.path(),
+        secret: &secret,
+    };
+    let policy = ampoule_policy::Policy::from_file(file, &context).unwrap();
+    assert_eq!(policy.grants[0].access, Access::ReadOnly);
+    assert_eq!(policy.grants[0].guest, "/vendor/src");
+    assert_eq!(
+        policy.grants[0].host,
+        std::fs::canonicalize(dir.path().join("vendor/src")).unwrap()
+    );
+}
+
+/// A folder whose path holds a line break or a quote is not written into the policy, so nothing
+/// read from the project's surroundings can end a comment or a string; it is named as left out.
+#[cfg(unix)]
+#[test]
+fn a_dependency_whose_path_cannot_be_written_safely_is_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("we\nird/app");
+    let vendor = dir.path().join("we\nird/vendor");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(&vendor).unwrap();
+    std::fs::write(
+        app.join("Cargo.toml"),
+        "[dependencies]\nvendor = { path = \"../vendor\" }\n",
+    )
+    .unwrap();
+    std::fs::write(vendor.join("Cargo.toml"), "[package]\nname = \"vendor\"\n").unwrap();
+    let proposal = ampoule_policy::propose(&app);
+    assert!(proposal.grants.is_empty(), "{proposal:?}");
+    assert_eq!(proposal.grants_left_out.len(), 1);
+    let text = ampoule_policy::proposed_text(4, &proposal);
+    assert!(
+        ampoule_policy::parse(&text).is_ok() && !text.contains("we\nird\n"),
+        "{text}"
+    );
+    for line in text.lines() {
+        assert!(
+            line.is_empty() || line.starts_with('#') || !line.contains("we"),
+            "{line}"
+        );
+    }
+}
+
+/// A dependency named with a line break cannot end the comment that names it.
+#[test]
+fn a_dependency_name_with_a_line_break_stays_in_its_comment() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let vendor = dir.path().join("vendor");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(&vendor).unwrap();
+    std::fs::write(
+        app.join("Cargo.toml"),
+        "[dependencies]\n\"a\\nb = 1\" = { path = \"../vendor\" }\n",
+    )
+    .unwrap();
+    std::fs::write(vendor.join("Cargo.toml"), "[package]\nname = \"vendor\"\n").unwrap();
+    let proposal = ampoule_policy::propose(&app);
+    assert_eq!(proposal.grants.len(), 1, "{proposal:?}");
+    let text = ampoule_policy::proposed_text(4, &proposal);
+    assert!(text.contains("path dependency a\\nb = 1"), "{text}");
+    assert!(ampoule_policy::parse(&text).unwrap().grants.is_empty());
+}
+
 /// A remote on a port the relay does not carry proposes no host and says why; a project with no
 /// remote and no toolchain gets the default text.
 #[test]
