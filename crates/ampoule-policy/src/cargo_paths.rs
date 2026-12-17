@@ -375,7 +375,7 @@ mod tests {
         let found = grants(&dir.path().join("app"));
         let guests: Vec<&str> = found.iter().map(|(_, g)| g.as_str()).collect();
         assert_eq!(guests, ["/deps/src", "/other/src"], "{found:?}");
-        assert_eq!(found[0].0, "deps/src");
+        assert_eq!(Path::new(&found[0].0), Path::new("deps").join("src"));
     }
 
     #[test]
