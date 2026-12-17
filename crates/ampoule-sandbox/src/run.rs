@@ -87,6 +87,10 @@ pub struct Request {
     pub cpus: u8,
     /// Paths reviewed even when the project's ignore rules cover them, in their syntax.
     pub review: Vec<String>,
+    /// Paths of the project the guest is not shown, in the ignore files' syntax. Besides these, a
+    /// folder the ignore rules cover and a build tool tagged as a cache, such as `target/`, is not
+    /// shown unless `review` names it.
+    pub skip: Vec<String>,
     /// The toolchain packs the guest mounts.
     pub toolchains: Vec<PackMount>,
     /// The host ports the guest may reach.
@@ -764,6 +768,10 @@ impl<'a> Sandbox<'a> {
                     lower: LAYER_LOWER_GUEST_PATH.to_string(),
                     upper: format!("{LAYER_GUEST_PATH}/{}", crate::LAYER_UPPER),
                     work: format!("{LAYER_GUEST_PATH}/{}", crate::LAYER_WORK),
+                    hide: crate::Hide {
+                        review: request.review.clone(),
+                        skip: request.skip.clone(),
+                    },
                 }),
             ),
             None => (

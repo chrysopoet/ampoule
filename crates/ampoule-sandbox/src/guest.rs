@@ -112,6 +112,8 @@ pub struct Overlay {
     pub upper: String,
     /// The overlay's work folder, on the file system of `upper`.
     pub work: String,
+    /// What the guest is not shown of `lower`.
+    pub hide: crate::Hide,
 }
 
 impl World {

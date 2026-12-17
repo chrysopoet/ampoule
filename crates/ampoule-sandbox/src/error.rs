@@ -126,6 +126,8 @@ pub enum PolicyProblem {
     BadGrantPath(String),
     /// A `review` pattern that is empty or more than one line.
     BadReviewPattern(String),
+    /// A `skip` pattern that is empty or more than one line.
+    BadSkipPattern(String),
     /// A `toolchains` entry that is not `TOOL@VERSION`, or a second one for a tool.
     BadToolchain(String),
     /// A `ports` entry that is not `127.0.0.1:PORT`, is port 0 or the guest's proxy port, or is named

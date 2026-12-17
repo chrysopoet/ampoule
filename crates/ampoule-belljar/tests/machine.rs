@@ -653,6 +653,7 @@ fn a_layer_shows_the_callers_folder_under_its_upper_folder_and_takes_the_writes_
             lower: "/.ampoule/lower".into(),
             upper: format!("/.ampoule/layer/{LAYER_UPPER}"),
             work: "/.ampoule/layer/work".into(),
+            hide: Default::default(),
         }),
         ..Real.world(vec![
             Grant {
@@ -900,6 +901,7 @@ fn a_fork_answers_its_predicted_call_with_no_network_and_a_missed_fork_gives_not
             memory_mib: 512,
             cpus: 2,
             review: vec![],
+            skip: vec![],
             toolchains: vec![],
             ports: vec![],
             proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,

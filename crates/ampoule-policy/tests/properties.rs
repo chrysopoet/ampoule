@@ -210,6 +210,12 @@ fn document() -> impl Strategy<Value = Value> {
         .prop_map(|patterns| Some(Value::Array(patterns))),
         1 => Just(Some(json!("dist/"))),
     ];
+    let skip = prop_oneof![
+        6 => Just(None),
+        3 => proptest::sample::select(vec![json!("repos/"), json!("*.bak")])
+            .prop_map(|pattern| Some(Value::Array(vec![pattern]))),
+        1 => Just(Some(json!(["  "]))),
+    ];
     let toolchains = prop_oneof![
         4 => Just(None),
         4 => proptest::sample::select(vec![
@@ -278,13 +284,13 @@ fn document() -> impl Strategy<Value = Value> {
     ];
     (
         (memory, cpus, hosts),
-        (grants, secrets, review, toolchains, ports, proxy_port),
+        (grants, secrets, review, skip, toolchains, ports, proxy_port),
         (sockets, prop::bool::weighted(0.05)),
     )
         .prop_map(
             |(
                 (memory, cpus, hosts),
-                (grants, secrets, review, toolchains, ports, proxy_port),
+                (grants, secrets, review, skip, toolchains, ports, proxy_port),
                 (sockets, extra),
             )| {
                 let mut document = Map::new();
@@ -295,6 +301,7 @@ fn document() -> impl Strategy<Value = Value> {
                     ("grants", grants),
                     ("secrets", secrets),
                     ("review", review),
+                    ("skip", skip),
                     ("toolchains", toolchains),
                     ("ports", ports),
                     ("proxy_port", proxy_port),

@@ -47,6 +47,9 @@ pub struct PolicyFile {
     /// Paths reviewed even when the project's ignore rules cover them, in their syntax.
     #[serde(default)]
     pub review: Vec<String>,
+    /// Paths the guest is never shown, in the ignore files' syntax.
+    #[serde(default)]
+    pub skip: Vec<String>,
     /// The toolchain packs the guest mounts, each `TOOL@VERSION`.
     #[serde(default)]
     pub toolchains: Vec<String>,
@@ -128,6 +131,8 @@ pub struct Policy {
     pub rules: EgressRules,
     /// Paths reviewed even when ignored.
     pub review: Vec<String>,
+    /// Paths the guest is never shown.
+    pub skip: Vec<String>,
     /// The toolchain packs, one for each tool.
     pub toolchains: Vec<PackRef>,
     /// The host ports the guest may reach.
@@ -201,6 +206,13 @@ impl Policy {
         {
             return invalid(PolicyProblem::BadReviewPattern(bad.clone()));
         }
+        if let Some(bad) = file
+            .skip
+            .iter()
+            .find(|pattern| pattern.trim().is_empty() || pattern.contains(['\n', '\r']))
+        {
+            return invalid(PolicyProblem::BadSkipPattern(bad.clone()));
+        }
         let toolchains = toolchains_of(&file.toolchains)?;
         let proxy_port = file.proxy_port.unwrap_or(DEFAULT_PROXY_PORT);
         if proxy_port == 0 {
@@ -241,6 +253,7 @@ impl Policy {
             proxy_port,
             toolchains,
             review: file.review,
+            skip: file.skip,
             memory_mib: file.memory_mib,
             cpus: file.cpus,
             grants,
@@ -347,6 +360,7 @@ cpus = {cpus}                     # the guest's processors
 
 {hosts}{toolchains}# ports = ["127.0.0.1:5432"]              # host loopback ports the guest reaches at its own 127.0.0.1
 # review = ["dist/"]                      # reviewed and applied even though .gitignore covers it
+# skip = ["repos/"]                       # never shown to the guest: not packed into its world
 # proxy_port = 3128                       # the guest's proxy port, 27631 when absent
 
 # [[grants]]
@@ -473,6 +487,7 @@ pub fn default_file(processors: usize) -> PolicyFile {
         grants: vec![],
         network: NetworkSection::default(),
         review: vec![],
+        skip: vec![],
         toolchains: vec![],
         ports: vec![],
         proxy_port: None,
@@ -569,6 +584,12 @@ pub fn schema() -> serde_json::Value {
                 "type": "array",
                 "default": [],
                 "description": "Paths reviewed, and applied, even when the project's ignore files cover them, in the ignore files' syntax, such as dist/ or .env.example. Without them, an ignored path a command changed is left out of the review and not applied.",
+                "items": {"type": "string", "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$"}
+            },
+            "skip": {
+                "type": "array",
+                "default": [],
+                "description": "Paths of the project the guest is never shown, in the ignore files' syntax, such as repos/ or *.bak: they are not packed into its world, so a folder too large for a world, or one the commands do not need, costs nothing. A folder the ignore files cover and a build tool tagged as a cache, such as cargo's target/, is left out without being listed, unless review names it.",
                 "items": {"type": "string", "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$"}
             },
             "secrets": secrets

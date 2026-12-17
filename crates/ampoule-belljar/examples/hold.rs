@@ -140,6 +140,7 @@ mod mac {
                 memory_mib: 512,
                 cpus: 1,
                 review: vec![],
+                skip: vec![],
                 toolchains: vec![],
                 ports: vec![],
                 proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,

@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ampoule_sandbox::{ClonePriority, Stream, OUTPUT_LIMIT};
+use ampoule_sandbox::{ClonePriority, Stream, Unseen, OUTPUT_LIMIT};
 use ampoule_wire::{read_request, write_frame, Request, RunRequest};
 use belljar::{Cancel, Platform, Signaller, Streams, TerminalSignal};
 use carboy::build::{Previous, Refresh};
@@ -105,6 +105,8 @@ struct WorldState {
     targets: Vec<Target>,
     /// The layer's overlay: its target, and its lower and upper folders on the host.
     overlay: Option<(String, PathBuf, PathBuf)>,
+    /// What the world is not shown of the overlay's lower folder.
+    unseen: Option<Arc<Unseen>>,
     /// Each disk's image, mapped once, by its guest path.
     disks: Vec<(String, ImageBytes)>,
     /// The root image, mapped once, when the root folder lies over one.
@@ -206,12 +208,26 @@ fn map_disk(path: &Path) -> Result<ImageBytes, Failure> {
 }
 
 /// Adds `at`, the world's path of the host folder `host`, and the world's path of every folder
-/// under it, to `found`. A folder that cannot be read is still added, and not entered.
-fn folders_under(host: &Path, at: Vec<u8>, found: &mut Vec<Vec<u8>>) {
+/// under it, to `found`. A folder that cannot be read is still added, and not entered. A folder
+/// that `unseen` hides, which is the view of the folder `root`, is neither added nor entered.
+fn folders_under(
+    host: &Path,
+    at: Vec<u8>,
+    found: &mut Vec<Vec<u8>>,
+    unseen: Option<(&Unseen, &Path)>,
+) {
     let entries = fs::read_dir(host);
     found.push(at.clone());
     for entry in entries.into_iter().flatten().flatten() {
         if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let hidden = unseen.is_some_and(|(unseen, root)| {
+            entry.path().strip_prefix(root).is_ok_and(|relative| {
+                unseen.hides_itself(relative, ampoule_sandbox::Kind::Directory)
+            })
+        });
+        if hidden {
             continue;
         }
         let name = entry.file_name();
@@ -221,7 +237,7 @@ fn folders_under(host: &Path, at: Vec<u8>, found: &mut Vec<Vec<u8>>) {
         } else {
             [at.as_slice(), b"/", name].concat()
         };
-        folders_under(&entry.path(), path, found);
+        folders_under(&entry.path(), path, found, unseen);
     }
 }
 
@@ -343,6 +359,10 @@ impl WorldState {
             image_path: PathBuf::new(),
             base_path: None,
             targets,
+            unseen: match (&overlay, &args.overlay) {
+                (Some((_, lower, _)), Some(arg)) => Some(Arc::new(Unseen::new(lower, &arg.hide))),
+                _ => None,
+            },
             overlay,
             disks,
             root_image,
@@ -385,7 +405,11 @@ impl WorldState {
                 });
         match &self.overlay {
             Some((guest, lower, upper)) => {
-                composed.with_overlay(guest, lower, OverlaySource::new(lower, upper))
+                let mut source = OverlaySource::new(lower, upper);
+                if let Some(unseen) = &self.unseen {
+                    source = source.hiding(unseen.clone());
+                }
+                composed.with_overlay(guest, lower, source)
             }
             None => composed,
         }
@@ -417,7 +441,16 @@ impl WorldState {
                     .map(move |host| (target.at.clone(), host))
             });
         for (at, host) in folders {
-            folders_under(&host, at, &mut dirty);
+            let unseen = self
+                .unseen
+                .as_deref()
+                .filter(|_| {
+                    self.overlay
+                        .as_ref()
+                        .is_some_and(|(_, lower, _)| *lower == host)
+                })
+                .map(|unseen| (unseen, host.as_path()));
+            folders_under(&host, at, &mut dirty, unseen);
         }
         dirty.sort();
         dirty.dedup();

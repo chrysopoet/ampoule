@@ -9,6 +9,8 @@ use carboy::build::{SharedRef, Source, SourceEntry, SourceError, SourceErrorKind
 use carboy::Kind;
 use carboy_walk::DirSource;
 
+use ampoule_sandbox::Unseen;
+
 /// A host folder at a path of the world, given without its leading `/`, such as `work`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
@@ -35,6 +37,7 @@ pub struct OverlaySource {
     lower: Box<dyn Source>,
     upper: DirSource,
     upper_root: PathBuf,
+    unseen: Option<Arc<Unseen>>,
 }
 
 impl OverlaySource {
@@ -51,7 +54,44 @@ impl OverlaySource {
             lower,
             upper: DirSource::new(upper.clone()),
             upper_root: upper,
+            unseen: None,
         }
+    }
+
+    /// This, showing nothing of the lower source that `unseen` hides, whose root is the lower
+    /// folder. What the upper folder holds is always shown.
+    pub fn hiding(mut self, unseen: Arc<Unseen>) -> OverlaySource {
+        self.unseen = Some(unseen);
+        self
+    }
+
+    /// Whether the lower folder `path` is hidden, or is in one that is.
+    fn folder_hidden(&self, path: &[u8]) -> bool {
+        let Some(unseen) = &self.unseen else {
+            return false;
+        };
+        match std::str::from_utf8(path) {
+            Ok(text) if !text.is_empty() => {
+                unseen.hides(Path::new(text), ampoule_sandbox::Kind::Directory)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the lower entry `name` of the folder `path` is hidden.
+    fn hidden(&self, path: &[u8], entry: &SourceEntry) -> bool {
+        let (Some(unseen), Some(kind)) = (&self.unseen, entry.kind) else {
+            return false;
+        };
+        let Ok(path) = std::str::from_utf8(&joined(path, &entry.name)).map(PathBuf::from) else {
+            return false;
+        };
+        let kind = match kind {
+            Kind::Folder => ampoule_sandbox::Kind::Directory,
+            Kind::Symlink => ampoule_sandbox::Kind::Symlink,
+            _ => ampoule_sandbox::Kind::File,
+        };
+        unseen.hides_itself(&path, kind)
     }
 
     fn upper_path(&self, path: &[u8]) -> Result<PathBuf, SourceError> {
@@ -112,11 +152,15 @@ impl Source for OverlaySource {
                 })
             }
         };
-        if !opaque {
+        // A folder the lower source hides, which the layer made anew, shows none of its lower
+        // entries.
+        if !opaque && !self.folder_hidden(path) {
             match self.lower.list(path) {
                 Ok(lower) => {
                     for entry in lower {
-                        if !entries.iter().any(|e| e.name == entry.name) {
+                        if !entries.iter().any(|e| e.name == entry.name)
+                            && !self.hidden(path, &entry)
+                        {
                             entries.push(entry);
                         }
                     }
@@ -620,6 +664,57 @@ mod tests {
         let link = image.find(b"toolchains/rust/cargo").unwrap().unwrap();
         assert_eq!(image.link_target(&link).unwrap(), b"bin/cargo");
         assert!(ImageSource::new(Arc::new(b"not an image".to_vec())).is_err());
+    }
+
+    #[test]
+    fn an_overlay_does_not_show_a_cache_or_a_skipped_path_of_the_lower_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, lower, upper) = (
+            dir.path().join("root"),
+            dir.path().join("lower"),
+            dir.path().join("upper"),
+        );
+        let tag = "Signature: 8a477f597d28d172789f06886806bc55\n";
+        for (path, text) in [
+            (".gitignore", "target/\nrepos/\nplain/\n"),
+            ("src/main.rs", "fn main() {}"),
+            ("target/CACHEDIR.TAG", tag),
+            ("target/debug/big", "cache"),
+            ("plain/a.txt", "ignored, no tag"),
+            ("repos/x/y.txt", "skipped"),
+            ("docs/note.txt", "kept"),
+        ] {
+            let path = lower.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        fs::create_dir_all(upper.join("target")).unwrap();
+        fs::write(upper.join("target/made.txt"), "the run's").unwrap();
+        fs::create_dir(&root).unwrap();
+        let hide = ampoule_sandbox::Hide {
+            review: vec![],
+            skip: vec!["repos/".into(), "docs/".into()],
+        };
+        let source =
+            OverlaySource::new(&lower, &upper).hiding(Arc::new(Unseen::new(&lower, &hide)));
+        let composed = Composed::new(&root, vec![]).with_overlay("/work", &lower, source);
+        let out = dir.path().join("out");
+        fs::create_dir(&out).unwrap();
+        let mapped = image_of(&composed, &out);
+        let image = mapped.image();
+        assert!(image.find(b"work/src/main.rs").unwrap().is_some());
+        assert!(
+            image.find(b"work/plain/a.txt").unwrap().is_some(),
+            "ignored, but not a cache: shown"
+        );
+        assert!(image.find(b"work/target/debug/big").unwrap().is_none());
+        assert!(image.find(b"work/target/CACHEDIR.TAG").unwrap().is_none());
+        assert!(
+            image.find(b"work/target/made.txt").unwrap().is_some(),
+            "what the layer holds is shown"
+        );
+        assert!(image.find(b"work/repos").unwrap().is_none());
+        assert!(image.find(b"work/docs").unwrap().is_none());
     }
 
     // The form of the upper folder is written with extended attributes, which the tests set on macOS.
