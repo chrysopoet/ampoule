@@ -448,7 +448,7 @@ fn grants_lines(proposal: &Proposal) -> String {
         text.push_str(&format!(
             "# [[grants]]                  # path dependency {}\n# host = \"{}\"\n# guest = \"{}\"\n# access = \"ro\"\n",
             g.dependency.escape_debug(),
-            g.host.display(),
+            g.host.display().to_string().replace('\\', "\\\\"),
             g.guest
         ));
     }
