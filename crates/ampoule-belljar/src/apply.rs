@@ -658,6 +658,7 @@ mod tests {
 
     /// A project at `project`, its layer's upper folder, and a seed at `project/a/b` made from
     /// `seed`'s files: the folders, the world's image as a run begins, and the targets.
+    #[cfg(unix)]
     struct Seeded {
         dir: tempfile::TempDir,
         upper: PathBuf,
@@ -666,6 +667,7 @@ mod tests {
         targets: Vec<Target>,
     }
 
+    #[cfg(unix)]
     fn seeded(seed: &[(&str, &str)]) -> Seeded {
         use crate::compose::{Composed, ImageSource, OverlaySource};
         let dir = tempfile::tempdir().unwrap();
@@ -724,6 +726,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     const CAPACITY: Capacity = Capacity {
         entries: 64,
         path_bytes: 4096,
@@ -762,11 +765,12 @@ mod tests {
 
     /// The folders on the way to a seed take no change: a guest that removes them and puts a link
     /// to a folder outside in their place changes nothing there, so a later write under the seed
-    /// cannot follow the link out of the upper folder.
+    /// cannot follow the link out of the upper folder, and the seed's image is unchanged.
     #[cfg(unix)]
     #[test]
     fn a_folder_on_the_way_to_a_seed_takes_no_change_and_no_link() {
         let world = seeded(&[]);
+        let before = fs::read(&world.seed_image).unwrap();
         let outside = world.dir.path().join("outside");
         fs::create_dir(&outside).unwrap();
         let mapped = carboy_fs::MappedImage::open(&world.world).unwrap();
@@ -789,6 +793,7 @@ mod tests {
         );
         assert!(world.upper.join("c.txt").is_file(), "the rest is written");
         assert!(fs::read_dir(&outside).unwrap().next().is_none());
+        assert_eq!(fs::read(&world.seed_image).unwrap(), before);
     }
 
     /// A seed's folder is made in the upper folder with its folders on the way, and a link on the
