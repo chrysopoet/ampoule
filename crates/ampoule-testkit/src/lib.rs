@@ -4,6 +4,7 @@
 // Every public item is documented: a product that depends on ampoule reads this API in rustdoc.
 #![warn(missing_docs)]
 
+pub mod command;
 pub mod disk_contract;
 pub mod download;
 pub mod download_contract;

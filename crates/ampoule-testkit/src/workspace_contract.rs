@@ -1,20 +1,31 @@
 //! The contract of the [`Cloner`] and [`Workspace`] ports: the cases every adapter passes.
 //! An adapter describes how to make a cloner with a [`Subject`], and [`crate::workspace_contract!`]
-//! turns every case into a test. The cases write into the copy as a command in a sandbox would.
+//! turns every case into a test. The cases write into the copy as a command in a sandbox would,
+//! through the subject's [`Command`].
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use ampoule_sandbox::{Change, Cloner, Conflicts, Error, ErrorCode, Kind};
+use ampoule_sandbox::{Change, Cloner, Conflicts, Error, ErrorCode, Kind, Workspace};
 use tempfile::TempDir;
 
-/// How to make, for one adapter, the [`Cloner`] the cases need.
+use crate::command::{tree, Command, Folder};
+
+/// How to make, for one adapter, the [`Cloner`] the cases need, and how a command writes into its
+/// copies.
 pub trait Subject {
     /// A cloner that puts its workspaces under `base`, which is on the same file system as the
     /// folders the cases make.
     fn cloner(&self, base: &Path) -> Box<dyn Cloner>;
+
+    /// How a command in a sandbox writes into `workspace` and reads it back. By default the copy is a
+    /// folder of its own, at [`Workspace::root`].
+    fn command(&self, workspace: &dyn Workspace) -> Arc<dyn Command> {
+        Arc::new(Folder(workspace.root().to_path_buf()))
+    }
 }
 
 /// Writes one `#[test]` for each case of the contract, in a module `workspace_contract`, for the
@@ -97,44 +108,10 @@ fn write(root: &Path, path: &str, text: &str) {
 
 /// Every file under `root` with its content, by relative path.
 fn files(root: &Path) -> BTreeMap<String, String> {
-    fn walk(root: &Path, dir: &Path, found: &mut BTreeMap<String, String>) {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                walk(root, &path, found);
-            } else {
-                let name = path.strip_prefix(root).unwrap().to_string_lossy();
-                found.insert(name.replace('\\', "/"), fs::read_to_string(&path).unwrap());
-            }
-        }
-    }
-    let mut found = BTreeMap::new();
-    walk(root, root, &mut found);
-    found
-}
-
-/// Every file and directory under `root`, by relative path: a file with its content, a directory
-/// as `/`.
-fn tree(root: &Path) -> BTreeMap<String, String> {
-    fn walk(root: &Path, dir: &Path, found: &mut BTreeMap<String, String>) {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            let name = path
-                .strip_prefix(root)
-                .unwrap()
-                .to_string_lossy()
-                .replace('\\', "/");
-            if path.is_dir() {
-                found.insert(name, "/".to_string());
-                walk(root, &path, found);
-            } else {
-                found.insert(name, fs::read_to_string(&path).unwrap());
-            }
-        }
-    }
-    let mut found = BTreeMap::new();
-    walk(root, root, &mut found);
-    found
+    tree(root)
+        .into_iter()
+        .filter(|(_, text)| text != "/")
+        .collect()
 }
 
 /// The paths of `changes`, a directory's with a `/` after it, so a case reads what it expects.
@@ -164,7 +141,7 @@ pub fn a_copy_has_the_files_of_its_source(subject: &dyn Subject) {
     project(&scratch);
     let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
     assert_ne!(workspace.root(), scratch.source);
-    assert_eq!(files(workspace.root()), files(&scratch.source));
+    assert_eq!(subject.command(&*workspace).files(), files(&scratch.source));
 }
 
 /// A copy nobody wrote to has no changes.
@@ -181,9 +158,10 @@ pub fn writing_to_the_copy_leaves_the_source_alone(subject: &dyn Subject) {
     project(&scratch);
     let before = files(&scratch.source);
     let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    write(workspace.root(), "README.md", "changed");
-    write(workspace.root(), "new.txt", "new");
-    fs::remove_file(workspace.root().join("src/main.rs")).unwrap();
+    let copy = subject.command(&*workspace);
+    copy.write("README.md", "changed").unwrap();
+    copy.write("new.txt", "new").unwrap();
+    copy.remove_file("src/main.rs").unwrap();
     assert_eq!(files(&scratch.source), before);
 }
 
@@ -192,11 +170,11 @@ pub fn added_changed_deleted_and_renamed_files_are_found(subject: &dyn Subject) 
     let scratch = scratch(subject);
     project(&scratch);
     let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let root = workspace.root();
-    write(root, "docs/new.md", "new");
-    write(root, "README.md", "edited");
-    fs::remove_file(root.join("src/main.rs")).unwrap();
-    fs::rename(root.join("src/deep/lib.rs"), root.join("src/deep/core.rs")).unwrap();
+    let copy = subject.command(&*workspace);
+    copy.write("docs/new.md", "new").unwrap();
+    copy.write("README.md", "edited").unwrap();
+    copy.remove_file("src/main.rs").unwrap();
+    copy.rename("src/deep/lib.rs", "src/deep/core.rs").unwrap();
     let changes = workspace.changes().unwrap();
     assert_eq!(
         names(&changes.added),
@@ -212,8 +190,9 @@ pub fn an_empty_file_is_found(subject: &dyn Subject) {
     project(&scratch);
     write(&scratch.source, "empty.txt", "x");
     let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    write(workspace.root(), "new-empty.txt", "");
-    write(workspace.root(), "empty.txt", "");
+    let copy = subject.command(&*workspace);
+    copy.write("new-empty.txt", "").unwrap();
+    copy.write("empty.txt", "").unwrap();
     let changes = workspace.changes().unwrap();
     assert_eq!(names(&changes.added), ["new-empty.txt"]);
     assert_eq!(names(&changes.changed), ["empty.txt"]);
@@ -226,16 +205,11 @@ pub fn a_change_with_its_modification_time_put_back_is_found(subject: &dyn Subje
     let scratch = scratch(subject);
     project(&scratch);
     let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let path = workspace.root().join("README.md");
-    let modified = fs::metadata(&path).unwrap().modified().unwrap();
-    fs::write(&path, "HELLO").unwrap();
-    fs::File::options()
-        .write(true)
-        .open(&path)
-        .unwrap()
-        .set_modified(modified)
-        .unwrap();
-    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
+    let copy = subject.command(&*workspace);
+    let modified = copy.modified("README.md").unwrap();
+    copy.write("README.md", "HELLO").unwrap();
+    copy.set_modified("README.md", modified).unwrap();
+    assert_eq!(copy.modified("README.md").unwrap(), modified);
     assert_eq!(names(&workspace.changes().unwrap().changed), ["README.md"]);
 }
 
@@ -266,15 +240,16 @@ pub fn the_changes_match_a_model_of_generated_edits(subject: &dyn Subject) {
             write(&scratch.source, &format!("d{}/f{n}", n % 3), "start");
         }
         let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-        let root = workspace.root();
+        let copy = subject.command(&*workspace);
         let (mut added, mut changed, mut deleted) = (vec![], vec![], vec![]);
         for _edit in 0..12 {
             let n = numbers.below(30);
             let path = format!("d{}/f{n}", n % 3);
-            let existed = root.join(&path).exists();
+            let existed = copy.exists(&path);
             match numbers.below(3) {
                 0 => {
-                    write(root, &path, &format!("edit {}", numbers.below(1000)));
+                    copy.write(&path, &format!("edit {}", numbers.below(1000)))
+                        .unwrap();
                     if n >= 20 && !existed {
                         added.push(path);
                     } else if n < 20 && !deleted.contains(&path) {
@@ -286,7 +261,7 @@ pub fn the_changes_match_a_model_of_generated_edits(subject: &dyn Subject) {
                     }
                 }
                 1 if existed => {
-                    fs::remove_file(root.join(&path)).unwrap();
+                    copy.remove_file(&path).unwrap();
                     if added.contains(&path) {
                         added.retain(|p| p != &path);
                     } else {
@@ -314,19 +289,19 @@ pub fn apply_makes_the_source_equal_the_copy(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let root = workspace.root().to_path_buf();
-    write(&root, "docs/new.md", "new");
-    write(&root, "README.md", "edited");
-    fs::remove_file(root.join("src/main.rs")).unwrap();
+    let copy = subject.command(&*workspace);
+    copy.write("docs/new.md", "new").unwrap();
+    copy.write("README.md", "edited").unwrap();
+    copy.remove_file("src/main.rs").unwrap();
     let all = workspace.list().unwrap();
     let applied = workspace.apply(&all).unwrap();
     assert_eq!(names(&applied.written.added), ["docs/", "docs/new.md"]);
-    assert_eq!(tree(&scratch.source), tree(&root));
+    assert_eq!(tree(&scratch.source), copy.tree());
     assert!(workspace.changes().unwrap().is_empty());
-    write(&root, "again.txt", "more");
+    copy.write("again.txt", "more").unwrap();
     let all = workspace.list().unwrap();
     workspace.apply(&all).unwrap();
-    assert_eq!(tree(&scratch.source), tree(&root));
+    assert_eq!(tree(&scratch.source), copy.tree());
 }
 
 /// Apply writes the changes it is given and leaves the others out; a path that is not a
@@ -335,9 +310,9 @@ pub fn apply_writes_only_the_changes_it_is_given(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let root = workspace.root().to_path_buf();
-    write(&root, "kept.txt", "reviewed");
-    write(&root, "left.txt", "not reviewed");
+    let copy = subject.command(&*workspace);
+    copy.write("kept.txt", "reviewed").unwrap();
+    copy.write("left.txt", "not reviewed").unwrap();
     let wanted = ampoule_sandbox::Changeset {
         added: vec![Change::file("kept.txt")],
         changed: vec![Change::file("README.md")],
@@ -354,20 +329,26 @@ pub fn apply_writes_only_the_changes_it_is_given(subject: &dyn Subject) {
     assert!(!scratch.source.join("left.txt").exists());
 }
 
-/// The ignore files are read as the copy was made: `.git/info/exclude` first, then each
-/// `.gitignore` with its folder; a later change in the copy does not change them.
+/// The ignore files that speak of the changes are read as the copy was made: `.git/info/exclude`
+/// first, then the `.gitignore` of each folder above a change, with its folder; a change in the copy
+/// does not change them. An adapter may give the ignore files of other folders too, which speak of no
+/// change.
 pub fn the_ignore_files_are_those_of_the_copy_as_it_was_made(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
     write(&scratch.source, ".git/info/exclude", "*.tmp\n");
     write(&scratch.source, ".gitignore", "target/\n");
     write(&scratch.source, "web/.gitignore", "dist/\n");
+    write(&scratch.source, "docs/.gitignore", "out/\n");
     let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    write(workspace.root(), ".gitignore", "*\n");
+    let copy = subject.command(&*workspace);
+    copy.write(".gitignore", "*\n").unwrap();
+    copy.write("web/dist/app.js", "built").unwrap();
     let files: Vec<(String, String)> = workspace
         .ignore_files()
         .unwrap()
         .iter()
+        .filter(|file| file.dir != Path::new("docs"))
         .map(|file| (file.dir.to_string_lossy().into_owned(), file.text.clone()))
         .collect();
     assert_eq!(
@@ -385,8 +366,9 @@ pub fn apply_is_refused_when_the_source_changed_meanwhile(subject: &dyn Subject)
     let scratch = scratch(subject);
     project(&scratch);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    write(workspace.root(), "README.md", "from the run");
-    write(workspace.root(), "other.txt", "from the run");
+    let copy = subject.command(&*workspace);
+    copy.write("README.md", "from the run").unwrap();
+    copy.write("other.txt", "from the run").unwrap();
     write(&scratch.source, "README.md", "from the user");
     let all = workspace.list().unwrap();
     let applied = workspace.apply(&all).unwrap();
@@ -427,7 +409,7 @@ pub fn a_deleted_or_dropped_copy_is_gone(subject: &dyn Subject) {
     let first = scratch.cloner.clone_workspace(&scratch.source).unwrap();
     let second = scratch.cloner.clone_workspace(&scratch.source).unwrap();
     let (first_root, second_root) = (first.root().to_path_buf(), second.root().to_path_buf());
-    write(&first_root, "x", "x");
+    subject.command(&*first).write("x", "x").unwrap();
     first.delete().unwrap();
     drop(second);
     assert!(!first_root.exists() && !second_root.exists());
@@ -460,11 +442,11 @@ pub fn directories_made_and_removed_are_found(subject: &dyn Subject) {
     write(&scratch.source, "old/f", "x");
     write(&scratch.source, "old/sub/g", "y");
     let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let root = workspace.root();
-    fs::create_dir(root.join("build")).unwrap();
-    fs::remove_dir_all(root.join("old")).unwrap();
-    fs::rename(root.join("src/deep"), root.join("src/core")).unwrap();
-    write(root, "a/b/f", "z");
+    let copy = subject.command(&*workspace);
+    copy.create_dir("build").unwrap();
+    copy.remove_dir_all("old").unwrap();
+    copy.rename("src/deep", "src/core").unwrap();
+    copy.write("a/b/f", "z").unwrap();
     let changes = workspace.changes().unwrap();
     assert_eq!(
         names(&changes.added),
@@ -496,10 +478,10 @@ pub fn a_directory_is_not_changed_by_what_happens_inside_it(subject: &dyn Subjec
     let scratch = scratch(subject);
     project(&scratch);
     let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let root = workspace.root();
-    write(root, "src/new.rs", "new");
-    write(root, "src/main.rs", "edited");
-    fs::remove_file(root.join("src/deep/lib.rs")).unwrap();
+    let copy = subject.command(&*workspace);
+    copy.write("src/new.rs", "new").unwrap();
+    copy.write("src/main.rs", "edited").unwrap();
+    copy.remove_file("src/deep/lib.rs").unwrap();
     let changes = workspace.changes().unwrap();
     assert_eq!(names(&changes.added), ["src/new.rs"]);
     assert_eq!(names(&changes.changed), ["src/main.rs"]);
@@ -514,16 +496,16 @@ pub fn apply_makes_and_removes_directories_as_the_copy_holds_them(subject: &dyn 
     write(&scratch.source, "old/f", "x");
     write(&scratch.source, "old/sub/g", "y");
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let root = workspace.root().to_path_buf();
-    fs::create_dir(root.join("build")).unwrap();
-    fs::remove_dir_all(root.join("old")).unwrap();
-    fs::rename(root.join("src/deep"), root.join("src/core")).unwrap();
-    write(&root, "a/b/f", "z");
-    fs::remove_file(root.join("README.md")).unwrap();
-    fs::create_dir(root.join("README.md")).unwrap();
+    let copy = subject.command(&*workspace);
+    copy.create_dir("build").unwrap();
+    copy.remove_dir_all("old").unwrap();
+    copy.rename("src/deep", "src/core").unwrap();
+    copy.write("a/b/f", "z").unwrap();
+    copy.remove_file("README.md").unwrap();
+    copy.create_dir("README.md").unwrap();
     let all = workspace.list().unwrap();
     workspace.apply(&all).unwrap();
-    assert_eq!(tree(&scratch.source), tree(&root));
+    assert_eq!(tree(&scratch.source), copy.tree());
     assert!(workspace.changes().unwrap().is_empty());
 }
 
@@ -534,8 +516,9 @@ pub fn apply_never_removes_a_directory_holding_what_the_copy_did_not_see(subject
     project(&scratch);
     write(&scratch.source, "old/f", "x");
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    fs::remove_dir_all(workspace.root().join("old")).unwrap();
-    write(workspace.root(), "other.txt", "from the run");
+    let copy = subject.command(&*workspace);
+    copy.remove_dir_all("old").unwrap();
+    copy.write("other.txt", "from the run").unwrap();
     write(&scratch.source, "old/mine", "from the user");
     let all = workspace.list().unwrap();
     let applied = workspace.apply(&all).unwrap();
@@ -563,10 +546,10 @@ pub fn apply_discard_and_apply_again_leave_only_what_was_applied(subject: &dyn S
     let scratch = scratch(subject);
     project(&scratch);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let root = workspace.root().to_path_buf();
-    write(&root, "a.txt", "a");
-    write(&root, "b.txt", "b");
-    write(&root, "README.md", "edited");
+    let copy = subject.command(&*workspace);
+    copy.write("a.txt", "a").unwrap();
+    copy.write("b.txt", "b").unwrap();
+    copy.write("README.md", "edited").unwrap();
     let wanted = |paths: &[&str]| ampoule_sandbox::Changeset {
         added: paths.iter().map(|path| Change::file(*path)).collect(),
         changed: paths.iter().map(|path| Change::file(*path)).collect(),
@@ -587,18 +570,15 @@ pub fn apply_discard_and_apply_again_leave_only_what_was_applied(subject: &dyn S
         ),
         ["b.txt"]
     );
-    assert!(
-        !root.join("b.txt").exists(),
-        "b.txt is the source's again: absent"
-    );
-    write(&root, "c.txt", "c");
+    assert!(!copy.exists("b.txt"), "b.txt is the source's again: absent");
+    copy.write("c.txt", "c").unwrap();
     let listed = workspace.list().unwrap();
     assert_eq!(names(&listed.changeset.added), ["c.txt"]);
     assert_eq!(names(&listed.changeset.changed), ["README.md"]);
     workspace.apply(&listed).unwrap();
     let mut expected = files(&scratch.source);
     expected.remove("b.txt");
-    assert_eq!(files(&scratch.source), files(&root));
+    assert_eq!(files(&scratch.source), copy.files());
     assert_eq!(files(&scratch.source), expected);
     assert!(!scratch.source.join("b.txt").exists());
     assert!(workspace.list().unwrap().changeset.is_empty());
@@ -610,11 +590,12 @@ pub fn a_path_written_after_it_was_listed_is_refused_and_listed_again(subject: &
     let scratch = scratch(subject);
     project(&scratch);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let root = workspace.root().to_path_buf();
-    write(&root, "README.md", "first");
-    write(&root, "other.txt", "other");
+    let copy = subject.command(&*workspace);
+    copy.write("README.md", "first").unwrap();
+    copy.write("other.txt", "other").unwrap();
     let listed = workspace.list().unwrap();
-    write(&root, "README.md", "second, after the listing");
+    copy.write("README.md", "second, after the listing")
+        .unwrap();
     let readme = fs::read_to_string(scratch.source.join("README.md")).unwrap();
     let applied = workspace.apply(&listed).unwrap();
     assert_eq!(
@@ -642,12 +623,12 @@ pub fn a_users_edit_during_an_apply_is_never_overwritten_later(subject: &dyn Sub
     let scratch = scratch(subject);
     project(&scratch);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let root = workspace.root().to_path_buf();
-    write(&root, "a.txt", "from the copy");
+    let copy = subject.command(&*workspace);
+    copy.write("a.txt", "from the copy").unwrap();
     write(&scratch.source, "src/main.rs", "the user's edit");
     let listed = workspace.list().unwrap();
     workspace.apply(&listed).unwrap();
-    write(&root, "src/main.rs", "the copy's edit, later");
+    copy.write("src/main.rs", "the copy's edit, later").unwrap();
     let listed = workspace.list().unwrap();
     let applied = workspace.apply(&listed).unwrap();
     assert_eq!(
@@ -666,18 +647,15 @@ pub fn a_discard_takes_the_callers_present_version(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let root = workspace.root().to_path_buf();
-    write(&root, "README.md", "the copy's");
+    let copy = subject.command(&*workspace);
+    copy.write("README.md", "the copy's").unwrap();
     write(&scratch.source, "README.md", "the user's");
     let all = workspace.list().unwrap().changeset;
     let discarded = workspace.discard(&all, Conflicts::Take).unwrap();
     assert_eq!(names(&discarded.discarded.changed), ["README.md"]);
-    assert_eq!(
-        fs::read_to_string(root.join("README.md")).unwrap(),
-        "the user's"
-    );
+    assert_eq!(copy.read("README.md").as_deref(), Some("the user's"));
     assert!(workspace.list().unwrap().changeset.is_empty());
-    write(&root, "README.md", "the copy's again");
+    copy.write("README.md", "the copy's again").unwrap();
     let listed = workspace.list().unwrap();
     workspace.apply(&listed).unwrap();
     assert_eq!(
@@ -692,40 +670,33 @@ pub fn discarding_a_directory_discards_what_is_below_it(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let root = workspace.root().to_path_buf();
-    write(&root, "made/deep/f.txt", "new");
-    fs::remove_dir_all(root.join("src")).unwrap();
+    let copy = subject.command(&*workspace);
+    copy.write("made/deep/f.txt", "new").unwrap();
+    copy.remove_dir_all("src").unwrap();
     let directories = ampoule_sandbox::Changeset {
         added: vec![Change::directory("made")],
         deleted: vec![Change::directory("src")],
         ..Default::default()
     };
     workspace.discard(&directories, Conflicts::Take).unwrap();
-    assert!(!root.join("made").exists());
-    assert_eq!(tree(&root), tree(&scratch.source));
+    assert!(!copy.exists("made"));
+    assert_eq!(copy.tree(), tree(&scratch.source));
     assert!(workspace.list().unwrap().changeset.is_empty());
-}
-
-/// Replaces `target` with `staged` as an editor saves a file: a save that Windows refuses while
-/// another process holds the file is retried, after a short wait, until it goes through.
-/// Any other error is a failure of the test.
-fn replace_as_an_editor(staged: &Path, target: &Path) -> io::Result<()> {
-    // One attempt, no retry. On Windows a replace is refused while another handle holds the file
-    //, and that refusal is the outcome this writer records; it is not waited out.
-    fs::rename(staged, target)
 }
 
 /// A file a program keeps writing while it is applied reaches the source whole, as it was listed,
 /// or the apply is refused with `change_moved`; it is never torn, and stays a change until applied
-/// as it is.
+/// as it is. The program saves as an editor does: it writes the file beside its place and renames it
+/// in, once, with no retry; on Windows a replace is refused while another handle holds the file, and
+/// that refusal is the outcome the writer records.
 pub fn a_file_written_while_it_is_applied_is_applied_whole_or_refused(subject: &dyn Subject) {
     let scratch = scratch(subject);
     project(&scratch);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    let root = workspace.root().to_path_buf();
-    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let copy = subject.command(&*workspace);
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let writer = {
-        let (root, stop) = (root.clone(), stop.clone());
+        let (copy, stop) = (copy.clone(), stop.clone());
         std::thread::spawn(move || {
             let (mut saved, mut refused) = (0u32, 0u32);
             let mut n = 0u8;
@@ -733,9 +704,8 @@ pub fn a_file_written_while_it_is_applied_is_applied_whole_or_refused(subject: &
                 n = n.wrapping_add(1);
                 let letter = (b'a' + n % 26) as char;
                 let text: String = std::iter::repeat_n(letter, 64 * 1024).collect();
-                let staged = root.join(".w.writing");
-                fs::write(&staged, text).unwrap();
-                match replace_as_an_editor(&staged, &root.join("w.txt")) {
+                copy.write(".w.writing", &text).unwrap();
+                match copy.rename(".w.writing", "w.txt") {
                     Ok(()) => saved += 1,
                     // The typed outcome for a held file: refused, the source keeps its last whole copy.
                     Err(error) if error.kind() == io::ErrorKind::PermissionDenied => refused += 1,
@@ -785,7 +755,7 @@ pub fn a_file_written_while_it_is_applied_is_applied_whole_or_refused(subject: &
     let listed = workspace.list().unwrap();
     workspace.apply(&listed).unwrap();
     assert_eq!(
-        fs::read(scratch.source.join("w.txt")).unwrap(),
-        fs::read(root.join("w.txt")).unwrap()
+        fs::read_to_string(scratch.source.join("w.txt")).ok(),
+        copy.read("w.txt")
     );
 }

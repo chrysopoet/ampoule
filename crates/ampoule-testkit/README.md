@@ -4,7 +4,7 @@ Test support for the sandbox of ampoule: fakes of its ports that fail on demand,
 
 ## The workspace contract
 
-`workspace_contract::Subject` says how to make a `Cloner` for one adapter, and `workspace_contract!(subject)` writes one test for each case: a copy has the source's files and leaves the source alone; added, changed, deleted, renamed and empty files are found; a change with its modification time put back is found; the changes match a model of generated edits; apply makes the source equal the copy and is refused, writing nothing, when the source changed meanwhile; a deleted or dropped copy is gone; a source that is not a folder is refused; apply writes only the changes it is given; the ignore files are those of the copy as it was made; directories made, removed and renamed are found and applied, and a directory holding what the copy never saw is not removed; apply, discard and apply again leave only what was applied, a path written after it was listed is refused with `change_moved`, a user's edit during an apply is never overwritten later, a discard takes the caller's present version and discards what is below a directory, and a file written while it is applied is applied whole or refused.
+`workspace_contract::Subject` says how to make a `Cloner` for one adapter, and how a command writes into its copies (`command`, a `command::Command`; by default `command::Folder`, plain file operations at `Workspace::root`, while a layer gives one that writes the overlay's upper folder). `workspace_contract!(subject)` writes one test for each case: a copy has the source's files and leaves the source alone; added, changed, deleted, renamed and empty files are found; a change with its modification time put back is found; the changes match a model of generated edits; apply makes the source equal the copy and is refused, writing nothing, when the source changed meanwhile; a deleted or dropped copy is gone; a source that is not a folder is refused; apply writes only the changes it is given; the ignore files that speak of the changes are those of the copy as it was made; directories made, removed and renamed are found and applied, and a directory holding what the copy never saw is not removed; apply, discard and apply again leave only what was applied, a path written after it was listed is refused with `change_moved`, a user's edit during an apply is never overwritten later, a discard takes the caller's present version and discards what is below a directory, and a file written while it is applied is applied whole or refused.
 
 `FailingCloner` cannot clone: every call fails with `workspace_clone_failed`.
 
@@ -12,7 +12,7 @@ The egress contract also has a case for `open_port`: bytes written to a link rea
 
 ## The kept-copy contract
 
-`kept_contract::Subject` gives a cloner that keeps into a store, and the store, and `kept_contract!(subject)` writes one test for each case: a kept copy outlives its value and is applied later; a second session is refused until the first ends; a copy held by a session is not deleted; a discard is refused while a session holds the copy; and an unknown id is refused.
+`kept_contract::Subject` gives a cloner that keeps into a store, the store, and a `command` as the workspace contract's, and `kept_contract!(subject)` writes one test for each case: a kept copy outlives its value and is applied later; a second session is refused until the first ends; a copy held by a session is not deleted; a discard is refused while a session holds the copy; and an unknown id is refused.
 
 ## The download contract
 
