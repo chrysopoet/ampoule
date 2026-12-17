@@ -66,6 +66,14 @@ design = '''
 Applying the changes of a VM run to the host folder takes 7.3 s of a 14.3 s Go install (about half; potion's measurement install-vm-phases, 2026-12-16): the same script that fails, so is not applied, takes 6.9 s. Find where the apply spends it (per path syscalls, hashing, copies, one file at a time), and make it faster without changing what it refuses or the order it applies in. Claim to measure before and after: the apply of a Go archive's tree. potion's plan item install-without-vm waits for this.
 '''
 
+[[item]]
+id = "kept-patch-ignored"
+horizon = "next"
+title = "kept patch, kept show and kept apply give only the reviewed change set"
+design = '''
+With no paths, `kept patch`, `kept show` and `kept apply` include the changes that the git ignore rules cover, which the session's change set and its receipt count only as ignored: after one `cargo test` in a session, `kept show` listed 1335 changes and `kept patch` wrote 947 sections (240 MB) beside the one reviewed file. They should give the reviewed change set, with the policy's `review` paths, as the session does, or `kept patch` should take paths as `kept apply` does. A caller filters the patch to the session's change set until then.
+'''
+
 # --------------------------------------------------------------- later
 
 [[item]]
