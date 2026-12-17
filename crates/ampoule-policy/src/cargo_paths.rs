@@ -293,10 +293,11 @@ fn place(mut candidates: Vec<(String, PathBuf, Vec<String>)>) -> CargoGrants {
 }
 
 /// Whether `path` can be written in a policy's TOML string and comment: UTF-8, with no control
-/// character, quote or backslash, so nothing read from a project can end a line or a string.
+/// character or quote, so nothing read from a project can end a line or a string. A backslash,
+/// which every Windows path has, is written escaped by the caller.
 fn writable_in_a_comment(path: &Path) -> bool {
     path.to_str()
-        .is_some_and(|s| !s.chars().any(|c| c.is_control() || c == '"' || c == '\\'))
+        .is_some_and(|s| !s.chars().any(|c| c.is_control() || c == '"'))
 }
 
 #[cfg(test)]

@@ -825,6 +825,43 @@ fn a_dependency_whose_path_cannot_be_written_safely_is_left_out() {
     }
 }
 
+/// A backslash in a host path, which every Windows path has and a Unix folder name may have, is
+/// written escaped, so the block uncommented reads back the same folder.
+#[cfg(unix)]
+#[test]
+fn a_backslash_in_a_host_path_is_written_escaped_and_reads_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("we\\ird/app");
+    let vendor = dir.path().join("we\\ird/vendor");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(&vendor).unwrap();
+    std::fs::write(
+        app.join("Cargo.toml"),
+        "[dependencies]\nvendor = { path = \"../vendor\" }\n",
+    )
+    .unwrap();
+    std::fs::write(vendor.join("Cargo.toml"), "[package]\nname = \"vendor\"\n").unwrap();
+    let proposal = ampoule_policy::propose(&app);
+    assert_eq!(proposal.grants.len(), 1, "{proposal:?}");
+    let text = ampoule_policy::proposed_text(4, &proposal);
+    let granted: String = text
+        .lines()
+        .map(|line| {
+            let uncomment = line.starts_with("# [[grants]]")
+                || line.starts_with("# host = \"/")
+                || line.starts_with("# guest = \"/")
+                || line.starts_with("# access = \"ro\"");
+            format!("{}\n", if uncomment { &line[2..] } else { line })
+        })
+        .collect();
+    let file = ampoule_policy::parse(&granted).unwrap();
+    assert_eq!(file.grants.len(), 1, "{granted}");
+    assert_eq!(
+        std::path::Path::new(&file.grants[0].host),
+        proposal.grants[0].host
+    );
+}
+
 /// A dependency named with a line break cannot end the comment that names it.
 #[test]
 fn a_dependency_name_with_a_line_break_stays_in_its_comment() {

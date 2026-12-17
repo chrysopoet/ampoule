@@ -45,3 +45,8 @@ check = "command cargo test --offline -p ampoule-policy --test policy a_dependen
 id = "c9"
 text = "The schema of policy init lists grants and grants_left_out"
 check = "test crates/ampoule-cli/tests/cli.rs::the_schema_lists_every_error_code_and_matches_its_snapshot"
+
+[[claim]]
+id = "c10"
+text = "A backslash in a host path, which every Windows path has, is written escaped and reads back the same folder"
+check = "test crates/ampoule-policy/tests/policy.rs::a_backslash_in_a_host_path_is_written_escaped_and_reads_back"
