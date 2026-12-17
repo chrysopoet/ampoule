@@ -72,3 +72,8 @@ digest = "ec55eb05ee1bbe07e6474a6af14a41381d7e19da090ac23ab5bcff9c0373eceb"
 id = "m8p3"
 date = 2026-12-17
 digest = "bc49ad74195cae915c68d8c7f9882e5b7ba1077bdc03ef6f59626b7ec0498cd3"
+
+[[approval]]
+id = "zkbg"
+date = 2026-12-17
+digest = "0acc06ede5631d2a404f34114a6b2d147fd2007639a675d5055a14fbee4e3bdf"
