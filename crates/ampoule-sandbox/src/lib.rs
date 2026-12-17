@@ -48,7 +48,7 @@ pub use native::{
     NativeFile, NativeRequest, NativeRun, SocketGrant, SocketLink, FILES_PLACEHOLDER,
     MAX_SOCKET_NAME_BYTES, MAX_SOCKET_PATH_BYTES, SOCKET_PLACEHOLDER,
 };
-pub use view::{Hide, Unseen};
+pub use view::{Heavy, Hide, Unseen};
 pub use workspace::{
     Applied, Changes, ChangesLog, Cloner, Conflicts, Discarded, KeptCopies, KeptId, KeptInfo,
     Layer, Pending, Refusal, Workspace, LAYER_UPPER, LAYER_WORK,

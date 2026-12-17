@@ -92,6 +92,7 @@
                 "fork_unknown",
                 "fork_stale",
                 "fork_budget_exceeded",
+                "workspace_too_large",
                 "no_workspace",
                 "data",
                 "receipt_invalid",

@@ -141,7 +141,8 @@ impl CliError {
                 | SandboxError::TierUnsupported { .. }
                 | SandboxError::ForkUnknown { .. }
                 | SandboxError::ForkStale { .. }
-                | SandboxError::ForkBudgetExceeded { .. } => 2,
+                | SandboxError::ForkBudgetExceeded { .. }
+                | SandboxError::WorkspaceTooLarge { .. } => 2,
                 _ => 1,
             },
             Self::Data(DataError::NoWorkspace { .. }) => 2,
@@ -200,6 +201,10 @@ impl fmt::Display for CliError {
                 write!(f, "{error}; check its name, or give its path")
             }
             Self::Supervisor(error) => write!(f, "{error}"),
+            Self::Sandbox(error @ SandboxError::WorkspaceTooLarge { .. }) => write!(
+                f,
+                "{error}; list what the commands do not need in `skip` in the policy"
+            ),
             Self::Sandbox(error) => write!(f, "{error}"),
             Self::Data(DataError::NoWorkspace { dir }) => write!(
                 f,
@@ -311,6 +316,19 @@ mod tests {
             CliError::Sandbox(SandboxError::GuestLost(io::Error::other("x"))).exit_code(),
             1
         );
+    }
+
+    #[test]
+    fn a_folder_too_large_is_refused_and_the_command_names_the_policys_skip() {
+        let error = CliError::Sandbox(ErrorCode::WorkspaceTooLarge.example());
+        assert_eq!(error.exit_code(), 2);
+        assert_eq!(error.code(), "workspace_too_large");
+        assert!(error.to_string().contains("`skip` in the policy"));
+        // The library's own words name no flag or setting.
+        assert!(!ErrorCode::WorkspaceTooLarge
+            .example()
+            .to_string()
+            .contains("skip"));
     }
 
     #[test]

@@ -28,6 +28,18 @@ pub struct Hide {
     pub skip: Vec<String>,
 }
 
+/// How many of the biggest entries [`Unseen::weigh`] names.
+const LARGEST: usize = 3;
+
+/// A folder that shows the guest more than a limit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heavy {
+    /// The bytes shown: more than the limit.
+    pub shown: u64,
+    /// The biggest entries of the folder by the bytes shown under each, biggest first.
+    pub largest: Vec<(PathBuf, u64)>,
+}
+
 /// Decides, for a folder of the caller's, which of its paths the guest is not shown: a path the
 /// policy skips, and a folder that the project's ignore rules cover, that no `review` pattern
 /// names, and that is tagged as a cache.
@@ -80,6 +92,69 @@ impl Unseen {
             return true;
         }
         kind == Kind::Directory && self.is_cache(path) && self.project_rules(path).hides(path, kind)
+    }
+
+    /// What the guest is shown of the folder when it is more than `limit` bytes: the bytes of
+    /// every file and link shown, and its biggest top-level entries. `None` when it is `limit` or
+    /// less. An entry that cannot be read counts as nothing: the pack that needs it fails with its
+    /// own error.
+    pub fn weigh(&self, limit: u64) -> Option<Heavy> {
+        let mut total = 0;
+        if self.add(Path::new(""), &mut total, limit) {
+            return None;
+        }
+        let mut parts: Vec<(PathBuf, u64)> = vec![];
+        let mut shown = 0;
+        for entry in fs::read_dir(&self.root).into_iter().flatten().flatten() {
+            let path = PathBuf::from(entry.file_name());
+            let mut bytes = 0;
+            self.add_entry(&entry, &path, &mut bytes, u64::MAX);
+            shown += bytes;
+            parts.push((path, bytes));
+        }
+        parts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        parts.truncate(LARGEST);
+        Some(Heavy {
+            shown: shown.max(limit.saturating_add(1)),
+            largest: parts,
+        })
+    }
+
+    /// Adds the bytes shown under the folder `dir` to `total`; `false` once it is past `limit`.
+    fn add(&self, dir: &Path, total: &mut u64, limit: u64) -> bool {
+        for entry in fs::read_dir(self.root.join(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let path = dir.join(entry.file_name());
+            if !self.add_entry(&entry, &path, total, limit) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Adds the bytes shown of one entry, `path` in the folder; `false` once past `limit`.
+    fn add_entry(&self, entry: &fs::DirEntry, path: &Path, total: &mut u64, limit: u64) -> bool {
+        let Ok(meta) = entry.metadata() else {
+            return true;
+        };
+        let kind = if meta.is_dir() {
+            Kind::Directory
+        } else if meta.is_symlink() {
+            Kind::Symlink
+        } else {
+            Kind::File
+        };
+        if self.hides_itself(path, kind) {
+            return true;
+        }
+        if kind == Kind::Directory {
+            return self.add(path, total, limit);
+        }
+        *total = total.saturating_add(meta.len());
+        *total <= limit
     }
 
     /// Whether the folder `path` holds a cache tag.
@@ -221,6 +296,52 @@ mod tests {
         assert!(view.hides(Path::new("repos/x/lib.rs"), Kind::File));
         assert!(view.hides(Path::new("a/old.bak"), Kind::File));
         assert!(!view.hides(Path::new("src/lib.rs"), Kind::File));
+    }
+
+    fn sized(dir: &tempfile::TempDir, path: &str, bytes: u64) {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::File::create(path).unwrap().set_len(bytes).unwrap();
+    }
+
+    #[test]
+    fn a_folder_within_the_limit_is_not_heavy() {
+        let dir = project("");
+        sized(&dir, "a/one", 600);
+        sized(&dir, "two", 400);
+        assert_eq!(unseen(&dir, &[], &[]).weigh(1000), None);
+    }
+
+    #[test]
+    fn a_folder_past_the_limit_names_its_biggest_entries() {
+        let dir = project("");
+        sized(&dir, "repos/x/big", 5000);
+        sized(&dir, "docs/a", 300);
+        sized(&dir, "src/b", 200);
+        sized(&dir, "c", 100);
+        sized(&dir, "d", 50);
+        let heavy = unseen(&dir, &[], &[]).weigh(1000).unwrap();
+        assert_eq!(heavy.shown, 5650);
+        let names: Vec<_> = heavy
+            .largest
+            .iter()
+            .map(|(p, _)| p.to_str().unwrap())
+            .collect();
+        assert_eq!(names, ["repos", "docs", "src"]);
+        assert_eq!(heavy.largest[0].1, 5000);
+    }
+
+    #[test]
+    fn what_the_guest_is_not_shown_does_not_weigh() {
+        let dir = project("target/\n");
+        tag(&dir.path().join("target"));
+        sized(&dir, "target/big", 5000);
+        sized(&dir, "repos/big", 5000);
+        sized(&dir, "src/a", 10);
+        assert_eq!(unseen(&dir, &[], &["repos/"]).weigh(1000), None);
+        assert!(unseen(&dir, &["target/"], &["repos/"])
+            .weigh(1000)
+            .is_some());
     }
 
     #[test]

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use ampoule_sandbox::{
     CloneCommand, CloneRun, CloneSource, CommandWatch, Error, Guest, GuestCommand, GuestExit,
     GuestOutcome, GuestReport, KeepOutcome, Machine, Mount, OutputSink, Stream, TerminalEvent,
-    TierFeature, Usage, World, OUTPUT_LIMIT,
+    TierFeature, Unseen, Usage, World, OUTPUT_LIMIT,
 };
 use ampoule_wire::{read_frame, write_request, Request, RunRequest, WireError};
 use sequester::{Program, Service, ServiceState, Start, Stderr};
@@ -116,6 +116,7 @@ impl Starter {
 
 impl Machine for BelljarMachine {
     fn boot(&self, world: &World) -> Result<Box<dyn Guest>, Error> {
+        refuse_a_folder_too_large(world)?;
         // The relay's authority, trusted in the world's root folder, over the root image's own
         // bundle, which is copied up first so that the authority adds to it.
         if let Some(trust) = &world.trust {
@@ -142,6 +143,34 @@ impl Machine for BelljarMachine {
             starter: self.starter.clone(),
             _folder: folder,
         }))
+    }
+}
+
+/// The most a world's image holds, which belljar maps: the folder a world is shown is packed into
+/// it, so a folder that shows more than this cannot be started. The root and the grants share it,
+/// so a folder a little under it may still be refused by belljar, as `guest_lost`.
+const IMAGE_LIMIT: u64 = belljar_hvf::layout::IMAGE_MAX;
+
+/// Refuses, before a runner starts, a world whose overlay shows more of the caller's folder than
+/// an image holds, and names the biggest entries so that the caller can skip them.
+fn refuse_a_folder_too_large(world: &World) -> Result<(), Error> {
+    let Some(overlay) = &world.overlay else {
+        return Ok(());
+    };
+    let Some(lower) = world
+        .grants
+        .iter()
+        .find(|grant| grant.guest == overlay.lower)
+    else {
+        return Ok(());
+    };
+    match Unseen::new(&lower.host, &overlay.hide).weigh(IMAGE_LIMIT) {
+        Some(heavy) => Err(Error::WorkspaceTooLarge {
+            shown: heavy.shown,
+            limit: IMAGE_LIMIT,
+            largest: heavy.largest,
+        }),
+        None => Ok(()),
     }
 }
 
