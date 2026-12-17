@@ -77,9 +77,9 @@ With no paths, `kept patch`, `kept show` and `kept apply` include the changes th
 [[item]]
 id = "session-copy-ignored-cost"
 horizon = "next"
-title = "A session's copy that does not pay for the project's ignored build folder"
+title = "A session's copy that does not pay for the project's ignored folders"
 design = '''
-A `vm session --keep` over a clone of a Rust project took about 115 ms when the project had no `target/` and about 620 ms with a 574 MB `target/` built on the macOS host (3 runs each, 2026-12-17, timed around the ampoule call, not kept): the copy clones the ignored folder, which a Linux guest cannot use and whose changes the session counts only as ignored. Options: leave paths the git ignore rules cover out of the copy, or a policy setting naming folders the copy skips. Measured with ledgerbook before and after; the chrysopoet tool `sandboxed` measures it in its `sandboxed-commands` spec, whose trivial cell is mostly this cost.
+A `vm session --keep` over a clone of a Rust project took about 115 ms when the project had no `target/` and about 620 ms with a 574 MB `target/` built on the macOS host (3 runs each, 2026-12-17, timed around the ampoule call, not kept): the copy clones the ignored folder, which a Linux guest cannot use and whose changes the session counts only as ignored. Worse, a project whose ignored folders pass 16 GiB cannot run at all: a folder that holds other repositories in an ignored `repos/` imaged 42 GB, and one with a 59 GB ignored `.cache` too, and each ended in `guest_lost` after the image was written, with no early refusal naming the cause. Options: leave paths the git ignore rules cover out of the copy, except the policy's `review` paths, or a policy setting naming folders the copy skips; and refuse early, with its own code, a copy larger than a world maps, naming its biggest folders. Measured with ledgerbook before and after; the chrysopoet tool `sandboxed` measures it in its `sandboxed-commands` spec, whose trivial cell is mostly this cost, and the chrysopoet item `sandboxed-hook-on` waits for this one.
 '''
 
 # --------------------------------------------------------------- later
