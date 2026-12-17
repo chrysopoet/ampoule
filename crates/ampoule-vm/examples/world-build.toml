@@ -32,6 +32,6 @@ conditions_from = { ampoule = ["git", "rev-parse", "--short", "HEAD"], uptime = 
 
 [conditions]
 machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
-what = "ADR pdsm: one cold build in a world as runs compose it"
+what = "one cold build in a world as runs compose it"
 project = "carboy 182da39, vendored"
 image = "potion's userland pack 2026.12.15, rust 1.100.1"
