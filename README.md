@@ -9,7 +9,7 @@ Stage: incubating.
 ## Why ampoule
 
 - **Writes wait for review.** A VM run's writes are a change set, and nothing reaches the project until it is applied.
-- **Build output stays out of the review.** Files that the project's git ignore rules cover are left out unless the policy names them.
+- **Build output stays out of the review.** Files that the project's git ignore rules cover are left out unless the policy names them. A VM run is not even shown the ones a build tool tagged as a cache, such as cargo's `target/`, so a large build folder costs nothing at the start; the policy's `skip` hides any other path.
 - **Each VM run is signed.** Its receipt records what the run was allowed to reach and did, signed with Ed25519 and ML-DSA-65 together.
 - **Secrets stay in the Keychain.** On macOS a secret is kept in the Keychain, never in a file, and a run gives it only to the hosts its policy binds it to.
 - **Each VM run reports its memory.** The `--json` output of a run gives the peak memory its world held.

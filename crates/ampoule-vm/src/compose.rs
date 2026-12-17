@@ -299,6 +299,7 @@ impl Vm {
                 memory_mib: policy.memory_mib,
                 cpus: policy.cpus,
                 review: policy.review,
+                skip: policy.skip,
                 toolchains,
                 ports: policy.ports,
                 proxy_port: policy.proxy_port,

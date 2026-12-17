@@ -109,6 +109,27 @@ fn a_relative_grant_folder_is_refused() {
 }
 
 #[test]
+fn skip_patterns_are_read_and_an_empty_or_split_one_is_refused() {
+    let read = policy(
+        &format!("skip = [\"repos/\", \"*.bak\"]\n{}", full()),
+        &value,
+    )
+    .unwrap();
+    assert_eq!(read.skip, ["repos/", "*.bak"]);
+    assert!(policy(&full(), &value).unwrap().skip.is_empty());
+    for bad in ["\"\"", "\"  \"", "\"a\\nb\""] {
+        let text = format!("skip = [{bad}]\n{}", full());
+        assert!(
+            matches!(
+                policy(&text, &value),
+                Err(Error::PolicyInvalid(PolicyProblem::BadSkipPattern(_)))
+            ),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn review_patterns_are_read_and_an_empty_or_split_one_is_refused() {
     let read = policy(
         &format!("review = [\"dist/\", \".env.example\"]\n{}", full()),
@@ -214,6 +235,7 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
             "proxy_port",
             "review",
             "secrets",
+            "skip",
             "sockets",
             "toolchains"
         ]

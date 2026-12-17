@@ -1,0 +1,41 @@
+# The ADR on what a world is shown: the time to start a VM run of `true` over a Rust project whose
+# ignored `target/` holds 500 MiB (50 files of 10 MiB and a CACHEDIR.TAG), on a build that packs it
+# (`packs`) and one that does not show it (`hides`). A run passes when the command exits 0.
+#
+# Run from ampoule's root, with these set:
+#   AMP_PACKS    a folder with the `ampoule` command and its helpers from before the change
+#   AMP_HIDES    the same, from after it; each runner signed with
+#                crates/ampoule-belljar/hypervisor.entitlements
+#   AMP_PROJECT  the project: a .gitignore of `target/`, a Cargo.toml, src/main.rs and the target/
+#   AMP_POLICY   a policy file of `memory_mib = 512` and `cpus = 2`
+#   ledgerbook spec run crates/ampoule-belljar/examples/hide.toml
+spec = 1
+measurement = "ampoule-world-start"
+command = ["zsh", "-c", '''
+zmodload zsh/datetime
+start=$EPOCHREALTIME
+if "${{(P)AMP_WHICH}}/ampoule" vm run --init --workspace "$AMP_PROJECT" --policy "$AMP_POLICY" -- true >/dev/null 2>&1; then ok=true; else ok=false; fi
+end=$EPOCHREALTIME
+printf '{{"start_ms": %.0f, "ok": %s}}\n' $(( (end - start) * 1000 )) $ok
+''']
+timeout = "5m"
+repeat = 7
+warmup = 2
+order = "interleaved"
+observe = [
+  { name = "start_ms", pointer = "/start_ms", unit = "ms", better = "lower" },
+  { name = "ok", pointer = "/ok", kind = "flag", equals = true },
+]
+conditions_from = { ampoule = ["git", "rev-parse", "--short", "HEAD"], uptime = ["uptime"] }
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+target_mib = "500"
+
+[[cell]]
+name = "packs"
+env = { AMP_WHICH = "AMP_PACKS" }
+
+[[cell]]
+name = "hides"
+env = { AMP_WHICH = "AMP_HIDES" }

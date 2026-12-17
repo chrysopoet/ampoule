@@ -11,14 +11,14 @@
 
 use std::path::PathBuf;
 
-use ampoule_sandbox::{Access, ClonePriority, Stream, World, OUTPUT_LIMIT};
+use ampoule_sandbox::{Access, ClonePriority, Hide, Stream, World, OUTPUT_LIMIT};
 #[cfg(unix)]
 use ampoule_wire::{read_frame, read_request, write_frame, write_request, Request, RunRequest};
 use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 9;
+pub const PROTOCOL: u32 = 10;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -137,7 +137,8 @@ pub fn help() -> String {
          \n\
          Usage: ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --scratch DIR --root DIR\n\
          \x20                             [--root-image IMAGE] [--grant HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
-         \x20                             [--overlay TARGET LOWER UPPER] [--memory-mib MIB] [--cpus N]\n\
+         \x20                             [--overlay TARGET LOWER UPPER [--review PATTERN]... [--skip PATTERN]...]\n\
+         \x20                             [--memory-mib MIB] [--cpus N]\n\
          \x20      ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --clone STATE --image IMAGE\n\
          \x20                             [--priority normal|utility|background]\n\
          \n\
@@ -148,7 +149,9 @@ pub fn help() -> String {
          then answers the host on the Unix socket PATH, a command at a time; a command it is asked to\n\
          keep is kept in DIR. With --overlay the world sees at TARGET the grant at LOWER under the\n\
          folder UPPER, a guest path under a read-write grant, and its changes there are written to\n\
-         UPPER in overlayfs's form; the grants that hold LOWER and UPPER are not shown. A world uses at most MIB MiB of memory, and is told of at most N\n\
+         UPPER in overlayfs's form; the grants that hold LOWER and UPPER are not shown. Of LOWER\n\
+         it does not show a skipped path, nor a cache folder (one with a CACHEDIR.TAG) that a\n\
+         .gitignore ignores, unless a review pattern names it. A world uses at most MIB MiB of memory, and is told of at most N\n\
          processors. With --clone it runs one clone of the command kept in STATE, over the\n\
          carboy image IMAGE it was kept with, when the host sends its input, its processors at\n\
          --priority against other work (normal by default; background runs on what the machine has\n\
@@ -182,6 +185,8 @@ pub struct OverlayArg {
     pub lower: String,
     /// The guest path of the folder its changes are written to.
     pub upper: String,
+    /// What the world is not shown of the lower folder.
+    pub hide: Hide,
 }
 
 /// A disk as the runner takes it: a carboy image whose contents the world sees, read-only, at a
@@ -257,6 +262,7 @@ impl RunnerArgs {
                 target: overlay.target.clone(),
                 lower: overlay.lower.clone(),
                 upper: overlay.upper.clone(),
+                hide: overlay.hide.clone(),
             }),
             memory_mib: Some(world.memory_mib),
             cpus: Some(world.cpus),
@@ -306,6 +312,14 @@ impl RunnerArgs {
             for path in [&overlay.target, &overlay.lower, &overlay.upper] {
                 words.push(path.clone().into());
             }
+            for pattern in &overlay.hide.review {
+                words.push("--review".into());
+                words.push(pattern.clone().into());
+            }
+            for pattern in &overlay.hide.skip {
+                words.push("--skip".into());
+                words.push(pattern.clone().into());
+            }
         }
         if let Some(mib) = self.memory_mib {
             words.push("--memory-mib".into());
@@ -329,6 +343,7 @@ impl RunnerArgs {
         let mut disks = vec![];
         let mut ports = vec![];
         let mut overlay: Option<OverlayArg> = None;
+        let mut hide = Hide::default();
         let port_of = |v: std::ffi::OsString| {
             v.to_str()
                 .and_then(|t| t.parse::<u16>().ok())
@@ -413,11 +428,22 @@ impl RunnerArgs {
                         target: path(1)?,
                         lower: path(2)?,
                         upper: path(3)?,
+                        hide: Hide::default(),
                     };
                     if overlay.replace(given).is_some() {
                         return Err("--overlay twice".to_string());
                     }
                     at += 2;
+                }
+                "--review" | "--skip" => {
+                    let pattern = value(at + 1)?
+                        .into_string()
+                        .map_err(|_| "a pattern is text".to_string())?;
+                    if flag == "--skip" {
+                        hide.skip.push(pattern);
+                    } else {
+                        hide.review.push(pattern);
+                    }
                 }
                 "--disk" => {
                     let guest = value(at + 2)?
@@ -432,6 +458,11 @@ impl RunnerArgs {
                 other => return Err(format!("unknown argument {other}")),
             }
             at += 2;
+        }
+        match overlay.as_mut() {
+            Some(overlay) => overlay.hide = hide,
+            None if hide == Hide::default() => {}
+            None => return Err("--review and --skip need --overlay".to_string()),
         }
         Ok(RunnerArgs {
             socket: socket.ok_or("no --socket")?,
@@ -889,6 +920,10 @@ mod tests {
                 target: "/work".into(),
                 lower: "/.ampoule/lower".into(),
                 upper: "/.ampoule/layer/upper".into(),
+                hide: Hide {
+                    review: vec!["target".into()],
+                    skip: vec!["repos/".into(), "a b".into()],
+                },
             }),
             memory_mib: Some(2048),
             cpus: Some(4),
@@ -929,6 +964,7 @@ mod tests {
                 .unwrap_err()
                 .contains("twice")
         );
+        assert!(parse(&["--skip", "x"]).unwrap_err().contains("--overlay"));
         assert!(parse(&["--other"]).unwrap_err().contains("unknown"));
         assert!(parse(&["--socket"]).unwrap_err().contains("value"));
     }

@@ -11,6 +11,7 @@ memory_mib = 512
 cpus = 2
 hosts = ["crates.io", "static.crates.io", "*.github.com"]   # top-level keys come before the tables; `*.` allows every host under a name
 review = ["dist/"]      # reviewed and applied even though .gitignore covers it
+skip = ["repos/"]       # never shown to the guest: not packed into its world, so a folder too large for it costs nothing
 toolchains = ["node@26.14.0", "go@1.27.4"]   # packs potion builds, mounted read-only; locked beside this file
 ports = ["127.0.0.1:11434"]   # a host loopback port the guest reaches at its own 127.0.0.1
 # proxy_port = 3128          # the guest's proxy port, 27631 when absent; no entry of ports may be it
@@ -38,7 +39,7 @@ The network section, `hosts` and `[[secrets]]`, is spile's: its format, its pars
 | Item | Is |
 |---|---|
 | `parse(text)` | Reads the TOML. A syntax error, an unknown key or a wrong kind of value is `policy_invalid`, with the place. The network section is checked here by spile, after the other keys' shape: its shape is `Syntax`, naming the key, and its rules `BadHost`, `BadSecretName` or `BindingOutsideHosts`. `PolicyFile::network` holds the section spile read |
-| `Policy::from_file(file, &Context)` | Checks the file and gives the grants, the network rules, the sizes and the `review` patterns. It asks for the value of each secret of the section, already checked, and gives the values to the section's `into_rules`. A secret with no value is `secret_missing`, one that cannot be read or is empty is `policy_invalid`; an empty `review` pattern, or one of more than one line, is `policy_invalid` |
+| `Policy::from_file(file, &Context)` | Checks the file and gives the grants, the network rules, the sizes and the `review` and `skip` patterns. It asks for the value of each secret of the section, already checked, and gives the values to the section's `into_rules`. A secret with no value is `secret_missing`, one that cannot be read or is empty is `policy_invalid`; an empty `review` or `skip` pattern, or one of more than one line, is `policy_invalid` |
 | `Context` | `home` (for `~/`) and `secret`, a function that gives a secret's value. The crate reads neither the environment nor a file |
 | `default_file(processors)` | The default policy: the workspace alone, no host, no secret, 2048 MiB and half the processors (1 to 8) |
 | `Source::find(given, standard_input, workspace_file)` | Which policy a run reads: a file given, then standard input when it carries one, then the workspace's file when it is there, then the default. `lock` gives the lock beside a file, `name` the word the receipt says |
