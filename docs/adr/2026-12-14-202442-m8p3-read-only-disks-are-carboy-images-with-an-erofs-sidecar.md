@@ -13,16 +13,17 @@ Measured with ledgerbook in the microVM, before its removal (measurement `ampoul
 1. **A disk is a carboy image and its sidecar.** `ampoule-carboy`'s `CarboyWriter` implements the `DiskWriter` port: it writes the folder as a carboy image (carboy's walk and snapshot) and the image's sidecar (`carboy-erofs`) beside it, at `sidecar_path(image)`, the image's name with `.sidecar` added. A `Disk` names both, and `Disk::of` puts the sidecar where the rule says.
 2. **The same contents give the same bytes.** The walk gives every entry no time and no host inode, and carboy keeps no owner, so a disk's SHA-256 names what the folder holds. A name or a symlink's target that is not UTF-8 is refused, as before, since Windows cannot name it.
 3. **The image's SHA-256 names the disk.** The sidecar is a function of the image, so the receipt keeps the image's digest. The writer gives the sidecar's digest too, and a kept pack's stamp holds both, one line each: a pack is checked against both before a command uses it, and one whose sidecar is gone or whose stamp has another form is built again.
-4. **A world reads the carboy image in place.** belljar's runner places a pack's image at its guest path as a shared image and never reads the sidecar ([ADR nbn5](2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md), [ADR kk9u](2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)). The sidecar is written and checked with the pack, so a kept pack serves a machine whose guest has a kernel, should one come back; nothing in ampoule mounts it now.
-5. **`ampoule-erofs` is deleted,** and with it `rust-fs-erofs`. No erofs image of ampoule's own is written.
-6. **Every read-only grant is a share.** The runner packs a grant's folder into its world's image itself, so a disk written first would only be read again; the rule that chose a disk for a grant of many small files went with the microVM.
+4. **A kept disk records its producer.** A disk is derived data, so the `DiskWriter` port names what writes it (`producer`), and the stamp keeps that name as its third line. A kept pack whose producer is not the writer's is built again. The carboy writer's producer is its own layout version and carboy's image format version; a test pins it to the digests of a fixed folder, so a change of bytes fails that test until the layout version is raised.
+5. **A world reads the carboy image in place.** belljar's runner places a pack's image at its guest path as a shared image and never reads the sidecar ([ADR nbn5](2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md), [ADR kk9u](2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)). The sidecar is written and checked with the pack, so a kept pack serves a machine whose guest has a kernel, should one come back; nothing in ampoule mounts it now.
+6. **`ampoule-erofs` is deleted,** and with it `rust-fs-erofs`. No erofs image of ampoule's own is written.
+7. **Every read-only grant is a share.** The runner packs a grant's folder into its world's image itself, so a disk written first would only be read again; the rule that chose a disk for a grant of many small files went with the microVM.
 
 ## Consequences
 
 - A pack is written much faster than an erofs image of it, most of all for many tiny files (claims c7, c8).
 - A disk takes more room on the host than an erofs image: carboy places each file's data on a 16 KiB boundary, and the sidecar copies every file under 16 KiB. A kept pack takes more room for as long as it is kept, the sidecar's share of it for no reader now.
 - The command ships carboy's sidecar writer in place of `rust-fs-erofs` and its decompressors.
-- A kept pack of the earlier form is not believed, and is built again on first use.
+- A kept pack of the earlier form, or of another producer, is not believed, and is built again on first use (claim c12). A change to carboy that keeps its format version but changes its bytes is caught by the pinned test, not by the format version (claim c13).
 - The read figures (claims c6, c9, c10) were measured in the microVM's guest, which mounted the sidecar; they are the evidence of the format, and no reader runs them now. Linux and Windows hosts are not verified.
 
 ## Alternatives considered
@@ -31,6 +32,8 @@ Measured with ledgerbook in the microVM, before its removal (measurement `ampoul
 - **One file holding the image and its metadata,** which carboy's sidecar decision rejected: the image is then not at byte 0 of its file, and nothing is gained for a guest.
 - **The carboy image alone, read through a file server or a process in the guest.** A guest kernel cannot mount a carboy image, and a share reads the same trees several times slower than a disk.
 - **A disk for a read-only grant of many small files,** chosen by its file count and average size: the solution while the microVM read grants through a file server, which read such a grant several times slower than a disk. Rejected once every world packs its grants into its own image.
+- **A kept pack believed on its stamp alone,** the solution before decision 4: a writer or a format that changed would have left packs of its old bytes in use, never rebuilt.
+- **The producer's identity read from crate versions,** or from a digest of the writer's binary. Rejected: the crate versions do not change with the code, and a binary digest changes with every build, so packs would be rebuilt for nothing.
 - **The microVM's agent mounting each disk's sidecar,** attached as two block devices (`--disk SIDECAR IMAGE GUEST`). Rejected with the microVM ([ADR kk9u](2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md)).
 
 ## Claims
@@ -45,3 +48,5 @@ Each claim's check is in the record of this ADR; the figures are in the evidence
 - **c9:** a guest reads the crates from a disk at least 30 % sooner than from a share.
 - **c10:** a guest reads the tiny files from a disk at least 80 % sooner than from a share.
 - **c11:** no erofs writer of ampoule's own is left: no crate, no manifest naming one, no `rust-fs-erofs` in the lock.
+- **c12:** a kept pack that another producer wrote is built again, and is then kept for the writer that built it.
+- **c13:** the carboy writer's producer is pinned to the digests of the image and sidecar it writes for a fixed folder.

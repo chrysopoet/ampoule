@@ -25,7 +25,7 @@ let ready = packs.ensure(&node, Some(&lock), Some(&world), &ampoule_carboy::Carb
 
 1. The installer's plan runs in the install world, which reaches only the installer's hosts. potion's folder store, in a work folder of its own (in the system's temporary folder, or the folder `with_work_folder` names; never in the products' data folder, since the install world makes it a workspace), keeps the result by its digest and writes its tree back, checked against that digest. A locked pack must come out with its locked digest (`toolchain_mismatch`).
 2. For the userland, ampoule writes its scripts at `.ampoule/bin` (below).
-3. The tree is written as a disk through the `DiskWriter`: `pack.img` and its sidecar `pack.img.sidecar`. The SHA-256 of each is stamped beside them, in `pack.img.sha256`, one line each, and the work folder is removed. Nothing is kept from a failure or an interruption. A pack whose sidecar is gone, or whose stamp is of another form, is not kept, and is built again.
+3. The tree is written as a disk through the `DiskWriter`: `pack.img` and its sidecar `pack.img.sidecar`. The SHA-256 of each, and the writer's `producer`, are stamped beside them, in `pack.img.sha256`, one line each, and the work folder is removed. Nothing is kept from a failure or an interruption. A pack whose sidecar is gone, whose stamp is of another form, or whose stamp names another producer than the writer given, is not kept, and is built again.
 
 | Kind | Its `bins` |
 |---|---|

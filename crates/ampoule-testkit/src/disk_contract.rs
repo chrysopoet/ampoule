@@ -2,7 +2,7 @@
 //! check what any disk writer promises and need no reader of the image: the same folder gives the
 //! same bytes, image and sidecar, the digests are the SHA-256 of the files, the times of the folder
 //! do not count, symlinks are kept, special files are skipped and counted, a name that is not UTF-8
-//! is refused, and a failure leaves nothing.
+//! is refused, a failure leaves nothing, and the producer is one line that does not change.
 
 use std::fs;
 use std::path::Path;
@@ -87,6 +87,11 @@ macro_rules! disk_contract {
             fn an_image_that_is_there_is_replaced() {
                 $crate::disk_contract::an_image_that_is_there_is_replaced(&subject());
             }
+
+            #[test]
+            fn the_producer_is_one_line_and_the_same_every_time() {
+                $crate::disk_contract::the_producer_is_one_line_and_the_same_every_time(&subject());
+            }
         }
     };
 }
@@ -106,6 +111,18 @@ fn folder(files: &[(&str, &str)]) -> tempfile::TempDir {
         fs::write(path, text).expect("a file");
     }
     dir
+}
+
+/// The producer, which a kept disk is kept with, is one line of text, not empty, and the same from
+/// two writers made alike.
+pub fn the_producer_is_one_line_and_the_same_every_time(subject: &dyn Subject) {
+    let producer = subject.writer().producer();
+    assert!(!producer.trim().is_empty(), "a producer is named");
+    assert!(
+        !producer.chars().any(char::is_control),
+        "one line of text: {producer:?}"
+    );
+    assert_eq!(subject.writer().producer(), producer);
 }
 
 /// The same folder written twice gives the same bytes and the same digest.

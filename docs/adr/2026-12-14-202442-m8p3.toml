@@ -44,3 +44,13 @@ bound = { min_gain_percent = 80 }
 id = "c11"
 text = "No erofs writer of ampoule's own is left: no crate, no manifest naming one, no rust-fs-erofs in the lock"
 check = "test crates/ampoule-cli/tests/architecture.rs::no_erofs_writer_is_left"
+
+[[claim]]
+id = "c12"
+text = "A kept pack that another producer wrote is built again, and is then kept for the writer that built it"
+check = "test crates/ampoule-potion/tests/packs.rs::a_kept_pack_another_producer_wrote_is_built_again"
+
+[[claim]]
+id = "c13"
+text = "The carboy writer's producer is pinned to the digests of the image and sidecar it writes for a fixed folder"
+check = "test crates/ampoule-carboy/tests/carboy.rs::the_producer_is_pinned_to_the_bytes_it_writes"

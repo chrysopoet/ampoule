@@ -45,6 +45,11 @@ pub trait DiskWriter: Sync {
     /// entries and while it writes; once it is set the write stops, returns [`Error::Interrupted`]
     /// and leaves nothing at either path.
     fn write(&self, source: &Path, image: &Path, cancel: &AtomicBool) -> Result<DiskImage, Error>;
+
+    /// What writes the disk, with its version: one line of text, never empty, that changes
+    /// whenever the bytes written for a folder change (a new format, a new layout). A disk kept on
+    /// the machine is kept with it, and one kept by another producer is written again.
+    fn producer(&self) -> String;
 }
 
 #[cfg(test)]

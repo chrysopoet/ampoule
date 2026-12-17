@@ -14,6 +14,10 @@ The egress contract also has a case for `open_port`: bytes written to a link rea
 
 `kept_contract::Subject` gives a cloner that keeps into a store, the store, and a `command` as the workspace contract's, and `kept_contract!(subject)` writes one test for each case: a kept copy outlives its value and is applied later; a second session is refused until the first ends; a copy held by a session is not deleted; a discard is refused while a session holds the copy; and an unknown id is refused.
 
+## The disk contract
+
+`disk_contract::Subject` gives a `DiskWriter` for one adapter, and `disk_contract!(subject)` writes one test for each case: the same folder gives the same bytes, whatever its times; another folder gives another digest; the digests are the SHA-256 of the files; symlinks and nested folders are kept, a pipe and a socket are kept as nodes; a name that is not UTF-8 is refused; a failure or an interruption leaves no image; an image is readable by its owner only and replaces one that is there; and `producer` is one line of text, the same every time. `FakeDiskWriter` passes it: its image is a listing of the folder, it fails on demand (`disk_full`), and `version` changes its `producer`.
+
 ## The download contract
 
 `download_contract::Subject` gives a `Fetch` for one adapter, and `download_contract!(subject)` writes one test for each case: a file arrives byte for byte, a file of twelve megabytes arrives whole, and a missing file is an error. The files are served on the loopback by `download::serve_files`. `FakeDownload` passes it: it serves files from memory, fails on demand (`unreachable`) and counts its fetches.

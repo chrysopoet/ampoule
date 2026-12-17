@@ -17,6 +17,8 @@ use sha2::{Digest, Sha256};
 pub struct FakeDiskWriter {
     /// Writing fails as a full disk does, with [`Error::GrantImageFailed`].
     pub disk_full: bool,
+    /// The version in its [`DiskWriter::producer`], so a test can stand for a writer that changed.
+    pub version: u32,
 }
 
 #[cfg(unix)]
@@ -159,5 +161,9 @@ impl DiskWriter for FakeDiskWriter {
             sidecar_digest: sha256_hex(side.as_bytes()),
             skipped,
         })
+    }
+
+    fn producer(&self) -> String {
+        format!("fake disk writer {}", self.version)
     }
 }

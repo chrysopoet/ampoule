@@ -18,6 +18,8 @@ It depends on `ampoule-sandbox` and on carboy, another product: `carboy-walk` li
 
 No entry has an owner, a time or a host inode, so the same contents give the same bytes. The sidecar is beside the image at `sidecar_path(image)` (the image's name with `.sidecar` added). It is a function of the image: `DiskImage::digest` (the image's SHA-256) names the disk, and `DiskImage::sidecar_digest` lets a kept disk's sidecar be checked. Both files are written in a folder of their own beside the image, readable by its owner only (mode 0600, since they hold a copy of a granted folder), and renamed into place. A failure (`Error::GrantImageFailed`) or a set interruption flag (`Error::Interrupted`) leaves nothing at either path. `measure` counts the regular files of a folder and their sizes, which the core's rule for a read-only grant needs.
 
+Its `producer` names `LAYOUT`, the version of what it writes, and carboy's image format (`carboy::VERSION`); a kept pack is kept with it, and written again when it changes. A test pins the producer to the digests of a fixed folder: when the bytes change, it fails until `LAYOUT` is raised and the new digests are pinned with it.
+
 ## Example
 
 ```rust

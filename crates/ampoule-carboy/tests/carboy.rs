@@ -41,6 +41,43 @@ fn read(image: &carboy::Image<'_>, path: &str) -> Vec<u8> {
     buf
 }
 
+/// The producer is pinned to the bytes it writes for a fixed folder. When this fails because the
+/// bytes changed, raise `ampoule_carboy::LAYOUT` and pin the new digests with it: kept packs are
+/// then written again rather than read in a form they were not written in.
+#[test]
+fn the_producer_is_pinned_to_the_bytes_it_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("src");
+    fs::create_dir_all(source.join("bin")).unwrap();
+    fs::write(source.join("bin/tool"), "#!/bin/sh\necho tool\n").unwrap();
+    fs::write(source.join("big"), vec![7u8; 20_000]).unwrap();
+    std::os::unix::fs::symlink("bin/tool", source.join("link")).unwrap();
+    fs::set_permissions(source.join("bin/tool"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(source.join("big"), fs::Permissions::from_mode(0o644)).unwrap();
+    for folder in [source.join("bin"), source.clone()] {
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let disk = CarboyWriter
+        .write(
+            &source,
+            &dir.path().join("pinned.img"),
+            &AtomicBool::new(false),
+        )
+        .expect("a disk");
+    assert_eq!(
+        (
+            CarboyWriter.producer(),
+            disk.digest.as_str(),
+            disk.sidecar_digest.as_str()
+        ),
+        (
+            "ampoule-carboy layout 1, carboy image format 2".to_string(),
+            "c0f54b80d6ac77ed405f09640d02cc78b14c14b21f5a3ef7467685503993b9a1",
+            "8f91467a4b53037f7d6977fcdae3e627227e17782da6c4f0944e0e52090b6aa6"
+        )
+    );
+}
+
 /// The image holds the files with their bytes and permission bits, the folders, and a symlink as
 /// written; a file of 16 KiB or more and a small one both read back.
 #[test]
