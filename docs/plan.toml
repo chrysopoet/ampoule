@@ -260,3 +260,19 @@ title = "A writable cache folder per workspace for the build folder and the regi
 design = '''
 The ampoule half of the chrysopoet item `sandboxed-warm-cache`: a Linux build folder and fetched crates kept between runs, outside the image, so nothing of them is packed or rebuilt. Risk, and it is a real one: a run can leave something in the shared cache (a changed object in the build folder, a changed crate in the registry cache) that a later run, even of another command, trusts and runs. Needs a decision first on what one run may leave for the next: for example a read-only registry cache that checks each crate against its checksum, one cache per command set, or a build folder that is rebuilt when its inputs' digests differ, and a security test that a poisoned cache is not trusted. Measured with the sandboxed-commands spec in ledgerbook.
 '''
+
+[[item]]
+id = "layer-ignore-files-as-made"
+horizon = "later"
+title = "The layer gives the ignore files of the copy as it was made, not of the caller's folder now"
+design = '''
+`LayerWorkspace::ignore_files` reads `.git/info/exclude` and each `.gitignore` from the caller's live folder, the overlay's lower. The port says the ignore files are those of the copy as it was made, so a caller's edit of a `.gitignore` after the copy was made changes what a review of the changes is shown. Add a case to the workspace contract that edits the source's `.gitignore` after the copy is made and expects the earlier text, then have the layer read the ignore files once when it is made and keep them in its state (a kept layer keeps them too). Needs nothing else.
+'''
+
+[[item]]
+id = "workspace-pinned-evaluation"
+horizon = "later"
+title = "A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project"
+design = '''
+The VM sandbox chooses `LayerCloner` for the project and `DiskCloner` for the world's root, and both pass the workspace and kept-copy contracts, but no pinned evaluation judges the choice. Add a ledgerbook spec on a fixed project (the vendored crates, pinned by digest) that records the time to make a copy, to list a fixed set of changes, and to apply them, for each cloner, so a later cloner, or a change to the layer, is accepted only when it is no worse on each. Needs nothing else.
+'''

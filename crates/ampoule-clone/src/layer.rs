@@ -434,7 +434,24 @@ fn differs(
 /// The changes of the layer: read from its upper folder, with the caller's folder for what each
 /// path was. Each listed path comes with its entry in the upper folder, so an apply writes what was
 /// listed and nothing newer.
-fn changes(upper: &Path, source: &Path) -> io::Result<Pending> {
+/// The entries under the caller's folder `dir`, deleted with it by the layer: those the copy saw.
+/// A file or a link the caller added or changed after `since`, when the layer first changed `dir`,
+/// is the caller's and not a deletion of the copy. A folder is judged by its entries.
+fn deleted_below(source: &Path, dir: &Path, since: Stamp) -> io::Result<Vec<(PathBuf, Kind)>> {
+    let mut seen = Vec::new();
+    for (path, kind) in below(source, dir)? {
+        let newer = kind != Kind::Directory
+            && lstat(&source.join(&path))?.is_some_and(|meta| stamp(&meta) > since);
+        if !newer {
+            seen.push((path, kind));
+        }
+    }
+    Ok(seen)
+}
+
+/// The changes of the upper folder over the caller's folder. `reference` gives, for a path, the
+/// time after which a change of the caller's folder there is not the copy's.
+fn changes(upper: &Path, source: &Path, reference: &dyn Fn(&Path) -> Stamp) -> io::Result<Pending> {
     let mut set = Changeset::default();
     let mut seen = BTreeMap::new();
     let entries = walk_upper(upper)?;
@@ -456,7 +473,7 @@ fn changes(upper: &Path, source: &Path) -> io::Result<Pending> {
                 set.deleted.push(Change::new(path, their_kind));
                 seen.insert(path.clone(), None);
                 if their_kind == Kind::Directory {
-                    for (below, kind) in below(source, path)? {
+                    for (below, kind) in deleted_below(source, path, reference(path))? {
                         set.deleted.push(Change::new(&below, kind));
                         seen.insert(below, None);
                     }
@@ -473,7 +490,7 @@ fn changes(upper: &Path, source: &Path) -> io::Result<Pending> {
                 } else if *opaque {
                     // The folder was deleted and made again: what the caller has in it and the
                     // layer does not is deleted.
-                    for (below, kind) in below(source, path)? {
+                    for (below, kind) in deleted_below(source, path, reference(path))? {
                         if !in_upper.contains(below.as_path()) {
                             set.deleted.push(Change::new(&below, kind));
                             seen.insert(below, None);
@@ -491,6 +508,13 @@ fn changes(upper: &Path, source: &Path) -> io::Result<Pending> {
                 seen.insert(path.clone(), entry(kind));
             }
             (Upper::File | Upper::Symlink, Some(theirs)) => {
+                if theirs.is_dir() {
+                    // A folder of the caller's replaced by a file: what it held is deleted.
+                    for (below, kind) in deleted_below(source, path, reference(path))? {
+                        set.deleted.push(Change::new(&below, kind));
+                        seen.insert(below, None);
+                    }
+                }
                 if differs(upper, source, path, *kind, meta, theirs)? {
                     let kind = if *kind == Upper::File {
                         Kind::File
@@ -647,8 +671,9 @@ impl LayerWorkspace {
     /// Records, for every changed path that has none, the start of the current session as the time
     /// after which a change of the caller's folder at that path is a conflict.
     fn record_first_seen(&self) -> Result<(), Error> {
-        let pending = changes(&self.upper, &self.source).map_err(Error::WorkspaceFailed)?;
         self.with_state(|state| {
+            let pending = changes(&self.upper, &self.source, &|path| state.reference(path))
+                .map_err(Error::WorkspaceFailed)?;
             for path in pending.changeset.paths() {
                 let started = state.session_started;
                 state
@@ -674,14 +699,17 @@ impl Workspace for LayerWorkspace {
     }
 
     fn list(&self) -> Result<Pending, Error> {
-        changes(&self.upper, &self.source).map_err(Error::WorkspaceFailed)
+        self.with_state(|state| {
+            changes(&self.upper, &self.source, &|path| state.reference(path))
+                .map_err(Error::WorkspaceFailed)
+        })
     }
 
     fn apply(&mut self, pending: &Pending) -> Result<Applied, Error> {
         let failed = Error::WorkspaceFailed;
         let (upper, source) = (self.upper.clone(), self.source.clone());
         self.with_state(|state| {
-            let now = changes(&upper, &source).map_err(failed)?;
+            let now = changes(&upper, &source, &|path| state.reference(path)).map_err(failed)?;
             let listed = now.changeset.only(&pending.changeset);
             let mut written = Changeset::default();
             let mut refused = Vec::new();
@@ -703,27 +731,60 @@ impl Workspace for LayerWorkspace {
             // Children go before their folder.
             deleted.sort_by(|a, b| b.0.path.cmp(&a.0.path));
             order.extend(deleted);
-            for (change, is_deleted) in order {
-                let path = change.path.clone();
-                let was = pending.seen.get(&path).copied().flatten();
-                let is = now.seen.get(&path).copied().flatten();
+            // First what each path's own state refuses.
+            let mut refusals: BTreeMap<PathBuf, Error> = BTreeMap::new();
+            for (change, _) in &order {
+                let path = &change.path;
+                let was = pending.seen.get(path).copied().flatten();
+                let is = now.seen.get(path).copied().flatten();
                 let moved = match (was, is) {
                     (None, None) => false,
                     (Some(a), Some(b)) => !a.same_as(&b),
                     _ => true,
                 };
-                if moved || !pending.seen.contains_key(&path) {
-                    refused.push(Refusal {
-                        path: path.clone(),
-                        error: Error::ChangeMoved { path },
-                    });
+                if moved || !pending.seen.contains_key(path) {
+                    let error = Error::ChangeMoved { path: path.clone() };
+                    refusals.insert(path.clone(), error);
+                } else if changed_after(&source, path, state.reference(path)).map_err(failed)? {
+                    let error = Error::WorkspaceChanged { path: path.clone() };
+                    refusals.insert(path.clone(), error);
+                }
+            }
+            // Then a folder of the caller's that the apply would empty, while it holds what this
+            // apply does not delete: an apply never removes what the copy did not see. The deepest
+            // go first, so a refused path keeps every folder above it.
+            let deleting: BTreeSet<&Path> =
+                listed.deleted.iter().map(|c| c.path.as_path()).collect();
+            let mut emptied: Vec<&Change> = listed
+                .deleted
+                .iter()
+                .chain(listed.changed.iter().filter(|c| c.kind != Kind::Directory))
+                .collect();
+            emptied.sort_by(|a, b| b.path.cmp(&a.path));
+            for change in emptied {
+                let folder = lstat(&source.join(&change.path))
+                    .map_err(failed)?
+                    .is_some_and(|meta| meta.is_dir());
+                if refusals.contains_key(&change.path) || !folder {
                     continue;
                 }
-                if changed_after(&source, &path, state.reference(&path)).map_err(failed)? {
-                    refused.push(Refusal {
-                        path: path.clone(),
-                        error: Error::WorkspaceChanged { path },
-                    });
+                let left = below(&source, &change.path)
+                    .map_err(failed)?
+                    .into_iter()
+                    .map(|(path, _)| path)
+                    .filter(|path| {
+                        !deleting.contains(path.as_path()) || refusals.contains_key(path)
+                    })
+                    .min();
+                if let Some(left) = left {
+                    let error = Error::WorkspaceChanged { path: left };
+                    refusals.insert(change.path.clone(), error);
+                }
+            }
+            for (change, is_deleted) in order {
+                let path = change.path.clone();
+                if let Some(error) = refusals.remove(&path) {
+                    refused.push(Refusal { path, error });
                     continue;
                 }
                 write_one(&upper, &source, &change, is_deleted).map_err(failed)?;
@@ -767,7 +828,7 @@ impl Workspace for LayerWorkspace {
         let _lease = self.lease()?;
         let (upper, source) = (self.upper.clone(), self.source.clone());
         self.with_state(|state| {
-            let now = changes(&upper, &source).map_err(failed)?;
+            let now = changes(&upper, &source, &|path| state.reference(path)).map_err(failed)?;
             let wanted: Vec<&Path> = changes_wanted.paths().collect();
             let mut paths: Vec<PathBuf> = now
                 .changeset
@@ -794,7 +855,16 @@ impl Workspace for LayerWorkspace {
                     // Deleted under an opaque folder: the caller's version is put back above it.
                     copy_into_upper(&upper, &source, path).map_err(failed)?;
                 }
-                state.first_seen.remove(path);
+                // The caller's present version is the starting point now; a later change of
+                // theirs is a conflict.
+                match lstat(&source.join(path)).map_err(failed)? {
+                    Some(meta) => {
+                        state.first_seen.insert(path.clone(), stamp(&meta));
+                    }
+                    None => {
+                        state.first_seen.remove(path);
+                    }
+                }
             }
             let discarded = Changeset {
                 added: keep_paths(&now.changeset.added, &taken),
@@ -1185,6 +1255,37 @@ mod tests {
         assert_eq!(names(&set.changed), ["old.txt"]);
         assert_eq!(set.changed[0].kind, Kind::Directory);
         assert_eq!(names(&set.added), ["old.txt/in.txt"]);
+    }
+
+    /// A folder the guest replaced by a file lists what it held as deleted, and an apply does not
+    /// remove the folder while it holds a file the project added in it meanwhile.
+    #[test]
+    fn a_folder_replaced_by_a_file_deletes_only_what_the_copy_saw() {
+        let s = scratch();
+        let mut workspace = LayerCloner::new(&s.base)
+            .clone_workspace(&s.source)
+            .unwrap();
+        guest_file(workspace.root(), "redo", "now a file\n", 0o100_644);
+        let set = workspace.list().unwrap().changeset;
+        assert_eq!(names(&set.changed), ["redo"]);
+        assert_eq!(names(&set.deleted), ["redo/x.txt", "redo/y.txt"]);
+        put(&s.source, "redo/mine.txt", "mine\n");
+        let pending = workspace.list().unwrap();
+        assert_eq!(
+            names(&pending.changeset.deleted),
+            ["redo/x.txt", "redo/y.txt"]
+        );
+        let applied = workspace.apply(&pending).unwrap();
+        let refused: Vec<String> = applied
+            .refused
+            .iter()
+            .map(|refusal| ampoule_sandbox::relative_text(&refusal.path))
+            .collect();
+        assert_eq!(refused, ["redo"]);
+        assert_eq!(
+            fs::read_to_string(s.source.join("redo/mine.txt")).unwrap(),
+            "mine\n"
+        );
     }
 
     #[test]

@@ -156,6 +156,51 @@ fn a_locked_and_kept_pack_installs_nothing_again() {
     assert_eq!(none, first);
 }
 
+/// The carboy writer under another producer, as a changed writer, format or layout would be.
+struct ChangedWriter;
+
+impl ampoule_sandbox::DiskWriter for ChangedWriter {
+    fn write(
+        &self,
+        source: &Path,
+        image: &Path,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<ampoule_sandbox::DiskImage, ampoule_sandbox::Error> {
+        ampoule_carboy::CarboyWriter.write(source, image, cancel)
+    }
+
+    fn producer(&self) -> String {
+        "a changed writer".to_string()
+    }
+}
+
+#[test]
+fn a_kept_pack_another_producer_wrote_is_built_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = Packs::new(dir.path().join("toolchains"));
+    let lock = lock_path(&dir.path().join("ampoule.toml"));
+    ensure(
+        &packs,
+        &node(),
+        &lock,
+        &FakeWorld::new(Behaviour::Writes(files())),
+    )
+    .unwrap();
+    let changed = |world: &FakeWorld| {
+        packs
+            .ensure(&node(), Some(&lock), Some(world), &ChangedWriter, &|_| {})
+            .unwrap()
+    };
+    let world = FakeWorld::new(Behaviour::Writes(files()));
+    let again = changed(&world);
+    assert_eq!(world.plans().len(), 1, "built again by the changed writer");
+    packs.check(&again).unwrap();
+    // Kept now with the changed writer's name, it is not built again by that writer.
+    let world = FakeWorld::new(Behaviour::Unavailable);
+    assert_eq!(changed(&world), again);
+    assert!(world.plans().is_empty(), "nothing installed");
+}
+
 #[test]
 fn a_locked_pack_that_installs_with_another_digest_is_a_mismatch_and_nothing_is_kept() {
     let dir = tempfile::tempdir().unwrap();

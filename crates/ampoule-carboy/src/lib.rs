@@ -31,6 +31,11 @@ use sha2::{Digest, Sha256};
 #[derive(Debug, Default, Clone, Copy)]
 pub struct CarboyWriter;
 
+/// The version of what this adapter writes for a folder, beside carboy's image format. Raised
+/// whenever the bytes of an image or a sidecar change; a test pins it to the digests of a fixed
+/// folder, and fails until it is raised.
+pub const LAYOUT: u32 = 1;
+
 /// A folder as the source of a disk: carboy's walk, with the rules of the port on top. It stops
 /// with an error once `cancel` is set, gives every entry no time and no inode, counts what an image does not
 /// hold, and refuses a name that is not UTF-8, keeping the first such path.
@@ -253,5 +258,12 @@ impl DiskWriter for CarboyWriter {
         });
         let _ = fs::remove_dir_all(&folder);
         result
+    }
+
+    fn producer(&self) -> String {
+        format!(
+            "ampoule-carboy layout {LAYOUT}, carboy image format {}",
+            carboy::VERSION
+        )
     }
 }

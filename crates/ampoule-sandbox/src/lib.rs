@@ -1,7 +1,7 @@
 //! The core of the ampoule sandbox. It holds the types and ports of a command's
 //! world and the rules that decide, so that every adapter gives the same answer: what a run changed
 //! ([`Changeset::between`]) and whether a changeset may still be applied
-//! ([`Changeset::check_applicable`]).
+//! ([`Changeset::split_applicable`]).
 //!
 //! The workspace: a [`Cloner`] makes a [`Workspace`], a copy of a caller's folder that a command
 //! writes to. The machine: a [`Machine`] boots a [`Guest`] in a [`World`] over its root image

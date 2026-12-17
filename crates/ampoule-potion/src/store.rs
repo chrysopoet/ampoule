@@ -1,6 +1,6 @@
 //! The packs on this machine: `<root>/<potion digest>/pack.img`, a read-only disk of the pack's
 //! tree, with its sidecar `pack.img.sidecar` and its stamp `pack.img.sha256` (the SHA-256 of the
-//! image and of the sidecar). The first time a policy names a pack, potion's installer builds it in
+//! image and of the sidecar, and the producer of the disk). The first time a policy names a pack, potion's installer builds it in
 //! the install world, potion's store keeps it in a work folder (in the system's temporary folder,
 //! outside the products' data folder) and writes its tree back, checked against its digest, and the
 //! tree is written as the disk; the work folder is removed. Every time after, the image and the
@@ -58,6 +58,16 @@ impl ReadyPack {
             bins: self.bins.clone(),
         }
     }
+}
+
+/// What a kept pack's stamp holds.
+struct Stamp {
+    /// The SHA-256 of the image.
+    image: String,
+    /// The SHA-256 of the sidecar.
+    sidecar: String,
+    /// What wrote the disk, as [`DiskWriter::producer`] named it.
+    producer: String,
 }
 
 /// Checks of packs that run while the caller goes on: [`PackCheck::wait`] gives the first failure.
@@ -151,9 +161,10 @@ impl Packs {
         self.root.join(digest).join("pack.img.sha256")
     }
 
-    /// The stamp of the pack of digest `digest`: the SHA-256 of its image and of its sidecar, one
-    /// line each. A stamp of another form is not believed.
-    fn stamped(&self, digest: &str) -> Option<(String, String)> {
+    /// The stamp of the pack of digest `digest`: the SHA-256 of its image and of its sidecar, and
+    /// the producer of the disk ([`DiskWriter::producer`]), one line each. A stamp of another form
+    /// is not believed.
+    fn stamped(&self, digest: &str) -> Option<Stamp> {
         let text = fs::read_to_string(self.stamp(digest)).ok()?;
         let hex = |line: &str| {
             (line.len() == 64
@@ -163,12 +174,17 @@ impl Packs {
             .then(|| line.to_string())
         };
         let mut lines = text.lines();
-        let found = (hex(lines.next()?)?, hex(lines.next()?)?);
+        let found = Stamp {
+            image: hex(lines.next()?)?,
+            sidecar: hex(lines.next()?)?,
+            producer: lines.next().filter(|line| !line.is_empty())?.to_string(),
+        };
         lines.next().is_none().then_some(found)
     }
 
     /// The pack `reference`, ready to mount. With its row in the lock at `lock` (same kind,
-    /// architecture and version) and its image kept, nothing is installed; the image is checked by
+    /// architecture and version) and its image kept by `writer`'s producer, nothing is installed;
+    /// an image another producer wrote is written again. The image is checked by
     /// [`Packs::check`] before a command uses it. Otherwise potion's installer builds it in `world`:
     /// a locked pack must come out with its locked digest ([`PackError::Mismatch`] if not), and an
     /// unlocked one is put in the lock with the digest it came out with. Without a world, a pack
@@ -200,8 +216,10 @@ impl Packs {
             let digest = hex(&locked.digest);
             let image = self.image(&digest);
             if image.is_file() && sidecar_path(&image).is_file() {
-                if let Some((image_digest, _)) = self.stamped(&digest) {
-                    return Ok(ready(digest, image_digest));
+                if let Some(stamp) = self.stamped(&digest) {
+                    if stamp.producer == writer.producer() {
+                        return Ok(ready(digest, stamp.image));
+                    }
                 }
             }
         }
@@ -323,7 +341,12 @@ impl Packs {
                         other => PackError::StoreFailed(io::Error::other(other.to_string())),
                     })?;
             let image = self.image(&name);
-            let stamp = format!("{}\n{}\n", written.digest, written.sidecar_digest);
+            let stamp = format!(
+                "{}\n{}\n{}\n",
+                written.digest,
+                written.sidecar_digest,
+                writer.producer()
+            );
             fs::write(&stamp_part, stamp)
                 .and_then(|()| fs::rename(&part, &image))
                 .and_then(|()| fs::rename(sidecar_path(&part), sidecar_path(&image)))
@@ -344,7 +367,7 @@ impl Packs {
     /// once. A file that is not its stamp is [`PackError::Mismatch`]; it is not removed, so its
     /// change can be looked at.
     pub fn check(&self, pack: &ReadyPack) -> Result<(), PackError> {
-        let (image, sidecar) = self.stamped(&pack.digest).ok_or_else(|| {
+        let Stamp { image, sidecar, .. } = self.stamped(&pack.digest).ok_or_else(|| {
             PackError::StoreFailed(io::Error::other(format!(
                 "the image {} has no stamp",
                 pack.image.display()

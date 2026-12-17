@@ -126,7 +126,8 @@ pub trait Workspace: Send {
     /// Writes each path of `pending` to the caller's folder, as it was listed, on its own. A path
     /// that is no longer as it was listed is refused with [`Error::ChangeMoved`], and a
     /// path the caller's folder changed where it would write is refused with
-    /// [`Error::WorkspaceChanged`] ([`Changeset::check_applicable`]). A refused path is not written;
+    /// [`Error::WorkspaceChanged`] ([`Changeset::split_applicable`]): a folder is not removed while
+    /// it holds what the copy did not see. A refused path is not written;
     /// every other path is, and is named in the result when it was not. Each file is written beside
     /// its place first and renamed in last. The starting point moves for the written paths only.
     fn apply(&mut self, pending: &Pending) -> Result<Applied, Error>;
@@ -146,8 +147,9 @@ pub trait Workspace: Send {
     fn branch(&self, name: &str) -> Result<String, Error>;
 
     /// The project's ignore files that speak of the copy's changes: `.git/info/exclude`
-    /// first, then the `.gitignore` files, read from the caller's folder, so a command's change to
-    /// them does not change what is reviewed.
+    /// first, then the `.gitignore` of every folder above a change, read from the caller's folder,
+    /// so a command's change to them does not change what is reviewed. An adapter may give those of
+    /// other folders too.
     fn ignore_files(&self) -> Result<Vec<IgnoreFile>, Error>;
 
     /// Keeps the copy on disk under an id, so it outlives this value. Keeping a kept copy
@@ -325,7 +327,7 @@ impl Changes {
         self.with(|workspace| workspace.keep())
     }
 
-    /// The project's ignore files as the copy was made.
+    /// See [`Workspace::ignore_files`].
     pub fn ignore_files(&self) -> Result<Vec<IgnoreFile>, Error> {
         self.with(|workspace| workspace.ignore_files())
     }

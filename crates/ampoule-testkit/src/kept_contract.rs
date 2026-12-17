@@ -1,12 +1,18 @@
 //! The contract of the [`KeptCopies`] port and of a kept copy: the cases every adapter
 //! passes. An adapter describes how to make a cloner that keeps into a store, and the store, with a
-//! [`Subject`]; [`crate::kept_contract!`] turns every case into a test.
+//! [`Subject`]; [`crate::kept_contract!`] turns every case into a test. The cases write into a copy
+//! through the subject's [`Command`], as the workspace contract does.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use ampoule_sandbox::{Change, Changeset, Cloner, Conflicts, Error, ErrorCode, KeptCopies, KeptId};
+use ampoule_sandbox::{
+    Change, Changeset, Cloner, Conflicts, Error, ErrorCode, KeptCopies, KeptId, Workspace,
+};
 use tempfile::TempDir;
+
+use crate::command::{Command, Folder};
 
 /// How to make, for one adapter, the cloner and the store the cases need.
 pub trait Subject {
@@ -14,6 +20,11 @@ pub trait Subject {
     fn cloner(&self, base: &Path, kept: &Path) -> Box<dyn Cloner>;
     /// The store of kept copies in `kept`.
     fn kept(&self, kept: &Path) -> Box<dyn KeptCopies>;
+    /// How a command in a sandbox writes into `workspace` and reads it back. By default the copy is a
+    /// folder of its own, at [`Workspace::root`].
+    fn command(&self, workspace: &dyn Workspace) -> Arc<dyn Command> {
+        Arc::new(Folder(workspace.root().to_path_buf()))
+    }
 }
 
 /// Writes one `#[test]` for each case of the contract, in a module `kept_contract`.
@@ -69,12 +80,6 @@ fn scratch(subject: &dyn Subject) -> Scratch {
     }
 }
 
-fn write(root: &Path, path: &str, text: &str) {
-    let path = root.join(path);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, text).unwrap();
-}
-
 fn read(root: &Path, path: &str) -> Option<String> {
     fs::read_to_string(root.join(path)).ok()
 }
@@ -90,7 +95,10 @@ fn keep(scratch: &Scratch) -> KeptId {
 pub fn a_kept_copy_outlives_its_value_and_is_applied_later(subject: &dyn Subject) {
     let scratch = scratch(subject);
     let mut workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
-    write(workspace.root(), "made.txt", "kept");
+    subject
+        .command(&*workspace)
+        .write("made.txt", "kept")
+        .unwrap();
     let id = workspace.keep().unwrap();
     assert_eq!(
         workspace.keep().unwrap(),
@@ -161,8 +169,9 @@ pub fn a_discard_is_refused_while_a_session_holds_the_copy(subject: &dyn Subject
     let scratch = scratch(subject);
     let id = keep(&scratch);
     let mut session = scratch.kept.open_for_session(&id).unwrap();
-    write(session.root(), "keep.txt", "agent");
-    write(session.root(), "drop.txt", "agent");
+    let copy = subject.command(&*session);
+    copy.write("keep.txt", "agent").unwrap();
+    copy.write("drop.txt", "agent").unwrap();
     let mut alone = scratch.kept.open(&id).unwrap();
     let pending = alone.list().unwrap();
     let busy = |result: Result<_, Error>| result.err().map(|e| e.code());
@@ -194,8 +203,9 @@ pub fn a_discard_is_refused_while_a_session_holds_the_copy(subject: &dyn Subject
         ..Changeset::default()
     };
     alone.discard(&drop_only, Conflicts::Take).unwrap();
-    assert_eq!(read(alone.root(), "drop.txt"), None);
-    assert_eq!(read(alone.root(), "keep.txt").as_deref(), Some("agent"));
+    let copy = subject.command(&*alone);
+    assert_eq!(copy.read("drop.txt"), None);
+    assert_eq!(copy.read("keep.txt").as_deref(), Some("agent"));
 }
 
 /// An id no kept copy has is refused with `kept_copy_unknown`, by every operation.
