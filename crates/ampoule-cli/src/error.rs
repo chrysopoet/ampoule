@@ -11,12 +11,9 @@ use ampoule_data::DataError;
 use ampoule_sandbox::{Error as SandboxError, ErrorCode};
 use sequester::{Error, NotStarted};
 
-/// The table of error codes of the command's own variants: one row per outcome a caller can match.
-/// It generates `row_code()`, the list `CODES`, and the examples the tests use. Its match lists every
-/// variant that is not wrapped, so a new one without a row does not compile.
-macro_rules! error_codes {
-    ($( $($pat:pat_param)|+ => $code:literal, $example:expr; )*) => {
-        impl From<ampoule_vm::VmError> for CliError {
+include!("../../../shared/error_codes.rs");
+
+impl From<ampoule_vm::VmError> for CliError {
     fn from(error: ampoule_vm::VmError) -> CliError {
         match error {
             ampoule_vm::VmError::Sandbox(error) => CliError::Sandbox(error),
@@ -27,26 +24,6 @@ macro_rules! error_codes {
             ampoule_vm::VmError::PolicyExists(path) => CliError::PolicyExists(path),
         }
     }
-}
-
-impl CliError {
-            /// The code of a variant of this command's own table.
-            fn row_code(&self) -> Option<&'static str> {
-                match self {
-                    $( $($pat)|+ => Some($code), )*
-                    CliError::Sandbox(_) | CliError::Data(_) | CliError::Receipt(_) | CliError::Toolchain(_) | CliError::Secrets(_) => None,
-                }
-            }
-        }
-
-        /// The codes of this command's own table. `ampoule schema` lists them with the sandbox's.
-        pub const CODES: &[&str] = &[$($code),*];
-
-        #[cfg(test)]
-        fn examples() -> Vec<(CliError, &'static str)> {
-            vec![$( ($example, $code) ),*]
-        }
-    };
 }
 
 #[derive(Debug)]
@@ -76,6 +53,7 @@ fn not_started(kind: io::ErrorKind) -> CliError {
 }
 
 error_codes! {
+    CliError wrapping (CliError::Sandbox(_) | CliError::Data(_) | CliError::Receipt(_) | CliError::Toolchain(_) | CliError::Secrets(_));
     CliError::Usage(_) | CliError::Supervisor(Error::NoProgram) => "usage", CliError::Usage("x".into());
     CliError::Supervisor(Error::NotStarted { reason: NotStarted::NotFound, .. }) => "program_not_found", not_started(io::ErrorKind::NotFound);
     CliError::Supervisor(Error::NotStarted { reason: NotStarted::NotAllowed, .. }) => "program_not_allowed", not_started(io::ErrorKind::PermissionDenied);

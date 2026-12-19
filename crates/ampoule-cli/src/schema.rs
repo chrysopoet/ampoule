@@ -330,7 +330,7 @@ fn kept_schemas() -> Vec<(&'static str, Json)> {
     let mut show = info.clone();
     show["required"]
         .as_array_mut()
-        .unwrap()
+        .expect("the info schema above lists its required fields")
         .push(json!("changeset"));
     show["properties"]["changeset"] = changeset.clone();
     vec![
