@@ -766,6 +766,22 @@ fn root_image() -> PathBuf {
         .into()
 }
 
+/// Gate A run 23876 lost the world when file probed for Landlock.
+#[test]
+#[ignore = "needs macOS on Apple silicon and a userland pack with file and bash"]
+fn file_can_inspect_a_guest_binary_and_leave_the_world_running() {
+    let world = Real.world(vec![]);
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let result = guest.exec(&command(&["file", "/bin/bash"])).unwrap();
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.exit, GuestExit::Code(0), "{stdout} {stderr}");
+    assert!(stdout.contains("ELF"), "{stdout} {stderr}");
+    let next = guest.exec(&shell::sh("printf alive", &[])).unwrap();
+    assert_eq!(next.stdout, b"alive");
+    guest.stop().unwrap();
+}
+
 /// A world rooted in an image: the root folder starts empty, the image and a
 /// pack are read in place, as shared images, a later command sees an earlier one's writes and
 /// removals in the root, and they reach the root folder in overlayfs's form, the image unchanged.
