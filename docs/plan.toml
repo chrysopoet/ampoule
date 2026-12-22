@@ -117,14 +117,6 @@ design = '''
 22 crates under `crates/` have no `[lints] workspace = true`, so cargo warns `missing_lints_inheritance` in the build of every product that depends on them by path. Add it to each, and make a check fail on a crate without it (an ast-grep or `check` rule, not a hand-kept list).
 '''
 
-[[item]]
-id = "guest-registry-hosts"
-horizon = "next"
-title = "Let a guest's cargo reach the crates registry through the policy's hosts"
-design = '''
-A coding agent's world in ampoule's VM cannot build a project with registry dependencies: `cargo test` in the guest tries index.crates.io and fails with `Could not resolve host` (batch 20261220T191319-1737 in ledgerbook, the cr8 Gate A coding cases, every run). The policy's network section names the hosts a guest may reach through spile's relay, and that is where the registry's hosts belong: index.crates.io and static.crates.io, nothing else. Not yet known: whether the relay resolves the guest's DNS for a listed host, or whether the guest needs a proxy variable that cargo honours. Work: measure both with cargo in the guest, then make the policy's hosts reach cargo, with a test that a guest fetches and builds one registry crate through the relay, and that an unlisted host is still refused. Opening the network to a guest is a risk decision for the owner, so the ADR that decides it is proposed before the work. Needed by cr8's Gate A coding cases (cr8 item gate-a-cargo-network in the project plan).
-'''
-
 # --------------------------------------------------------------- later
 
 [[item]]
@@ -319,4 +311,12 @@ title = "Name the belljar runner when it is missing"
 adr = ["kk9u"]
 design = '''
 A product that boots a VM needs `ampoule-belljar-runner` (signed), `ampoule-cell` and `ampoule-confine` beside its own binary. With the runner missing, the run fails with a bare "entity not found". The error should name the runner and the command that builds it, and the way to sign it (see `belljar-runner-signature`). Needs a test that boots from a folder without the runner.
+'''
+
+[[item]]
+id = "guest-registry-hosts"
+horizon = "later"
+title = "Test an explicitly granted Cargo registry fetch and a refused host"
+design = '''
+Use a fresh guest with an empty registry cache and a test policy restricted to index.crates.io and static.crates.io. With explicit network approval, fetch and build one pinned dependency through the relay. Verify the same guest refuses an unlisted host and records the refusal. Keep default worlds offline. Require an owner decision before changing network policy.
 '''
