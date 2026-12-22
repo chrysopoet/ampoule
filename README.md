@@ -43,6 +43,8 @@ The helpers must stay beside `ampoule`: a run looks for them in the same folder,
 
 ### Use
 
+Time limits take a positive whole number with `ms`, `s`, `m` or `h`. The command refuses a limit that exceeds the system clock's range before starting the program.
+
 Run a program over a file the sandbox is granted. The program is named without `./`, and it reads only what the command grants.
 
 ```sh
