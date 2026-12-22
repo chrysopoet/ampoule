@@ -341,10 +341,28 @@ fn kept_schemas() -> Vec<(&'static str, Json)> {
         ),
         ("kept_show", show),
         (
+            "kept_preview",
+            json!({
+                "type":"object","additionalProperties":false,
+                "required":["id","source","made","pending","effect","operation","paths","selection","entries"],
+                "properties":{
+                    "id":{"type":"string"},"source":{"type":"string"},"made":{"type":"integer"},"pending":{"type":"integer"},
+                    "effect":{"type":"string"},"operation":{"enum":["apply","discard","delete"]},
+                    "paths":{"type":"array","items":{"type":"string"}},"selection":changeset,
+                    "entries":{"type":"array","items":{"type":"object","required":["path","stamp"],"additionalProperties":false,
+                        "properties":{"path":{"type":"string"},"stamp":{"type":["null","array"],"minItems":3,"maxItems":3,
+                            "prefixItems":[{"type":"string"},{"type":"integer"},{"type":"integer"}]}}}}
+                }
+            }),
+        ),
+        (
             "kept_apply",
             json!({"type": "object", "required": ["applied", "refused"], "additionalProperties": false,
             "properties": {
                 "applied": changeset,
+                "status":{"enum":["partial","refused"]},
+                "remaining":{"type":"array","items":{"type":"string"}},
+                "inspect":{"type":"string"},
                 "refused": {"type": "array", "description": "The paths not written, in path order, each with the code that kept it. The command exits 2 when there is one.", "items": {
                     "type": "object", "required": ["path", "code", "message"], "additionalProperties": false,
                     "properties": {

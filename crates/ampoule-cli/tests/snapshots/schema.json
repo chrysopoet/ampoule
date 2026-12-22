@@ -392,6 +392,9 @@
         "applied": {
           "$ref": "#/$defs/changeset"
         },
+        "inspect": {
+          "type": "string"
+        },
         "refused": {
           "description": "The paths not written, in path order, each with the code that kept it. The command exits 2 when there is one.",
           "items": {
@@ -419,6 +422,18 @@
             "type": "object"
           },
           "type": "array"
+        },
+        "remaining": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "partial",
+            "refused"
+          ]
         }
       },
       "required": [
@@ -553,6 +568,89 @@
           "type": "object"
         }
       ]
+    },
+    "kept_preview": {
+      "additionalProperties": false,
+      "properties": {
+        "effect": {
+          "type": "string"
+        },
+        "entries": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "stamp": {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "stamp"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "made": {
+          "type": "integer"
+        },
+        "operation": {
+          "enum": [
+            "apply",
+            "discard",
+            "delete"
+          ]
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "pending": {
+          "type": "integer"
+        },
+        "selection": {
+          "$ref": "#/$defs/changeset"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "made",
+        "pending",
+        "effect",
+        "operation",
+        "paths",
+        "selection",
+        "entries"
+      ],
+      "type": "object"
     },
     "kept_show": {
       "additionalProperties": false,

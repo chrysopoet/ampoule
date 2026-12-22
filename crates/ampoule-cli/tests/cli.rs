@@ -2402,6 +2402,9 @@ mod kept_commands {
         assert_eq!(applied.status.code(), Some(2), "a conflict exits 2");
         let applied = json_of_partial(&applied);
         assert_matches("kept_apply", &applied);
+        assert_eq!(applied["status"], "partial");
+        assert_eq!(applied["remaining"], serde_json::json!(["notes.txt"]));
+        assert_eq!(applied["inspect"], format!("ampoule kept show {id}"));
         assert_eq!(applied["refused"][0]["path"], "notes.txt");
         assert_eq!(applied["refused"][0]["code"], "workspace_changed");
         assert_eq!(
@@ -2448,6 +2451,43 @@ mod kept_commands {
         assert_eq!(json_error(&again, 2), "branch_exists");
         let bad = kept_in(&home, &["--json", "kept", "branch", &id, "a..b"]);
         assert_eq!(json_error(&bad, 2), "branch_invalid");
+        fs::write(project.join("new.txt"), "later edit").unwrap();
+        let resolved = kept_in(&home, &["kept", "discard", &id, "notes.txt"]);
+        assert!(resolved.status.success(), "{}", stderr(&resolved));
+        let upper = home
+            .home
+            .join(".chrysopoet/ampoule/kept")
+            .join(&id)
+            .join("layer/upper");
+        fs::write(upper.join("notes.txt"), "merged").unwrap();
+        let preview = kept_in(
+            &home,
+            &["--json", "kept", "apply", &id, "notes.txt", "--dry-run"],
+        );
+        let file = home.home.join("retry.json");
+        fs::write(&file, preview.stdout).unwrap();
+        let retry = json_of(&kept_in(
+            &home,
+            &[
+                "--json",
+                "kept",
+                "apply",
+                &id,
+                "notes.txt",
+                "--expect",
+                file.to_str().unwrap(),
+            ],
+        ));
+        assert_eq!(retry["applied"]["added"], serde_json::json!([]));
+        assert_eq!(retry["applied"]["changed"][0]["path"], "notes.txt");
+        assert_eq!(
+            fs::read_to_string(project.join("new.txt")).unwrap(),
+            "later edit"
+        );
+        assert_eq!(
+            fs::read_to_string(project.join("notes.txt")).unwrap(),
+            "merged"
+        );
     }
 
     /// The JSON of a command that exits 2 after doing some of its work.
@@ -2467,6 +2507,39 @@ mod kept_commands {
         fs::create_dir_all(copy.root().join("docs")).unwrap();
         fs::write(copy.root().join("docs/a.md"), "a").unwrap();
         copy.keep().unwrap().to_string()
+    }
+
+    #[test]
+    fn preview_refuses_new_descendants_before_any_write() {
+        for operation in ["apply", "discard", "delete"] {
+            let home = home();
+            let id = kept_copy(&home);
+            let mut args = vec!["--json", "kept", operation, &id];
+            if operation != "delete" {
+                args.push("docs");
+            }
+            args.push("--dry-run");
+            let result = kept_in(&home, &args);
+            assert_matches("kept_preview", &json_of(&result));
+            let file = home.home.join("selection.json");
+            fs::write(&file, result.stdout).unwrap();
+            let docs = home
+                .home
+                .join(".chrysopoet/ampoule/kept")
+                .join(&id)
+                .join("layer/upper/docs");
+            fs::write(docs.join("later"), "user").unwrap();
+            args.pop();
+            args.extend(["--yes", "--expect", file.to_str().unwrap()]);
+            let stale = kept_in(&home, &args);
+            assert_eq!(json_error(&stale, 2), "usage");
+            assert!(docs.join("later").exists() && docs.join("a.md").exists());
+            assert!(!home.project.join("docs").exists());
+            let fresh = kept_in(&home, &[&args[..args.len() - 3], &["--dry-run"]].concat());
+            fs::write(&file, fresh.stdout).unwrap();
+            let done = kept_in(&home, &args);
+            assert!(done.status.success(), "{}", stderr(&done));
+        }
     }
 
     #[test]

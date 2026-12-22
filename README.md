@@ -61,6 +61,20 @@ ampoule: the program could use the GPU without --gpu: this system's sandbox cann
 ampoule: the program could make a socket in its own folder without --socket: this system's sandbox cannot withhold it
 ```
 
+## Review a kept copy
+
+Set `id` to an ID from `ampoule kept list`. Save a preview outside the project. Check the source, operation, selected paths and descendants before continuing.
+
+```sh
+ampoule kept show "$id"
+ampoule kept apply "$id" docs --dry-run --json > "$HOME/ampoule-review.json"
+ampoule kept apply "$id" docs --expect "$HOME/ampoule-review.json"
+```
+
+Use the same options for `discard` and `delete`. Deletion removes the entire copy. Bulk operations need confirmation or `--yes`. Named discard restores the source version even on a conflict. Bulk discard skips conflicts. The preview binds the operation, requested paths and the copy's full pending listing, including entry change times. A change elsewhere in the listing can require a fresh preview. Source edits can still cause per-path conflicts.
+
+On apply exit 2 with a JSON result, read `applied`, `refused`, `status`, `remaining` and `inspect`. Keep your source edits. Inspect the remaining changes, reconcile conflicts and preview again. If you choose the source version for one path, discard only that path in the copy. Retry only the remaining paths by name. A later source edit to a previously applied path can make it appear again as a conflict in a bulk apply. An error on stderr before a result requires correcting the request first.
+
 ## Explore further
 
 - **Commands and formats:** `ampoule --help` lists the commands, and `ampoule schema` prints every `--json` output, each input and every error code.

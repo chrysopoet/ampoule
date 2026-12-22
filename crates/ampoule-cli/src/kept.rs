@@ -22,24 +22,74 @@ pub enum Action {
         id: String,
         paths: Vec<PathBuf>,
         yes: bool,
+        review: crate::Review,
     },
     /// Put the source's version back in a copy.
     Discard {
         id: String,
         paths: Vec<PathBuf>,
         yes: bool,
+        review: crate::Review,
     },
     /// Remove a copy.
-    Delete { id: String, yes: bool },
+    Delete {
+        id: String,
+        yes: bool,
+        review: crate::Review,
+    },
     /// The copy's changes as a git patch, to standard output or to a file.
     Patch { id: String, out: Option<PathBuf> },
     /// A branch in the source's repository, with the copy's changes as one commit.
     Branch { id: String, name: String },
 }
 
-fn store() -> Result<impl KeptCopies, CliError> {
-    let vm = ampoule_vm::Vm::here(std::sync::Arc::default())?;
-    Ok(vm.kept())
+fn review_selection(
+    review: &crate::Review,
+    operation: &str,
+    info: &KeptInfo,
+    paths: &[PathBuf],
+    listed: &Pending,
+    wanted: &Changeset,
+) -> Result<Option<Answer>, CliError> {
+    if !review.dry_run && review.expect.is_none() {
+        return Ok(None);
+    }
+    let effect = match operation {
+        "apply" => "write selected changes to source",
+        "discard" if paths.is_empty() => "discard copy changes except source conflicts",
+        "discard" => "restore selected paths from source including conflicts",
+        _ => "delete entire copy and preserve source",
+    };
+    let mut document = info_json(info, listed.changeset.len());
+    let stamps: Vec<Json> = listed.seen.iter().map(|(path, entry)| {
+        json!({"path":ampoule_sandbox::relative_text(path),"stamp":entry.map(|e| (e.kind.as_str(),e.changed.seconds,e.changed.nanoseconds))})
+    }).collect();
+    document["operation"] = json!(operation);
+    document["effect"] = json!(effect);
+    document["paths"] = json!(paths);
+    document["selection"] = ampoule_receipt::changeset_json(wanted);
+    document["entries"] = json!(stamps);
+    if let Some(path) = &review.expect {
+        let bytes = std::fs::read(path)
+            .map_err(|e| CliError::Usage(format!("cannot read preview {}: {e}", path.display())))?;
+        let expected: Json = serde_json::from_slice(&bytes)
+            .map_err(|_| CliError::Usage("expected a JSON dry run".into()))?;
+        if expected != document {
+            return Err(CliError::Usage(
+                "stale kept selection. Repeat --dry-run before retrying".into(),
+            ));
+        }
+        return Ok(None);
+    }
+    Ok(Some(answer(
+        format!(
+            "{effect}\ncopy: {}\nsource: {}\n{}",
+            info.id,
+            info.source.display(),
+            lines(wanted)
+        ),
+        document,
+    )))
 }
 
 fn id_of(text: &str) -> Result<KeptId, CliError> {
@@ -149,7 +199,7 @@ fn answer(text: String, json: Json) -> Answer {
 
 /// Does what `action` says.
 pub fn run(action: Action) -> Result<Answer, CliError> {
-    let store = store()?;
+    let store = ampoule_vm::Vm::here(std::sync::Arc::default())?.kept();
     match action {
         Action::List => {
             let mut rows = vec![];
@@ -174,12 +224,21 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
             document["changeset"] = ampoule_receipt::changeset_json(&listed.changeset);
             Ok(answer(lines(&listed.changeset), document))
         }
-        Action::Apply { id, paths, yes } => {
+        Action::Apply {
+            id,
+            paths,
+            yes,
+            review,
+        } => {
             let id = id_of(&id)?;
             let info = info_of(&store, &id)?;
-            let mut copy = store.open(&id)?;
-            let listed = copy.list()?;
+            let listed = store.open(&id)?.list()?;
             let wanted = chosen(&listed, &paths)?;
+            if let Some(preview) =
+                review_selection(&review, "apply", &info, &paths, &listed, &wanted)?
+            {
+                return Ok(preview);
+            }
             if paths.is_empty() {
                 confirm(
                     &format!(
@@ -191,7 +250,9 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
                     yes,
                 )?;
             }
-            let applied = copy.apply(&listed.only(&wanted))?;
+            let selected = listed.only(&wanted);
+            let mut copy = store.open_reviewed(&id, listed)?;
+            let applied = copy.apply(&selected)?;
             let refused_json: Vec<Json> = applied
                 .refused
                 .iter()
@@ -221,14 +282,37 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
                     "refused": refused_json,
                 }),
             );
-            out.exit = if refused_json.is_empty() { 0 } else { 2 };
+            if !refused_json.is_empty() {
+                let inspect = format!("ampoule kept show {id}");
+                let status = if applied.written.is_empty() {
+                    "refused"
+                } else {
+                    "partial"
+                };
+                out.text.push_str(&format!("{status}: resolve the refused paths and inspect with `{inspect}` before retrying\n"));
+                out.json["status"] = json!(status);
+                out.json["remaining"] =
+                    json!(refused_json.iter().map(|r| &r["path"]).collect::<Vec<_>>());
+                out.json["inspect"] = json!(inspect);
+                out.exit = 2;
+            }
             Ok(out)
         }
-        Action::Discard { id, paths, yes } => {
+        Action::Discard {
+            id,
+            paths,
+            yes,
+            review,
+        } => {
             let id = id_of(&id)?;
-            let mut copy = store.open(&id)?;
-            let listed = copy.list()?;
+            let info = info_of(&store, &id)?;
+            let listed = store.open(&id)?.list()?;
             let wanted = chosen(&listed, &paths)?;
+            if let Some(preview) =
+                review_selection(&review, "discard", &info, &paths, &listed, &wanted)?
+            {
+                return Ok(preview);
+            }
             // A bulk discard leaves a conflict for the person to name; a named one takes the caller's
             // version.
             let conflicts = if paths.is_empty() {
@@ -241,6 +325,7 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
             } else {
                 Conflicts::Take
             };
+            let mut copy = store.open_reviewed(&id, listed)?;
             let discarded = copy.discard(&wanted, conflicts)?;
             let skipped: Vec<String> = discarded
                 .skipped
@@ -302,15 +387,21 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
                 json!({ "branch": name, "commit": commit }),
             ))
         }
-        Action::Delete { id, yes } => {
+        Action::Delete { id, yes, review } => {
             let id = id_of(&id)?;
             let info = info_of(&store, &id)?;
+            let listed = store.open(&id)?.list()?;
+            if let Some(preview) =
+                review_selection(&review, "delete", &info, &[], &listed, &listed.changeset)?
+            {
+                return Ok(preview);
+            }
             confirm(
                 &format!("delete the kept copy of {}", info.source.display()),
                 &id,
                 yes,
             )?;
-            store.delete(&id)?;
+            store.delete_reviewed(&id, &listed)?;
             Ok(answer(
                 format!("deleted {id}\n"),
                 json!({ "deleted": id.as_str() }),

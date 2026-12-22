@@ -126,6 +126,16 @@ enum Command {
     Schema,
 }
 
+#[derive(clap::Args)]
+struct Review {
+    /// Show the exact selection and effects without changing anything.
+    #[arg(long, conflicts_with = "expect")]
+    dry_run: bool,
+    /// Require the same operation and selection as a saved --json --dry-run result.
+    #[arg(long, value_name = "FILE")]
+    expect: Option<PathBuf>,
+}
+
 #[derive(Subcommand)]
 enum KeptCommand {
     /// List the kept copies: each id, its source, and how many changes it holds.
@@ -140,6 +150,8 @@ enum KeptCommand {
     /// (change_moved), or in the source meanwhile (workspace_changed), is left out and named, and exit
     /// code 2 says so; the others are written.
     Apply {
+        #[command(flatten)]
+        review: Review,
         /// The kept copy's id.
         id: String,
         /// Paths of the copy, relative to it.
@@ -151,6 +163,8 @@ enum KeptCommand {
     /// Put the source's present version back in the copy for its changes at or below each PATH;
     /// without PATHs, for all of them, after a confirmation (or --yes).
     Discard {
+        #[command(flatten)]
+        review: Review,
         /// The kept copy's id.
         id: String,
         /// Paths of the copy, relative to it.
@@ -162,6 +176,8 @@ enum KeptCommand {
     /// Remove a kept copy, after the user types its id (or --yes). Refused while a sandbox session
     /// runs on it (kept_copy_busy).
     Delete {
+        #[command(flatten)]
+        review: Review,
         /// The kept copy's id.
         id: String,
         /// Remove it without asking.
@@ -741,11 +757,31 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 kept::run(match command {
                     KeptCommand::List => kept::Action::List,
                     KeptCommand::Show { id } => kept::Action::Show { id },
-                    KeptCommand::Apply { id, paths, yes } => kept::Action::Apply { id, paths, yes },
-                    KeptCommand::Discard { id, paths, yes } => {
-                        kept::Action::Discard { id, paths, yes }
+                    KeptCommand::Apply {
+                        id,
+                        paths,
+                        yes,
+                        review,
+                    } => kept::Action::Apply {
+                        id,
+                        paths,
+                        yes,
+                        review,
+                    },
+                    KeptCommand::Discard {
+                        id,
+                        paths,
+                        yes,
+                        review,
+                    } => kept::Action::Discard {
+                        id,
+                        paths,
+                        yes,
+                        review,
+                    },
+                    KeptCommand::Delete { id, yes, review } => {
+                        kept::Action::Delete { id, yes, review }
                     }
-                    KeptCommand::Delete { id, yes } => kept::Action::Delete { id, yes },
                     KeptCommand::Patch { id, out } => kept::Action::Patch { id, out },
                     KeptCommand::Branch { id, name } => kept::Action::Branch { id, name },
                 })
