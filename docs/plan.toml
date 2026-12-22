@@ -117,15 +117,6 @@ design = '''
 22 crates under `crates/` have no `[lints] workspace = true`, so cargo warns `missing_lints_inheritance` in the build of every product that depends on them by path. Add it to each, and make a check fail on a crate without it (an ast-grep or `check` rule, not a hand-kept list).
 '''
 
-[[item]]
-id = "kept-preview"
-horizon = "next"
-title = "Bind kept-copy operations to a reviewed selection"
-adr = ["cz6e"]
-design = '''
-kept show and apply currently take separate listings. Provide a dry run for apply, discard and delete that identifies the source, copy, selected paths and effects. Bind execution to that selection, including descendants. Refuse a stale selection before changing files. Test a new child appearing between preview and confirmation.
-'''
-
 # --------------------------------------------------------------- later
 
 [[item]]
@@ -331,16 +322,6 @@ Use a fresh guest with an empty registry cache and a test policy restricted to i
 '''
 
 [[item]]
-id = "kept-retry"
-horizon = "later"
-title = "Guide recovery after a partial apply"
-after = ["kept-preview"]
-adr = ["cz6e"]
-design = '''
-Keep the existing per-path applied and refused results. Make partial completion explicit for exit 2, show remaining paths and a precise inspection command. Verify a fresh retry after resolving one conflict preserves unrelated work and never reapplies successful paths.
-'''
-
-[[item]]
 id = "run-readiness"
 horizon = "later"
 title = "Explain which execution prerequisites are missing"
@@ -353,7 +334,6 @@ Give callers a read-only readiness report for the requested native or VM operati
 id = "result-guide"
 horizon = "later"
 title = "Show how to consume run results without losing changes"
-after = ["kept-retry"]
 adr = ["34ff", "494k"]
 design = '''
 Add tested workflows for a successful command, a nonzero program exit and a run returning a reviewable change. Distinguish launcher failure, guest status, receipt and kept output in the guide. Verify automation examples with the published schema and a disposable project.

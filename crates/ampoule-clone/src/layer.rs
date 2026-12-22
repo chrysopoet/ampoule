@@ -232,6 +232,7 @@ pub struct LayerWorkspace {
     /// The caller's folder.
     source: PathBuf,
     place: Place,
+    reviewed: Option<Pending>,
     kept: Option<PathBuf>,
 }
 
@@ -635,8 +636,16 @@ impl LayerWorkspace {
             upper: home.join(LAYER).join(LAYER_UPPER),
             source: source.to_path_buf(),
             place,
+            reviewed: None,
             kept,
         }
+    }
+
+    fn check_review(&self, now: &Pending) -> Result<(), Error> {
+        if let Some(expected) = &self.reviewed {
+            check_listing(expected, now)?;
+        }
+        Ok(())
     }
 
     /// Runs `work` on the state; a kept layer's is read and written back under its lock.
@@ -714,6 +723,7 @@ impl Workspace for LayerWorkspace {
         let (upper, source) = (self.upper.clone(), self.source.clone());
         self.with_state(|state| {
             let now = changes(&upper, &source, &|path| state.reference(path)).map_err(failed)?;
+            self.check_review(&now)?;
             let listed = now.changeset.only(&pending.changeset);
             let mut written = Changeset::default();
             let mut refused = Vec::new();
@@ -833,6 +843,7 @@ impl Workspace for LayerWorkspace {
         let (upper, source) = (self.upper.clone(), self.source.clone());
         self.with_state(|state| {
             let now = changes(&upper, &source, &|path| state.reference(path)).map_err(failed)?;
+            self.check_review(&now)?;
             let wanted: Vec<&Path> = changes_wanted.paths().collect();
             let mut paths: Vec<PathBuf> = now
                 .changeset
@@ -1070,7 +1081,59 @@ pub struct LayerKept {
     base: PathBuf,
 }
 
+fn check_listing(expected: &Pending, now: &Pending) -> Result<(), Error> {
+    if expected != now {
+        let path = expected
+            .seen
+            .keys()
+            .chain(now.seen.keys())
+            .find(|path| expected.seen.get(*path) != now.seen.get(*path))
+            .cloned()
+            .unwrap_or_else(|| PathBuf::from("."));
+        return Err(Error::ChangeMoved { path });
+    }
+    Ok(())
+}
+
 impl LayerKept {
+    /// Check the entire reviewed listing under the mutation lock before applying or discarding.
+    pub fn open_reviewed(
+        &self,
+        id: &KeptId,
+        expected: Pending,
+    ) -> Result<Box<dyn Workspace>, Error> {
+        let mut copy = self.workspace(id, None)?;
+        copy.reviewed = Some(expected);
+        Ok(Box::new(copy))
+    }
+
+    /// Remove a copy only if its locked listing still matches the review.
+    pub fn delete_reviewed(&self, id: &KeptId, expected: &Pending) -> Result<(), Error> {
+        self.remove_copy(id, Some(expected))
+    }
+
+    fn remove_copy(&self, id: &KeptId, expected: Option<&Pending>) -> Result<(), Error> {
+        let home = self.home(id)?;
+        let _lock = lock(&home).map_err(Error::WorkspaceFailed)?;
+        let Some(lease) = take_lease(&home)? else {
+            return Err(Error::KeptCopyBusy { id: id.to_string() });
+        };
+        if let Some(expected) = expected {
+            let state = State::load(&home).map_err(Error::WorkspaceFailed)?;
+            let now = changes(
+                &home.join(LAYER).join(LAYER_UPPER),
+                &state.source,
+                &|path| state.reference(path),
+            )
+            .map_err(Error::WorkspaceFailed)?;
+            check_listing(expected, &now)?;
+        }
+        drop(lease);
+        let gone = self.base.join(format!(".deleting-{id}"));
+        fs::rename(&home, &gone).map_err(Error::WorkspaceFailed)?;
+        fs::remove_dir_all(&gone).map_err(Error::WorkspaceFailed)
+    }
+
     /// The store in `base`, which is made when a layer is first kept.
     pub fn new(base: impl Into<PathBuf>) -> LayerKept {
         LayerKept { base: base.into() }
@@ -1159,15 +1222,7 @@ impl KeptCopies for LayerKept {
     }
 
     fn delete(&self, id: &KeptId) -> Result<(), Error> {
-        let home = self.home(id)?;
-        let _lock = lock(&home).map_err(Error::WorkspaceFailed)?;
-        let Some(lease) = take_lease(&home)? else {
-            return Err(Error::KeptCopyBusy { id: id.to_string() });
-        };
-        drop(lease);
-        let gone = self.base.join(format!(".deleting-{id}"));
-        fs::rename(&home, &gone).map_err(Error::WorkspaceFailed)?;
-        fs::remove_dir_all(&gone).map_err(Error::WorkspaceFailed)
+        self.remove_copy(id, None)
     }
 }
 
@@ -1510,6 +1565,37 @@ mod tests {
         assert_eq!(busy, ampoule_sandbox::ErrorCode::KeptCopyBusy);
         drop(session);
         drop(reader.hold().unwrap());
+    }
+
+    #[test]
+    fn a_new_child_after_review_stops_every_mutation() {
+        let s = scratch();
+        let mut workspace = LayerCloner::new(&s.base)
+            .with_kept(&s.kept)
+            .clone_workspace(&s.source)
+            .unwrap();
+        put(workspace.root(), "docs/first", "a");
+        let id = workspace.keep().unwrap();
+        drop(workspace);
+        let store = LayerKept::new(&s.kept);
+        let pending = store.open(&id).unwrap().list().unwrap();
+        let mut reviewed = store.open_reviewed(&id, pending.clone()).unwrap();
+        put(reviewed.root(), "docs/second", "b");
+        assert!(matches!(
+            reviewed.apply(&pending),
+            Err(Error::ChangeMoved { .. })
+        ));
+        assert!(matches!(
+            reviewed.discard(&pending.changeset, Conflicts::Take),
+            Err(Error::ChangeMoved { .. })
+        ));
+        assert!(matches!(
+            store.delete_reviewed(&id, &pending),
+            Err(Error::ChangeMoved { .. })
+        ));
+        assert!(!s.source.join("docs").exists());
+        assert!(reviewed.root().join("docs/first").is_file());
+        assert!(reviewed.root().join("docs/second").is_file());
     }
 
     #[test]
