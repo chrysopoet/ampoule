@@ -186,6 +186,15 @@ impl Locations {
             .map_err(DataError::Workroom)
     }
 
+    /// Resolve a policy without creating the product folder.
+    pub fn policy_location(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
+        let details = self
+            .rooms
+            .show(workspace.name.as_str())
+            .map_err(DataError::Workroom)?;
+        Ok(details.folder.join(PRODUCT).join(POLICY_FILE))
+    }
+
     /// The workspace's policy: `policy.toml` in ampoule's folder of the workspace. Its
     /// lock is beside it, `policy.lock`. The file may not exist.
     pub fn policy_file(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {

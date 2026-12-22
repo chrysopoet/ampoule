@@ -320,21 +320,3 @@ title = "Test an explicitly granted Cargo registry fetch and a refused host"
 design = '''
 Use a fresh guest with an empty registry cache and a test policy restricted to index.crates.io and static.crates.io. With explicit network approval, fetch and build one pinned dependency through the relay. Verify the same guest refuses an unlisted host and records the refusal. Keep default worlds offline. Require an owner decision before changing network policy.
 '''
-
-[[item]]
-id = "run-readiness"
-horizon = "later"
-title = "Explain which execution prerequisites are missing"
-adr = ["cz6e", "kk9u"]
-design = '''
-Give callers a read-only readiness report for the requested native or VM operation. Distinguish platform support, installed components, selected workspace and pack availability. Show the next applicable command without installing, executing or printing confidential settings. Test a fresh checkout, partial installation and an already prepared project.
-'''
-
-[[item]]
-id = "result-guide"
-horizon = "later"
-title = "Show how to consume run results without losing changes"
-adr = ["34ff", "494k"]
-design = '''
-Add tested workflows for a successful command, a nonzero program exit and a run returning a reviewable change. Distinguish launcher failure, guest status, receipt and kept output in the guide. Verify automation examples with the published schema and a disposable project.
-'''

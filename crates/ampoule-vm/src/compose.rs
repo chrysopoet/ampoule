@@ -174,13 +174,43 @@ impl Vm {
     pub fn workspace_policy(&self, dir: &Path) -> Option<PathBuf> {
         let source = std::fs::canonicalize(dir).ok()?;
         let workspace = self.locations().workspace_of(&source).ok()?;
-        self.locations().policy_file(&workspace).ok()
+        self.locations().policy_location(&workspace).ok()
     }
 
     /// The packs of the policy's `toolchains`, as references. Nothing is installed, so a pack that
     /// cannot be named is refused before anything is made.
     pub fn packs(&self, file: &PolicyFile) -> Result<Vec<PackRef>, VmError> {
         Ok(ampoule_policy::toolchains_of(&file.toolchains)?)
+    }
+
+    /// Count required packs already available locally. No install world is provided, so a
+    /// missing pack stays missing. The guest still verifies images when it starts.
+    pub fn cached_packs(
+        &self,
+        file: &PolicyFile,
+        policy: Option<&Path>,
+    ) -> Result<(usize, usize), VmError> {
+        let folder = self.locations().toolchains_dir();
+        let packs = Packs::new(&folder);
+        let root = PackRef::parse(&format!("userland@{}", ampoule_potion::USERLAND_VERSION))?;
+        let references = self.packs(file)?;
+        let lock = policy.map(ampoule_potion::lock_path);
+        let cached = |reference: &PackRef, path: Option<&Path>| match packs.ensure(
+            reference,
+            path,
+            None,
+            &ampoule_carboy::CarboyWriter,
+            &|_| {},
+        ) {
+            Ok(_) => Ok(1usize),
+            Err(ampoule_potion::PackError::NoInstallWorld { .. }) => Ok(0),
+            Err(e) => Err(VmError::from(e)),
+        };
+        let mut present = cached(&root, Some(&folder.join(ROOT_LOCK)))?;
+        for reference in &references {
+            present += cached(reference, lock.as_deref())?;
+        }
+        Ok((present, 1 + references.len()))
     }
 
     /// Makes each pack ready on this machine: kept already, or installed by the install world and

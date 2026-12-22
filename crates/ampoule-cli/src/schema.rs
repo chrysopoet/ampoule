@@ -148,6 +148,15 @@ pub fn document() -> Json {
     }}});
     document["outputs"]["policy_init"] = init;
     document["outputs"]["policy_path"] = path;
+    document["outputs"]["ready"] = json!({
+        "type":"object","additionalProperties":false,
+        "required":["backend","supported","component","installed","directory","workspace","policy","packs","ready","next"],
+        "properties":{"backend":{"enum":["vm","native"]},"supported":{"type":"boolean"},"component":{"type":"string"},
+            "installed":{"type":"boolean"},"directory":{"type":"boolean"},"workspace":{"type":["string","null"]},
+            "policy":{"type":"string"},"packs":{"type":["object","null"],"additionalProperties":false,
+            "properties":{"cached":{"type":"integer"},"required":{"type":"integer"}},"required":["cached","required"]},
+            "ready":{"type":"boolean"},"next":{"type":"string"}}
+    });
     for (name, schema) in kept_schemas().into_iter().chain(seed_schemas()) {
         document["outputs"][name] = schema;
     }

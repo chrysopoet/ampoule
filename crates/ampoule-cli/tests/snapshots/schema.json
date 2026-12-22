@@ -1011,6 +1011,76 @@
       ],
       "type": "object"
     },
+    "ready": {
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "enum": [
+            "vm",
+            "native"
+          ]
+        },
+        "component": {
+          "type": "string"
+        },
+        "directory": {
+          "type": "boolean"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "next": {
+          "type": "string"
+        },
+        "packs": {
+          "additionalProperties": false,
+          "properties": {
+            "cached": {
+              "type": "integer"
+            },
+            "required": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cached",
+            "required"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "policy": {
+          "type": "string"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "supported": {
+          "type": "boolean"
+        },
+        "workspace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "backend",
+        "supported",
+        "component",
+        "installed",
+        "directory",
+        "workspace",
+        "policy",
+        "packs",
+        "ready",
+        "next"
+      ],
+      "type": "object"
+    },
     "receipt_key": {
       "additionalProperties": false,
       "properties": {
