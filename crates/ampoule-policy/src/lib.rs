@@ -100,20 +100,19 @@ pub enum AccessEntry {
 }
 
 /// Reads the text of a policy file. A syntax error, an unknown key or a wrong kind of value is
-/// [`PolicyProblem::Syntax`], with the place it was found. The network section is taken from the
-/// file and read by spile's parser (`spile_toml::take`), unchanged; then the other keys are read. A
-/// fault of the other keys is reported first; then a fault of the section: its shape as
+/// [`PolicyProblem::Syntax`], with the place it was found. After `spile_toml::split`, validate
+/// the caller's settings first. Then `validate` reports a network fault, its shape as
 /// [`PolicyProblem::Syntax`], naming the key, and its rules as [`PolicyProblem::BadHost`],
 /// [`PolicyProblem::BadSecretName`] or [`PolicyProblem::BindingOutsideHosts`]. No secret's value is
 /// asked for here.
 pub fn parse(text: &str) -> Result<PolicyFile, Error> {
     let syntax = |detail: String| Error::PolicyInvalid(PolicyProblem::Syntax(detail));
-    let mut table: toml::Table = toml::from_str(text).map_err(|e| syntax(e.to_string()))?;
-    let network = spile_toml::take(&mut table);
+    let table: toml::Table = toml::from_str(text).map_err(|e| syntax(e.to_string()))?;
+    let (table, network) = spile_toml::split(table);
     let mut file: PolicyFile = toml::Value::Table(table)
         .try_into()
         .map_err(|e: toml::de::Error| syntax(e.to_string()))?;
-    file.network = network.map_err(|error| match error {
+    file.network = network.validate().map_err(|error| match error {
         spile_toml::Error::Syntax(detail) => syntax(detail),
         spile_toml::Error::Rule(rule) => Error::from(rule),
     })?;
