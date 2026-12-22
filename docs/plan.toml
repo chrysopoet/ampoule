@@ -341,15 +341,6 @@ Keep the existing per-path applied and refused results. Make partial completion 
 '''
 
 [[item]]
-id = "duration-range"
-horizon = "later"
-title = "Reject unrepresentable run limits before launch"
-adr = ["cz6e"]
-design = '''
-Minute and hour parsing currently saturates large values. Check unit conversion and representable deadlines before starting any backend. Give the failing option and supported range in text and JSON. Cover zero, malformed units, boundary values and overflow without launching a workload.
-'''
-
-[[item]]
 id = "run-readiness"
 horizon = "later"
 title = "Explain which execution prerequisites are missing"
