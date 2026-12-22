@@ -7,6 +7,7 @@ mod error;
 mod kept;
 mod native;
 mod output;
+mod readiness;
 mod receipt;
 mod schema;
 #[cfg(unix)]
@@ -66,6 +67,18 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Inspect local run prerequisites without starting a program, installing packs or creating a workspace.
+    Ready {
+        /// Check native or vm.
+        #[arg(value_parser=["native","vm"])]
+        backend: String,
+        /// Project directory for VM lookup or native program folder.
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        /// Check the packs required by this VM policy instead of the workspace default.
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
     /// The VM sandbox: a Linux process VM over a copy of the project: the strongest isolation, the
     /// changes as a diff, the network only to named hosts; no GPU. A run has only what its policy
     /// file grants: its folders, its hosts and its secrets. The copy's changes are deleted unless
@@ -603,6 +616,11 @@ fn interrupt_flag() -> Arc<AtomicBool> {
 
 fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
     match command {
+        Command::Ready {
+            backend,
+            dir,
+            policy,
+        } => readiness::inspect(&backend, &dir, policy.as_deref()),
         Command::Schema => {
             let document = schema::document();
             Ok(output::Answer {

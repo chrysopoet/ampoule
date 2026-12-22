@@ -201,6 +201,49 @@ fn a_wrong_time_limit_is_a_usage_error_in_json_too() {
 }
 
 #[test]
+fn readiness_never_registers_installs_or_echoes_policy() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    fs::create_dir(&project).unwrap();
+    let check = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .current_dir(&project)
+            .args(["--json", "ready"])
+            .args(args)
+            .env("HOME", dir.path())
+            .env("USERPROFILE", dir.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert!(!stdout(&out).contains("private-value"));
+        let doc: Json = serde_json::from_slice(&out.stdout).unwrap();
+        assert_matches("ready", &doc);
+        doc
+    };
+    let fresh = check(&["vm"]);
+    assert_eq!(fresh["ready"], false);
+    assert!(fresh["workspace"].is_null());
+    assert!(check(&["native"])["packs"].is_null());
+    assert!(!dir.path().join(".chrysopoet").exists());
+    let home = dir.path().canonicalize().unwrap();
+    let locations = ampoule_data::Locations::at(home.clone(), home.clone());
+    let (ws, _) = locations.locate_or_create_workspace(&project).unwrap();
+    let partial = check(&["vm"]);
+    assert_eq!(partial["workspace"], ws.name.as_str());
+    assert_eq!(partial["ready"], false);
+    assert!(!locations
+        .policy_location(&ws)
+        .unwrap()
+        .parent()
+        .unwrap()
+        .exists());
+    fs::write(project.join("bad.toml"), "private-value = [").unwrap();
+    let invalid = check(&["vm", "--policy", "bad.toml"]);
+    assert_eq!(invalid["ready"], false);
+    assert!(!locations.toolchains_dir().exists());
+}
+
+#[test]
 fn a_native_run_without_a_program_is_a_usage_error() {
     let output = ampoule(&["--json", "native", "run", "--folder", "tools"]);
     assert_eq!(json_error(&output, 2), "usage");
@@ -872,6 +915,68 @@ mod vm {
     #[test]
     #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
+    fn guide_results_and_readiness_in_a_disposable_project() {
+        use std::io::Write;
+        let real = real();
+        let readiness = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .env("HOME", &real.home)
+            .args(["--json", "ready", "vm", "--dir"])
+            .arg(&real.project)
+            .arg("--policy")
+            .arg(&real.policy)
+            .output()
+            .unwrap();
+        let checked: Json = serde_json::from_slice(&readiness.stdout).unwrap();
+        assert_matches("ready", &checked);
+        assert_eq!(checked["ready"], true, "{checked}");
+        for (program, code) in [(vec!["true"], 0), (vec!["sh", "-c", "exit 7"], 7)] {
+            let out = real.command(&[], &program).output().unwrap();
+            assert!(out.status.success(), "{}", stderr(&out));
+            let doc: Json = serde_json::from_slice(&out.stdout).unwrap();
+            assert_matches("vm_run", &doc);
+            assert_eq!(doc["outcome"]["exit"]["code"], code);
+            assert_eq!(doc["applied"], false);
+        }
+        let mut session = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .env("HOME", &real.home)
+            .args(["vm", "session", "--keep", "--workspace"])
+            .arg(&real.project)
+            .arg("--policy")
+            .arg(&real.policy)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        session
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"{\"argv\":[\"sh\",\"-c\",\"echo reviewed > /work/review.txt\"]}\n")
+            .unwrap();
+        let output = session.wait_with_output().unwrap();
+        assert!(output.status.success(), "{}", stderr(&output));
+        let mut last = Json::Null;
+        for line in stdout(&output).lines() {
+            last = serde_json::from_str(line).unwrap();
+            assert_matches("vm_session_event", &last);
+        }
+        let id = last["kept"].as_str().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .env("HOME", &real.home)
+            .args(["--json", "kept", "apply", id, "review.txt", "--dry-run"])
+            .output()
+            .unwrap();
+        assert_matches(
+            "kept_preview",
+            &serde_json::from_slice(&out.stdout).unwrap(),
+        );
+        assert!(!real.project.join("review.txt").exists());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     fn a_real_run_runs_with_or_without_a_host() {
         let real = real();
         let script = [

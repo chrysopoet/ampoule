@@ -1,0 +1,44 @@
+# Running and reviewing a project
+
+## Check a run before launching
+
+Run `ampoule ready native --dir .` or `ampoule ready vm --dir . --policy policy.toml --json`. Inspection returns 0 even when prerequisites are missing. Check `ready` and `next`. The report checks platform, helper, directory, VM registration and cached pack metadata. A missing pack may be installed on first use. Inspection skips installation, guest execution, key access, runtime permission checks and image verification. Without an explicit VM policy it checks the workspace policy or defaults. For piped automation pass the same file to both commands.
+
+## Interpret a VM result
+
+In a registered disposable project on a prepared Mac, set `policy` to an absolute path outside the project containing `memory_mib = 512` and `cpus = 2` on separate lines. Save the output outside the project. These examples use jq.
+
+```sh
+results=$(mktemp -d)
+ampoule --json vm run --workspace . --policy "$policy" -- true > "$results/ok.json" &&
+  jq -e '.outcome.exit.code == 0' "$results/ok.json"
+ampoule --json vm run --workspace . --policy "$policy" -- sh -c 'exit 7' > "$results/nonzero.json" &&
+  jq -e '.outcome.exit.code == 7' "$results/nonzero.json"
+```
+
+Check the launcher first. A refusal can return an error on stderr. A completed launch can return 0 while the guest exits 7. Check `outcome.exit` for code, signal, timeout or failure to start, and `outcome.truncated` before using captured output. Keep the receipt and signature with the result. A receipt records the run. Check `applied` and the launcher status separately because a partial apply exits 2 and can leave changes in the source.
+
+A plain run drops its copy. Use a kept session to inspect a change before writing it to the project.
+
+```sh
+printf '%s\\n' '{"argv":["sh","-c","echo reviewed > /work/review.txt"]}' |
+  ampoule vm session --keep --workspace . --policy "$policy" > "$results/events.jsonl" &&
+  id=$(jq -er 'select(.event == "finished") | .kept' "$results/events.jsonl") &&
+  ampoule --json kept apply "$id" review.txt --dry-run
+```
+
+Check the command exit event before applying. Validate each event against `outputs.vm_session_event` from `ampoule schema`. The run and preview schemas are `outputs.vm_run` and `outputs.kept_preview`. Include the document's shared definitions when validating.
+
+## Review a kept copy
+
+Set `id` to an ID from `ampoule kept list`. Save a preview outside the project. Check the source, operation, selected paths and descendants before continuing.
+
+```sh
+ampoule kept show "$id"
+ampoule kept apply "$id" docs --dry-run --json > "$HOME/ampoule-review.json"
+ampoule kept apply "$id" docs --expect "$HOME/ampoule-review.json"
+```
+
+Use the same options for `discard` and `delete`. Deletion removes the entire copy. Bulk operations need confirmation or `--yes`. Named discard restores the source version even on a conflict. Bulk discard skips conflicts. The preview binds the operation, requested paths and the copy's full pending listing, including entry change times. A change elsewhere in the listing can require a fresh preview. Source edits can still cause per-path conflicts.
+
+On apply exit 2 with a JSON result, read `applied`, `refused`, `status`, `remaining` and `inspect`. Keep your source edits. Inspect the remaining changes, reconcile conflicts and preview again. If you choose the source version for one path, discard only that path in the copy. Retry only the remaining paths by name. A later source edit to a previously applied path can make it appear again as a conflict in a bulk apply. An error on stderr before a result requires correcting the request first.
