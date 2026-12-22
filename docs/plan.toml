@@ -23,30 +23,20 @@
 # --------------------------------------------------------------- next
 
 [[item]]
-id = "build-peak-and-write-timing"
+id = "belljar-runner-signature"
 horizon = "next"
-title = "What the rest of the build's peak is, and which step of the write run is slower"
-adr = ["494k"]
+title = "Say when the belljar runner is there but not signed"
+adr = ["kk9u"]
 design = '''
-Find what the rest of the build's peak is, whether a shorter sampling interval removes it at an acceptable cost, and which step of the write run is slower, and why. Measured with ledgerbook.
+A runner beside `ampoule` that is not signed with the hypervisor entitlement fails every run with an error that does not name the signature (ADR kk9u). The runner could say at its start that the system refused the hypervisor, with its own exit code, so `boot` gives `sandbox_unavailable` naming the signature. Needs a test with an unsigned copy of the runner.
 '''
 
 [[item]]
-id = "git-unavailable-test"
+id = "timeout-keeps-earlier-writes"
 horizon = "next"
-title = "Cover git_unavailable with a test"
-adr = ["cz6e"]
+title = "A command stopped at its timeout reports the writes it made before"
 design = '''
-A test with git removed from the PATH covers the git_unavailable error, which has no test yet.
-'''
-
-[[item]]
-id = "real-vm-revert-test"
-horizon = "next"
-title = "Automate the real-VM checks: vm run --apply with a refused path, and the revert test"
-adr = ["cz6e"]
-design = '''
-Exit 2 of vm run --apply with a refused path was checked by hand on the microVM, with a user's edit made while the guest ran, and the real-VM revert test was never run. Both now run on the belljar machine over potion's userland pack (ADR kk9u), with `AMPOULE_TEST_TOOLCHAINS` set as the command's other real tests are.
+The real-VM test `vm::a_command_past_its_timeout_is_stopped_and_reported_and_changes_nothing` (crates/ampoule-cli/tests/cli.rs) fails at 9df243f and after: `echo x > /work/notes.txt; sleep 60` with `--timeout 2s` is stopped and reported as timed out, but its changeset is empty where the test expects `notes.txt`. Either the guest's write has not reached the layer's upper folder when the world is stopped, or the stop drops it. The guest should be asked to sync its writes before it is stopped at its limit, or the test's expectation should change with an ADR if a stopped run is meant to lose them. Needs only this machine.
 '''
 
 [[item]]
@@ -59,11 +49,21 @@ cargo test of a Rust project in the guest at most 25% slower than on the host, t
 '''
 
 [[item]]
-id = "apply-speed"
+id = "build-peak-and-write-timing"
 horizon = "next"
-title = "Apply a run's changes to the folder faster"
+title = "What the rest of the build's peak is, and which step of the write run is slower"
+adr = ["494k"]
 design = '''
-Applying the changes of a VM run to the host folder takes 7.3 s of a 14.3 s Go install (about half; potion's measurement install-vm-phases, 2026-12-16): the same script that fails, so is not applied, takes 6.9 s. Find where the apply spends it (per path syscalls, hashing, copies, one file at a time), and make it faster without changing what it refuses or the order it applies in. Claim to measure before and after: the apply of a Go archive's tree. potion's plan item install-without-vm waits for this.
+Find what the rest of the build's peak is, whether a shorter sampling interval removes it at an acceptable cost, and which step of the write run is slower, and why. Measured with ledgerbook.
+'''
+
+[[item]]
+id = "real-vm-revert-test"
+horizon = "next"
+title = "Automate the real-VM checks: vm run --apply with a refused path, and the revert test"
+adr = ["cz6e"]
+design = '''
+Exit 2 of vm run --apply with a refused path was checked by hand on the microVM, with a user's edit made while the guest ran, and the real-VM revert test was never run. Both now run on the belljar machine over potion's userland pack (ADR kk9u), with `AMPOULE_TEST_TOOLCHAINS` set as the command's other real tests are.
 '''
 
 [[item]]
@@ -75,19 +75,12 @@ With no paths, `kept patch`, `kept show` and `kept apply` include the changes th
 '''
 
 [[item]]
-id = "hide-regenerable-by-marker"
+id = "git-unavailable-test"
 horizon = "next"
-title = "Hide the folders a tool's marker file names as regenerable, tagged or not"
+title = "Cover git_unavailable with a test"
+adr = ["cz6e"]
 design = '''
-A Rust `target/` is hidden today only when it carries `CACHEDIR.TAG` (ADR 47ha). Also hide, by a fixed rule and with no setting, `target/` beside a `Cargo.toml`, `__pycache__/`, and a `.venv/` with a `pyvenv.cfg`, so an untagged one does not weigh into the image (the limit is 16 GiB). Risk: none added, the guest is shown less; the only failure is a wrong guess that hides a folder a command needs, which fails loudly, and the rule names only folders by marker, so nothing in a project can widen what is shown. A test per marker, a test that a folder beside no marker is still shown, and a measurement of the image size and the copy time before and after with ledgerbook.
-'''
-
-[[item]]
-id = "timeout-keeps-earlier-writes"
-horizon = "next"
-title = "A command stopped at its timeout reports the writes it made before"
-design = '''
-The real-VM test `vm::a_command_past_its_timeout_is_stopped_and_reported_and_changes_nothing` (crates/ampoule-cli/tests/cli.rs) fails at 9df243f and after: `echo x > /work/notes.txt; sleep 60` with `--timeout 2s` is stopped and reported as timed out, but its changeset is empty where the test expects `notes.txt`. Either the guest's write has not reached the layer's upper folder when the world is stopped, or the stop drops it. The guest should be asked to sync its writes before it is stopped at its limit, or the test's expectation should change with an ADR if a stopped run is meant to lose them. Needs only this machine.
+A test with git removed from the PATH covers the git_unavailable error, which has no test yet.
 '''
 
 [[item]]
@@ -110,6 +103,22 @@ design = '''
 '''
 
 [[item]]
+id = "apply-speed"
+horizon = "next"
+title = "Apply a run's changes to the folder faster"
+design = '''
+Applying the changes of a VM run to the host folder takes 7.3 s of a 14.3 s Go install (about half; potion's measurement install-vm-phases, 2026-12-16): the same script that fails, so is not applied, takes 6.9 s. Find where the apply spends it (per path syscalls, hashing, copies, one file at a time), and make it faster without changing what it refuses or the order it applies in. Claim to measure before and after: the apply of a Go archive's tree. potion's plan item install-without-vm waits for this.
+'''
+
+[[item]]
+id = "hide-regenerable-by-marker"
+horizon = "next"
+title = "Hide the folders a tool's marker file names as regenerable, tagged or not"
+design = '''
+A Rust `target/` is hidden today only when it carries `CACHEDIR.TAG` (ADR 47ha). Also hide, by a fixed rule and with no setting, `target/` beside a `Cargo.toml`, `__pycache__/`, and a `.venv/` with a `pyvenv.cfg`, so an untagged one does not weigh into the image (the limit is 16 GiB). Risk: none added, the guest is shown less; the only failure is a wrong guess that hides a folder a command needs, which fails loudly, and the rule names only folders by marker, so nothing in a project can widen what is shown. A test per marker, a test that a folder beside no marker is still shown, and a measurement of the image size and the copy time before and after with ledgerbook.
+'''
+
+[[item]]
 id = "crates-inherit-workspace-lints"
 horizon = "next"
 title = "Every crate inherits the workspace lints"
@@ -120,48 +129,80 @@ design = '''
 # --------------------------------------------------------------- later
 
 [[item]]
-id = "windows-verification"
+id = "workspace-pinned-evaluation"
 horizon = "later"
-title = "Run the contract tests and the change-time check on a real Windows machine"
-adr = ["cz6e"]
+title = "A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project"
 design = '''
-Whether the contract tests pass on Windows, and whether NTFS moves its change time when a write time is set through a handle, are not checked. The likely way is over SSH to a Windows x86-64 machine, which the owner would provide. Until then a changeset on Windows may miss a change whose times were put back. The VM sandbox there waits for a belljar platform for Windows (belljar's plan); until then it is `sandbox_unsupported`.
+The VM sandbox chooses `LayerCloner` for the project and `DiskCloner` for the world's root, and both pass the workspace and kept-copy contracts, but no pinned evaluation judges the choice. Add a ledgerbook spec on a fixed project (the vendored crates, pinned by digest) that records the time to make a copy, to list a fixed set of changes, and to apply them, for each cloner, so a later cloner, or a change to the layer, is accepted only when it is no worse on each. Needs nothing else.
 '''
 
 [[item]]
-id = "linux-host"
+id = "runner-missing-error"
 horizon = "later"
-title = "Linux steps of the plan"
-adr = ["cz6e", "494k", "kk9u"]
+title = "Name the belljar runner when it is missing"
+adr = ["kk9u"]
 design = '''
-Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 requires. The VM sandbox on Linux waits for a belljar platform for Linux (belljar's plan); until then it is `sandbox_unsupported` there (ADR kk9u). Then: the runner's build and its tests on Linux, how a Linux host charges a world, and what a copy's snapshot costs with carboy's walk there, which reads each entry with a call of its own on one thread (ADR 494k; measured with ledgerbook's `ampoule-changeset` spec).
+A product that boots a VM needs `ampoule-belljar-runner` (signed), `ampoule-cell` and `ampoule-confine` beside its own binary. With the runner missing, the run fails with a bare "entity not found". The error should name the runner and the command that builds it, and the way to sign it (see `belljar-runner-signature`). Needs a test that boots from a folder without the runner.
 '''
 
 [[item]]
-id = "slower-disk"
+id = "sandbox-bootstrap-held-files"
 horizon = "later"
-title = "Measure the cold cost on a slower host disk"
-adr = ["cz6e"]
+title = "The bootstrap image holds the files the userland's plan fetches"
 design = '''
-The cold measurement used the Mac's SSD. A slower host disk could show a cost. Not measured.
+ampoule writes its bootstrap image with `write_image(potion_apk::PACKAGES, ...)`, so its world still fetches the set again for `apk`. Passing `potion_apk::bootstrap::root_packages()` puts every file the plan names in the image's held folder, and its first install fetches each once (potion ADR n5rb, decision 16). Measured with ledgerbook against potion's measurement `potion-first-install`. Needs nothing else.
 '''
 
 [[item]]
-id = "lto"
+id = "userland-exec-footprint"
 horizon = "later"
-title = "Test LTO"
-adr = ["cz6e"]
+title = "A program of the userland that holds less in a world"
+adr = ["kk9u"]
 design = '''
-cgo and C++ builds are tested; LTO is not tried. The criteria say so.
+Each program a world starts from potion's userland holds more than the guest image's busybox did: GNU coreutils loads five libraries more (libselinux, libpcre2, libcrypto, libacl, libattr), and belljar gives the writable pages of each library a block of memory of its own. One `cat` held 6 MiB more of world memory, a read of 2,000 files 17 MiB more (ledgerbook `ampoule-userland-root-read`, batch 20261215T131232-0fd4). Needs belljar to take a library's pages from a smaller unit than a block where file pages lie (an item for belljar's plan that does not exist yet); then measure the read again with a spec of `ampoule vm run` and record it with ledgerbook.
 '''
 
 [[item]]
-id = "several-workspace-folders"
+id = "start-path"
 horizon = "later"
-title = "Several folders in a workspace"
+title = "What the other 35 ms of a world run's start is"
+adr = ["kk9u"]
+design = '''
+A run of a command that does nothing is 62 ms at the median since ADR 9n8d (83 ms before). `boot_checked` is 15 to 19 ms of it (a one-off ledgerbook measurement `ampoule-boot` over a pack image, 50 runs per cell, 2026-12-15, its program not kept); the rest, about 40 ms, is the CLI's start, the project's preparation, the exec, the receipt and the finish, and nothing yet splits it. Needs a split of the 40 ms by phase, with ledgerbook. Ledgerbook's compare now has a rank test (ADR j3at), so a gain of about 5 % over many runs can be claimed; `first-image-no-sync` is the first change to judge by it.
+'''
+
+[[item]]
+id = "pack-first-use-cost"
+horizon = "later"
+title = "A pack's first use, faster"
 adr = ["cz6e"]
 design = '''
-The copies folder assumes one workspace folder per project, as workroom has today. A project with several folders needs its own decision and work.
+A pack's first use builds it with potion's installer in a VM of its own, which took longer than the catalog's download of reviewed archives (ledgerbook measurement `ampoule-catalog-vs-potion`, 2026-12-14). Find where the time goes (the install world's start, the download in the guest, the tree written back, the pack's image) and whether several packs of one run can share one install session, measured with ledgerbook before any change. A kept pack is not affected.
+'''
+
+[[item]]
+id = "first-image-no-sync"
+horizon = "later"
+title = "Measure again the world's first image written without a sync, and the runner looked for at doubling waits"
+adr = ["9n8d"]
+design = '''
+Tried in the loop of 2026-12-15 and not kept: the two together gave about 4 ms (63.1 to 59.2 ms, 50 runs each), which ledgerbook's compare then called within the noise because the ranges overlap. Its compare now says a median's difference by a rank test, so measure both groups again over 50 or more runs with ledgerbook, on the same machine and input, and keep the change only if the difference is beyond the noise. Judge the two changes apart, since the first-image write without a sync trades durability of a throwaway image and needs its own test. Needs nothing else.
+'''
+
+[[item]]
+id = "layer-ignore-files-as-made"
+horizon = "later"
+title = "The layer gives the ignore files of the copy as it was made, not of the caller's folder now"
+design = '''
+`LayerWorkspace::ignore_files` reads `.git/info/exclude` and each `.gitignore` from the caller's live folder, the overlay's lower. The port says the ignore files are those of the copy as it was made, so a caller's edit of a `.gitignore` after the copy was made changes what a review of the changes is shown. Add a case to the workspace contract that edits the source's `.gitignore` after the copy is made and expects the earlier text, then have the layer read the ignore files once when it is made and keep them in its state (a kept layer keeps them too). Needs nothing else.
+'''
+
+[[item]]
+id = "skip-ignored-opt-in"
+horizon = "later"
+title = "A policy setting that leaves every git-ignored path out of the guest's view, except the `review` paths"
+design = '''
+Smallest images, no list to keep: one boolean in the policy, off by default. Not on by default because an ignored file is sometimes an input (generated code, vendored data, a local `.env`), and a guest without it fails with a confusing error. Risk: no added exposure, the guest is shown less; the cost is correctness, so the help text and the `workspace_too_large` hint name it as the other way to shrink a folder. Tests with a fixture repository whose ignore rules cover a folder and a `review` path.
 '''
 
 [[item]]
@@ -174,6 +215,14 @@ These are reviewed as files now. A changeset as a branch is where they may find 
 '''
 
 [[item]]
+id = "guest-registry-hosts"
+horizon = "later"
+title = "Test an explicitly granted Cargo registry fetch and a refused host"
+design = '''
+Use a fresh guest with an empty registry cache and a test policy restricted to index.crates.io and static.crates.io. With explicit network approval, fetch and build one pinned dependency through the relay. Verify the same guest refuses an unlisted host and records the refusal. Keep default worlds offline. Require an owner decision before changing network policy.
+'''
+
+[[item]]
 id = "section-text-from-spile"
 horizon = "later"
 title = "Write a first policy's network section with a writer of spile's, not by hand"
@@ -183,12 +232,21 @@ The network section is read by spile's parser (ADR cz6e), but `ampoule policy in
 '''
 
 [[item]]
-id = "pack-first-use-cost"
+id = "linux-host"
 horizon = "later"
-title = "A pack's first use, faster"
+title = "Linux steps of the plan"
+adr = ["cz6e", "494k", "kk9u"]
+design = '''
+Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 requires. The VM sandbox on Linux waits for a belljar platform for Linux (belljar's plan); until then it is `sandbox_unsupported` there (ADR kk9u). Then: the runner's build and its tests on Linux, how a Linux host charges a world, and what a copy's snapshot costs with carboy's walk there, which reads each entry with a call of its own on one thread (ADR 494k; measured with ledgerbook's `ampoule-changeset` spec).
+'''
+
+[[item]]
+id = "windows-verification"
+horizon = "later"
+title = "Run the contract tests and the change-time check on a real Windows machine"
 adr = ["cz6e"]
 design = '''
-A pack's first use builds it with potion's installer in a VM of its own, which took longer than the catalog's download of reviewed archives (ledgerbook measurement `ampoule-catalog-vs-potion`, 2026-12-14). Find where the time goes (the install world's start, the download in the guest, the tree written back, the pack's image) and whether several packs of one run can share one install session, measured with ledgerbook before any change. A kept pack is not affected.
+Whether the contract tests pass on Windows, and whether NTFS moves its change time when a write time is set through a handle, are not checked. The likely way is over SSH to a Windows x86-64 machine, which the owner would provide. Until then a changeset on Windows may miss a change whose times were put back. The VM sandbox there waits for a belljar platform for Windows (belljar's plan); until then it is `sandbox_unsupported`.
 '''
 
 [[item]]
@@ -228,42 +286,6 @@ A swarm is reached only through the libraries (`Session::keep`, `Session::swarm`
 '''
 
 [[item]]
-id = "belljar-runner-signature"
-horizon = "later"
-title = "Say when the belljar runner is there but not signed"
-adr = ["kk9u"]
-design = '''
-A runner beside `ampoule` that is not signed with the hypervisor entitlement fails every run with an error that does not name the signature (ADR kk9u). The runner could say at its start that the system refused the hypervisor, with its own exit code, so `boot` gives `sandbox_unavailable` naming the signature. Needs a test with an unsigned copy of the runner.
-'''
-
-[[item]]
-id = "userland-exec-footprint"
-horizon = "later"
-title = "A program of the userland that holds less in a world"
-adr = ["kk9u"]
-design = '''
-Each program a world starts from potion's userland holds more than the guest image's busybox did: GNU coreutils loads five libraries more (libselinux, libpcre2, libcrypto, libacl, libattr), and belljar gives the writable pages of each library a block of memory of its own. One `cat` held 6 MiB more of world memory, a read of 2,000 files 17 MiB more (ledgerbook `ampoule-userland-root-read`, batch 20261215T131232-0fd4). Needs belljar to take a library's pages from a smaller unit than a block where file pages lie (an item for belljar's plan that does not exist yet); then measure the read again with a spec of `ampoule vm run` and record it with ledgerbook.
-'''
-
-[[item]]
-id = "start-path"
-horizon = "later"
-title = "What the other 35 ms of a world run's start is"
-adr = ["kk9u"]
-design = '''
-A run of a command that does nothing is 62 ms at the median since ADR 9n8d (83 ms before). `boot_checked` is 15 to 19 ms of it (a one-off ledgerbook measurement `ampoule-boot` over a pack image, 50 runs per cell, 2026-12-15, its program not kept); the rest, about 40 ms, is the CLI's start, the project's preparation, the exec, the receipt and the finish, and nothing yet splits it. Needs a split of the 40 ms by phase, with ledgerbook. Ledgerbook's compare now has a rank test (ADR j3at), so a gain of about 5 % over many runs can be claimed; `first-image-no-sync` is the first change to judge by it.
-'''
-
-[[item]]
-id = "first-image-no-sync"
-horizon = "later"
-title = "Measure again the world's first image written without a sync, and the runner looked for at doubling waits"
-adr = ["9n8d"]
-design = '''
-Tried in the loop of 2026-12-15 and not kept: the two together gave about 4 ms (63.1 to 59.2 ms, 50 runs each), which ledgerbook's compare then called within the noise because the ranges overlap. Its compare now says a median's difference by a rank test, so measure both groups again over 50 or more runs with ledgerbook, on the same machine and input, and keep the change only if the difference is beyond the noise. Judge the two changes apart, since the first-image write without a sync trades durability of a throwaway image and needs its own test. Needs nothing else.
-'''
-
-[[item]]
 id = "fork-priority-cost"
 horizon = "later"
 title = "Measure what background priority saves the real call when guesses miss"
@@ -273,50 +295,28 @@ The session tree's measurement (`ampoule-session-tree`) ran before forks had a p
 '''
 
 [[item]]
-id = "sandbox-bootstrap-held-files"
+id = "several-workspace-folders"
 horizon = "later"
-title = "The bootstrap image holds the files the userland's plan fetches"
+title = "Several folders in a workspace"
+adr = ["cz6e"]
 design = '''
-ampoule writes its bootstrap image with `write_image(potion_apk::PACKAGES, ...)`, so its world still fetches the set again for `apk`. Passing `potion_apk::bootstrap::root_packages()` puts every file the plan names in the image's held folder, and its first install fetches each once (potion ADR n5rb, decision 16). Measured with ledgerbook against potion's measurement `potion-first-install`. Needs nothing else.
+The copies folder assumes one workspace folder per project, as workroom has today. A project with several folders needs its own decision and work.
 '''
 
 [[item]]
-id = "skip-ignored-opt-in"
+id = "slower-disk"
 horizon = "later"
-title = "A policy setting that leaves every git-ignored path out of the guest's view, except the `review` paths"
+title = "Measure the cold cost on a slower host disk"
+adr = ["cz6e"]
 design = '''
-Smallest images, no list to keep: one boolean in the policy, off by default. Not on by default because an ignored file is sometimes an input (generated code, vendored data, a local `.env`), and a guest without it fails with a confusing error. Risk: no added exposure, the guest is shown less; the cost is correctness, so the help text and the `workspace_too_large` hint name it as the other way to shrink a folder. Tests with a fixture repository whose ignore rules cover a folder and a `review` path.
+The cold measurement used the Mac's SSD. A slower host disk could show a cost. Not measured.
 '''
 
 [[item]]
-id = "layer-ignore-files-as-made"
+id = "lto"
 horizon = "later"
-title = "The layer gives the ignore files of the copy as it was made, not of the caller's folder now"
+title = "Test LTO"
+adr = ["cz6e"]
 design = '''
-`LayerWorkspace::ignore_files` reads `.git/info/exclude` and each `.gitignore` from the caller's live folder, the overlay's lower. The port says the ignore files are those of the copy as it was made, so a caller's edit of a `.gitignore` after the copy was made changes what a review of the changes is shown. Add a case to the workspace contract that edits the source's `.gitignore` after the copy is made and expects the earlier text, then have the layer read the ignore files once when it is made and keep them in its state (a kept layer keeps them too). Needs nothing else.
-'''
-
-[[item]]
-id = "workspace-pinned-evaluation"
-horizon = "later"
-title = "A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project"
-design = '''
-The VM sandbox chooses `LayerCloner` for the project and `DiskCloner` for the world's root, and both pass the workspace and kept-copy contracts, but no pinned evaluation judges the choice. Add a ledgerbook spec on a fixed project (the vendored crates, pinned by digest) that records the time to make a copy, to list a fixed set of changes, and to apply them, for each cloner, so a later cloner, or a change to the layer, is accepted only when it is no worse on each. Needs nothing else.
-'''
-
-[[item]]
-id = "runner-missing-error"
-horizon = "later"
-title = "Name the belljar runner when it is missing"
-adr = ["kk9u"]
-design = '''
-A product that boots a VM needs `ampoule-belljar-runner` (signed), `ampoule-cell` and `ampoule-confine` beside its own binary. With the runner missing, the run fails with a bare "entity not found". The error should name the runner and the command that builds it, and the way to sign it (see `belljar-runner-signature`). Needs a test that boots from a folder without the runner.
-'''
-
-[[item]]
-id = "guest-registry-hosts"
-horizon = "later"
-title = "Test an explicitly granted Cargo registry fetch and a refused host"
-design = '''
-Use a fresh guest with an empty registry cache and a test policy restricted to index.crates.io and static.crates.io. With explicit network approval, fetch and build one pinned dependency through the relay. Verify the same guest refuses an unlisted host and records the refusal. Keep default worlds offline. Require an owner decision before changing network policy.
+cgo and C++ builds are tested; LTO is not tried. The criteria say so.
 '''
