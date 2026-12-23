@@ -137,6 +137,15 @@ design = '''
 # --------------------------------------------------------------- later
 
 [[item]]
+id = "branch-commit"
+horizon = "later"
+title = "Prove a speculative result can be adopted under current authority"
+after = ["grader-worlds"]
+design = '''
+Classify operations by effect. Replay an allowed read, conflicting private edit, revoked grant and external effect. Recheck the accepted call and read set at adoption. A wrong prediction must expose no write, network effect or reusable privilege.
+'''
+
+[[item]]
 id = "project-preflight"
 horizon = "later"
 title = "Explain missing tools and registry access before a guest build"
