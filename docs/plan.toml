@@ -320,3 +320,11 @@ adr = ["cz6e"]
 design = '''
 cgo and C++ builds are tested; LTO is not tried. The criteria say so.
 '''
+
+[[item]]
+id = "compounder-execution"
+horizon = "later"
+title = "Run composed reads under the original workspace grants"
+design = '''
+Expose a guarded executor through the caller. Associate operation IDs with receipts. Revoke a grant between reads and require the second read to stop without a broader fallback or an applied write. Exercise this optional adapter with a fixture for the Chrysopoet compounder-execution comparison.
+'''
