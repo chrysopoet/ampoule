@@ -23,6 +23,14 @@
 # --------------------------------------------------------------- next
 
 [[item]]
+id = "grader-worlds"
+horizon = "next"
+title = "Prove Apprentice candidate and grader worlds are independent"
+design = '''
+Fork disposable attempts from one pinned seed. Change a source file, test and ignored artifact in the candidate. Verify only the reviewed source patch reaches a fresh grader and a second attempt starts clean for apprentice-a0-world.
+'''
+
+[[item]]
 id = "belljar-runner-signature"
 horizon = "next"
 title = "Say when the belljar runner is there but not signed"
@@ -127,6 +135,32 @@ design = '''
 '''
 
 # --------------------------------------------------------------- later
+
+[[item]]
+id = "project-preflight"
+horizon = "later"
+title = "Explain missing tools and registry access before a guest build"
+design = '''
+Dry-run project detection against pinned packs and a clean image. Report missing executables, unlocked packs and denied registries with the smallest grant. Verify a second cached build needs no registry access.
+'''
+
+[[item]]
+id = "build-seeds"
+horizon = "later"
+title = "Compare isolated package and build caches across sessions"
+after = ["grader-worlds"]
+design = '''
+Start with Cargo and npm. Separate package bytes from build output. Change lock, target, toolchain and image individually. Reject stale hits and compare warm time, network and peak memory with clean builds.
+'''
+
+[[item]]
+id = "session-review"
+horizon = "later"
+title = "Review changes by action and undo one command"
+after = ["grader-worlds"]
+design = '''
+Expose a named session to external harnesses. Bind checkpoints to tool receipts and stale reads. Exercise rewind, merge conflict, discard and reviewed apply including shell writes. Preserve the host on failure.
+'''
 
 [[item]]
 id = "workspace-pinned-evaluation"
@@ -327,4 +361,45 @@ horizon = "later"
 title = "Run composed reads under the original workspace grants"
 design = '''
 Expose a guarded executor through the caller. Associate operation IDs with receipts. Revoke a grant between reads and require the second read to stop without a broader fallback or an applied write. Exercise this optional adapter with a fixture for the Chrysopoet compounder-execution comparison.
+'''
+
+[[item]]
+id = "policy-feedback"
+horizon = "later"
+title = "Offer a scoped grant and preview external actions"
+design = '''
+For denied files and hosts, identify the rule, offer a session-only grant once and test expiry. Stage pushes and other external effects for explicit review. Prove cancellation sends nothing.
+'''
+
+[[item]]
+id = "world-boundaries"
+horizon = "later"
+title = "Stop a world when its enforcing service disappears"
+design = '''
+Check each swarm member against its parent grants and shared budget. Kill the enforcing relay and test that unguarded traffic and further actions stop. Correlate refusals with redacted traces.
+'''
+
+[[item]]
+id = "target-receipts"
+horizon = "later"
+title = "State and test which outputs agree across hosts"
+design = '''
+Compare locked target outputs across native, VM and compatibility runs. Distinguish matching dependencies from identical bytes. Record toolchain closure and nondeterminism without trusting an arbitrary host installation.
+'''
+
+[[item]]
+id = "compute-ports"
+horizon = "later"
+title = "Evaluate explicit compute and guest service grants"
+design = '''
+Test a constrained compute service and a guest port bound to loopback. Verify denial by default, budget enforcement, revocation and cleanup. Defer device access to a separate decision.
+'''
+
+[[item]]
+id = "idle-world-cost"
+horizon = "later"
+title = "Compare idle reclaim and wake costs in a Belljar session"
+after = ["start-path"]
+design = '''
+Use current Potion packs. Compare fresh starts with reuse under load. Measure resident memory after idle and latency on wake. Test host edits on wake and separate the former microVM figures from current results.
 '''
