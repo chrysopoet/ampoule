@@ -137,6 +137,23 @@ design = '''
 # --------------------------------------------------------------- later
 
 [[item]]
+id = "compounder-execution"
+horizon = "later"
+title = "Run composed reads under the original workspace grants"
+design = '''
+Expose a guarded executor through the caller. Associate operation IDs with receipts. Revoke a grant between reads and require the second read to stop without a broader fallback or an applied write. Exercise this optional adapter with a fixture for the Chrysopoet compounder-execution comparison.
+'''
+
+[[item]]
+id = "charge-boundary"
+horizon = "later"
+title = "Reconcile a cancelled composed request with actual world effects"
+after = ["grader-worlds"]
+design = '''
+Cancel before launch, after a private write and during teardown. Expose one authoritative outcome, revision and cleanup status to the caller. A resumed observer must not rerun an operation. Verify a cancelled command cannot leak a host write, a live child or a reusable grant.
+'''
+
+[[item]]
 id = "branch-commit"
 horizon = "later"
 title = "Prove a speculative result can be adopted under current authority"
@@ -370,14 +387,6 @@ horizon = "later"
 title = "Revalidate authority when a kept world wakes"
 design = '''
 Keep a synthetic credential placeholder, then expire or narrow the host grant before cloning. Refuse stale access before execution. Inspect child state and receipts for a dummy secret. Record wake to first authorized response at p95 separately from clone time.
-'''
-
-[[item]]
-id = "compounder-execution"
-horizon = "later"
-title = "Run composed reads under the original workspace grants"
-design = '''
-Expose a guarded executor through the caller. Associate operation IDs with receipts. Revoke a grant between reads and require the second read to stop without a broader fallback or an applied write. Exercise this optional adapter with a fixture for the Chrysopoet compounder-execution comparison.
 '''
 
 [[item]]
