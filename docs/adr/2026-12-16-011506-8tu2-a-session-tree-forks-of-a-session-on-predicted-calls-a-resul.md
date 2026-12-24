@@ -1,4 +1,4 @@
-# ADR 8tu2: A session tree: forks of a session on predicted calls, a result given only for the exact call
+# ADR chrysopoet/ampoule/8tu2: A session tree: forks of a session on predicted calls, a result given only for the exact call
 
 ## Context
 

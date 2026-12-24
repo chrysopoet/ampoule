@@ -1,4 +1,4 @@
-# ADR q7da: A folder a world cannot hold is refused before it starts, naming what to skip
+# ADR chrysopoet/ampoule/q7da: A folder a world cannot hold is refused before it starts, naming what to skip
 
 ## Context
 

@@ -1,4 +1,4 @@
-# ADR p34v: How the sandbox is tested
+# ADR chrysopoet/ampoule/p34v: How the sandbox is tested
 
 ## Context
 

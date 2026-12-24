@@ -1,4 +1,4 @@
-# ADR 9n8d: A run's receipt key is made ready while the world boots
+# ADR chrysopoet/ampoule/9n8d: A run's receipt key is made ready while the world boots
 
 ## Context
 

@@ -1,4 +1,4 @@
-# ADR cz6e: ampoule: sandboxes for commands and engines
+# ADR chrysopoet/ampoule/cz6e: ampoule: sandboxes for commands and engines
 
 ## Context
 

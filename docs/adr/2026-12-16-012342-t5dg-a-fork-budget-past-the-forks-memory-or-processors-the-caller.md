@@ -1,4 +1,4 @@
-# ADR t5dg: A fork budget: past the forks, memory or processors the caller allows, a fork is refused with its own code
+# ADR chrysopoet/ampoule/t5dg: A fork budget: past the forks, memory or processors the caller allows, a fork is refused with its own code
 
 ## Context
 
