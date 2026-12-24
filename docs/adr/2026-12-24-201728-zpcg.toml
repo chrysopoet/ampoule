@@ -1,0 +1,5 @@
+area = "quality"
+
+[[claim]]
+id = "c1"
+text = "Signed, unsigned and missing runner fixtures give distinct results and the unsigned case explains the required entitlement."
