@@ -18,56 +18,56 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 
 ### Next
 
-- `belljar-runner-signature` Say when the belljar runner is there but not signed · ready
-- `timeout-keeps-earlier-writes` A command stopped at its timeout reports the writes it made before · ready
-- `toolchain-criteria` Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack · ready
-- `build-peak-and-write-timing` What the rest of the build's peak is, and which step of the write run is slower · ready
-- `real-vm-revert-test` Automate the real-VM checks: vm run --apply with a refused path, and the revert test · ready
-- `kept-patch-ignored` kept patch, kept show and kept apply give only the reviewed change set · ready
-- `git-unavailable-test` Cover git_unavailable with a test · ready
-- `first-policy-locks-kept-packs` A workspace's first policy locks the packs this machine already keeps · ready
-- `no-install-world-error-says-unlocked` Say when a pack is kept but not locked · after `first-policy-locks-kept-packs`
-- `apply-speed` Apply a run's changes to the folder faster · ready
-- `hide-regenerable-by-marker` Hide the folders a tool's marker file names as regenerable, tagged or not · ready
-- `crates-inherit-workspace-lints` Every crate inherits the workspace lints · ready
+- `chrysopoet/ampoule/belljar-runner-signature` Say when the belljar runner is there but not signed · ready
+- `chrysopoet/ampoule/timeout-keeps-earlier-writes` A command stopped at its timeout reports the writes it made before · ready
+- `chrysopoet/ampoule/toolchain-criteria` Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack · ready
+- `chrysopoet/ampoule/build-peak-and-write-timing` What the rest of the build's peak is, and which step of the write run is slower · ready
+- `chrysopoet/ampoule/real-vm-revert-test` Automate the real-VM checks: vm run --apply with a refused path, and the revert test · ready
+- `chrysopoet/ampoule/kept-patch-ignored` kept patch, kept show and kept apply give only the reviewed change set · ready
+- `chrysopoet/ampoule/git-unavailable-test` Cover git_unavailable with a test · ready
+- `chrysopoet/ampoule/first-policy-locks-kept-packs` A workspace's first policy locks the packs this machine already keeps · ready
+- `chrysopoet/ampoule/no-install-world-error-says-unlocked` Say when a pack is kept but not locked · after `chrysopoet/ampoule/first-policy-locks-kept-packs`
+- `chrysopoet/ampoule/apply-speed` Apply a run's changes to the folder faster · ready
+- `chrysopoet/ampoule/hide-regenerable-by-marker` Hide the folders a tool's marker file names as regenerable, tagged or not · ready
+- `chrysopoet/ampoule/crates-inherit-workspace-lints` Every crate inherits the workspace lints · ready
 
 ### Later
 
-- `grader-worlds` Prove Apprentice candidate and grader worlds are independent
-- `compounder-execution` Run composed reads under the original workspace grants
-- `charge-boundary` Reconcile a cancelled composed request with actual world effects · after `grader-worlds`
-- `branch-commit` Prove a speculative result can be adopted under current authority · after `grader-worlds`
-- `project-preflight` Explain missing tools and registry access before a guest build
-- `build-seeds` Compare isolated package and build caches across sessions · after `grader-worlds`
-- `session-review` Review changes by action and undo one command · after `grader-worlds`
-- `workspace-pinned-evaluation` A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project
-- `runner-missing-error` Name the belljar runner when it is missing
-- `sandbox-bootstrap-held-files` The bootstrap image holds the files the userland's plan fetches
-- `userland-exec-footprint` A program of the userland that holds less in a world
-- `start-path` What the other 35 ms of a world run's start is
-- `pack-first-use-cost` A pack's first use, faster
-- `first-image-no-sync` Measure again the world's first image written without a sync, and the runner looked for at doubling waits
-- `layer-ignore-files-as-made` The layer gives the ignore files of the copy as it was made, not of the caller's folder now
-- `skip-ignored-opt-in` A policy setting that leaves every git-ignored path out of the guest's view, except the `review` paths
-- `git-internal-changes` Changes inside .git, as when a command commits in the copy
-- `guest-registry-hosts` Test an explicitly granted Cargo registry fetch and a refused host
-- `section-text-from-spile` Write a first policy's network section with a writer of spile's, not by hand
-- `linux-host` Linux steps of the plan
-- `windows-verification` Run the contract tests and the change-time check on a real Windows machine
-- `concurrent-case-packs` Two runs that build case-sensitive packs at once
-- `swarm-clone-start` A clone that starts sooner than a world booted fresh
-- `swarm-clone-writes-and-threads` Clones that write, and clones of a command with threads
-- `swarm-command` A command of ampoule that starts a swarm
-- `fork-priority-cost` Measure what background priority saves the real call when guesses miss
-- `several-workspace-folders` Several folders in a workspace
-- `slower-disk` Measure the cold cost on a slower host disk
-- `lto` Test LTO
-- `restore-grants` Revalidate authority when a kept world wakes
-- `policy-feedback` Offer a scoped grant and preview external actions
-- `world-boundaries` Stop a world when its enforcing service disappears
-- `target-receipts` State and test which outputs agree across hosts
-- `compute-ports` Evaluate explicit compute and guest service grants
-- `idle-world-cost` Compare idle reclaim and wake costs in a Belljar session · after `start-path`
+- `chrysopoet/ampoule/grader-worlds` Prove Apprentice candidate and grader worlds are independent
+- `chrysopoet/ampoule/compounder-execution` Run composed reads under the original workspace grants
+- `chrysopoet/ampoule/charge-boundary` Reconcile a cancelled composed request with actual world effects · after `chrysopoet/ampoule/grader-worlds`
+- `chrysopoet/ampoule/branch-commit` Prove a speculative result can be adopted under current authority · after `chrysopoet/ampoule/grader-worlds`
+- `chrysopoet/ampoule/project-preflight` Explain missing tools and registry access before a guest build
+- `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions · after `chrysopoet/ampoule/grader-worlds`
+- `chrysopoet/ampoule/session-review` Review changes by action and undo one command · after `chrysopoet/ampoule/grader-worlds`
+- `chrysopoet/ampoule/workspace-pinned-evaluation` A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project
+- `chrysopoet/ampoule/runner-missing-error` Name the belljar runner when it is missing
+- `chrysopoet/ampoule/sandbox-bootstrap-held-files` The bootstrap image holds the files the userland's plan fetches
+- `chrysopoet/ampoule/userland-exec-footprint` A program of the userland that holds less in a world
+- `chrysopoet/ampoule/start-path` What the other 35 ms of a world run's start is
+- `chrysopoet/ampoule/pack-first-use-cost` A pack's first use, faster
+- `chrysopoet/ampoule/first-image-no-sync` Measure again the world's first image written without a sync, and the runner looked for at doubling waits
+- `chrysopoet/ampoule/layer-ignore-files-as-made` The layer gives the ignore files of the copy as it was made, not of the caller's folder now
+- `chrysopoet/ampoule/skip-ignored-opt-in` A policy setting that leaves every git-ignored path out of the guest's view, except the `review` paths
+- `chrysopoet/ampoule/git-internal-changes` Changes inside .git, as when a command commits in the copy
+- `chrysopoet/ampoule/guest-registry-hosts` Test an explicitly granted Cargo registry fetch and a refused host
+- `chrysopoet/ampoule/section-text-from-spile` Write a first policy's network section with a writer of spile's, not by hand
+- `chrysopoet/ampoule/linux-host` Linux steps of the plan
+- `chrysopoet/ampoule/windows-verification` Run the contract tests and the change-time check on a real Windows machine
+- `chrysopoet/ampoule/concurrent-case-packs` Two runs that build case-sensitive packs at once
+- `chrysopoet/ampoule/swarm-clone-start` A clone that starts sooner than a world booted fresh
+- `chrysopoet/ampoule/swarm-clone-writes-and-threads` Clones that write, and clones of a command with threads
+- `chrysopoet/ampoule/swarm-command` A command of ampoule that starts a swarm
+- `chrysopoet/ampoule/fork-priority-cost` Measure what background priority saves the real call when guesses miss
+- `chrysopoet/ampoule/several-workspace-folders` Several folders in a workspace
+- `chrysopoet/ampoule/slower-disk` Measure the cold cost on a slower host disk
+- `chrysopoet/ampoule/lto` Test LTO
+- `chrysopoet/ampoule/restore-grants` Revalidate authority when a kept world wakes
+- `chrysopoet/ampoule/policy-feedback` Offer a scoped grant and preview external actions
+- `chrysopoet/ampoule/world-boundaries` Stop a world when its enforcing service disappears
+- `chrysopoet/ampoule/target-receipts` State and test which outputs agree across hosts
+- `chrysopoet/ampoule/compute-ports` Evaluate explicit compute and guest service grants
+- `chrysopoet/ampoule/idle-world-cost` Compare idle reclaim and wake costs in a Belljar session · after `chrysopoet/ampoule/start-path`
 
 ## Open questions
 
