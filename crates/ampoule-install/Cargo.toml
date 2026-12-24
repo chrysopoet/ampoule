@@ -25,3 +25,11 @@ potion-python = { path = "../../../../potion/src/crates/potion-python" }
 potion-rust = { path = "../../../../potion/src/crates/potion-rust" }
 potion-store = { path = "../../../../potion/src/crates/potion-store" }
 tempfile = "3"
+
+[[example]]
+name = "install"
+path = "measurements/installation/install.rs"
+
+[[example]]
+name = "packs"
+path = "measurements/installation/packs.rs"

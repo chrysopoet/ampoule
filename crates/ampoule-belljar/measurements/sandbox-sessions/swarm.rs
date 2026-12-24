@@ -82,7 +82,12 @@ mod mac {
             return Err("the image could not be cloned".into());
         }
         let program = to.join("usr/local/bin/pause");
-        std::fs::create_dir_all(program.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(
+            program
+                .parent()
+                .expect("sandbox measurement requires a valid workspace"),
+        )
+        .map_err(|e| e.to_string())?;
         std::fs::write(&program, belljar_testkit::PAUSE).map_err(|e| e.to_string())?;
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))

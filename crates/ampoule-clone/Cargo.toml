@@ -20,3 +20,11 @@ libc = "0.2"
 [dev-dependencies]
 ampoule-testkit = { path = "../ampoule-testkit" }
 carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }
+
+[[example]]
+name = "changeset"
+path = "measurements/workspace/changeset.rs"
+
+[[example]]
+name = "workspace"
+path = "measurements/workspace/workspace.rs"

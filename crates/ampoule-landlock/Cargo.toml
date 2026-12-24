@@ -23,3 +23,7 @@ sequester-testkit = { path = "../../../../sequester/src/crates/sequester-testkit
 sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
 ampoule-testkit = { path = "../ampoule-testkit" }
 tempfile = "3"
+
+[[example]]
+name = "probe"
+path = "tests/support/probe.rs"

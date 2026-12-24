@@ -1,4 +1,4 @@
-# ADR nbn5: the cost of a turn on the belljar tier (examples/turns.rs): one guest over a clone of the
+# ADR nbn5: the cost of a turn on the belljar tier (measurements/sandbox-sessions/turns.rs): one guest over a clone of the
 # root folder with a read-only grant of 100,000 files of 64 bytes, then five timed commands, each
 # reading /data/turn.txt, with nothing changed between them (`still`) or a host's edit of the file
 # before each (`edit`), or with each command writing a file of the root (`write`). The cells are
@@ -13,7 +13,7 @@
 #   TURNS_IMAGE     a root folder with /bin/sh, such as potion's bootstrap root
 #   TURNS_RUNNERS   the folder of the two signed runners
 #   TURNS_SCRATCH   a folder for the roots' clones and the 100,000 files
-#   ledgerbook spec run crates/ampoule-belljar/examples/turns.toml
+#   ledgerbook spec run crates/ampoule-belljar/measurements/sandbox-sessions/turns.toml
 spec = 1
 measurement = "ampoule-turns"
 command = ["sh", "-c", '''

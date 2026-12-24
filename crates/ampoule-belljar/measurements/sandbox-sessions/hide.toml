@@ -8,7 +8,7 @@
 #                crates/ampoule-belljar/hypervisor.entitlements
 #   AMP_PROJECT  the project: a .gitignore of `target/`, a Cargo.toml, src/main.rs and the target/
 #   AMP_POLICY   a policy file of `memory_mib = 512` and `cpus = 2`
-#   ledgerbook spec run crates/ampoule-belljar/examples/hide.toml
+#   ledgerbook spec run crates/ampoule-belljar/measurements/sandbox-sessions/hide.toml
 spec = 1
 measurement = "ampoule-world-start"
 command = ["zsh", "-c", '''

@@ -1,5 +1,5 @@
 # The session tree's ADR: a read-only tool call through a sandbox session on the belljar tier
-# (examples/fork.rs), after a lead of 1.5 s in which the caller does not know the call yet. The
+# (measurements/sandbox-sessions/fork.rs), after a lead of 1.5 s in which the caller does not know the call yet. The
 # session runs the real call after the lead (`direct`); or keeps the tool at the start of the lead
 # and forks it on 1, 4 or 8 predicted calls, one of them right, adopts that fork after the lead and
 # discards the others (`forked`); or forks it on as many wrong ones, misses, runs the real call
@@ -14,7 +14,7 @@
 #                 (~/.chrysopoet/ampoule/toolchains/<digest>/pack.img)
 #   FORK_RUNNER   the signed runner
 #   FORK_SCRATCH  a folder for the session's project, copies and relay
-#   ledgerbook spec run crates/ampoule-belljar/examples/fork.toml
+#   ledgerbook spec run crates/ampoule-belljar/measurements/sandbox-sessions/fork.toml
 spec = 1
 measurement = "ampoule-session-tree"
 command = ["sh", "-c", '''

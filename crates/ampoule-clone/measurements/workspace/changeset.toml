@@ -1,9 +1,9 @@
 # What it costs to learn a workspace's changes, on a tree of 100,000 files of 64 bytes, 100 to a
-# folder, with 100 changes made after the workspace starts (examples/changeset.rs says how each
+# folder, with 100 changes made after the workspace starts (measurements/workspace/changeset.rs says how each
 # way reads them). A run that does not find exactly the changes made exits 3 and does not pass.
 # `code` names the code measured: `head` before ADR 494k took carboy's walk (with the `bulk` way,
 # the copy's snapshot by carboy's walk, measured in the example then), `work` after it.
-# Run from the repository's root:  ledgerbook spec run crates/ampoule-clone/examples/changeset.toml
+# Run from the repository's root:  ledgerbook spec run crates/ampoule-clone/measurements/workspace/changeset.toml
 spec = 1
 measurement = "ampoule-changeset"
 group = "{what}-{code}"

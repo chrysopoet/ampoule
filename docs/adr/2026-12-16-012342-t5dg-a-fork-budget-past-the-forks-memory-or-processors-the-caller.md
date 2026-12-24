@@ -17,7 +17,7 @@ A session's forks ([ADR 8tu2](2026-12-16-011506-8tu2-a-session-tree-forks-of-a-s
 
 ### What a machine holds
 
-Measured with ledgerbook (`examples/hold.rs`, `examples/hold.toml`, measurement `ampoule-fork-hold`): forks of a kept tool that each hold their process for a time, started at once: 16, 64 and 112 of them, as many as the machine starts, and as many as a memory budget of 256 MiB allows.
+Measured with ledgerbook (`measurements/sandbox-sessions/hold.rs`, `measurements/sandbox-sessions/hold.toml`, measurement `ampoule-fork-hold`): forks of a kept tool that each hold their process for a time, started at once: 16, 64 and 112 of them, as many as the machine starts, and as many as a memory budget of 256 MiB allows.
 
 - **Every fork answered, in every group** (claim c4).
 - **A fork holds little:** its largest peak footprint is at most 32 MiB (claim c5), so memory is not what stops a machine with gigabytes from holding forks.

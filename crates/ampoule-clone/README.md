@@ -81,5 +81,5 @@ A copy's snapshot is read with carboy's walk, another product: each folder liste
 
 | Program | Measures |
 |---|---|
-| `examples/workspace.rs` | One copy's phases (the copy, the changes, the removal), as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES` |
-| `examples/changeset.rs` | Reading 100 changes in 100,000 files, by the copy, the layer and carboy's line refreshed and diffed; `ledgerbook spec run crates/ampoule-clone/examples/changeset.toml` |
+| `measurements/workspace/workspace.rs` | One copy's phases (the copy, the changes, the removal), as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES` |
+| `measurements/workspace/changeset.rs` | Reading 100 changes in 100,000 files, by the copy, the layer and carboy's line refreshed and diffed; `ledgerbook spec run crates/ampoule-clone/measurements/workspace/changeset.toml` |

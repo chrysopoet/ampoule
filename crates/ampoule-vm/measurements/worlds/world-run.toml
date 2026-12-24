@@ -17,7 +17,7 @@
 #   LOOP_POLICY    the policy: memory_mib = 512 and cpus = 2, nothing else
 #   LOOP_BEFORE    the folder with the binaries `ampoule` and `ampoule-belljar-runner` (signed) of the
 #                  state to compare with: the commit before the loop's changes, built the same way
-#   ledgerbook spec run crates/ampoule-vm/examples/world-run.toml
+#   ledgerbook spec run crates/ampoule-vm/measurements/worlds/world-run.toml
 # Each workload runs in two groups, `<workload>-before` (the binaries in LOOP_BEFORE) and
 # `<workload>-after` (target/release), shuffled together so both see the same machine. A later ADR's
 # measurement names the states in the grid's `state` (`before-<id>`, a name that starts with `before`),

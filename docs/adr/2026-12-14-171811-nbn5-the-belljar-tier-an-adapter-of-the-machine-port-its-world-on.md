@@ -57,7 +57,7 @@ carboy's `Source` port builds an image from any tree, `LayerView::changes` reads
 
 ### What a turn costs
 
-Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`, measurement `ampoule-turns`) on a world of a root folder (the guest image's, when it was measured) with a read-only grant of 100,000 files of 64 bytes, five commands of one guest each:
+Measured with ledgerbook (`measurements/sandbox-sessions/turns.rs`, `measurements/sandbox-sessions/turns.toml`, measurement `ampoule-turns`) on a world of a root folder (the guest image's, when it was measured) with a read-only grant of 100,000 files of 64 bytes, five commands of one guest each:
 
 - **A command after a host's edit, or after a run that wrote, costs less** with the refreshed image over its base than with the world packed again whole, the spreads apart (claims c20 and c34). A command when nothing changed costs the same with both (claim c35).
 - **Each command pays carboy's walk:** before the refresh at each turn, a command when nothing changed cost no walk (claim c21), and the walk's tables raise the runner's peak footprint (claim c22).

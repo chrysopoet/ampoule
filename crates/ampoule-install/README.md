@@ -25,7 +25,7 @@ Errors map from data, never from text: a refused request is `Refused`, a time li
 
 ## Example
 
-`examples/install.rs` runs potion's `potion-rust` installer as a first install or from a store. The runner is the workspace's `ampoule-belljar-runner`, built by the same command and signed with `crates/ampoule-belljar/hypervisor.entitlements`:
+`measurements/installation/install.rs` runs potion's `potion-rust` installer as a first install or from a store. The runner is the workspace's `ampoule-belljar-runner`, built by the same command and signed with `crates/ampoule-belljar/hypervisor.entitlements`:
 
 ```sh
 cargo build --release --workspace --examples
