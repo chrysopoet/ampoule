@@ -1,3 +1,5 @@
+namespace = "chrysopoet/ampoule"
+
 # What is left to do. Work, not decisions and not current state: the decisions are in docs/adr/,
 # what is built is in the README, and the results of checks are in docs/results/.
 #
@@ -28,7 +30,7 @@ adr = "zpcg"
 # --------------------------------------------------------------- next
 
 [[item]]
-id = "belljar-runner-signature"
+id = "chrysopoet/ampoule/belljar-runner-signature"
 horizon = "next"
 title = "Say when the belljar runner is there but not signed"
 adr = ["kk9u"]
@@ -38,7 +40,7 @@ A runner beside `ampoule` that is not signed with the hypervisor entitlement fai
 '''
 
 [[item]]
-id = "timeout-keeps-earlier-writes"
+id = "chrysopoet/ampoule/timeout-keeps-earlier-writes"
 horizon = "next"
 title = "A command stopped at its timeout reports the writes it made before"
 design = '''
@@ -46,7 +48,7 @@ The real-VM test `vm::a_command_past_its_timeout_is_stopped_and_reported_and_cha
 '''
 
 [[item]]
-id = "toolchain-criteria"
+id = "chrysopoet/ampoule/toolchain-criteria"
 horizon = "next"
 title = "Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack"
 adr = ["cz6e", "p34v"]
@@ -55,7 +57,7 @@ cargo test of a Rust project in the guest at most 25% slower than on the host, t
 '''
 
 [[item]]
-id = "build-peak-and-write-timing"
+id = "chrysopoet/ampoule/build-peak-and-write-timing"
 horizon = "next"
 title = "What the rest of the build's peak is, and which step of the write run is slower"
 adr = ["494k"]
@@ -64,7 +66,7 @@ Find what the rest of the build's peak is, whether a shorter sampling interval r
 '''
 
 [[item]]
-id = "real-vm-revert-test"
+id = "chrysopoet/ampoule/real-vm-revert-test"
 horizon = "next"
 title = "Automate the real-VM checks: vm run --apply with a refused path, and the revert test"
 adr = ["cz6e"]
@@ -73,7 +75,7 @@ Exit 2 of vm run --apply with a refused path was checked by hand on the microVM,
 '''
 
 [[item]]
-id = "kept-patch-ignored"
+id = "chrysopoet/ampoule/kept-patch-ignored"
 horizon = "next"
 title = "kept patch, kept show and kept apply give only the reviewed change set"
 design = '''
@@ -81,7 +83,7 @@ With no paths, `kept patch`, `kept show` and `kept apply` include the changes th
 '''
 
 [[item]]
-id = "git-unavailable-test"
+id = "chrysopoet/ampoule/git-unavailable-test"
 horizon = "next"
 title = "Cover git_unavailable with a test"
 adr = ["cz6e"]
@@ -90,7 +92,7 @@ A test with git removed from the PATH covers the git_unavailable error, which ha
 '''
 
 [[item]]
-id = "first-policy-locks-kept-packs"
+id = "chrysopoet/ampoule/first-policy-locks-kept-packs"
 horizon = "next"
 title = "A workspace's first policy locks the packs this machine already keeps"
 adr = ["cz6e"]
@@ -99,17 +101,17 @@ When `init_policy` writes a workspace's first policy it writes no lock, and `Pac
 '''
 
 [[item]]
-id = "no-install-world-error-says-unlocked"
+id = "chrysopoet/ampoule/no-install-world-error-says-unlocked"
 horizon = "next"
 title = "Say when a pack is kept but not locked"
-after = ["first-policy-locks-kept-packs"]
+after = ["chrysopoet/ampoule/first-policy-locks-kept-packs"]
 adr = ["cz6e"]
 design = '''
 `PackError::NoInstallWorld` says the pack "is not kept on this machine" even when it is kept and only the workspace's lock does not name it, which sent the search the wrong way. Give the two cases their own error codes (not kept; kept but not locked for this workspace), the second naming what to do. Needs a test for each case.
 '''
 
 [[item]]
-id = "apply-speed"
+id = "chrysopoet/ampoule/apply-speed"
 horizon = "next"
 title = "Apply a run's changes to the folder faster"
 design = '''
@@ -117,7 +119,7 @@ Applying the changes of a VM run to the host folder takes 7.3 s of a 14.3 s Go i
 '''
 
 [[item]]
-id = "hide-regenerable-by-marker"
+id = "chrysopoet/ampoule/hide-regenerable-by-marker"
 horizon = "next"
 title = "Hide the folders a tool's marker file names as regenerable, tagged or not"
 design = '''
@@ -125,7 +127,7 @@ A Rust `target/` is hidden today only when it carries `CACHEDIR.TAG` (ADR 47ha).
 '''
 
 [[item]]
-id = "crates-inherit-workspace-lints"
+id = "chrysopoet/ampoule/crates-inherit-workspace-lints"
 horizon = "next"
 title = "Every crate inherits the workspace lints"
 design = '''
@@ -135,7 +137,7 @@ design = '''
 # --------------------------------------------------------------- later
 
 [[item]]
-id = "grader-worlds"
+id = "chrysopoet/ampoule/grader-worlds"
 horizon = "later"
 title = "Prove Apprentice candidate and grader worlds are independent"
 design = '''
@@ -143,7 +145,7 @@ Fork disposable attempts from one pinned seed. Change a source file, test and ig
 '''
 
 [[item]]
-id = "compounder-execution"
+id = "chrysopoet/ampoule/compounder-execution"
 horizon = "later"
 title = "Run composed reads under the original workspace grants"
 design = '''
@@ -151,25 +153,25 @@ Expose a guarded executor through the caller. Associate operation IDs with recei
 '''
 
 [[item]]
-id = "charge-boundary"
+id = "chrysopoet/ampoule/charge-boundary"
 horizon = "later"
 title = "Reconcile a cancelled composed request with actual world effects"
-after = ["grader-worlds"]
+after = ["chrysopoet/ampoule/grader-worlds"]
 design = '''
 Cancel before launch, after a private write and during teardown. Expose one authoritative outcome, revision and cleanup status to the caller. A resumed observer must not rerun an operation. Verify a cancelled command cannot leak a host write, a live child or a reusable grant.
 '''
 
 [[item]]
-id = "branch-commit"
+id = "chrysopoet/ampoule/branch-commit"
 horizon = "later"
 title = "Prove a speculative result can be adopted under current authority"
-after = ["grader-worlds"]
+after = ["chrysopoet/ampoule/grader-worlds"]
 design = '''
 Classify operations by effect. Replay an allowed read, conflicting private edit, revoked grant and external effect. Recheck the accepted call and read set at adoption. A wrong prediction must expose no write, network effect or reusable privilege.
 '''
 
 [[item]]
-id = "project-preflight"
+id = "chrysopoet/ampoule/project-preflight"
 horizon = "later"
 title = "Explain missing tools and registry access before a guest build"
 design = '''
@@ -177,25 +179,25 @@ Dry-run project detection against pinned packs and a clean image. Report missing
 '''
 
 [[item]]
-id = "build-seeds"
+id = "chrysopoet/ampoule/build-seeds"
 horizon = "later"
 title = "Compare isolated package and build caches across sessions"
-after = ["grader-worlds"]
+after = ["chrysopoet/ampoule/grader-worlds"]
 design = '''
 Start with Cargo and npm. Separate package bytes from build output. Change lock, target, toolchain and image individually. Reject stale hits and compare warm time, network and peak memory with clean builds.
 '''
 
 [[item]]
-id = "session-review"
+id = "chrysopoet/ampoule/session-review"
 horizon = "later"
 title = "Review changes by action and undo one command"
-after = ["grader-worlds"]
+after = ["chrysopoet/ampoule/grader-worlds"]
 design = '''
 Expose a named session to external harnesses. Bind checkpoints to tool receipts and stale reads. Exercise rewind, merge conflict, discard and reviewed apply including shell writes. Preserve the host on failure.
 '''
 
 [[item]]
-id = "workspace-pinned-evaluation"
+id = "chrysopoet/ampoule/workspace-pinned-evaluation"
 horizon = "later"
 title = "A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project"
 design = '''
@@ -203,7 +205,7 @@ The VM sandbox chooses `LayerCloner` for the project and `DiskCloner` for the wo
 '''
 
 [[item]]
-id = "runner-missing-error"
+id = "chrysopoet/ampoule/runner-missing-error"
 horizon = "later"
 title = "Name the belljar runner when it is missing"
 adr = ["kk9u"]
@@ -212,7 +214,7 @@ A product that boots a VM needs `ampoule-belljar-runner` (signed), `ampoule-cell
 '''
 
 [[item]]
-id = "sandbox-bootstrap-held-files"
+id = "chrysopoet/ampoule/sandbox-bootstrap-held-files"
 horizon = "later"
 title = "The bootstrap image holds the files the userland's plan fetches"
 design = '''
@@ -220,7 +222,7 @@ ampoule writes its bootstrap image with `write_image(potion_apk::PACKAGES, ...)`
 '''
 
 [[item]]
-id = "userland-exec-footprint"
+id = "chrysopoet/ampoule/userland-exec-footprint"
 horizon = "later"
 title = "A program of the userland that holds less in a world"
 adr = ["kk9u"]
@@ -229,7 +231,7 @@ Each program a world starts from potion's userland holds more than the guest ima
 '''
 
 [[item]]
-id = "start-path"
+id = "chrysopoet/ampoule/start-path"
 horizon = "later"
 title = "What the other 35 ms of a world run's start is"
 adr = ["kk9u"]
@@ -238,7 +240,7 @@ A run of a command that does nothing is 62 ms at the median since ADR 9n8d (83 m
 '''
 
 [[item]]
-id = "pack-first-use-cost"
+id = "chrysopoet/ampoule/pack-first-use-cost"
 horizon = "later"
 title = "A pack's first use, faster"
 adr = ["cz6e"]
@@ -247,7 +249,7 @@ A pack's first use builds it with potion's installer in a VM of its own, which t
 '''
 
 [[item]]
-id = "first-image-no-sync"
+id = "chrysopoet/ampoule/first-image-no-sync"
 horizon = "later"
 title = "Measure again the world's first image written without a sync, and the runner looked for at doubling waits"
 adr = ["9n8d"]
@@ -256,7 +258,7 @@ Tried in the loop of 2026-12-15 and not kept: the two together gave about 4 ms (
 '''
 
 [[item]]
-id = "layer-ignore-files-as-made"
+id = "chrysopoet/ampoule/layer-ignore-files-as-made"
 horizon = "later"
 title = "The layer gives the ignore files of the copy as it was made, not of the caller's folder now"
 design = '''
@@ -264,7 +266,7 @@ design = '''
 '''
 
 [[item]]
-id = "skip-ignored-opt-in"
+id = "chrysopoet/ampoule/skip-ignored-opt-in"
 horizon = "later"
 title = "A policy setting that leaves every git-ignored path out of the guest's view, except the `review` paths"
 design = '''
@@ -272,7 +274,7 @@ Smallest images, no list to keep: one boolean in the policy, off by default. Not
 '''
 
 [[item]]
-id = "git-internal-changes"
+id = "chrysopoet/ampoule/git-internal-changes"
 horizon = "later"
 title = "Changes inside .git, as when a command commits in the copy"
 adr = ["cz6e"]
@@ -281,7 +283,7 @@ These are reviewed as files now. A changeset as a branch is where they may find 
 '''
 
 [[item]]
-id = "guest-registry-hosts"
+id = "chrysopoet/ampoule/guest-registry-hosts"
 horizon = "later"
 title = "Test an explicitly granted Cargo registry fetch and a refused host"
 design = '''
@@ -289,7 +291,7 @@ Use a fresh guest with an empty registry cache and a test policy restricted to i
 '''
 
 [[item]]
-id = "section-text-from-spile"
+id = "chrysopoet/ampoule/section-text-from-spile"
 horizon = "later"
 title = "Write a first policy's network section with a writer of spile's, not by hand"
 adr = ["cz6e"]
@@ -298,7 +300,7 @@ The network section is read by spile's parser (ADR cz6e), but `ampoule policy in
 '''
 
 [[item]]
-id = "linux-host"
+id = "chrysopoet/ampoule/linux-host"
 horizon = "later"
 title = "Linux steps of the plan"
 adr = ["cz6e", "494k", "kk9u"]
@@ -307,7 +309,7 @@ Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 req
 '''
 
 [[item]]
-id = "windows-verification"
+id = "chrysopoet/ampoule/windows-verification"
 horizon = "later"
 title = "Run the contract tests and the change-time check on a real Windows machine"
 adr = ["cz6e"]
@@ -316,7 +318,7 @@ Whether the contract tests pass on Windows, and whether NTFS moves its change ti
 '''
 
 [[item]]
-id = "concurrent-case-packs"
+id = "chrysopoet/ampoule/concurrent-case-packs"
 horizon = "later"
 title = "Two runs that build case-sensitive packs at once"
 adr = ["cz6e"]
@@ -325,7 +327,7 @@ On macOS a pack whose names differ only in case (the userland, Python) is made o
 '''
 
 [[item]]
-id = "swarm-clone-start"
+id = "chrysopoet/ampoule/swarm-clone-start"
 horizon = "later"
 title = "A clone that starts sooner than a world booted fresh"
 adr = ["nm3g"]
@@ -334,7 +336,7 @@ Each clone of a swarm is a runner of its own whose belljar platform reads the wh
 '''
 
 [[item]]
-id = "swarm-clone-writes-and-threads"
+id = "chrysopoet/ampoule/swarm-clone-writes-and-threads"
 horizon = "later"
 title = "Clones that write, and clones of a command with threads"
 adr = ["nm3g"]
@@ -343,7 +345,7 @@ A clone's writes fail and a command with more than one thread when it waits cann
 '''
 
 [[item]]
-id = "swarm-command"
+id = "chrysopoet/ampoule/swarm-command"
 horizon = "later"
 title = "A command of ampoule that starts a swarm"
 adr = ["nm3g"]
@@ -352,7 +354,7 @@ A swarm is reached only through the libraries (`Session::keep`, `Session::swarm`
 '''
 
 [[item]]
-id = "fork-priority-cost"
+id = "chrysopoet/ampoule/fork-priority-cost"
 horizon = "later"
 title = "Measure what background priority saves the real call when guesses miss"
 adr = ["8tu2"]
@@ -361,7 +363,7 @@ The session tree's measurement (`ampoule-session-tree`) ran before forks had a p
 '''
 
 [[item]]
-id = "several-workspace-folders"
+id = "chrysopoet/ampoule/several-workspace-folders"
 horizon = "later"
 title = "Several folders in a workspace"
 adr = ["cz6e"]
@@ -370,7 +372,7 @@ The copies folder assumes one workspace folder per project, as workroom has toda
 '''
 
 [[item]]
-id = "slower-disk"
+id = "chrysopoet/ampoule/slower-disk"
 horizon = "later"
 title = "Measure the cold cost on a slower host disk"
 adr = ["cz6e"]
@@ -379,7 +381,7 @@ The cold measurement used the Mac's SSD. A slower host disk could show a cost. N
 '''
 
 [[item]]
-id = "lto"
+id = "chrysopoet/ampoule/lto"
 horizon = "later"
 title = "Test LTO"
 adr = ["cz6e"]
@@ -388,7 +390,7 @@ cgo and C++ builds are tested; LTO is not tried. The criteria say so.
 '''
 
 [[item]]
-id = "restore-grants"
+id = "chrysopoet/ampoule/restore-grants"
 horizon = "later"
 title = "Revalidate authority when a kept world wakes"
 design = '''
@@ -396,7 +398,7 @@ Keep a synthetic credential placeholder, then expire or narrow the host grant be
 '''
 
 [[item]]
-id = "policy-feedback"
+id = "chrysopoet/ampoule/policy-feedback"
 horizon = "later"
 title = "Offer a scoped grant and preview external actions"
 design = '''
@@ -404,7 +406,7 @@ For denied files and hosts, identify the rule, offer a session-only grant once a
 '''
 
 [[item]]
-id = "world-boundaries"
+id = "chrysopoet/ampoule/world-boundaries"
 horizon = "later"
 title = "Stop a world when its enforcing service disappears"
 design = '''
@@ -412,7 +414,7 @@ Check each swarm member against its parent grants and shared budget. Kill the en
 '''
 
 [[item]]
-id = "target-receipts"
+id = "chrysopoet/ampoule/target-receipts"
 horizon = "later"
 title = "State and test which outputs agree across hosts"
 design = '''
@@ -420,7 +422,7 @@ Compare locked target outputs across native, VM and compatibility runs. Distingu
 '''
 
 [[item]]
-id = "compute-ports"
+id = "chrysopoet/ampoule/compute-ports"
 horizon = "later"
 title = "Evaluate explicit compute and guest service grants"
 design = '''
@@ -428,10 +430,10 @@ Test a constrained compute service and a guest port bound to loopback. Verify de
 '''
 
 [[item]]
-id = "idle-world-cost"
+id = "chrysopoet/ampoule/idle-world-cost"
 horizon = "later"
 title = "Compare idle reclaim and wake costs in a Belljar session"
-after = ["start-path"]
+after = ["chrysopoet/ampoule/start-path"]
 design = '''
 Use current Potion packs. Compare fresh starts with reuse under load. Measure resident memory after idle and latency on wake. Test host edits on wake and separate the former microVM figures from current results.
 '''
