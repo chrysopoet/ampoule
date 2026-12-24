@@ -1,4 +1,4 @@
-# ADR 34ff: How other products use the VM sandbox
+# ADR chrysopoet/ampoule/34ff: How other products use the VM sandbox
 
 ## Context
 

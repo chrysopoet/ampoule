@@ -1,4 +1,4 @@
-# ADR m8p3: Read-only disks are carboy images with an EROFS sidecar
+# ADR chrysopoet/ampoule/m8p3: Read-only disks are carboy images with an EROFS sidecar
 
 ## Context
 

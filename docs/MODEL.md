@@ -11,8 +11,8 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 
 ## Goals
 
-- **Current** · `runner-diagnosis` Identify unsigned runners before launching a VM
-  - [ ] `zpcg/c1` Signed, unsigned and missing runner fixtures give distinct results and the unsigned case explains the required entitlement.
+- **Current** · `chrysopoet/ampoule/runner-diagnosis` Identify unsigned runners before launching a VM
+  - [ ] `chrysopoet/ampoule/zpcg/c1` Signed, unsigned and missing runner fixtures give distinct results and the unsigned case explains the required entitlement.
 
 ## Plan
 
@@ -82,39 +82,39 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 
 ## Decisions
 
-- [`cz6e` ampoule: sandboxes for commands and engines](adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md#decision)
+- [`chrysopoet/ampoule/cz6e` ampoule: sandboxes for commands and engines](adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md#decision)
   > **Stage:** incubating.
-- [`p34v` How the sandbox is tested](adr/2026-12-05-114052-p34v-how-the-sandbox-is-tested.md#decision)
+- [`chrysopoet/ampoule/p34v` How the sandbox is tested](adr/2026-12-05-114052-p34v-how-the-sandbox-is-tested.md#decision)
   > ### Property tests of the parsers
-- [`34ff` How other products use the VM sandbox](adr/2026-12-06-003623-34ff-how-other-products-use-the-vm-sandbox.md#decision)
+- [`chrysopoet/ampoule/34ff` How other products use the VM sandbox](adr/2026-12-06-003623-34ff-how-other-products-use-the-vm-sandbox.md#decision)
   > ### The whole harness runs in the guest
-- [`494k` The VM runner, its errors and its workspace walk](adr/2026-12-08-145326-494k-the-vm-runner-its-errors-memory-and-workspace-walk.md#decision)
+- [`chrysopoet/ampoule/494k` The VM runner, its errors and its workspace walk](adr/2026-12-08-145326-494k-the-vm-runner-its-errors-memory-and-workspace-walk.md#decision)
   > ### Runner refusals have their own error
-- [`8d5k` One behaviour on every system](adr/2026-12-10-144631-8d5k-one-behaviour-on-every-system.md#decision)
+- [`chrysopoet/ampoule/8d5k` One behaviour on every system](adr/2026-12-10-144631-8d5k-one-behaviour-on-every-system.md#decision)
   > ### Policy paths are absolute on every system
-- [`nbn5` The belljar tier: an adapter of the machine port, its world one image of the root and the grants](adr/2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md#decision)
+- [`chrysopoet/ampoule/nbn5` The belljar tier: an adapter of the machine port, its world one image of the root and the grants](adr/2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md#decision)
   > ### Where the tier sits
-- [`m8p3` Read-only disks are carboy images with an EROFS sidecar](adr/2026-12-14-202442-m8p3-read-only-disks-are-carboy-images-with-an-erofs-sidecar.md#decision)
+- [`chrysopoet/ampoule/m8p3` Read-only disks are carboy images with an EROFS sidecar](adr/2026-12-14-202442-m8p3-read-only-disks-are-carboy-images-with-an-erofs-sidecar.md#decision)
   > 1. **A disk is a carboy image and its sidecar.** `ampoule-carboy`'s `CarboyWriter` implements the `DiskWriter` port: it writes the folder as a carboy image (carboy's walk and snapshot) and the image's sidecar (`carboy-erofs`) beside it, at…
-- [`nm3g` A swarm: clones of a kept command on the belljar tier, each its own world with the session's grants](adr/2026-12-14-230132-nm3g-a-swarm-clones-of-a-kept-command-on-the-belljar-tier-each-it.md#decision)
+- [`chrysopoet/ampoule/nm3g` A swarm: clones of a kept command on the belljar tier, each its own world with the session's grants](adr/2026-12-14-230132-nm3g-a-swarm-clones-of-a-kept-command-on-the-belljar-tier-each-it.md#decision)
   > ### The machine port
-- [`kk9u` The VM sandbox runs every world on belljar, over potion's userland pack, and the microVM is removed](adr/2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md#decision)
+- [`chrysopoet/ampoule/kk9u` The VM sandbox runs every world on belljar, over potion's userland pack, and the microVM is removed](adr/2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md#decision)
   > ### One machine
-- [`9n8d` A run's receipt key is made ready while the world boots](adr/2026-12-15-222423-9n8d-a-run-s-receipt-key-is-made-ready-while-the-world-boots.md#decision)
+- [`chrysopoet/ampoule/9n8d` A run's receipt key is made ready while the world boots](adr/2026-12-15-222423-9n8d-a-run-s-receipt-key-is-made-ready-while-the-world-boots.md#decision)
   > - **The receipt key warms itself in the background.** `ReceiptKey::warm` seals an empty log and drops it. `Vm::prepare` calls it on a thread of its own once the key is read, so the set-up runs beside the world's boot, and the receipt at the…
-- [`8tu2` A session tree: forks of a session on predicted calls, a result given only for the exact call](adr/2026-12-16-011506-8tu2-a-session-tree-forks-of-a-session-on-predicted-calls-a-resul.md#decision)
+- [`chrysopoet/ampoule/8tu2` A session tree: forks of a session on predicted calls, a result given only for the exact call](adr/2026-12-16-011506-8tu2-a-session-tree-forks-of-a-session-on-predicted-calls-a-resul.md#decision)
   > ### The session tree
-- [`t5dg` A fork budget: past the forks, memory or processors the caller allows, a fork is refused with its own code](adr/2026-12-16-012342-t5dg-a-fork-budget-past-the-forks-memory-or-processors-the-caller.md#decision)
+- [`chrysopoet/ampoule/t5dg` A fork budget: past the forks, memory or processors the caller allows, a fork is refused with its own code](adr/2026-12-16-012342-t5dg-a-fork-budget-past-the-forks-memory-or-processors-the-caller.md#decision)
   > - **`Session::set_fork_budget(ForkBudget)`** sets the most a session's forks may hold at once: `forks` (a count), `memory` (bytes) and `processors`. Each is `None` for no limit, and a new session has none. - **A fork past the budget is…
-- [`47ha` The guest is not shown caches or skipped paths of the project folder](adr/2026-12-17-120531-47ha-the-guest-is-not-shown-caches-or-skipped-paths-of-the-projec.md#decision)
+- [`chrysopoet/ampoule/47ha` The guest is not shown caches or skipped paths of the project folder](adr/2026-12-17-120531-47ha-the-guest-is-not-shown-caches-or-skipped-paths-of-the-projec.md#decision)
   > - **A folder that a build tool tagged as a cache is not shown.** It carries a valid `CACHEDIR.TAG`, and the project's `.gitignore` or `.git/info/exclude` ignores it, and no `review` pattern names it. A folder with no tag, or a wrong one, is…
-- [`q7da` A folder a world cannot hold is refused before it starts, naming what to skip](adr/2026-12-17-121516-q7da-a-folder-a-world-cannot-hold-is-refused-before-it-starts-nam.md#decision)
+- [`chrysopoet/ampoule/q7da` A folder a world cannot hold is refused before it starts, naming what to skip](adr/2026-12-17-121516-q7da-a-folder-a-world-cannot-hold-is-refused-before-it-starts-nam.md#decision)
   > - **The size of what the guest would be shown is checked first.** The core's `Unseen` weighs the folder with the same rules that decide what is shown, so a hidden cache or a skipped path adds nothing. The walk stops as soon as the sum…
-- [`6p5q` policy init proposes read-only grants for the Cargo path dependencies a project needs](adr/2026-12-17-122610-6p5q-policy-init-proposes-read-only-grants-for-the-cargo-path-dep.md#decision)
+- [`chrysopoet/ampoule/6p5q` policy init proposes read-only grants for the Cargo path dependencies a project needs](adr/2026-12-17-122610-6p5q-policy-init-proposes-read-only-grants-for-the-cargo-path-dep.md#decision)
   > - **`policy init` proposes a read-only grant for each folder outside the project that its Cargo path dependencies need.** The proposal is written commented out, as the hosts are, and named on standard error. A grant is packed whole into the…
-- [`zkbg` A hidden cache path may start from a seed image, read only and copied on write](adr/2026-12-17-183554-zkbg-a-hidden-cache-path-may-start-from-a-seed-image-read-only-an.md#decision)
+- [`chrysopoet/ampoule/zkbg` A hidden cache path may start from a seed image, read only and copied on write](adr/2026-12-17-183554-zkbg-a-hidden-cache-path-may-start-from-a-seed-image-read-only-an.md#decision)
   > - **A seed is a carboy image that a hidden path of the copy starts from.** `vm session --seed PATH=DIGEST` puts the image under the copy's own upper folder at `PATH`, in overlayfs's form: the guest sees the image's entries there, and what…
-- [`zpcg` Identify unsigned runners before launching a VM](adr/2026-12-24-201728-zpcg-identify-unsigned-runners-before-launching-a-vm.md#decision)
+- [`chrysopoet/ampoule/zpcg` Identify unsigned runners before launching a VM](adr/2026-12-24-201728-zpcg-identify-unsigned-runners-before-launching-a-vm.md#decision)
   > Check entitlement failures separately from missing executables.
 
 ## Reference

@@ -1,4 +1,4 @@
-# ADR zpcg: Identify unsigned runners before launching a VM
+# ADR chrysopoet/ampoule/zpcg: Identify unsigned runners before launching a VM
 
 ## Context
 

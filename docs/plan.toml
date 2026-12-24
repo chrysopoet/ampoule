@@ -23,9 +23,9 @@ namespace = "chrysopoet/ampoule"
 # ---- goals
 
 [[goal]]
-id = "runner-diagnosis"
+id = "chrysopoet/ampoule/runner-diagnosis"
 title = "Identify unsigned runners before launching a VM"
-adr = "zpcg"
+adr = "chrysopoet/ampoule/zpcg"
 
 # --------------------------------------------------------------- next
 
@@ -33,8 +33,8 @@ adr = "zpcg"
 id = "chrysopoet/ampoule/belljar-runner-signature"
 horizon = "next"
 title = "Say when the belljar runner is there but not signed"
-adr = ["kk9u"]
-delivers = ["zpcg/c1"]
+adr = ["chrysopoet/ampoule/kk9u"]
+delivers = ["chrysopoet/ampoule/zpcg/c1"]
 design = '''
 A runner beside `ampoule` that is not signed with the hypervisor entitlement fails every run with an error that does not name the signature (ADR kk9u). The runner could say at its start that the system refused the hypervisor, with its own exit code, so `boot` gives `sandbox_unavailable` naming the signature. Needs a test with an unsigned copy of the runner.
 '''
@@ -51,7 +51,7 @@ The real-VM test `vm::a_command_past_its_timeout_is_stopped_and_reported_and_cha
 id = "chrysopoet/ampoule/toolchain-criteria"
 horizon = "next"
 title = "Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack"
-adr = ["cz6e", "p34v"]
+adr = ["chrysopoet/ampoule/cz6e", "chrysopoet/ampoule/p34v"]
 design = '''
 cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). The Rust toolchain is potion's Rust pack with the userland's linker, built through the install world and placed in the world as a shared image (ADR kk9u). Measured with ledgerbook.
 '''
@@ -60,7 +60,7 @@ cargo test of a Rust project in the guest at most 25% slower than on the host, t
 id = "chrysopoet/ampoule/build-peak-and-write-timing"
 horizon = "next"
 title = "What the rest of the build's peak is, and which step of the write run is slower"
-adr = ["494k"]
+adr = ["chrysopoet/ampoule/494k"]
 design = '''
 Find what the rest of the build's peak is, whether a shorter sampling interval removes it at an acceptable cost, and which step of the write run is slower, and why. Measured with ledgerbook.
 '''
@@ -69,7 +69,7 @@ Find what the rest of the build's peak is, whether a shorter sampling interval r
 id = "chrysopoet/ampoule/real-vm-revert-test"
 horizon = "next"
 title = "Automate the real-VM checks: vm run --apply with a refused path, and the revert test"
-adr = ["cz6e"]
+adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 Exit 2 of vm run --apply with a refused path was checked by hand on the microVM, with a user's edit made while the guest ran, and the real-VM revert test was never run. Both now run on the belljar machine over potion's userland pack (ADR kk9u), with `AMPOULE_TEST_TOOLCHAINS` set as the command's other real tests are.
 '''
@@ -86,7 +86,7 @@ With no paths, `kept patch`, `kept show` and `kept apply` include the changes th
 id = "chrysopoet/ampoule/git-unavailable-test"
 horizon = "next"
 title = "Cover git_unavailable with a test"
-adr = ["cz6e"]
+adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 A test with git removed from the PATH covers the git_unavailable error, which has no test yet.
 '''
@@ -95,7 +95,7 @@ A test with git removed from the PATH covers the git_unavailable error, which ha
 id = "chrysopoet/ampoule/first-policy-locks-kept-packs"
 horizon = "next"
 title = "A workspace's first policy locks the packs this machine already keeps"
-adr = ["cz6e"]
+adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 When `init_policy` writes a workspace's first policy it writes no lock, and `Packs::ensure` uses a kept pack only when the workspace's `policy.lock` names it. A caller with no install world (it never calls `with_install_world`) then fails every fresh workspace with `toolchain_no_install_world`, although the pack is kept: found when another product's evaluation made a new workspace for each run and `rust@1.100.1` was kept. Lock the toolchains the policy names to a kept pack of the same kind, version and architecture, stamped by the current producer, or look kept packs up by kind and version when there is no lock. Needs a test with a kept pack, no lock and no install world, and a measurement that the first run of a fresh workspace no longer needs an install.
 '''
@@ -105,7 +105,7 @@ id = "chrysopoet/ampoule/no-install-world-error-says-unlocked"
 horizon = "next"
 title = "Say when a pack is kept but not locked"
 after = ["chrysopoet/ampoule/first-policy-locks-kept-packs"]
-adr = ["cz6e"]
+adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 `PackError::NoInstallWorld` says the pack "is not kept on this machine" even when it is kept and only the workspace's lock does not name it, which sent the search the wrong way. Give the two cases their own error codes (not kept; kept but not locked for this workspace), the second naming what to do. Needs a test for each case.
 '''
@@ -208,7 +208,7 @@ The VM sandbox chooses `LayerCloner` for the project and `DiskCloner` for the wo
 id = "chrysopoet/ampoule/runner-missing-error"
 horizon = "later"
 title = "Name the belljar runner when it is missing"
-adr = ["kk9u"]
+adr = ["chrysopoet/ampoule/kk9u"]
 design = '''
 A product that boots a VM needs `ampoule-belljar-runner` (signed), `ampoule-cell` and `ampoule-confine` beside its own binary. With the runner missing, the run fails with a bare "entity not found". The error should name the runner and the command that builds it, and the way to sign it (see `belljar-runner-signature`). Needs a test that boots from a folder without the runner.
 '''
@@ -225,7 +225,7 @@ ampoule writes its bootstrap image with `write_image(potion_apk::PACKAGES, ...)`
 id = "chrysopoet/ampoule/userland-exec-footprint"
 horizon = "later"
 title = "A program of the userland that holds less in a world"
-adr = ["kk9u"]
+adr = ["chrysopoet/ampoule/kk9u"]
 design = '''
 Each program a world starts from potion's userland holds more than the guest image's busybox did: GNU coreutils loads five libraries more (libselinux, libpcre2, libcrypto, libacl, libattr), and belljar gives the writable pages of each library a block of memory of its own. One `cat` held 6 MiB more of world memory, a read of 2,000 files 17 MiB more (ledgerbook `ampoule-userland-root-read`, batch 20261215T131232-0fd4). Needs belljar to take a library's pages from a smaller unit than a block where file pages lie (an item for belljar's plan that does not exist yet); then measure the read again with a spec of `ampoule vm run` and record it with ledgerbook.
 '''
@@ -234,7 +234,7 @@ Each program a world starts from potion's userland holds more than the guest ima
 id = "chrysopoet/ampoule/start-path"
 horizon = "later"
 title = "What the other 35 ms of a world run's start is"
-adr = ["kk9u"]
+adr = ["chrysopoet/ampoule/kk9u"]
 design = '''
 A run of a command that does nothing is 62 ms at the median since ADR 9n8d (83 ms before). `boot_checked` is 15 to 19 ms of it (a one-off ledgerbook measurement `ampoule-boot` over a pack image, 50 runs per cell, 2026-12-15, its program not kept); the rest, about 40 ms, is the CLI's start, the project's preparation, the exec, the receipt and the finish, and nothing yet splits it. Needs a split of the 40 ms by phase, with ledgerbook. Ledgerbook's compare now has a rank test (ADR j3at), so a gain of about 5 % over many runs can be claimed; `first-image-no-sync` is the first change to judge by it.
 '''
@@ -243,7 +243,7 @@ A run of a command that does nothing is 62 ms at the median since ADR 9n8d (83 m
 id = "chrysopoet/ampoule/pack-first-use-cost"
 horizon = "later"
 title = "A pack's first use, faster"
-adr = ["cz6e"]
+adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 A pack's first use builds it with potion's installer in a VM of its own, which took longer than the catalog's download of reviewed archives (ledgerbook measurement `ampoule-catalog-vs-potion`, 2026-12-14). Find where the time goes (the install world's start, the download in the guest, the tree written back, the pack's image) and whether several packs of one run can share one install session, measured with ledgerbook before any change. A kept pack is not affected.
 '''
@@ -252,7 +252,7 @@ A pack's first use builds it with potion's installer in a VM of its own, which t
 id = "chrysopoet/ampoule/first-image-no-sync"
 horizon = "later"
 title = "Measure again the world's first image written without a sync, and the runner looked for at doubling waits"
-adr = ["9n8d"]
+adr = ["chrysopoet/ampoule/9n8d"]
 design = '''
 Tried in the loop of 2026-12-15 and not kept: the two together gave about 4 ms (63.1 to 59.2 ms, 50 runs each), which ledgerbook's compare then called within the noise because the ranges overlap. Its compare now says a median's difference by a rank test, so measure both groups again over 50 or more runs with ledgerbook, on the same machine and input, and keep the change only if the difference is beyond the noise. Judge the two changes apart, since the first-image write without a sync trades durability of a throwaway image and needs its own test. Needs nothing else.
 '''
@@ -277,7 +277,7 @@ Smallest images, no list to keep: one boolean in the policy, off by default. Not
 id = "chrysopoet/ampoule/git-internal-changes"
 horizon = "later"
 title = "Changes inside .git, as when a command commits in the copy"
-adr = ["cz6e"]
+adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 These are reviewed as files now. A changeset as a branch is where they may find their form.
 '''
@@ -294,7 +294,7 @@ Use a fresh guest with an empty registry cache and a test policy restricted to i
 id = "chrysopoet/ampoule/section-text-from-spile"
 horizon = "later"
 title = "Write a first policy's network section with a writer of spile's, not by hand"
-adr = ["cz6e"]
+adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 The network section is read by spile's parser (ADR cz6e), but `ampoule policy init` still writes the proposed `hosts` line and `[[secrets]]` blocks by hand (`hosts_lines` and `secrets_lines` in `ampoule-policy`'s `propose.rs`), commented out. A writer in `spile-toml` that renders a section as TOML lines would keep the format in one product; ampoule would comment its lines out. Needs that writer first, an item for spile's plan that does not exist yet. The tests that parse the uncommented text back stay as they are.
 '''
@@ -303,7 +303,7 @@ The network section is read by spile's parser (ADR cz6e), but `ampoule policy in
 id = "chrysopoet/ampoule/linux-host"
 horizon = "later"
 title = "Linux steps of the plan"
-adr = ["cz6e", "494k", "kk9u"]
+adr = ["chrysopoet/ampoule/cz6e", "chrysopoet/ampoule/494k", "chrysopoet/ampoule/kk9u"]
 design = '''
 Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 requires. The VM sandbox on Linux waits for a belljar platform for Linux (belljar's plan); until then it is `sandbox_unsupported` there (ADR kk9u). Then: the runner's build and its tests on Linux, how a Linux host charges a world, and what a copy's snapshot costs with carboy's walk there, which reads each entry with a call of its own on one thread (ADR 494k; measured with ledgerbook's `ampoule-changeset` spec).
 '''
@@ -312,7 +312,7 @@ Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 req
 id = "chrysopoet/ampoule/windows-verification"
 horizon = "later"
 title = "Run the contract tests and the change-time check on a real Windows machine"
-adr = ["cz6e"]
+adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 Whether the contract tests pass on Windows, and whether NTFS moves its change time when a write time is set through a handle, are not checked. The likely way is over SSH to a Windows x86-64 machine, which the owner would provide. Until then a changeset on Windows may miss a change whose times were put back. The VM sandbox there waits for a belljar platform for Windows (belljar's plan); until then it is `sandbox_unsupported`.
 '''
@@ -321,7 +321,7 @@ Whether the contract tests pass on Windows, and whether NTFS moves its change ti
 id = "chrysopoet/ampoule/concurrent-case-packs"
 horizon = "later"
 title = "Two runs that build case-sensitive packs at once"
-adr = ["cz6e"]
+adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 On macOS a pack whose names differ only in case (the userland, Python) is made on the sparse disk image `case.sparseimage` in the packs' folder, attached while the pack is made. Two runs building such packs at the same moment would attach the same image twice; what `hdiutil` does then is not tested. Needs a test first, then a lock or an image per build if the second attach is refused.
 '''
@@ -330,7 +330,7 @@ On macOS a pack whose names differ only in case (the userland, Python) is made o
 id = "chrysopoet/ampoule/swarm-clone-start"
 horizon = "later"
 title = "A clone that starts sooner than a world booted fresh"
-adr = ["nm3g"]
+adr = ["chrysopoet/ampoule/nm3g"]
 design = '''
 Each clone of a swarm is a runner of its own whose belljar platform reads the whole kept state for its digest, so a lone clone takes longer than a world booted fresh, in proportion to the memory kept (ADR nm3g; measurement `ampoule-clone-swarm`). Two ways: a check of the kept state that a new process need not repeat, which needs an item for belljar's plan that does not exist yet (its `clone` item checks the digest once per file per platform); or a runner that runs many clones of one kept state, one platform for all of them, which runs them one after another. Measured with ledgerbook (`examples/swarm.toml`) before and after.
 '''
@@ -339,7 +339,7 @@ Each clone of a swarm is a runner of its own whose belljar platform reads the wh
 id = "chrysopoet/ampoule/swarm-clone-writes-and-threads"
 horizon = "later"
 title = "Clones that write, and clones of a command with threads"
-adr = ["nm3g"]
+adr = ["chrysopoet/ampoule/nm3g"]
 design = '''
 A clone's writes fail and a command with more than one thread when it waits cannot be kept (ADR nm3g). Each closes in `ampoule-belljar` once belljar has it: its items `clone-layer` (a clone with a layer, whose changes become the clone's own changeset in its receipt) and `clone-threads` (a kept world of several threads, as toolchains and harnesses have).
 '''
@@ -348,7 +348,7 @@ A clone's writes fail and a command with more than one thread when it waits cann
 id = "chrysopoet/ampoule/swarm-command"
 horizon = "later"
 title = "A command of ampoule that starts a swarm"
-adr = ["nm3g"]
+adr = ["chrysopoet/ampoule/nm3g"]
 design = '''
 A swarm is reached only through the libraries (`Session::keep`, `Session::swarm`). A command would need a form for the kept command and each clone's input, likely lines of `vm session` with an event per clone and its receipt, described by `ampoule schema`. Only when a person or a script needs it.
 '''
@@ -357,7 +357,7 @@ A swarm is reached only through the libraries (`Session::keep`, `Session::swarm`
 id = "chrysopoet/ampoule/fork-priority-cost"
 horizon = "later"
 title = "Measure what background priority saves the real call when guesses miss"
-adr = ["8tu2"]
+adr = ["chrysopoet/ampoule/8tu2"]
 design = '''
 The session tree's measurement (`ampoule-session-tree`) ran before forks had a priority: with 4 missed forks the real call was slower than with none. Measure the `missed-4` and `direct-4` groups again with forks at `ClonePriority::Background` and at `Normal`, on an idle machine and under a processor load, with ledgerbook's compare, and state in ADR 8tu2 the bound the difference meets. Needs nothing else.
 '''
@@ -366,7 +366,7 @@ The session tree's measurement (`ampoule-session-tree`) ran before forks had a p
 id = "chrysopoet/ampoule/several-workspace-folders"
 horizon = "later"
 title = "Several folders in a workspace"
-adr = ["cz6e"]
+adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 The copies folder assumes one workspace folder per project, as workroom has today. A project with several folders needs its own decision and work.
 '''
@@ -375,7 +375,7 @@ The copies folder assumes one workspace folder per project, as workroom has toda
 id = "chrysopoet/ampoule/slower-disk"
 horizon = "later"
 title = "Measure the cold cost on a slower host disk"
-adr = ["cz6e"]
+adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 The cold measurement used the Mac's SSD. A slower host disk could show a cost. Not measured.
 '''
@@ -384,7 +384,7 @@ The cold measurement used the Mac's SSD. A slower host disk could show a cost. N
 id = "chrysopoet/ampoule/lto"
 horizon = "later"
 title = "Test LTO"
-adr = ["cz6e"]
+adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 cgo and C++ builds are tested; LTO is not tried. The criteria say so.
 '''

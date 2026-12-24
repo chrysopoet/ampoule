@@ -1,6 +1,6 @@
 [["docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md"]]
 heading = """
-# ADR cz6e: ampoule: sandboxes for commands and engines
+# ADR chrysopoet/ampoule/cz6e: ampoule: sandboxes for commands and engines
 """
 body = """
 
@@ -145,7 +145,7 @@ body = """
 
 [["docs/adr/2026-12-05-114052-p34v-how-the-sandbox-is-tested.md"]]
 heading = """
-# ADR p34v: How the sandbox is tested
+# ADR chrysopoet/ampoule/p34v: How the sandbox is tested
 """
 body = """
 
@@ -247,7 +247,7 @@ body = """
 
 [["docs/adr/2026-12-06-003623-34ff-how-other-products-use-the-vm-sandbox.md"]]
 heading = """
-# ADR 34ff: How other products use the VM sandbox
+# ADR chrysopoet/ampoule/34ff: How other products use the VM sandbox
 """
 body = """
 
@@ -365,7 +365,7 @@ body = """
 
 [["docs/adr/2026-12-08-145326-494k-the-vm-runner-its-errors-memory-and-workspace-walk.md"]]
 heading = """
-# ADR 494k: The VM runner, its errors and its workspace walk
+# ADR chrysopoet/ampoule/494k: The VM runner, its errors and its workspace walk
 """
 body = """
 
@@ -450,7 +450,7 @@ body = """
 
 [["docs/adr/2026-12-10-144631-8d5k-one-behaviour-on-every-system.md"]]
 heading = """
-# ADR 8d5k: One behaviour on every system
+# ADR chrysopoet/ampoule/8d5k: One behaviour on every system
 """
 body = """
 
@@ -541,7 +541,7 @@ body = """
 
 [["docs/adr/2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md"]]
 heading = """
-# ADR nbn5: The belljar tier: an adapter of the machine port, its world one image of the root and the grants
+# ADR chrysopoet/ampoule/nbn5: The belljar tier: an adapter of the machine port, its world one image of the root and the grants
 """
 body = """
 
@@ -708,7 +708,7 @@ body = """
 
 [["docs/adr/2026-12-14-202442-m8p3-read-only-disks-are-carboy-images-with-an-erofs-sidecar.md"]]
 heading = """
-# ADR m8p3: Read-only disks are carboy images with an EROFS sidecar
+# ADR chrysopoet/ampoule/m8p3: Read-only disks are carboy images with an EROFS sidecar
 """
 body = """
 
@@ -796,7 +796,7 @@ Each claim's check is in the record of this ADR; the figures are in the evidence
 
 [["docs/adr/2026-12-14-230132-nm3g-a-swarm-clones-of-a-kept-command-on-the-belljar-tier-each-it.md"]]
 heading = """
-# ADR nm3g: A swarm: clones of a kept command on the belljar tier, each its own world with the session's grants
+# ADR chrysopoet/ampoule/nm3g: A swarm: clones of a kept command on the belljar tier, each its own world with the session's grants
 """
 body = """
 
@@ -897,7 +897,7 @@ body = """
 
 [["docs/adr/2026-12-14-231221-kk9u-the-core-chooses-a-run-s-tier-from-what-its-world-asks-for-b.md"]]
 heading = """
-# ADR kk9u: The VM sandbox runs every world on belljar, over potion's userland pack, and the microVM is removed
+# ADR chrysopoet/ampoule/kk9u: The VM sandbox runs every world on belljar, over potion's userland pack, and the microVM is removed
 """
 body = """
 
@@ -998,7 +998,7 @@ body = """
 
 [["docs/adr/2026-12-15-222423-9n8d-a-run-s-receipt-key-is-made-ready-while-the-world-boots.md"]]
 heading = """
-# ADR 9n8d: A run's receipt key is made ready while the world boots
+# ADR chrysopoet/ampoule/9n8d: A run's receipt key is made ready while the world boots
 """
 body = """
 
@@ -1051,7 +1051,7 @@ body = """
 
 [["docs/adr/2026-12-16-011506-8tu2-a-session-tree-forks-of-a-session-on-predicted-calls-a-resul.md"]]
 heading = """
-# ADR 8tu2: A session tree: forks of a session on predicted calls, a result given only for the exact call
+# ADR chrysopoet/ampoule/8tu2: A session tree: forks of a session on predicted calls, a result given only for the exact call
 """
 body = """
 
@@ -1135,7 +1135,7 @@ body = """
 
 [["docs/adr/2026-12-16-012342-t5dg-a-fork-budget-past-the-forks-memory-or-processors-the-caller.md"]]
 heading = """
-# ADR t5dg: A fork budget: past the forks, memory or processors the caller allows, a fork is refused with its own code
+# ADR chrysopoet/ampoule/t5dg: A fork budget: past the forks, memory or processors the caller allows, a fork is refused with its own code
 """
 body = """
 
@@ -1210,7 +1210,7 @@ body = """
 
 [["docs/adr/2026-12-17-120531-47ha-the-guest-is-not-shown-caches-or-skipped-paths-of-the-projec.md"]]
 heading = """
-# ADR 47ha: The guest is not shown caches or skipped paths of the project folder
+# ADR chrysopoet/ampoule/47ha: The guest is not shown caches or skipped paths of the project folder
 """
 body = """
 
@@ -1279,7 +1279,7 @@ body = """
 
 [["docs/adr/2026-12-17-121516-q7da-a-folder-a-world-cannot-hold-is-refused-before-it-starts-nam.md"]]
 heading = """
-# ADR q7da: A folder a world cannot hold is refused before it starts, naming what to skip
+# ADR chrysopoet/ampoule/q7da: A folder a world cannot hold is refused before it starts, naming what to skip
 """
 body = """
 
@@ -1344,7 +1344,7 @@ body = """
 
 [["docs/adr/2026-12-17-122610-6p5q-policy-init-proposes-read-only-grants-for-the-cargo-path-dep.md"]]
 heading = """
-# ADR 6p5q: policy init proposes read-only grants for the Cargo path dependencies a project needs
+# ADR chrysopoet/ampoule/6p5q: policy init proposes read-only grants for the Cargo path dependencies a project needs
 """
 body = """
 
@@ -1407,7 +1407,7 @@ body = """
 
 [["docs/adr/2026-12-17-183554-zkbg-a-hidden-cache-path-may-start-from-a-seed-image-read-only-an.md"]]
 heading = """
-# ADR zkbg: A hidden cache path may start from a seed image, read only and copied on write
+# ADR chrysopoet/ampoule/zkbg: A hidden cache path may start from a seed image, read only and copied on write
 """
 body = """
 
@@ -1474,7 +1474,7 @@ body = """
 
 [["docs/adr/2026-12-24-201728-zpcg-identify-unsigned-runners-before-launching-a-vm.md"]]
 heading = """
-# ADR zpcg: Identify unsigned runners before launching a VM
+# ADR chrysopoet/ampoule/zpcg: Identify unsigned runners before launching a VM
 """
 body = """
 

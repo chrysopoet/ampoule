@@ -1,4 +1,4 @@
-# ADR nm3g: A swarm: clones of a kept command on the belljar tier, each its own world with the session's grants
+# ADR chrysopoet/ampoule/nm3g: A swarm: clones of a kept command on the belljar tier, each its own world with the session's grants
 
 ## Context
 

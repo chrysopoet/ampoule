@@ -1,4 +1,4 @@
-# ADR 6p5q: policy init proposes read-only grants for the Cargo path dependencies a project needs
+# ADR chrysopoet/ampoule/6p5q: policy init proposes read-only grants for the Cargo path dependencies a project needs
 
 ## Context
 

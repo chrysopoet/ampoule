@@ -1,4 +1,4 @@
-# ADR zkbg: A hidden cache path may start from a seed image, read only and copied on write
+# ADR chrysopoet/ampoule/zkbg: A hidden cache path may start from a seed image, read only and copied on write
 
 ## Context
 

@@ -1,4 +1,4 @@
-# ADR kk9u: The VM sandbox runs every world on belljar, over potion's userland pack, and the microVM is removed
+# ADR chrysopoet/ampoule/kk9u: The VM sandbox runs every world on belljar, over potion's userland pack, and the microVM is removed
 
 ## Context
 
