@@ -193,7 +193,7 @@ fn a_program_named_with_a_leading_dot_slash_runs_confined() {
 }
 
 /// The probe's own test of a device, run here, unconfined.
-#[path = "../examples/probe.rs"]
+#[path = "support/probe.rs"]
 #[allow(dead_code)]
 mod probe;
 

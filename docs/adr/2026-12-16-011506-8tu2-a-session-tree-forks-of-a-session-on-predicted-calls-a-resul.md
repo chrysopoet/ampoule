@@ -22,7 +22,7 @@ A session can already keep a command that waits for its input and start clones o
 
 ### What it costs
 
-Measured with ledgerbook (`examples/fork.rs`, `examples/fork.toml`, measurement `ampoule-session-tree`): a read-only tool that checksums the files of `/usr` whose path holds the call's word, after a lead of 1.5 s in which the caller does not know the call. Against running the real call after the lead (`direct`), the session keeps the tool at the start of the lead and forks it on 1, 4 or 8 predicted calls, one right (`forked`), or none right (`missed`).
+Measured with ledgerbook (`measurements/sandbox-sessions/fork.rs`, `measurements/sandbox-sessions/fork.toml`, measurement `ampoule-session-tree`): a read-only tool that checksums the files of `/usr` whose path holds the call's word, after a lead of 1.5 s in which the caller does not know the call. Against running the real call after the lead (`direct`), the session keeps the tool at the start of the lead and forks it on 1, 4 or 8 predicted calls, one right (`forked`), or none right (`missed`).
 
 - **Each group's time to result, the processor time of the forks not used, and every run's pass are recorded** (claim c7).
 - **A right guess gives the result at least 50 % sooner** with 4 forks than the call run after the lead (claim c8).

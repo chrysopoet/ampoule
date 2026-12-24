@@ -38,7 +38,7 @@ ampoule's belljar tier runs each command of a guest in a runner process, over on
 
 ### What a swarm costs
 
-Measured with ledgerbook (`examples/swarm.rs`, `examples/swarm.toml`, measurement `ampoule-clone-swarm`) on a guest that keeps belljar's test program `pause 64`, which fills 64 MiB and waits, with 1, 10 and 50 clones that each write 1 MiB, against as many guests each booted to run the program from its start:
+Measured with ledgerbook (`measurements/sandbox-sessions/swarm.rs`, `measurements/sandbox-sessions/swarm.toml`, measurement `ampoule-clone-swarm`) on a guest that keeps belljar's test program `pause 64`, which fills 64 MiB and waits, with 1, 10 and 50 clones that each write 1 MiB, against as many guests each booted to run the program from its start:
 
 - **The clone time and the memory of 1, 10 and 50 clones are recorded** (claim c5).
 - **A clone holds a small part of a world's memory:** 50 clones each hold a peak at least 80 % below a world run from its start (claim c6), since the kept pages are the file's.

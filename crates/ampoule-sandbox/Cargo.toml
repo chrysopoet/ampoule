@@ -14,3 +14,7 @@ spile = { path = "../../../../spile/src/crates/spile" }
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"
+
+[[example]]
+name = "weigh"
+path = "measurements/weigh/weigh.rs"

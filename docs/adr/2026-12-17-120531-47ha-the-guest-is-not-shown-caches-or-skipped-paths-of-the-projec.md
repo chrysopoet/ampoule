@@ -15,7 +15,7 @@ The guest has no use for most of such a folder. A build in the world writes its 
 
 ### What it costs
 
-Measured with ledgerbook (`examples/hide.toml`, measurement `ampoule-world-start`): `vm run -- true` in a project with a 500 MiB `target/` tagged as a cache, 2 warm-up and 7 recorded runs in each group, interleaved. Before, 973 to 1008 ms, median 994 ms. Now, 80 to 85 ms, median 83 ms. Every run passed (claims c6, c7).
+Measured with ledgerbook (`measurements/sandbox-sessions/hide.toml`, measurement `ampoule-world-start`): `vm run -- true` in a project with a 500 MiB `target/` tagged as a cache, 2 warm-up and 7 recorded runs in each group, interleaved. Before, 973 to 1008 ms, median 994 ms. Now, 80 to 85 ms, median 83 ms. Every run passed (claims c6, c7).
 
 ## Consequences
 

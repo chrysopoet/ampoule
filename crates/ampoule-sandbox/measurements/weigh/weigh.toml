@@ -5,7 +5,7 @@
 # Run from ampoule's root, with these set:
 #   AMP_WEIGH    the built example: target/release/examples/weigh
 #   AMP_PROJECT  the project folder: a .gitignore of `target/`, the files, and the tagged target/
-#   ledgerbook spec run crates/ampoule-sandbox/examples/weigh.toml
+#   ledgerbook spec run crates/ampoule-sandbox/measurements/weigh/weigh.toml
 spec = 1
 measurement = "ampoule-weigh"
 command = ["sh", "-c", '"$AMP_WEIGH" "$AMP_PROJECT"']

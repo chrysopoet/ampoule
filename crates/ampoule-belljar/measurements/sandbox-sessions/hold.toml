@@ -1,5 +1,5 @@
 # The fork budget's ADR: how many forks of a session this machine holds at once, on the belljar
-# tier (examples/hold.rs). The session keeps a tool that sleeps for the seconds it reads, and forks
+# tier (measurements/sandbox-sessions/hold.rs). The session keeps a tool that sleeps for the seconds it reads, and forks
 # it at once on a hold of 6 s: 16, 64 or 112 forks with no budget (`hold-N`); as many as the machine
 # starts, up to 256 (`limit`); or up to 64 under a budget of 256 MiB of memory, after one fork has
 # run to its end (`budget-256`). A run passes only when every fork held answered.
@@ -12,7 +12,7 @@
 #                 (~/.chrysopoet/ampoule/toolchains/<digest>/pack.img)
 #   FORK_RUNNER   the signed runner
 #   FORK_SCRATCH  a folder for the session's project, copies and relay
-#   ledgerbook spec run crates/ampoule-belljar/examples/hold.toml
+#   ledgerbook spec run crates/ampoule-belljar/measurements/sandbox-sessions/hold.toml
 spec = 1
 measurement = "ampoule-fork-hold"
 command = ["sh", "-c", '''

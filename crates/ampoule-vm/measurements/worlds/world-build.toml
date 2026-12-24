@@ -13,7 +13,7 @@
 #   LOOP_PROJECT  the vendored carboy checkout
 #   LOOP_POLICY   the policy: memory_mib = 8192, cpus = 14, toolchains = ["rust@1.100.1",
 #                 "userland@2026.12.15"], with its lock beside it
-#   ledgerbook spec run crates/ampoule-vm/examples/world-build.toml
+#   ledgerbook spec run crates/ampoule-vm/measurements/worlds/world-build.toml
 spec = 1
 measurement = "ampoule-world-build"
 command = ["sh", "-c", '''

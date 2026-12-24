@@ -13,7 +13,7 @@ The belljar packs what the guest is shown into one image, and an image over 16 G
 
 ### What it costs
 
-Measured with ledgerbook (`examples/weigh.toml`, measurement `ampoule-weigh`): weighing a folder of 50,000 files and a tagged 20,000-file cache, 3 warm-up and 15 recorded runs. 81 to 107 ms, median 84 ms, every run passing (claim c6).
+Measured with ledgerbook (`measurements/weigh/weigh.toml`, measurement `ampoule-weigh`): weighing a folder of 50,000 files and a tagged 20,000-file cache, 3 warm-up and 15 recorded runs. 81 to 107 ms, median 84 ms, every run passing (claim c6).
 
 ## Consequences
 

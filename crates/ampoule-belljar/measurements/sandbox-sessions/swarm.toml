@@ -1,4 +1,4 @@
-# The clone ADR: a swarm through the machine port (examples/swarm.rs). A belljar guest keeps
+# The clone ADR: a swarm through the machine port (measurements/sandbox-sessions/swarm.rs). A belljar guest keeps
 # `pause 64` (64 MiB filled, waiting for its standard input), then 1, 10 or 50 clones of it start at
 # once, each in a runner of its own, each writing 1 MiB and ending (`clones`); or as many guests each
 # boot and run the same program from its start, one after another (`fresh`). Each run gives the
@@ -13,7 +13,7 @@
 #   SWARM_IMAGE    a root folder with /bin/sh, such as potion's bootstrap root
 #   SWARM_RUNNER   the signed runner
 #   SWARM_SCRATCH  a folder for the root's clone
-#   ledgerbook spec run crates/ampoule-belljar/examples/swarm.toml
+#   ledgerbook spec run crates/ampoule-belljar/measurements/sandbox-sessions/swarm.toml
 spec = 1
 measurement = "ampoule-clone-swarm"
 command = ["sh", "-c", '''

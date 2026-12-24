@@ -312,7 +312,7 @@ body = """
    - a run stopped at its time limit is `TimedOut`;
    - an exit code is `Failed { exit, stderr }`, and a signal is `Failed` with `128 + signal`. `stderr` is the end of the program's real standard error in the guest, kept by potion's `InstallError::failed` (at most 16 KiB), so a caller can say why an installer stopped without reading a log; its standard output is not kept;
    - a run that could not start, the interrupt, or a failure of the VM is `Unavailable`, with the sandbox's own message as detail;
-   - the measurement example `examples/install.rs` prints a failed install's identity in its JSON `error` field (`refused`, `timed_out`, `failed` with `exit`, `unavailable`, `plan`, `store`), and the detail on standard error only.
+   - the measurement example `measurements/installation/install.rs` prints a failed install's identity in its JSON `error` field (`refused`, `timed_out`, `failed` with `exit`, `unavailable`, `plan`, `store`), and the detail on standard error only.
 4. **The architecture of a plan must be the host's.** A plan for another is `Unavailable`; there is no cross-architecture run.
 5. **The adapter holds no pack logic.** Which hosts, which program and which version are potion's. The adapter decides only how the sandbox runs it.
 
@@ -407,7 +407,7 @@ body = """
 - **A copy's snapshots are read with carboy's walk:** carboy's `DirSource` lists each folder with the system's bulk call (`getattrlistbulk` on macOS, a `read_dir` and one `lstat` for each entry elsewhere), one folder at a time, on one thread. A subfolder removed before it is listed is skipped; the first other error stops the walk and is returned. The snapshot is what it was: every file, link and folder with its change time, anything else left out, so the core's rule that compares them is unchanged, and the workspace contract passes on it. ampoule keeps no walk of its own.
 - **carboy's line and diff are not used for a workspace.** A line refreshed by walk and diffed costs more than the layer's reading of its upper folder (claim c5), and its first image packs every file of the project, so a run's start and its disk grow with the project's bytes. A copy's starting points move path by path when a part of its changes is applied or discarded, which two images of the folder cannot hold. The figures are in the measurement `ampoule-changeset`.
 - **The removal stays one thread** (the standard library's), since several gained nothing.
-- **`ampoule-clone` has two measurement programs:** `examples/workspace.rs` prints the phases of one copy as a ledgerbook run, and `examples/changeset.rs`, with its spec beside it, the cost of reading 100 changes in 100,000 files by the copy, the layer and carboy's line.
+- **`ampoule-clone` has two measurement programs:** `measurements/workspace/workspace.rs` prints the phases of one copy as a ledgerbook run, and `measurements/workspace/changeset.rs`, with its spec beside it, the cost of reading 100 changes in 100,000 files by the copy, the layer and carboy's line.
 
 """
 
@@ -614,7 +614,7 @@ body = """
 
 ### What a turn costs
 
-Measured with ledgerbook (`examples/turns.rs`, `examples/turns.toml`, measurement `ampoule-turns`) on a world of a root folder (the guest image's, when it was measured) with a read-only grant of 100,000 files of 64 bytes, five commands of one guest each:
+Measured with ledgerbook (`measurements/sandbox-sessions/turns.rs`, `measurements/sandbox-sessions/turns.toml`, measurement `ampoule-turns`) on a world of a root folder (the guest image's, when it was measured) with a read-only grant of 100,000 files of 64 bytes, five commands of one guest each:
 
 - **A command after a host's edit, or after a run that wrote, costs less** with the refreshed image over its base than with the world packed again whole, the spreads apart (claims c20 and c34). A command when nothing changed costs the same with both (claim c35).
 - **Each command pays carboy's walk:** before the refresh at each turn, a command when nothing changed cost no walk (claim c21), and the walk's tables raise the runner's peak footprint (claim c22).
@@ -850,7 +850,7 @@ body = """
 
 ### What a swarm costs
 
-Measured with ledgerbook (`examples/swarm.rs`, `examples/swarm.toml`, measurement `ampoule-clone-swarm`) on a guest that keeps belljar's test program `pause 64`, which fills 64 MiB and waits, with 1, 10 and 50 clones that each write 1 MiB, against as many guests each booted to run the program from its start:
+Measured with ledgerbook (`measurements/sandbox-sessions/swarm.rs`, `measurements/sandbox-sessions/swarm.toml`, measurement `ampoule-clone-swarm`) on a guest that keeps belljar's test program `pause 64`, which fills 64 MiB and waits, with 1, 10 and 50 clones that each write 1 MiB, against as many guests each booted to run the program from its start:
 
 - **The clone time and the memory of 1, 10 and 50 clones are recorded** (claim c5).
 - **A clone holds a small part of a world's memory:** 50 clones each hold a peak at least 80 % below a world run from its start (claim c6), since the kept pages are the file's.
@@ -1089,7 +1089,7 @@ body = """
 
 ### What it costs
 
-Measured with ledgerbook (`examples/fork.rs`, `examples/fork.toml`, measurement `ampoule-session-tree`): a read-only tool that checksums the files of `/usr` whose path holds the call's word, after a lead of 1.5 s in which the caller does not know the call. Against running the real call after the lead (`direct`), the session keeps the tool at the start of the lead and forks it on 1, 4 or 8 predicted calls, one right (`forked`), or none right (`missed`).
+Measured with ledgerbook (`measurements/sandbox-sessions/fork.rs`, `measurements/sandbox-sessions/fork.toml`, measurement `ampoule-session-tree`): a read-only tool that checksums the files of `/usr` whose path holds the call's word, after a lead of 1.5 s in which the caller does not know the call. Against running the real call after the lead (`direct`), the session keeps the tool at the start of the lead and forks it on 1, 4 or 8 predicted calls, one right (`forked`), or none right (`missed`).
 
 - **Each group's time to result, the processor time of the forks not used, and every run's pass are recorded** (claim c7).
 - **A right guess gives the result at least 50 % sooner** with 4 forks than the call run after the lead (claim c8).
@@ -1168,7 +1168,7 @@ body = """
 
 ### What a machine holds
 
-Measured with ledgerbook (`examples/hold.rs`, `examples/hold.toml`, measurement `ampoule-fork-hold`): forks of a kept tool that each hold their process for a time, started at once: 16, 64 and 112 of them, as many as the machine starts, and as many as a memory budget of 256 MiB allows.
+Measured with ledgerbook (`measurements/sandbox-sessions/hold.rs`, `measurements/sandbox-sessions/hold.toml`, measurement `ampoule-fork-hold`): forks of a kept tool that each hold their process for a time, started at once: 16, 64 and 112 of them, as many as the machine starts, and as many as a memory budget of 256 MiB allows.
 
 - **Every fork answered, in every group** (claim c4).
 - **A fork holds little:** its largest peak footprint is at most 32 MiB (claim c5), so memory is not what stops a machine with gigabytes from holding forks.
@@ -1241,7 +1241,7 @@ body = """
 
 ### What it costs
 
-Measured with ledgerbook (`examples/hide.toml`, measurement `ampoule-world-start`): `vm run -- true` in a project with a 500 MiB `target/` tagged as a cache, 2 warm-up and 7 recorded runs in each group, interleaved. Before, 973 to 1008 ms, median 994 ms. Now, 80 to 85 ms, median 83 ms. Every run passed (claims c6, c7).
+Measured with ledgerbook (`measurements/sandbox-sessions/hide.toml`, measurement `ampoule-world-start`): `vm run -- true` in a project with a 500 MiB `target/` tagged as a cache, 2 warm-up and 7 recorded runs in each group, interleaved. Before, 973 to 1008 ms, median 994 ms. Now, 80 to 85 ms, median 83 ms. Every run passed (claims c6, c7).
 
 """
 
@@ -1308,7 +1308,7 @@ body = """
 
 ### What it costs
 
-Measured with ledgerbook (`examples/weigh.toml`, measurement `ampoule-weigh`): weighing a folder of 50,000 files and a tagged 20,000-file cache, 3 warm-up and 15 recorded runs. 81 to 107 ms, median 84 ms, every run passing (claim c6).
+Measured with ledgerbook (`measurements/weigh/weigh.toml`, measurement `ampoule-weigh`): weighing a folder of 50,000 files and a tagged 20,000-file cache, 3 warm-up and 15 recorded runs. 81 to 107 ms, median 84 ms, every run passing (claim c6).
 
 """
 

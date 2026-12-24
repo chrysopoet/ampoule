@@ -41,30 +41,38 @@ fn main() -> ExitCode {
     let (tree, scratch) = (PathBuf::from(tree), PathBuf::from(scratch));
     make_tree(&tree, files);
     let _ = fs::remove_dir_all(&scratch);
-    fs::create_dir_all(&scratch).unwrap();
+    fs::create_dir_all(&scratch).expect("sandbox measurement requires a valid workspace");
     let ms = |from: Instant| from.elapsed().as_secs_f64() * 1000.0;
     let (start, read, found) = match what.as_str() {
         "copy" => {
             let started = Instant::now();
             let workspace = DiskCloner::new(scratch.join("copies"))
                 .clone_workspace(&tree)
-                .unwrap();
+                .expect("sandbox measurement requires a valid workspace");
             let start = ms(started);
             change(workspace.root(), changes);
             let started = Instant::now();
-            let set = workspace.changes().unwrap();
+            let set = workspace
+                .changes()
+                .expect("sandbox measurement requires a valid workspace");
             (start, ms(started), count(&set))
         }
         "layer" => {
             let started = Instant::now();
             let workspace = LayerCloner::new(scratch.join("layers"))
                 .clone_workspace(&tree)
-                .unwrap();
+                .expect("sandbox measurement requires a valid workspace");
             let start = ms(started);
-            let upper = workspace.layer().unwrap().dir.join(LAYER_UPPER);
+            let upper = workspace
+                .layer()
+                .expect("sandbox measurement requires a valid workspace")
+                .dir
+                .join(LAYER_UPPER);
             write_upper(&tree, &upper, changes);
             let started = Instant::now();
-            let set = workspace.changes().unwrap();
+            let set = workspace
+                .changes()
+                .expect("sandbox measurement requires a valid workspace");
             (start, ms(started), count(&set))
         }
         "line-diff" => {
@@ -73,15 +81,24 @@ fn main() -> ExitCode {
             let line = carboy_fs::Line::new(scratch.join("line"));
             let source = carboy_walk::DirSource::new(&copy);
             let started = Instant::now();
-            line.refresh(&source).unwrap();
+            line.refresh(&source)
+                .expect("sandbox measurement requires a valid workspace");
             let start = ms(started);
-            let before = line.current().unwrap().unwrap();
+            let before = line
+                .current()
+                .expect("a refreshed workspace has a current image")
+                .expect("sandbox measurement requires a valid workspace");
             change(&copy, changes);
             let started = Instant::now();
-            line.refresh(&source).unwrap();
-            let after = line.current().unwrap().unwrap();
+            line.refresh(&source)
+                .expect("sandbox measurement requires a valid workspace");
+            let after = line
+                .current()
+                .expect("a refreshed workspace has a current image")
+                .expect("sandbox measurement requires a valid workspace");
             let mut n = 0;
-            carboy::diff(&before.image(), &after.image(), &mut |_, _| n += 1).unwrap();
+            carboy::diff(&before.image(), &after.image(), &mut |_, _| n += 1)
+                .expect("sandbox measurement requires a valid workspace");
             (start, ms(started), n)
         }
         other => {
@@ -116,11 +133,12 @@ fn make_tree(dir: &Path, files: usize) {
     for i in 0..files {
         let folder = dir.join(format!("d{:04}", i / 100));
         if i % 100 == 0 {
-            fs::create_dir_all(&folder).unwrap();
+            fs::create_dir_all(&folder).expect("sandbox measurement requires a valid workspace");
         }
-        fs::write(folder.join(format!("f{:03}.txt", i % 100)), [b'x'; 64]).unwrap();
+        fs::write(folder.join(format!("f{:03}.txt", i % 100)), [b'x'; 64])
+            .expect("sandbox measurement requires a valid workspace");
     }
-    fs::write(dir.join(".made"), b"").unwrap();
+    fs::write(dir.join(".made"), b"").expect("sandbox measurement requires a valid workspace");
 }
 
 fn clone_tree(tree: &Path, to: &Path) {
@@ -129,15 +147,20 @@ fn clone_tree(tree: &Path, to: &Path) {
         .arg(tree)
         .arg(to)
         .status()
-        .unwrap();
+        .expect("sandbox measurement requires a valid workspace");
     assert!(status.success(), "the tree could not be cloned");
 }
 
 /// The folders that get the changes: `n / 5` of them, spread over the tree.
 fn folders(tree: &Path, n: usize) -> Vec<PathBuf> {
     let mut all: Vec<String> = fs::read_dir(tree)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .expect("sandbox measurement requires a valid workspace")
+        .map(|e| {
+            e.expect("sandbox measurement requires a valid workspace")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
         .filter(|name| name.starts_with('d'))
         .collect();
     all.sort();
@@ -154,11 +177,16 @@ fn folders(tree: &Path, n: usize) -> Vec<PathBuf> {
 /// file removed and a file made.
 fn change(tree: &Path, n: usize) {
     for at in folders(tree, n) {
-        fs::write(at.join("f000.txt"), [b'y'; 64]).unwrap();
-        fs::write(at.join("f001.txt"), [b'y'; 65]).unwrap();
-        fs::write(at.join("f002.txt"), [b'y'; 66]).unwrap();
-        fs::remove_file(at.join("f003.txt")).unwrap();
-        fs::write(at.join("new.txt"), b"new").unwrap();
+        fs::write(at.join("f000.txt"), [b'y'; 64])
+            .expect("sandbox measurement requires a valid workspace");
+        fs::write(at.join("f001.txt"), [b'y'; 65])
+            .expect("sandbox measurement requires a valid workspace");
+        fs::write(at.join("f002.txt"), [b'y'; 66])
+            .expect("sandbox measurement requires a valid workspace");
+        fs::remove_file(at.join("f003.txt"))
+            .expect("sandbox measurement requires a valid workspace");
+        fs::write(at.join("new.txt"), b"new")
+            .expect("sandbox measurement requires a valid workspace");
     }
 }
 
@@ -166,12 +194,17 @@ fn change(tree: &Path, n: usize) {
 /// written there with other bytes, and one made.
 fn write_upper(tree: &Path, upper: &Path, n: usize) {
     for at in folders(tree, n) {
-        let folder = upper.join(at.file_name().unwrap());
-        fs::create_dir_all(&folder).unwrap();
+        let folder = upper.join(
+            at.file_name()
+                .expect("sandbox measurement requires a valid workspace"),
+        );
+        fs::create_dir_all(&folder).expect("sandbox measurement requires a valid workspace");
         for name in ["f000.txt", "f001.txt", "f002.txt", "f003.txt"] {
-            fs::write(folder.join(name), [b'y'; 64]).unwrap();
+            fs::write(folder.join(name), [b'y'; 64])
+                .expect("sandbox measurement requires a valid workspace");
         }
-        fs::write(folder.join("new.txt"), b"new").unwrap();
+        fs::write(folder.join("new.txt"), b"new")
+            .expect("sandbox measurement requires a valid workspace");
     }
 }
 
