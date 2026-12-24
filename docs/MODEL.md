@@ -68,6 +68,7 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 - `chrysopoet/ampoule/target-receipts` State and test which outputs agree across hosts
 - `chrysopoet/ampoule/compute-ports` Evaluate explicit compute and guest service grants
 - `chrysopoet/ampoule/idle-world-cost` Compare idle reclaim and wake costs in a Belljar session · after `chrysopoet/ampoule/start-path`
+- `chrysopoet/ampoule/effect-grants` Translate operation requirements into bounded execution grants
 
 ## Open questions
 
