@@ -11,7 +11,8 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 
 ## Goals
 
-No goal recorded.
+- **Current** · `runner-diagnosis` Identify unsigned runners before launching a VM
+  - [ ] `zpcg/c1` Signed, unsigned and missing runner fixtures give distinct results and the unsigned case explains the required entitlement.
 
 ## Plan
 
