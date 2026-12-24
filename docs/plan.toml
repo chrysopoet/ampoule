@@ -23,14 +23,6 @@
 # --------------------------------------------------------------- next
 
 [[item]]
-id = "grader-worlds"
-horizon = "next"
-title = "Prove Apprentice candidate and grader worlds are independent"
-design = '''
-Fork disposable attempts from one pinned seed. Change a source file, test and ignored artifact in the candidate. Verify only the reviewed source patch reaches a fresh grader and a second attempt starts clean for apprentice-a0-world.
-'''
-
-[[item]]
 id = "belljar-runner-signature"
 horizon = "next"
 title = "Say when the belljar runner is there but not signed"
@@ -135,6 +127,14 @@ design = '''
 '''
 
 # --------------------------------------------------------------- later
+
+[[item]]
+id = "grader-worlds"
+horizon = "later"
+title = "Prove Apprentice candidate and grader worlds are independent"
+design = '''
+Fork disposable attempts from one pinned seed. Change a source file, test and ignored artifact in the candidate. Verify only the reviewed source patch reaches a fresh grader and a second attempt starts clean. Keep this product regression check separate from the completed Apprentice A0 controls.
+'''
 
 [[item]]
 id = "compounder-execution"
