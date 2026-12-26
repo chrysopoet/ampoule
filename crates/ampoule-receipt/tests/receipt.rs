@@ -221,9 +221,9 @@ fn a_changed_receipt_or_signature_does_not_verify() {
 fn a_signature_is_ed25519_and_ml_dsa_65_together_with_exact_lengths() {
     let (_store, key) = new_key();
     let signature = &signed(&key)["signature"];
-    assert_eq!(signature["algorithm"], "ed25519+ml-dsa-65");
-    assert_eq!(ALGORITHM, "ed25519+ml-dsa-65");
-    // Ed25519's 32-byte key and 64-byte signature, then ML-DSA-65's 1952 and 3309 (FIPS 204).
+    assert_eq!(signature["algorithm"], "id-MLDSA65-Ed25519-SHA512");
+    assert_eq!(ALGORITHM, "id-MLDSA65-Ed25519-SHA512");
+    // ML-DSA-65 precedes Ed25519 in both fields.
     assert_eq!(PUBLIC_KEY_BYTES, 32 + 1952);
     assert_eq!(SIGNATURE_BYTES, 64 + 3309);
     assert_eq!(
@@ -247,38 +247,39 @@ fn both_parts_must_verify_so_one_changed_or_stripped_does_not() {
         .unwrap()
         .to_string();
     let theirs = other.public_key();
-    // The hex of the Ed25519 part ends here, in the value and in the key.
-    let (ed_value, ed_key) = (2 * 64, 2 * 32);
+    // The hex of the ML-DSA-65 part ends here, in the value and in the key.
+    let (ml_value, ml_key) = (2 * 3309, 2 * 1952);
     let flip = |text: &str, at: usize| {
         let mut bytes = text.as_bytes().to_vec();
         bytes[at] = if bytes[at] == b'0' { b'1' } else { b'0' };
         String::from_utf8(bytes).unwrap()
     };
     let cases = [
+        ("the ML-DSA-65 signature changed", "value", flip(&value, 0)),
         (
-            "the ML-DSA-65 signature changed",
+            "the Ed25519 signature changed",
             "value",
-            flip(&value, value.len() - 1),
+            flip(&value, ml_value),
         ),
         (
             "the ML-DSA-65 signature stripped",
             "value",
-            value[..ed_value].to_string(),
+            value[ml_value..].to_string(),
         ),
         (
             "the Ed25519 signature stripped",
             "value",
-            value[ed_value..].to_string(),
+            value[..ml_value].to_string(),
         ),
         (
             "another ML-DSA-65 key",
             "public_key",
-            format!("{}{}", &public[..ed_key], &theirs[ed_key..]),
+            format!("{}{}", &theirs[..ml_key], &public[ml_key..]),
         ),
         (
             "another Ed25519 key",
             "public_key",
-            format!("{}{}", &theirs[..ed_key], &public[ed_key..]),
+            format!("{}{}", &public[..ml_key], &theirs[ml_key..]),
         ),
     ];
     for (case, field, text) in cases {
@@ -290,6 +291,9 @@ fn both_parts_must_verify_so_one_changed_or_stripped_does_not() {
             "{case}"
         );
     }
+    let mut legacy = document.clone();
+    legacy["signature"]["algorithm"] = json!("ed25519+ml-dsa-65");
+    assert_eq!(verify(&legacy).unwrap_err().code(), "receipt_invalid");
     let mut ed25519_only = document.clone();
     ed25519_only["signature"]["algorithm"] = json!("ed25519");
     assert_eq!(verify(&ed25519_only).unwrap_err().code(), "receipt_invalid");
@@ -305,7 +309,7 @@ fn the_ed25519_part_of_the_key_is_the_seeds_key() {
         .write(ACCOUNT, format!("{seed}{}", "07".repeat(32)).as_bytes())
         .unwrap();
     let key = ReceiptKey::load_or_create(&store, ACCOUNT).unwrap();
-    assert!(key.public_key().starts_with(public));
+    assert!(key.public_key().ends_with(public));
     // The same seeds make the same key, so the ML-DSA-65 part is made from its seed too.
     let again = ReceiptKey::load(&store, ACCOUNT).unwrap().unwrap();
     assert_eq!(key.public_key(), again.public_key());

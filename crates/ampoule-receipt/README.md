@@ -16,7 +16,7 @@ Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, [`ampo
 | `ReceiptKey::load_or_create(store, account)` | The user's key: an Ed25519 seed and an ML-DSA-65 seed, 64 bytes in hex, kept in the secret store under `account`, made from the system's random source and added the first time. When another process adds one meanwhile, that one is used. A kept key of the Ed25519-only form (32 bytes) is refused and left as it is |
 | `ReceiptKey::load(store, account)` | The kept key, or `None`; nothing is made |
 | `ReceiptKey::warm()` | Seals an empty log and drops it, so the one-time set-up of a process's first seal (about 20 ms) is paid off the path of a run. Changes nothing a later seal or signature gives |
-| `ReceiptKey::sign(&receipt)` | `{"algorithm": "ed25519+ml-dsa-65", "public_key": HEX, "value": HEX}`: the key and the value are the Ed25519 part, then the ML-DSA-65 part |
+| `ReceiptKey::sign(&receipt)` | `{"algorithm": "id-MLDSA65-Ed25519-SHA512", "public_key": HEX, "value": HEX}`: the key and the value are the ML-DSA-65 part, then the Ed25519 part |
 | `verify(&document)` | Checks a document's `receipt` (a run's document, or a sandbox session's `finished` event): its boundary log first, so a changed decision is `receipt_log_broken` at its index, then its `signature`, of which both parts must verify, then that the log is sealed with the key that signed it. Returns the signer's public key |
 | `ALGORITHM`, `PUBLIC_KEY_BYTES`, `SIGNATURE_BYTES` | touchmark's: the algorithm a signature names, and the exact lengths of its key (1984 bytes) and value (3373 bytes) |
 | `Error` | `receipt_invalid`, `receipt_malformed`, `receipt_key`, and for the boundary log `receipt_log_broken` (with the index), `receipt_log_seal`, `receipt_log_head`, `receipt_log_malformed`, from `Error::code`; `Error::Store` carries the store's own code |
@@ -28,6 +28,8 @@ let signature = key.sign(&receipt)?;
 ```
 
 The command keeps the key in the system's secret store, under the account [`ampoule-data`](../ampoule-data/README.md) gives, through [`ampoule-vm`](../ampoule-vm/README.md)'s `Secrets`.
+
+RFC 10073 uses a separate `receipt-key-rfc10073` account. The first signing run creates a fresh key there and leaves the old account untouched. Record the new public key with `ampoule receipt key` and update trusted pins through an authenticated channel. The new verifier rejects old signatures. Keep the prior verifier and trusted key for archives.
 
 ## Tests
 

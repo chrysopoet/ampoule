@@ -60,13 +60,13 @@ impl ReceiptKey {
         let _ = self.seal(&chain);
     }
 
-    /// The public key, in hex: the Ed25519 key, then the ML-DSA-65 key.
+    /// The public key, in hex: the ML-DSA-65 key, then the Ed25519 key.
     pub fn public_key(&self) -> String {
         touchmark::encode_public_key(&self.key)
     }
 
-    /// The signature of `receipt`, as a run's document holds it: the Ed25519 signature, then the
-    /// ML-DSA-65 signature, of the same signed bytes.
+    /// The signature of `receipt`, as a run's document holds it: the ML-DSA-65 signature, then the
+    /// Ed25519 signature, over the RFC 10073 message representative.
     pub fn sign(&self, receipt: &Json) -> Result<Json, Error> {
         Ok(touchmark::sign(&self.key, SIGNED_HEADER, receipt)?)
     }

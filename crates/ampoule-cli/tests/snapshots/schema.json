@@ -1085,7 +1085,7 @@
       "additionalProperties": false,
       "properties": {
         "public_key": {
-          "description": "This user's public key, in hex: the Ed25519 key, then the ML-DSA-65 key.",
+          "description": "This user's public key, in hex: the ML-DSA-65 key, then the Ed25519 key.",
           "pattern": "^[0-9a-f]{3968}$",
           "type": "string"
         }
@@ -1100,7 +1100,7 @@
       "description": "A receipt that verified. One that does not is an error, receipt_invalid, exit 3.",
       "properties": {
         "public_key": {
-          "description": "The public key that signed it, in hex: the Ed25519 key, then the ML-DSA-65 key.",
+          "description": "The public key that signed it, in hex: the ML-DSA-65 key, then the Ed25519 key.",
           "pattern": "^[0-9a-f]{3968}$",
           "type": "string"
         },
@@ -1510,7 +1510,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "algorithm": {
-                      "const": "ed25519+ml-dsa-65"
+                      "const": "id-MLDSA65-Ed25519-SHA512"
                     },
                     "public_key": {
                       "pattern": "^[0-9a-f]{3968}$",
@@ -1712,15 +1712,15 @@
           "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together; `receipt verify` checks it, and both parts must verify.",
           "properties": {
             "algorithm": {
-              "const": "ed25519+ml-dsa-65"
+              "const": "id-MLDSA65-Ed25519-SHA512"
             },
             "public_key": {
-              "description": "The Ed25519 public key, then the ML-DSA-65 public key, in hex.",
+              "description": "The ML-DSA-65 public key, then the Ed25519 public key, in hex.",
               "pattern": "^[0-9a-f]{3968}$",
               "type": "string"
             },
             "value": {
-              "description": "The Ed25519 signature, then the ML-DSA-65 signature, in hex.",
+              "description": "The ML-DSA-65 signature, then the Ed25519 signature, in hex.",
               "pattern": "^[0-9a-f]{6746}$",
               "type": "string"
             }
@@ -2064,7 +2064,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "algorithm": {
-                          "const": "ed25519+ml-dsa-65"
+                          "const": "id-MLDSA65-Ed25519-SHA512"
                         },
                         "public_key": {
                           "pattern": "^[0-9a-f]{3968}$",
@@ -2266,15 +2266,15 @@
               "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together; `receipt verify` checks it, and both parts must verify.",
               "properties": {
                 "algorithm": {
-                  "const": "ed25519+ml-dsa-65"
+                  "const": "id-MLDSA65-Ed25519-SHA512"
                 },
                 "public_key": {
-                  "description": "The Ed25519 public key, then the ML-DSA-65 public key, in hex.",
+                  "description": "The ML-DSA-65 public key, then the Ed25519 public key, in hex.",
                   "pattern": "^[0-9a-f]{3968}$",
                   "type": "string"
                 },
                 "value": {
-                  "description": "The Ed25519 signature, then the ML-DSA-65 signature, in hex.",
+                  "description": "The ML-DSA-65 signature, then the Ed25519 signature, in hex.",
                   "pattern": "^[0-9a-f]{6746}$",
                   "type": "string"
                 }

@@ -277,12 +277,12 @@ impl Locations {
 
 impl Locations {
     /// The account of the user's receipt key in the secret store:
-    /// `<id>/receipt-key`, where the id is that of ampoule's own folder,
+    /// `<id>/receipt-key-rfc10073`, where the id is that of ampoule's own folder,
     /// `<home>/.chrysopoet/ampoule`, made the first time it is asked for. It is not per project.
     pub fn receipt_key_account(&self) -> Result<String, DataError> {
         let folder = workroom_fs::products_root(&self.home).join(PRODUCT);
         create_private_dir(&folder)?;
-        Ok(format!("{}/receipt-key", store_id(&folder)?))
+        Ok(format!("{}/receipt-key-rfc10073", store_id(&folder)?))
     }
 }
 

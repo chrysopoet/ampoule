@@ -189,7 +189,7 @@ fn the_receipt_keys_account_is_the_users_not_a_workspaces() {
     let workspace = create_workspace(&home, &home.project);
     let locations = locations(&home);
     let account = locations.receipt_key_account().unwrap();
-    assert!(account.ends_with("/receipt-key"), "{account}");
+    assert!(account.ends_with("/receipt-key-rfc10073"), "{account}");
     assert_eq!(locations.receipt_key_account().unwrap(), account);
     assert_ne!(
         id_of(&locations.secret_account(&workspace, "TOKEN").unwrap()),
