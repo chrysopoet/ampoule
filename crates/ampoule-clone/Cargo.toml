@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 ampoule-upper = { path = "../ampoule-upper" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }

@@ -124,6 +124,7 @@ dependencies = [
  "sequester-process",
  "serde_json",
  "tempfile",
+ "toml",
  "workroom",
  "workroom-fs",
 ]
