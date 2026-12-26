@@ -50,7 +50,7 @@ pub fn document() -> Json {
                 "description": "A receipt that verified. One that does not is an error, receipt_invalid, exit 3.",
                 "properties": {
                     "valid": { "const": true },
-                    "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "The public key that signed it, in hex: the Ed25519 key, then the ML-DSA-65 key." },
+                    "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "The public key that signed it, in hex: the ML-DSA-65 key, then the Ed25519 key." },
                     "this_users_key": { "type": ["boolean", "null"], "description": "Whether that key is this user's, read from the secret store and never made by `receipt verify`; null on a system with no secret store yet. Whether to trust another key is the verifier's to decide." },
                 } },
             "toolchain_lock": lock_schema(),
@@ -69,7 +69,7 @@ pub fn document() -> Json {
                     "deleted": { "type": "boolean", "description": "Whether the secret had a value, now removed; false when it had none." },
                 } },
             "receipt_key": { "type": "object", "required": ["public_key"], "additionalProperties": false,
-                "properties": { "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "This user's public key, in hex: the Ed25519 key, then the ML-DSA-65 key." } } },
+                "properties": { "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "This user's public key, in hex: the ML-DSA-65 key, then the Ed25519 key." } } },
             "native_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail", "gpu", "socket"], "additionalProperties": false,
                 "description": "How a program run by `native run` ended.",
                 "properties": {
@@ -274,8 +274,8 @@ fn vm_run_output() -> Json {
                 "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together; `receipt verify` checks it, and both parts must verify.",
                 "properties": {
                     "algorithm": {"const": ampoule_receipt::ALGORITHM},
-                    "public_key": {"type": "string", "pattern": public_key_pattern(), "description": "The Ed25519 public key, then the ML-DSA-65 public key, in hex."},
-                    "value": {"type": "string", "pattern": format!("^[0-9a-f]{{{}}}$", 2 * ampoule_receipt::SIGNATURE_BYTES), "description": "The Ed25519 signature, then the ML-DSA-65 signature, in hex."},
+                    "public_key": {"type": "string", "pattern": public_key_pattern(), "description": "The ML-DSA-65 public key, then the Ed25519 public key, in hex."},
+                    "value": {"type": "string", "pattern": format!("^[0-9a-f]{{{}}}$", 2 * ampoule_receipt::SIGNATURE_BYTES), "description": "The ML-DSA-65 signature, then the Ed25519 signature, in hex."},
                 }},
             "applied": {"type": "boolean"},
             "policy_line": {"type": ["string", "null"], "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow."}
