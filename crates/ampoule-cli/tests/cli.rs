@@ -1779,8 +1779,8 @@ mod vm {
         assert_eq!(value["outcome"]["exit"], serde_json::json!({"code": 0}));
     }
 
-    /// `--timeout` stops a command that runs past it and reports it. Its partial changes are recorded
-    /// in the receipt, and the project is unchanged, since the run was not asked to apply them.
+    /// Cancellation keeps output but discards the layer (ADR nbn5). Read the edit back so
+    /// the test cannot pass if the deadline fired before the command wrote anything.
     #[test]
     #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
@@ -1790,7 +1790,11 @@ mod vm {
         let output = real
             .command(
                 &["--timeout", "2s"],
-                &["sh", "-c", "echo x > /work/notes.txt; sleep 60"],
+                &[
+                    "sh",
+                    "-c",
+                    "echo x > /work/notes.txt && cat /work/notes.txt && sleep 60",
+                ],
             )
             .output()
             .unwrap();
@@ -1805,10 +1809,11 @@ mod vm {
             value["outcome"]["exit"],
             serde_json::json!({"timed_out": true})
         );
+        assert_eq!(value["outcome"]["stdout"], "x\n");
         assert_eq!(value["applied"], Json::Bool(false));
         assert_eq!(
-            value["changeset"]["changed"],
-            serde_json::json!([{"path": "notes.txt", "kind": "file"}])
+            value["changeset"],
+            serde_json::json!({"added": [], "changed": [], "deleted": []})
         );
         assert_eq!(
             fs::read_to_string(real.project.join("notes.txt")).unwrap(),
