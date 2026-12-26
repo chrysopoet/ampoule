@@ -17,7 +17,6 @@ No goal recorded.
 
 ### Next
 
-- `chrysopoet/ampoule/timeout-keeps-earlier-writes` A command stopped at its timeout reports the writes it made before · ready
 - `chrysopoet/ampoule/toolchain-criteria` Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack · ready
 - `chrysopoet/ampoule/build-peak-and-write-timing` What the rest of the build's peak is, and which step of the write run is slower · ready
 - `chrysopoet/ampoule/real-vm-revert-test` Automate the real-VM checks: vm run --apply with a refused path, and the revert test · ready

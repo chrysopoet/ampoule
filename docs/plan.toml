@@ -25,14 +25,6 @@ namespace = "chrysopoet/ampoule"
 # --------------------------------------------------------------- next
 
 [[item]]
-id = "chrysopoet/ampoule/timeout-keeps-earlier-writes"
-horizon = "next"
-title = "A command stopped at its timeout reports the writes it made before"
-design = '''
-The real-VM test `vm::a_command_past_its_timeout_is_stopped_and_reported_and_changes_nothing` (crates/ampoule-cli/tests/cli.rs) fails at 9df243f and after: `echo x > /work/notes.txt; sleep 60` with `--timeout 2s` is stopped and reported as timed out, but its changeset is empty where the test expects `notes.txt`. Either the guest's write has not reached the layer's upper folder when the world is stopped, or the stop drops it. The guest should be asked to sync its writes before it is stopped at its limit, or the test's expectation should change with an ADR if a stopped run is meant to lose them. Needs only this machine.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/toolchain-criteria"
 horizon = "next"
 title = "Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack"
