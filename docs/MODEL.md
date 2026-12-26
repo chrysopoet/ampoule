@@ -11,14 +11,12 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 
 ## Goals
 
-- **Current** · `chrysopoet/ampoule/runner-diagnosis` Identify unsigned runners before launching a VM
-  - [ ] `chrysopoet/ampoule/zpcg/c1` Signed, unsigned and missing runner fixtures give distinct results and the unsigned case explains the required entitlement.
+No goal recorded.
 
 ## Plan
 
 ### Next
 
-- `chrysopoet/ampoule/belljar-runner-signature` Say when the belljar runner is there but not signed · ready
 - `chrysopoet/ampoule/timeout-keeps-earlier-writes` A command stopped at its timeout reports the writes it made before · ready
 - `chrysopoet/ampoule/toolchain-criteria` Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack · ready
 - `chrysopoet/ampoule/build-peak-and-write-timing` What the rest of the build's peak is, and which step of the write run is slower · ready
