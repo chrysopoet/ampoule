@@ -94,14 +94,6 @@ design = '''
 A Rust `target/` is hidden today only when it carries `CACHEDIR.TAG` (ADR 47ha). Also hide, by a fixed rule and with no setting, `target/` beside a `Cargo.toml`, `__pycache__/`, and a `.venv/` with a `pyvenv.cfg`, so an untagged one does not weigh into the image (the limit is 16 GiB). Risk: none added, the guest is shown less; the only failure is a wrong guess that hides a folder a command needs, which fails loudly, and the rule names only folders by marker, so nothing in a project can widen what is shown. A test per marker, a test that a folder beside no marker is still shown, and a measurement of the image size and the copy time before and after with ledgerbook.
 '''
 
-[[item]]
-id = "chrysopoet/ampoule/crates-inherit-workspace-lints"
-horizon = "next"
-title = "Every crate inherits the workspace lints"
-design = '''
-22 crates under `crates/` have no `[lints] workspace = true`, so cargo warns `missing_lints_inheritance` in the build of every product that depends on them by path. Add it to each, and make a check fail on a crate without it (an ast-grep or `check` rule, not a hand-kept list).
-'''
-
 # --------------------------------------------------------------- later
 
 [[item]]

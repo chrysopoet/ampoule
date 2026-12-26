@@ -25,7 +25,6 @@ No goal recorded.
 - `chrysopoet/ampoule/no-install-world-error-says-unlocked` Say when a pack is kept but not locked · after `chrysopoet/ampoule/first-policy-locks-kept-packs`
 - `chrysopoet/ampoule/apply-speed` Apply a run's changes to the folder faster · ready
 - `chrysopoet/ampoule/hide-regenerable-by-marker` Hide the folders a tool's marker file names as regenerable, tagged or not · ready
-- `chrysopoet/ampoule/crates-inherit-workspace-lints` Every crate inherits the workspace lints · ready
 
 ### Later
 
