@@ -2504,6 +2504,24 @@ mod kept_commands {
     }
 
     #[test]
+    fn kept_patch_reports_git_unavailable_when_git_is_off_the_path() {
+        let home = home();
+        let (_, id) = git_copy(&home);
+        let args = ["--json", "kept", "patch", &id];
+        let empty = tempfile::tempdir().unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args(args)
+            .env("HOME", &home.home)
+            .env("PATH", empty.path())
+            .output()
+            .unwrap();
+        assert_eq!(json_error(&output, 1), "git_unavailable");
+
+        let retry = json_of(&kept_in(&home, &args));
+        assert!(retry["patch"].as_str().unwrap().contains("+copy"));
+    }
+
+    #[test]
     fn a_kept_copy_is_a_patch_a_branch_and_a_partial_apply_that_say_what_happened() {
         let home = home();
         let (project, id) = git_copy(&home);
