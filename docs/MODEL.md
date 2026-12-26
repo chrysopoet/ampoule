@@ -21,7 +21,6 @@ No goal recorded.
 - `chrysopoet/ampoule/build-peak-and-write-timing` What the rest of the build's peak is, and which step of the write run is slower · ready
 - `chrysopoet/ampoule/real-vm-revert-test` Automate the real-VM checks: vm run --apply with a refused path, and the revert test · ready
 - `chrysopoet/ampoule/kept-patch-ignored` kept patch, kept show and kept apply give only the reviewed change set · ready
-- `chrysopoet/ampoule/git-unavailable-test` Cover git_unavailable with a test · ready
 - `chrysopoet/ampoule/first-policy-locks-kept-packs` A workspace's first policy locks the packs this machine already keeps · ready
 - `chrysopoet/ampoule/no-install-world-error-says-unlocked` Say when a pack is kept but not locked · after `chrysopoet/ampoule/first-policy-locks-kept-packs`
 - `chrysopoet/ampoule/apply-speed` Apply a run's changes to the folder faster · ready

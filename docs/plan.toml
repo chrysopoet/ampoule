@@ -60,15 +60,6 @@ With no paths, `kept patch`, `kept show` and `kept apply` include the changes th
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/git-unavailable-test"
-horizon = "next"
-title = "Cover git_unavailable with a test"
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-A test with git removed from the PATH covers the git_unavailable error, which has no test yet.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/first-policy-locks-kept-packs"
 horizon = "next"
 title = "A workspace's first policy locks the packs this machine already keeps"
