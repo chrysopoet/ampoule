@@ -20,7 +20,7 @@ use tempfile::TempDir;
 
 use crate::protocol::{
     kept_files, protocol_of_runner, write_asked, Answer, Asked, CloneArgs, End, RunnerArgs,
-    ANSWER_LIMIT, EXIT_NO_PLATFORM, EXIT_PROTOCOL, EXIT_USAGE, PROTOCOL,
+    ANSWER_LIMIT, EXIT_ENTITLEMENT, EXIT_NO_PLATFORM, EXIT_PROTOCOL, EXIT_USAGE, PROTOCOL,
 };
 use crate::refused;
 
@@ -257,6 +257,13 @@ fn read_run(
 /// cases of their own: no belljar platform, a command line it refused, another protocol.
 fn runner_ended(service: &mut dyn Service, code: Option<i32>) -> Error {
     match code {
+        Some(EXIT_ENTITLEMENT) => {
+            return Error::SandboxUnavailable {
+                missing: "a runner signed with the com.apple.security.hypervisor entitlement"
+                    .into(),
+                source: io::ErrorKind::PermissionDenied.into(),
+            };
+        }
         Some(EXIT_NO_PLATFORM) => {
             return Error::SandboxUnsupported {
                 reason: "belljar runs on macOS on Apple silicon",

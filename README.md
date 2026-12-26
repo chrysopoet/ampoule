@@ -41,6 +41,8 @@ export PATH="$HOME/.local/bin:$PATH"  # ampoule and its helpers, side by side
 
 The helpers must stay beside `ampoule`: a run looks for them in the same folder, so one `--root` takes all four crates, and one target folder builds them once. The first VM run builds potion's userland pack, the root of every world, and keeps it.
 
+On Apple silicon, if `sandbox_unavailable` names the `com.apple.security.hypervisor` entitlement, repeat the signing step above on the installed runner. Replacing the binary also replaces its signature.
+
 ### Use
 
 Time limits take a positive whole number with `ms`, `s`, `m` or `h`. The command refuses a limit that exceeds the system clock's range before starting the program.

@@ -83,6 +83,46 @@ fn each_way_a_runner_ends_before_it_answers_has_its_own_code() {
     assert!(error.to_string().contains("broke"), "{error}");
 }
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn runner_signature_diagnosis() {
+    let dir = tempfile::tempdir().unwrap();
+    let image = dir.path().join("image");
+    fs::create_dir(&image).unwrap();
+    let boot = |path: &Path| {
+        BelljarMachine::new(Box::<System>::default(), path)
+            .with_socket_folder(dir.path())
+            .boot(&world(&image))
+    };
+    let unsigned = dir.path().join("runner");
+    let missing = boot(&unsigned).err().expect("missing runner");
+    assert!(
+        matches!(missing, Error::SandboxUnavailable { ref source, .. }
+        if source.kind() == std::io::ErrorKind::NotFound),
+        "{missing}"
+    );
+
+    // Apple silicon needs an ad hoc signature even without entitlements.
+    let signed = dir.path().join("signed");
+    for path in [&unsigned, &signed] {
+        fs::copy(env!("CARGO_BIN_EXE_ampoule-belljar-runner"), path).unwrap();
+        let mut sign = Command::new("/usr/bin/codesign");
+        sign.args(["-f", "-s", "-"]);
+        if path == &signed {
+            sign.arg("--entitlements")
+                .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("hypervisor.entitlements"));
+        }
+        assert!(sign.arg(path).status().unwrap().success());
+    }
+    let denied = boot(&unsigned).err().expect("unentitled runner");
+    assert_eq!(denied.code(), ErrorCode::SandboxUnavailable, "{denied}");
+    assert!(
+        denied.to_string().contains("com.apple.security.hypervisor"),
+        "{denied}"
+    );
+    boot(&signed).unwrap();
+}
+
 #[test]
 fn the_runner_refuses_another_protocol_and_a_wrong_line_by_its_exit_code() {
     let runner = env!("CARGO_BIN_EXE_ampoule-belljar-runner");

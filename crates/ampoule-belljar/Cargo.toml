@@ -29,6 +29,9 @@ memmap2 = "0.9.12"
 # Makes a FIFO a run left in the world, in the folder it belongs to; memmap2 takes it already.
 libc = "0.2"
 
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+core-foundation = "0.10"
+
 [dev-dependencies]
 ampoule-testkit = { path = "../ampoule-testkit" }
 # The layer workspace, which reads and applies what the tier writes into a layer's upper folder.

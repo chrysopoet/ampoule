@@ -116,7 +116,7 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 - [`chrysopoet/ampoule/zkbg` A hidden cache path may start from a seed image, read only and copied on write](adr/2026-12-17-183554-zkbg-a-hidden-cache-path-may-start-from-a-seed-image-read-only-an.md#decision)
   > - **A seed is a carboy image that a hidden path of the copy starts from.** `vm session --seed PATH=DIGEST` puts the image under the copy's own upper folder at `PATH`, in overlayfs's form: the guest sees the image's entries there, and what…
 - [`chrysopoet/ampoule/zpcg` Identify unsigned runners before launching a VM](adr/2026-12-24-201728-zpcg-identify-unsigned-runners-before-launching-a-vm.md#decision)
-  > Check entitlement failures separately from missing executables.
+  > On Apple silicon the runner checks its own com.apple.security.hypervisor entitlement through Security.framework after parsing the request and before starting the platform. This checks the running image without launching a signature…
 
 ## Reference
 

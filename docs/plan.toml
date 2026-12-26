@@ -34,7 +34,6 @@ id = "chrysopoet/ampoule/belljar-runner-signature"
 horizon = "next"
 title = "Say when the belljar runner is there but not signed"
 adr = ["chrysopoet/ampoule/kk9u"]
-delivers = ["chrysopoet/ampoule/zpcg/c1"]
 design = '''
 A runner beside `ampoule` that is not signed with the hypervisor entitlement fails every run with an error that does not name the signature (ADR kk9u). The runner could say at its start that the system refused the hypervisor, with its own exit code, so `boot` gives `sandbox_unavailable` naming the signature. Needs a test with an unsigned copy of the runner.
 '''
