@@ -445,3 +445,17 @@ acceptance = "A grant matrix covers allowed, missing, revoked and overbroad requ
 design = '''
 Helios priority 2 of 6. Intersect compounder/plan-effects with the caller policy and current revision. Bind each step to specific workspace paths, writable layer, launch rights and network targets. Pass restrictions to Belljar and Spile and bind receipts to the policy revision. Refuse unsupported restrictions. Provide fixtures for belljar/guest-effects, spile/destination-scope and touchmark/grant-evidence.
 '''
+
+# ---- inbox
+
+[[item]]
+id = "chrysopoet/ampoule/reviewed-delete-test"
+horizon = "inbox"
+title = "Explain the intermittent reviewed deletion assertion"
+evidence = "On macOS cargo test --workspace failed at ampoule-clone/src/layer.rs:1592 in a_new_child_after_review_stops_every_mutation during concurrent verification. The isolated test passed."
+acceptance = "Concurrent and isolated tests explain the refusal and confirm both new children survive the attempted deletion."
+occurrences = 1
+observed = 2026-12-26
+design = '''
+Report the actual delete_reviewed outcome and distinguish lock contention from a stale listing in the disposable fixture.
+'''

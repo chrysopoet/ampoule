@@ -70,6 +70,10 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 - `chrysopoet/ampoule/idle-world-cost` Compare idle reclaim and wake costs in a Belljar session · after `chrysopoet/ampoule/start-path`
 - `chrysopoet/ampoule/effect-grants` Translate operation requirements into bounded execution grants
 
+### Inbox
+
+- `chrysopoet/ampoule/reviewed-delete-test` Explain the intermittent reviewed deletion assertion
+
 ## Open questions
 
 - `Q1` **How the runner is distributed.** A downloaded macOS build needs a Developer ID signature and notarisation, or an install path that sets no quarantine attribute. Neither is tested: this Mac has no signing identity. (From ADR cz6e.)
