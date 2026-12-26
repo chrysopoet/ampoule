@@ -134,15 +134,6 @@ design = '''
 22 crates under `crates/` have no `[lints] workspace = true`, so cargo warns `missing_lints_inheritance` in the build of every product that depends on them by path. Add it to each, and make a check fail on a crate without it (an ast-grep or `check` rule, not a hand-kept list).
 '''
 
-[[item]]
-id = "chrysopoet/ampoule/standard-form"
-horizon = "next"
-title = "Migrate receipt schema and trust pins to RFC 10073"
-acceptance = "The library consumer tests accept the new composite format and reject old signatures."
-design = '''
-Use the new default from chrysopoet/touchmark/standard-form and refresh the locked provider.
-'''
-
 # --------------------------------------------------------------- later
 
 [[item]]

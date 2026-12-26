@@ -30,7 +30,6 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 - `chrysopoet/ampoule/apply-speed` Apply a run's changes to the folder faster · ready
 - `chrysopoet/ampoule/hide-regenerable-by-marker` Hide the folders a tool's marker file names as regenerable, tagged or not · ready
 - `chrysopoet/ampoule/crates-inherit-workspace-lints` Every crate inherits the workspace lints · ready
-- `chrysopoet/ampoule/standard-form` Migrate receipt schema and trust pins to RFC 10073 · ready
 
 ### Later
 
