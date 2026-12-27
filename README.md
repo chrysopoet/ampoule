@@ -20,6 +20,9 @@ A VM run starts a Linux program in a world of [belljar](https://github.com/chrys
 
 The native sandbox runs one program under the system's own sandbox. Both sandboxes start, watch and stop their programs through [sequester](https://github.com/chrysopoet/sequester), the supervisor, another product. Another product uses ampoule's libraries rather than its command, as its [consumer tests](crates/ampoule-consumer/README.md) show.
 
+Bind secrets only to [trusted destinations](crates/ampoule-relay/README.md#trusting-a-destination).
+The guest can read any secret a permitted host sends back in its response.
+
 ## Quick start
 
 ### Install

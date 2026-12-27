@@ -4,6 +4,18 @@ The adapter of the core's `Egress` port ([ADR cz6e](../../docs/adr/2026-12-04-15
 
 Depends on [`ampoule-sandbox`](../ampoule-sandbox/README.md), `spile-relay` and `tempfile`. Unix only: on Windows the crate is empty, so a world with a relay cannot be made there.
 
+## Trusting a destination
+
+Bind a secret only to a host you trust to keep it confidential. The guest
+uses a placeholder. The relay supplies the value in the outbound
+`Authorization` header for the bound host. The guest can read the response,
+including any value the host echoes back. If a service reflects request
+headers, leave the secret unbound.
+
+The [synthetic checks](../ampoule-vm/measurements/worlds/criteria.md#secret-boundary)
+cover a fixed reply and an echoed value. Searching a paused guest for the
+literal bytes cannot exclude shorter-lived, split or encoded copies.
+
 ## Interface
 
 | Item | Is |

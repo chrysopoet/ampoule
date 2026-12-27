@@ -31,7 +31,7 @@ ampoule confines what a program may touch: its files, its network and its hardwa
 - **The policy's network section is spile's, passed on unchanged.** Its two keys, `hosts` and `[[secrets]]`, have spile's format, parser and schema (`spile-toml`). `ampoule-policy` parses the file once, lets spile's parser take the two keys from it, and reads the rest itself; its schema's `hosts` and `secrets` are spile's. So there is one parser of the section and one matcher of hosts.
   - **The secrets' values stay with ampoule.** For each secret the section binds, ampoule asks its store, keeps its own refusals (`secret_missing`, a value that cannot be read or is empty), and gives the values to the section, which makes the rules.
   - **The section is checked before any value is asked for,** so the store is never asked about a name that is not valid, or about a secret bound to a host that is not allowed. With two faults in one file, a fault of ampoule's own keys' shape is reported first, then the section's, then the rest of ampoule's rules. A fault of the section's shape names its key, not its line.
-- **Secrets** are never in the policy or the receipt. A secret is a placeholder in the guest, substituted only in the `Authorization` header to the hosts it is bound to.
+- **Secrets.** The policy names a binding. The guest gets a placeholder and the host relay substitutes the value in the outbound `Authorization` header only for the bound hosts. Ampoule omits the stored value from the policy and receipt fields it constructs. Bind only hosts trusted to keep that value confidential. A host can return it in a response that the guest can read, save or print. Response bytes pass through without a secret filter. A literal filter could miss encoded or fragmented copies, so do not grant the binding if the destination cannot be trusted.
 
 ### Toolchain packs
 
@@ -74,7 +74,7 @@ Set before the work.
 
 - **Behaviour:** every port has a contract that its fake and its adapter pass. Each start check, each refusal and each cleanup has a test.
 - **Speed, on the developer's Mac:** a world's start to its start checks' answer has a median below 250 ms, a relay request adds little to a process start, and a further command in a session costs little beside a new run. The bounds on the relay and the clone are in [ADR p34v](2026-12-05-114052-p34v-how-the-sandbox-is-tested.md).
-- **Security:** a secret's value is in no VM memory or disk in 100 runs, and a request to a host the policy does not allow never reaches it.
+- **Security.** Verify that a request to a disallowed host never reaches it. For a bound host, verify substitution at the receiver. Across 100 fixed responses, check the paused snapshot and read-only image for the literal synthetic value. The reflecting control must detect that value in the snapshot. The stronger claim that no secret ever enters guest memory fails this control. A scan at one pause cannot rule out transient, transformed or fragmented copies. See the [guest checks](../../crates/ampoule-vm/measurements/worlds/criteria.md).
 - **Compatibility:** macOS is verified. Linux and Windows are built and linted, and their behaviour is not verified.
 
 ### Supported systems and tests
