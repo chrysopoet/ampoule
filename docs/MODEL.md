@@ -17,7 +17,6 @@ No goal recorded.
 
 ### Later
 
-- `chrysopoet/ampoule/project-preflight` Explain missing tools and registry access before a guest build
 - `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions
 - `chrysopoet/ampoule/session-review` Review changes by action and undo one command
 - `chrysopoet/ampoule/userland-exec-footprint` A program of the userland that holds less in a world

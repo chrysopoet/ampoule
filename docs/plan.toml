@@ -27,14 +27,6 @@ namespace = "chrysopoet/ampoule"
 # --------------------------------------------------------------- later
 
 [[item]]
-id = "chrysopoet/ampoule/project-preflight"
-horizon = "later"
-title = "Explain missing tools and registry access before a guest build"
-design = '''
-Dry-run project detection against pinned packs and a clean image. Report missing executables, unlocked packs and denied registries with the smallest grant. Verify a second cached build needs no registry access.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/build-seeds"
 horizon = "later"
 title = "Compare isolated package and build caches across sessions"
