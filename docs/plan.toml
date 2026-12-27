@@ -96,14 +96,6 @@ These are reviewed as files now. A changeset as a branch is where they may find 
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/guest-registry-hosts"
-horizon = "later"
-title = "Test an explicitly granted Cargo registry fetch and a refused host"
-design = '''
-Use a fresh guest with an empty registry cache and a test policy restricted to index.crates.io and static.crates.io. With explicit network approval, fetch and build one pinned dependency through the relay. Verify the same guest refuses an unlisted host and records the refusal. Keep default worlds offline. Require an owner decision before changing network policy.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/section-text-from-spile"
 horizon = "later"
 title = "Write a first policy's network section with a writer of spile's, not by hand"

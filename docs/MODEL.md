@@ -25,7 +25,6 @@ No goal recorded.
 - `chrysopoet/ampoule/pack-first-use-cost` A pack's first use, faster
 - `chrysopoet/ampoule/first-image-no-sync` Measure again the world's first image written without a sync, and the runner looked for at doubling waits
 - `chrysopoet/ampoule/git-internal-changes` Changes inside .git, as when a command commits in the copy
-- `chrysopoet/ampoule/guest-registry-hosts` Test an explicitly granted Cargo registry fetch and a refused host
 - `chrysopoet/ampoule/section-text-from-spile` Write a first policy's network section with a writer of spile's, not by hand
 - `chrysopoet/ampoule/linux-host` Linux steps of the plan
 - `chrysopoet/ampoule/windows-verification` Run the contract tests and the change-time check on a real Windows machine
