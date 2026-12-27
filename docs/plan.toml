@@ -50,16 +50,6 @@ design = '''
 Applying the changes of a VM run to the host folder takes 7.3 s of a 14.3 s Go install (about half; potion's measurement install-vm-phases, 2026-12-16): the same script that fails, so is not applied, takes 6.9 s. Find where the apply spends it (per path syscalls, hashing, copies, one file at a time), and make it faster without changing what it refuses or the order it applies in. Claim to measure before and after: the apply of a Go archive's tree. potion's plan item install-without-vm waits for this.
 '''
 
-[[item]]
-id = "chrysopoet/ampoule/hide-regenerable-by-marker"
-horizon = "next"
-title = "Hide the folders a tool's marker file names as regenerable, tagged or not"
-adr = ["chrysopoet/ampoule/47ha"]
-category = "experiment"
-design = '''
-A Rust `target/` is hidden today only when it carries `CACHEDIR.TAG` (ADR 47ha). Also hide, by a fixed rule and with no setting, `target/` beside a `Cargo.toml`, `__pycache__/`, and a `.venv/` with a `pyvenv.cfg`, so an untagged one does not weigh into the image (the limit is 16 GiB). Risk: none added, the guest is shown less; the only failure is a wrong guess that hides a folder a command needs, which fails loudly, and the rule names only folders by marker, so nothing in a project can widen what is shown. A test per marker, a test that a folder beside no marker is still shown, and a measurement of the image size and the copy time before and after with ledgerbook.
-'''
-
 # --------------------------------------------------------------- later
 
 [[item]]
