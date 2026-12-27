@@ -33,7 +33,7 @@ mod lock;
 mod scripts;
 mod store;
 
-pub use case::{CaseFolder, Hdiutil};
+pub use case::{preview_mount, CaseFolder, Hdiutil, MountStatus};
 pub use lock::{add_to_lock, lock_path, read_lock};
 pub use store::{PackCheck, Packs, ReadyPack};
 

@@ -47,6 +47,21 @@ Their stamps alone cannot establish a toolchain version.
 
 On macOS volumes that ignore case, each userland or Python build creates its own sparse case-sensitive APFS image under the packs folder. Linux headers and Python terminfo can then hold names differing only in case. Overlapping builds mount independently. Cleanup removes the temporary image after a successful detach. A failed detach leaves the backing file in place. Older shared images are left untouched. A case-sensitive work volume needs no image. Other systems with case-insensitive work volumes report `toolchain_case_unavailable`.
 
+### Inspect an interrupted build
+
+Take the backing image and mount point together from the same entry in
+`hdiutil info`. Pass both paths to `ampoule_potion::preview_mount`. Each
+build holds an exclusive lock on its own `attachment-v1` file beside the
+image. The record names the canonical mount point.
+
+- `Active` means the matching lock is held. Leave the build alone.
+- `Unheld` identifies a possible interrupted build or a failed detach.
+  Check for other readers and confirm ownership before any cleanup.
+- `Unknown` covers older images and mismatched records. Leave them alone.
+
+The preview reports inspection errors to the caller. It never detaches
+an image. Neither elapsed time nor a preview establishes that removal is safe.
+
 ## The scripts
 
 The userland is Wolfi's packages, so its compiler needs two things at the place it is mounted: `--sysroot` at the pack, for the C library's headers and files, and `LD_LIBRARY_PATH` at the pack's `usr/lib`, for the libraries its own programs are linked against. A script sets them for its call only, so what the compiler builds does not inherit them.
