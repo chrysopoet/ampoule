@@ -95,4 +95,11 @@ A seed is a folder a guest made once, such as dependencies or a build's output, 
 
 ## Test
 
+On Apple silicon with the userland pack already kept, run the two real VM regressions from the workspace root. They check partial apply during a host edit and the next guest's first read after a discard. Each uses a disposable home.
+
+```sh
+cargo build --workspace
+AMPOULE_TEST_TOOLCHAINS="$HOME/.chrysopoet/ampoule/toolchains" cargo test -p ampoule-cli --test cli real_vm_ -- --ignored --test-threads 1
+```
+
 `tests/cli.rs` runs the real binary and validates every `--json` output and error against the schema the command prints; the schema is snapshot-tested. `tests/architecture.rs` checks the dependencies between the crates, and that only the platform adapters have `unsafe` code. `tests/documentation.rs` keeps the main README short and runs its Use example in the native sandbox (ignored by default: it makes an App Sandbox helper whose container stays). The real-VM session test `vm::a_real_sandbox_session_runs_commands_over_one_copy` in `tests/cli.rs` is in the Local 5 min (macOS) group, with the belljar machine's contract: `cargo test -p ampoule-cli --test cli a_real_sandbox -- --ignored --test-threads 1`, with the runner built and the userland pack kept. The tests of `receipt key`, `receipt verify` with a valid receipt, and `secret` that reach the Keychain are in the 1-hour group (ignored, macOS): each runs with a home of its own, so its accounts are its own, and removes the items it made. Also in the 1-hour group, since it needs the network: `vm::a_fresh_machine_builds_every_pack_with_no_guest_image_and_a_rust_project_builds` runs on a home with no guest image and no pack, so the userland is built from potion's bootstrap root and Rust's, Node's, Go's and Python's packs in worlds rooted in it, and a Rust project builds with them (about 5 minutes). On Linux and Windows the same commands are checked to answer `secret_store_unsupported`.
