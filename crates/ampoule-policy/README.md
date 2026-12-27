@@ -1,5 +1,27 @@
 # ampoule-policy
 
+## Reviewing denied access
+
+Keep one `feedback::Session` per trusted session and policy revision. Pass
+an observed denied read or host request to `review`. It checks explicit
+`skip` rules including ancestors, or the absence of a matching `hosts` rule.
+It can also stage a push or publication even when the host is allowed.
+Review the entire typed action, including its destination and immutable
+content ID. Only approval and a second current check call the host adapter.
+Cancellation consumes the offer too. No saved rule or guest mount changes.
+
+The host supplies live session identity, monotonic ticks and a fresh policy
+revision. Return `None` if cancelled, revoked or uncertain. Use canonical
+project paths, resolve regular files without following links and enforce
+the exact reviewed operation at dispatch. Do not treat a host approval as
+permission for private addresses, redirects, credentials or other ports.
+Use a fixed secure transport and bind the actual bytes to the content ID.
+This synchronous library does not transport requests or stop a send after
+dispatch. Its one-use history lasts only as long as the session object.
+After 256 offers the session refuses further requests. Each path or ID
+is limited to 1024 bytes of simple ASCII components. Use nonzero lowercase
+hex identifiers, 40 or 64 digits for commits and 64 for artifacts.
+
 ## Project preflight
 
 Before a build, call `preflight::check` with the project, parsed policy,
