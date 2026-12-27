@@ -664,6 +664,89 @@ mod vm_run {
         }
     }
 
+    #[test]
+    fn speculative_reads_require_the_same_call_grant_and_input_revisions() {
+        use ampoule_sandbox::prediction::{Effect, Evidence, Pending};
+        use ampoule_sandbox::ForkRequest;
+        use std::sync::atomic::Ordering;
+
+        let place = place();
+        let machine = FakeMachine::default();
+        let clones = machine.clones.clone();
+        let run = with_sandbox(&place, machine, |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let source = kept(&mut session);
+            let evidence = Evidence {
+                grant: 5,
+                inputs: [("a".into(), 1)].into(),
+            };
+            let current = |call: &[u8]| (call == b"read a").then(|| evidence.clone());
+            let request = || ForkRequest::new("read a");
+            for effect in [Effect::PrivateEdit, Effect::External] {
+                assert!(
+                    Pending::start(&mut session, &source, request(), effect, current)
+                        .unwrap()
+                        .is_none()
+                );
+            }
+            assert!(
+                Pending::start(&mut session, &source, request(), Effect::Read, |_| None)
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(clones.load(Ordering::SeqCst), 0);
+            for case in [
+                "edit", "grant", "revoke", "wrong", "external", "drop", "hit",
+            ] {
+                let pending =
+                    Pending::start(&mut session, &source, request(), Effect::Read, current)
+                        .unwrap()
+                        .unwrap();
+                if case == "drop" {
+                    drop(pending);
+                } else {
+                    let mut reviews = 0;
+                    let call: &[u8] = if case == "wrong" {
+                        b"read b"
+                    } else {
+                        b"read a"
+                    };
+                    let effect = if case == "external" {
+                        Effect::External
+                    } else {
+                        Effect::Read
+                    };
+                    let answer = pending
+                        .adopt(call, effect, |accepted| {
+                            assert_eq!(accepted, b"read a");
+                            reviews += 1;
+                            let mut now = evidence.clone();
+                            match case {
+                                "edit" => now.inputs = [("a".into(), 2)].into(),
+                                "grant" => now.grant += 1,
+                                "revoke" if reviews == 2 => return None,
+                                _ => {}
+                            }
+                            Some(now)
+                        })
+                        .unwrap();
+                    if case == "hit" {
+                        assert_eq!(reviews, 2);
+                        assert_eq!(answer.unwrap().outcome.stdout, b"got:read a");
+                    } else {
+                        assert!(answer.is_none());
+                    }
+                }
+                assert!(session.forks().is_empty());
+                assert_eq!(clones.load(Ordering::SeqCst), 0);
+            }
+            session.finish().unwrap()
+        });
+        assert!(run.receipt.changeset.is_empty());
+        assert!(run.receipt.decisions.is_empty());
+        run.workspace.delete().unwrap();
+    }
+
     /// A session tree: a fork's result is given only for the real call it predicted, byte for
     /// byte, with its own receipt; a fork of another call is a miss and is stopped; adopting
     /// changes nothing in the session, so a second fork of the same source is still adoptable;

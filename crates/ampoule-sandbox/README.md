@@ -39,6 +39,18 @@ The core of the sandbox ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoul
 
 ## Rules this crate owns
 
+`prediction::Pending::start` admits only a read. Its host resolver checks
+the exact call and returns the current grant revision and complete input
+revisions for the kept source. Missing authority or incomplete coverage
+must return `None`. Use a new revision for each change, including directory
+membership and previously missing files. Keep this inventory coherent with
+the kept command. The sandbox cannot infer dependencies from arbitrary code.
+
+The handle borrows one session and consumes one prediction. Adoption
+rechecks the call, effect and revisions before waiting and after it finishes.
+The host coordinates any further use with later revocation. A private edit
+requires separate review and an external effect cannot be speculated here.
+
 - **A change is found by change time,** which a program cannot set, and by kind. Content and modification time are never compared, so a file whose modification time was put back is still found.
 - **A rename is a delete and an add.**
 - **An apply writes what was listed, path by path**, **and a starting point moves per path**: a path changed in the copy since it was listed is `change_moved`, and a user's edit made during an apply is never taken as a starting point, so it is never overwritten later without `workspace_changed`.

@@ -20,6 +20,7 @@ mod guest;
 mod ignore;
 mod links;
 mod native;
+pub mod prediction;
 mod receipt;
 mod run;
 mod view;

@@ -886,11 +886,7 @@ fn a_fork_answers_its_predicted_call_with_no_network_and_a_missed_fork_gives_not
     let (address, received) = stand_in("hello ");
     let dir = tempfile::tempdir().unwrap();
     let place = fs::canonicalize(dir.path()).unwrap();
-    let (project, copies, relays) = (
-        place.join("project"),
-        place.join("copies"),
-        place.join("relays"),
-    );
+    let (project, copies, relays) = (place.join("project"), place.join("copies"), place.join("r"));
     for folder in [&project, &copies, &relays] {
         fs::create_dir(folder).unwrap();
     }
@@ -950,13 +946,31 @@ fn a_fork_answers_its_predicted_call_with_no_network_and_a_missed_fork_gives_not
     );
     assert_eq!(reached.stdout, b"hello none");
     let tool = shell::sh(
-        r#"read seen < /work/task.txt; echo ready; read call; if wget -q -t 1 -O -"http://stand-in.test/$call" >/dev/null 2>&1; then n=reached; else n=refused; fi; if { printf x > /work/fork.txt; } 2>/dev/null; then w=wrote; else w=refused; fi; echo "$call $seen $n $w""#,
+        r#"read seen < /work/task.txt; echo ready; read call; if wget -q -t 1 -O - "http://stand-in.test/$call" >/dev/null 2>&1; then n=reached; else n=refused; fi; if { printf x > /work/fork.txt; } 2>/dev/null; then w=wrote; else w=refused; fi; echo "$call $seen $n $w""#,
         &[],
     );
     let KeepOutcome::Kept(source) = session.keep(tool).unwrap() else {
         panic!("the command was not kept");
     };
     let hit = session.fork(&source, ForkRequest::new("fetch\n")).unwrap();
+    use ampoule_sandbox::prediction::{Effect, Evidence, Pending};
+    let read = Evidence {
+        grant: 1,
+        inputs: [("task.txt".into(), 1)].into(),
+    };
+    let pending = Pending::start(
+        &mut session,
+        &source,
+        ForkRequest::new("fetch\n"),
+        Effect::Read,
+        |_| Some(read.clone()),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(pending
+        .adopt(b"fetch\n", Effect::Read, |_| None)
+        .unwrap()
+        .is_none());
     let miss = session.fork(&source, ForkRequest::new("other\n")).unwrap();
     assert_eq!(session.forks(), [hit, miss]);
     assert_eq!(

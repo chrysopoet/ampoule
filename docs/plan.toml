@@ -282,10 +282,10 @@ Helios priority 2 of 6. Intersect compounder/plan-effects with the caller policy
 id = "chrysopoet/ampoule/reviewed-delete-test"
 horizon = "inbox"
 title = "Explain the intermittent reviewed deletion assertion"
-evidence = "On macOS cargo test --workspace failed at ampoule-clone/src/layer.rs:1592 in a_new_child_after_review_stops_every_mutation during concurrent verification. The isolated test passed."
+evidence = "On macOS cargo test --workspace failed at ampoule-clone/src/layer.rs:1592 in a_new_child_after_review_stops_every_mutation during concurrent verification. The isolated test passed.\nConcurrent macOS workspace checks at e3b841f plus adoption changes returned KeptCopyBusy at ampoule-clone/src/layer.rs:1683 after drop(held) in a_kept_layer_is_listed_opened_held_by_one_session_and_deleted. The isolated test passed. This is a separate deletion path and does not prove a common cause."
 acceptance = "Concurrent and isolated tests explain the refusal and confirm both new children survive the attempted deletion."
-occurrences = 1
-observed = 2026-12-26
+occurrences = 2
+observed = 2026-12-27
 design = '''
 Report the actual delete_reviewed outcome and distinguish lock contention from a stale listing in the disposable fixture.
 '''
