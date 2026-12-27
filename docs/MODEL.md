@@ -17,7 +17,6 @@ No goal recorded.
 
 ### Next
 
-- `chrysopoet/ampoule/reviewed-delete-test` Explain the intermittent reviewed deletion assertion · ready
 - `chrysopoet/ampoule/install-apply-cost` Profile applying a complete installer output tree · ready
 - `chrysopoet/ampoule/reflected-secret` Clarify the trust placed in a host receiving a secret · ready
 - `chrysopoet/ampoule/cargo-run-launch` Explain guest Cargo launch failure after a successful build · ready
