@@ -56,7 +56,6 @@ When `init_policy` writes a workspace's first policy it writes no lock, and `Pac
 id = "chrysopoet/ampoule/no-install-world-error-says-unlocked"
 horizon = "next"
 title = "Say when a pack is kept but not locked"
-after = ["chrysopoet/ampoule/first-policy-locks-kept-packs"]
 adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 `PackError::NoInstallWorld` says the pack "is not kept on this machine" even when it is kept and only the workspace's lock does not name it, which sent the search the wrong way. Give the two cases their own error codes (not kept; kept but not locked for this workspace), the second naming what to do. Needs a test for each case.
