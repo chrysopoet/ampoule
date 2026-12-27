@@ -955,6 +955,23 @@ mod vm_run {
             });
             let source = kept(&mut session);
             let a = session.fork(&source, ForkRequest::new("a")).unwrap();
+            let pair = || {
+                vec![
+                    ampoule_sandbox::CloneCommand::new("a"),
+                    ampoule_sandbox::CloneCommand::new("b"),
+                ]
+            };
+            let mut altered = source.clone();
+            altered.memory = altered.memory.wrapping_add(1);
+            assert_eq!(
+                session.swarm(&altered, pair()).unwrap_err().code(),
+                ErrorCode::ForkStale
+            );
+            assert_eq!(
+                over_budget(session.swarm(&source, pair()).unwrap_err()),
+                (ForkResource::Forks, 2, 3)
+            );
+            assert_eq!(clones.load(Ordering::SeqCst), 1);
             let b = session.fork(&source, ForkRequest::new("b")).unwrap();
             let refused = session.fork(&source, ForkRequest::new("c")).unwrap_err();
             assert_eq!(refused.code(), ErrorCode::ForkBudgetExceeded);

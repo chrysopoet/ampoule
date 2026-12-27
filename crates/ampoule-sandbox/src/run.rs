@@ -549,8 +549,11 @@ impl Session {
         command: GuestCommand,
         run: impl FnOnce(&mut dyn Guest, &GuestCommand) -> Result<GuestOutcome, Error>,
     ) -> Result<GuestOutcome, Error> {
+        self.check_relay()?;
         let open = self.open.as_mut().ok_or_else(ended)?;
-        match run(&mut *open.guest, &command) {
+        let result = run(&mut *open.guest, &command);
+        self.check_relay()?;
+        match result {
             Ok(outcome) => {
                 self.commands.push(CommandRecord {
                     argv: argv_text(&command),
@@ -568,18 +571,37 @@ impl Session {
         }
     }
 
+    fn check_relay(&mut self) -> Result<(), Error> {
+        let open = self.open.as_ref().ok_or_else(ended)?;
+        if open.relay.as_ref().is_some_and(|relay| relay.available()) {
+            return Ok(());
+        }
+        Err(self.relay_lost())
+    }
+
+    fn relay_lost(&mut self) -> Error {
+        self.forks.discard_all();
+        if let Some(open) = self.open.take() {
+            open.delete();
+        }
+        Error::EgressFailed(std::io::Error::other("relay unavailable"))
+    }
+
     /// Runs `command` as [`Session::exec`] would prepare it, until it waits for its standard
     /// input, and keeps the world there: the source of a swarm's clones ([`Session::swarm`]).
     /// The command's writes fail, so it changes nothing in the copy. A command that ends first is
     /// [`KeepOutcome::Ended`], and the session goes on; so it does when the tier cannot keep the
     /// world ([`Error::TierUnsupported`]). Any other error ends the session.
     pub fn keep(&mut self, command: GuestCommand) -> Result<KeepOutcome, Error> {
+        self.check_relay()?;
         let command = self.prepare(command, true);
         let open = self.open.as_mut().ok_or_else(ended)?;
-        match open.guest.keep(&command) {
+        let result = open.guest.keep(&command);
+        self.check_relay()?;
+        match result {
             Ok(KeepOutcome::Kept(mut source)) => {
                 source.command = argv_text(&command);
-                self.forks.kept(&source.digest, self.commands.len());
+                self.forks.kept(&source, self.commands.len());
                 Ok(KeepOutcome::Kept(source))
             }
             Ok(ended) => Ok(ended),
@@ -605,18 +627,34 @@ impl Session {
         source: &CloneSource,
         clones: Vec<CloneCommand>,
     ) -> Result<Vec<Result<CloneEnd, Error>>, Error> {
-        let open = self.open.as_mut().ok_or_else(ended)?;
-        let started: Vec<_> = clones
-            .iter()
-            .map(|clone| open.guest.start_clone(source, clone))
-            .collect();
+        self.check_relay()?;
+        self.forks.check_source(source, self.commands.len())?;
+        self.forks.check_budget(
+            source.memory,
+            u64::from(self.request.cpus),
+            clones.len() as u64,
+        )?;
+        let mut started = Vec::with_capacity(clones.len());
+        for clone in &clones {
+            let open = self.open.as_mut().ok_or_else(ended)?;
+            if !open.relay.as_ref().is_some_and(|relay| relay.available()) {
+                break;
+            }
+            started.push(open.guest.start_clone(source, clone));
+        }
+        let incomplete = started.len() != clones.len();
         let ended: Vec<Result<CloneEnd, Error>> = started
             .into_iter()
             .map(|run| {
                 let (outcome, usage) = run?.wait()?;
+                self.forks.ended(&usage);
                 Ok(self.clone_end(&source.command, &source.digest, outcome, usage))
             })
             .collect();
+        if incomplete {
+            return Err(self.relay_lost());
+        }
+        self.check_relay()?;
         Ok(ended)
     }
 
@@ -654,6 +692,7 @@ impl Session {
     /// fork's own error, and the session goes on. A fork past the session's budget
     /// ([`Session::set_fork_budget`]) is refused with [`Error::ForkBudgetExceeded`].
     pub fn fork(&mut self, source: &CloneSource, request: ForkRequest) -> Result<ForkId, Error> {
+        self.check_relay()?;
         let open = self.open.as_mut().ok_or_else(ended)?;
         self.forks.start(
             &mut *open.guest,
@@ -680,12 +719,14 @@ impl Session {
     /// Adopting changes nothing in the session, so other forks of the same source stay adoptable.
     /// A clone that fails is this call's error, and the session goes on.
     pub fn adopt(&mut self, id: ForkId, call: &[u8]) -> Result<Adoption, Error> {
+        self.check_relay()?;
         let held = match self.forks.adopt(id, call, self.commands.len())? {
             Ok(held) => held,
             Err(miss) => return Ok(Adoption::Missed(miss)),
         };
         let (command, digest) = (held.command.clone(), held.digest.clone());
         let (outcome, usage) = held.wait()?;
+        self.check_relay()?;
         self.forks.ended(&usage);
         Ok(Adoption::Matched(Box::new(
             self.clone_end(&command, &digest, outcome, usage),
@@ -756,6 +797,7 @@ impl Session {
     /// Ends the sandbox session: stops the guest, closes the relay, removes the image's clone, and
     /// returns one receipt for every command and the workspace to apply or delete.
     pub fn finish(mut self) -> Result<Run, Error> {
+        self.check_relay()?;
         // A fork's clone runs from the guest's kept state, so the forks stop first.
         self.forks.discard_all();
         let open = self.open.take().ok_or_else(ended)?;

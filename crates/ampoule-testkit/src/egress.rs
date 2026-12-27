@@ -182,6 +182,16 @@ impl FakeRelay {
 }
 
 impl Relay for FakeRelay {
+    fn available(&self) -> bool {
+        #[cfg(unix)]
+        return self
+            .listener
+            .as_ref()
+            .is_some_and(|thread| !thread.is_finished());
+        #[cfg(not(unix))]
+        true
+    }
+
     fn address(&self) -> &Path {
         &self.address
     }

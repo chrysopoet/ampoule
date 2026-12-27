@@ -1,5 +1,9 @@
 # ampoule-sandbox
 
+A swarm uses the exact source kept in this session at the current turn. Its entire batch shares the fork limits with outstanding predictions. A stale source or excess charge starts no member. Memory admission uses the same estimate as a fork. Keep the underlying snapshot files private and immutable.
+
+Relay adapters implement `Relay::available`. The session checks the enforcing endpoint at action boundaries and before starting each clone. Detected loss discards held work and closes the session. Record the operation number with `Error::code()` for a redacted trace. The first loss reports `egress_failed`, subsequent commands report `guest_lost`. These checks cannot interrupt a running call or retract traffic already sent. Protect the socket directory from hostile replacement.
+
 The core of the sandbox ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): the types and ports of a command's world, and the rules that decide what a run changed. It depends on the cores of [sequester](https://github.com/chrysopoet/sequester) and [spile](https://github.com/chrysopoet/spile) only, and knows no system.
 
 ## Interface

@@ -91,6 +91,10 @@ impl Egress for RelayEgress {
 struct SpileRelay(spile_relay::Relay);
 
 impl Relay for SpileRelay {
+    fn available(&self) -> bool {
+        self.0.available()
+    }
+
     fn address(&self) -> &Path {
         self.0.address()
     }

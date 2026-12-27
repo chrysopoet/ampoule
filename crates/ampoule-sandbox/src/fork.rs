@@ -144,7 +144,7 @@ pub(crate) struct Forks {
     held: Vec<(ForkId, Fork)>,
     /// Forks that missed: told to stop, not yet waited for.
     stopping: Vec<Fork>,
-    kept: Vec<(String, usize)>,
+    kept: Vec<(CloneSource, usize)>,
     budget: ForkBudget,
     /// The largest peak footprint of a fork that ended.
     measured: Option<u64>,
@@ -165,50 +165,73 @@ impl Forks {
 
     /// Refuses a fork of a source that keeps `kept_memory`, on `processors`, when the forks not
     /// yet waited for would hold more with it than the budget allows.
-    fn check_budget(&self, kept_memory: u64, processors: u64) -> Result<(), Error> {
+    pub fn check_budget(&self, kept_memory: u64, processors: u64, count: u64) -> Result<(), Error> {
         let outstanding = || {
             self.held
                 .iter()
                 .map(|(_, fork)| fork)
                 .chain(self.stopping.iter())
         };
-        let memory = |kept: u64| self.measured.unwrap_or(kept);
+        let memory = |kept: u64| u128::from(self.measured.unwrap_or(kept));
+        let count = u128::from(count);
         let wanted = [
             (
                 ForkResource::Forks,
                 self.budget.forks,
-                outstanding().count() as u64 + 1,
+                outstanding().count() as u128 + count,
             ),
             (
                 ForkResource::Memory,
                 self.budget.memory,
                 outstanding()
                     .map(|fork| memory(fork.kept_memory))
-                    .sum::<u64>()
-                    + memory(kept_memory),
+                    .sum::<u128>()
+                    .saturating_add(memory(kept_memory) * count),
             ),
             (
                 ForkResource::Processors,
                 self.budget.processors,
-                outstanding().map(|fork| fork.processors).sum::<u64>() + processors,
+                outstanding()
+                    .map(|fork| u128::from(fork.processors))
+                    .sum::<u128>()
+                    .saturating_add(u128::from(processors) * count),
             ),
         ];
         for (resource, limit, wanted) in wanted {
-            if let Some(limit) = limit.filter(|limit| wanted > *limit) {
+            if let Some(limit) = limit.filter(|limit| wanted > u128::from(*limit)) {
                 return Err(Error::ForkBudgetExceeded {
                     resource,
                     limit,
-                    wanted,
+                    wanted: u64::try_from(wanted).unwrap_or(u64::MAX),
                 });
             }
         }
         Ok(())
     }
 
-    /// Notes that the session kept `digest` when it had run `turn` commands.
-    pub fn kept(&mut self, digest: &str, turn: usize) {
-        self.kept.retain(|(seen, _)| seen != digest);
-        self.kept.push((digest.to_string(), turn));
+    /// Retain the exact source, including its charge and receipt fields.
+    pub fn kept(&mut self, source: &CloneSource, turn: usize) {
+        self.kept.retain(|(seen, at)| seen != source && *at == turn);
+        self.kept.push((source.clone(), turn));
+    }
+
+    pub fn check_source(&self, source: &CloneSource, turn: usize) -> Result<(), Error> {
+        if self
+            .kept
+            .iter()
+            .any(|(seen, at)| seen == source && *at == turn)
+        {
+            return Ok(());
+        }
+        Err(Error::ForkStale {
+            digest: if source.digest.len() == 64
+                && source.digest.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                source.digest.clone()
+            } else {
+                "redacted".into()
+            },
+        })
     }
 
     /// Starts a fork of `source` on `guest`, with `processors`, when the session kept it at
@@ -221,16 +244,8 @@ impl Forks {
         turn: usize,
         processors: u64,
     ) -> Result<ForkId, Error> {
-        let current = self
-            .kept
-            .iter()
-            .any(|(digest, at)| *digest == source.digest && *at == turn);
-        if !current {
-            return Err(Error::ForkStale {
-                digest: source.digest.clone(),
-            });
-        }
-        self.check_budget(source.memory, processors)?;
+        self.check_source(source, turn)?;
+        self.check_budget(source.memory, processors, 1)?;
         let interrupted = Arc::new(AtomicBool::new(false));
         let run = guest.start_clone(
             source,

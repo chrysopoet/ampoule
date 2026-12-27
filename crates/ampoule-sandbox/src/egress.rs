@@ -127,6 +127,9 @@ pub fn guest_network_env(relay: bool, proxy_port: u16, ports: &[u16]) -> Vec<(St
 
 /// A relay that is open. Dropping it closes it.
 pub trait Relay {
+    /// Whether the original enforcing endpoint is still present.
+    fn available(&self) -> bool;
+
     /// The address the guest's requests come to: a Unix socket on the host.
     fn address(&self) -> &Path;
 
