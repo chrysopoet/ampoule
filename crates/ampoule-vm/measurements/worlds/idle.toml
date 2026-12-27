@@ -1,0 +1,29 @@
+# As for start-path, without the start-profile feature. Use one worker.
+# Each cell has a fresh test home and signed runner, and one 32 MiB guest
+# write and removal. After a second with zero or two busy host threads,
+# edit the host file. Time to a checked reply includes CLI launch for fresh.
+# RSS covers only the runner. Fresh requires its old PID to have disappeared.
+spec = 1
+measurement = "ampoule-idle-world"
+repeat = 10
+order = "interleaved"
+timeout = "30s"
+group = "{load}-{mode}"
+command = ["sh", "-ec", '''
+result="$(IDLE_MODE={mode} IDLE_LOAD={load} "$CLI_TEST" --ignored --nocapture --exact vm::idle::idle_wake)"
+printf '%s\n' "$result" | grep -q '^test result: ok. 1 passed; 0 failed;'
+printf '%s\n' "$result" | sed -n 's/^IDLE //p'
+''']
+observe = [
+  { name = "wake", pointer = "/wake", unit = "us", better = "lower" },
+  { name = "active", pointer = "/active", unit = "B" },
+  { name = "idle", pointer = "/idle", unit = "B", better = "lower" },
+]
+
+[conditions]
+item = "chrysopoet/ampoule/idle-world-cost"
+machine = "Apple Silicon Belljar, release, userland 2026.12.22"
+sampling = "runner RSS after command and one second later, host edit before timed read"
+[grid]
+mode = ["fresh", "reuse"]
+load = ["quiet", "busy"]

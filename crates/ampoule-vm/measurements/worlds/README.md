@@ -63,3 +63,23 @@ bytes. Check that exit 9 fails the zero exit gate. Use the same home for
 all arms. Remove the isolated home's receipt key before releasing scratch.
 Compare each single change to fixed with Ledgerbook on `wall_time`. The
 combined arm alone cannot establish the value of either individual change.
+
+## Idle sessions
+
+Build the release runner and CLI test as for startup, omitting
+`--features start-profile`. Use the same environment and run `idle.toml`.
+The guest writes and removes 32 MiB before the first sample. The test
+either closes the session or keeps it open, waits one second and checks
+the identity of the still-running child or the disappearance of its PID.
+The host changes a file. Wake time starts just after the host write and
+ends at the exit event for a read that must return the new bytes. The
+fresh arm includes launching the replacement CLI and session. Both omit
+final teardown. The busy cells keep two host threads computing through
+the reply. This load does not simulate system memory pressure.
+
+RSS comes from macOS `ps` for the runner alone. It includes shared mappings
+and cannot measure unique or reclaimed physical pages. Zero for a closed
+session means its former runner has exited. The old `vm-memory-return`
+batch `20261209T095346-df1a` used libkrun 1.19.8-ampoule.7. Its idle medians
+of 116.5 to 116.9 MiB describe a different VM and workload. Keep them out
+of comparisons with these Belljar sessions.
