@@ -22,7 +22,7 @@ pub const GIT_TOKEN: &str = "GIT_TOKEN";
 
 /// The hosts each tool's registry is reached at, checked on 2026-12-09, and what the
 /// policy's comment calls them.
-const REGISTRIES: &[(&str, &[&str], &str)] = &[
+pub(crate) const REGISTRIES: &[(&str, &[&str], &str)] = &[
     (
         "rust",
         &["index.crates.io", "static.crates.io"],

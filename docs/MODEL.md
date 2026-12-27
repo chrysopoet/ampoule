@@ -17,13 +17,9 @@ No goal recorded.
 
 ### Later
 
-- `chrysopoet/ampoule/project-preflight` Explain missing tools and registry access before a guest build
 - `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions
-- `chrysopoet/ampoule/session-review` Review changes by action and undo one command
 - `chrysopoet/ampoule/userland-exec-footprint` A program of the userland that holds less in a world
-- `chrysopoet/ampoule/start-path` What the other 35 ms of a world run's start is
 - `chrysopoet/ampoule/pack-first-use-cost` A pack's first use, faster
-- `chrysopoet/ampoule/first-image-no-sync` Measure again the world's first image written without a sync, and the runner looked for at doubling waits
 - `chrysopoet/ampoule/git-internal-changes` Changes inside .git, as when a command commits in the copy
 - `chrysopoet/ampoule/section-text-from-spile` Write a first policy's network section with a writer of spile's, not by hand
 - `chrysopoet/ampoule/linux-host` Linux steps of the plan
@@ -39,7 +35,7 @@ No goal recorded.
 - `chrysopoet/ampoule/world-boundaries` Stop a world when its enforcing service disappears
 - `chrysopoet/ampoule/target-receipts` State and test which outputs agree across hosts
 - `chrysopoet/ampoule/compute-ports` Evaluate explicit compute and guest service grants
-- `chrysopoet/ampoule/idle-world-cost` Compare idle reclaim and wake costs in a Belljar session · after `chrysopoet/ampoule/start-path`
+- `chrysopoet/ampoule/idle-world-cost` Compare idle reclaim and wake costs in a Belljar session
 - `chrysopoet/ampoule/effect-grants` Translate operation requirements into bounded execution grants
 
 ### Inbox

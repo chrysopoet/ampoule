@@ -13,6 +13,9 @@ workspace = true
 name = "ampoule"
 path = "src/main.rs"
 
+[features]
+start-profile = ["ampoule-sandbox/start-profile"]
+
 [dependencies]
 sequester = { path = "../../../../sequester/src/crates/sequester" }
 sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }

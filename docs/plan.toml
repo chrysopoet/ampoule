@@ -27,27 +27,11 @@ namespace = "chrysopoet/ampoule"
 # --------------------------------------------------------------- later
 
 [[item]]
-id = "chrysopoet/ampoule/project-preflight"
-horizon = "later"
-title = "Explain missing tools and registry access before a guest build"
-design = '''
-Dry-run project detection against pinned packs and a clean image. Report missing executables, unlocked packs and denied registries with the smallest grant. Verify a second cached build needs no registry access.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/build-seeds"
 horizon = "later"
 title = "Compare isolated package and build caches across sessions"
 design = '''
 Start with Cargo and npm. Separate package bytes from build output. Change lock, target, toolchain and image individually. Reject stale hits and compare warm time, network and peak memory with clean builds.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/session-review"
-horizon = "later"
-title = "Review changes by action and undo one command"
-design = '''
-Expose a named session to external harnesses. Bind checkpoints to tool receipts and stale reads. Exercise rewind, merge conflict, discard and reviewed apply including shell writes. Preserve the host on failure.
 '''
 
 [[item]]
@@ -60,30 +44,12 @@ Each program a world starts from potion's userland holds more than the guest ima
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/start-path"
-horizon = "later"
-title = "What the other 35 ms of a world run's start is"
-adr = ["chrysopoet/ampoule/kk9u"]
-design = '''
-A run of a command that does nothing is 62 ms at the median since ADR 9n8d (83 ms before). `boot_checked` is 15 to 19 ms of it (a one-off ledgerbook measurement `ampoule-boot` over a pack image, 50 runs per cell, 2026-12-15, its program not kept); the rest, about 40 ms, is the CLI's start, the project's preparation, the exec, the receipt and the finish, and nothing yet splits it. Needs a split of the 40 ms by phase, with ledgerbook. Ledgerbook's compare now has a rank test (ADR j3at), so a gain of about 5 % over many runs can be claimed; `first-image-no-sync` is the first change to judge by it.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/pack-first-use-cost"
 horizon = "later"
 title = "A pack's first use, faster"
 adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 A pack's first use builds it with potion's installer in a VM of its own, which took longer than the catalog's download of reviewed archives (ledgerbook measurement `ampoule-catalog-vs-potion`, 2026-12-14). Find where the time goes (the install world's start, the download in the guest, the tree written back, the pack's image) and whether several packs of one run can share one install session, measured with ledgerbook before any change. A kept pack is not affected.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/first-image-no-sync"
-horizon = "later"
-title = "Measure again the world's first image written without a sync, and the runner looked for at doubling waits"
-adr = ["chrysopoet/ampoule/9n8d"]
-design = '''
-Tried in the loop of 2026-12-15 and not kept: the two together gave about 4 ms (63.1 to 59.2 ms, 50 runs each), which ledgerbook's compare then called within the noise because the ranges overlap. Its compare now says a median's difference by a rank test, so measure both groups again over 50 or more runs with ledgerbook, on the same machine and input, and keep the change only if the difference is beyond the noise. Judge the two changes apart, since the first-image write without a sync trades durability of a throwaway image and needs its own test. Needs nothing else.
 '''
 
 [[item]]
@@ -221,7 +187,6 @@ Test a constrained compute service and a guest port bound to loopback. Verify de
 id = "chrysopoet/ampoule/idle-world-cost"
 horizon = "later"
 title = "Compare idle reclaim and wake costs in a Belljar session"
-after = ["chrysopoet/ampoule/start-path"]
 design = '''
 Use current Potion packs. Compare fresh starts with reuse under load. Measure resident memory after idle and latency on wake. Test host edits on wake and separate the former microVM figures from current results.
 '''

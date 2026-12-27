@@ -739,6 +739,59 @@ mod vm {
     /// AMPOULE_TEST_TOOLCHAINS=~/.chrysopoet/ampoule/toolchains cargo test -p ampoule-cli -- --ignored --test-threads 1
     /// ```
     ///
+    #[cfg(all(target_os = "macos", feature = "start-profile"))]
+    #[test]
+    #[ignore = "release phase profile for Ledgerbook, one signed runner at a time"]
+    fn start_profile() {
+        let warm = match std::env::var("START_MODE").unwrap().as_str() {
+            "first" => false,
+            "warm" => true,
+            _ => panic!("unknown start mode"),
+        };
+        let real = real();
+        if warm {
+            assert!(real
+                .command(&[], &["true"])
+                .output()
+                .unwrap()
+                .status
+                .success());
+        }
+        let mut command = real.command(&[], &["true"]);
+        command.env("AMPOULE_START_PROFILE", "1");
+        let before = std::time::Instant::now();
+        let output = command.output().unwrap();
+        let total = before.elapsed().as_nanos();
+        assert!(output.status.success(), "{}", stderr(&output));
+        let value: Json = serde_json::from_slice(&output.stdout).unwrap();
+        assert_matches("vm_run", &value);
+        assert_eq!(value["applied"], Json::Bool(false));
+        let log = stderr(&output);
+        let row = log.lines().find_map(|s| s.strip_prefix("PHASES ")).unwrap();
+        let times: [u128; 12] = serde_json::from_str(row).unwrap();
+        assert_eq!(times[0], 0);
+        let mut data = Json::Object(Default::default());
+        for (pair, name) in times.windows(2).zip([
+            "cli",
+            "setup",
+            "policy",
+            "prepare",
+            "before_boot",
+            "boot",
+            "after_boot",
+            "exec",
+            "finish",
+            "receipt",
+            "cleanup",
+        ]) {
+            let elapsed = pair[1].checked_sub(pair[0]).unwrap();
+            data[name] = Json::from(u64::try_from(elapsed).unwrap());
+        }
+        data["outside"] = Json::from(u64::try_from(total.checked_sub(times[11]).unwrap()).unwrap());
+        data["total"] = Json::from(u64::try_from(total).unwrap());
+        println!("PROFILE {data}");
+    }
+
     /// One thread: each test signs the runner, and two signings of one file at once fail.
     #[test]
     #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
@@ -1544,13 +1597,44 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 "#,
         )
         .unwrap();
+        use ampoule_policy::preflight::{check, Gap};
+        let lock_path = real.policy.with_extension("lock");
+        let pins = fs::read(&lock_path).unwrap();
+        let mut offline =
+            ampoule_policy::parse(&fs::read_to_string(&real.policy).unwrap()).unwrap();
+        offline.network = Default::default();
+        let tools = session(
+            &real,
+            &real.policy,
+            &[r#"{"argv":["sh","-ec","command -v cargo && command -v rustc && command -v cc"]}"#],
+        );
+        let inventory = tools.iter().find(|e| e["event"] == "exited").unwrap();
+        assert_eq!(inventory["exit"]["code"], 0, "{tools:?}");
+        let inspect = |cold| {
+            check(
+                project,
+                &offline,
+                &lock_path,
+                |_, _| Some(true),
+                |_| Some(cold),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            inspect(true),
+            [
+                Gap::Denied("index.crates.io"),
+                Gap::Denied("static.crates.io")
+            ]
+        );
+        assert_eq!(fs::read(&lock_path).unwrap(), pins);
         let events = session(
             &real,
             &real.policy,
             &[
                 r#"{"argv":["sh","-ec","export CARGO_HOME=/tmp/registry; test ! -e $CARGO_HOME; cargo fetch --locked; cargo build --frozen; ./target/debug/probe"],"timeout_ms":90000}"#,
                 r#"{"argv":["sh","-c","wget -O - http://denied.test/"],"timeout_ms":10000}"#,
-                r#"{"argv":["sh","-ec","export CARGO_HOME=/tmp/registry; cargo clean; cargo build --frozen; ./target/debug/probe"],"timeout_ms":90000}"#,
+                r#"{"argv":["sh","-ec","export CARGO_HOME=/tmp/registry CARGO_NET_OFFLINE=true CARGO_HTTP_PROXY=http://127.0.0.1:1; cargo clean; cargo build --frozen; ./target/debug/probe"],"timeout_ms":90000}"#,
             ],
         );
         let exits: Vec<_> = events.iter().filter(|e| e["event"] == "exited").collect();
@@ -1562,6 +1646,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
             r#"hosts = ["index.crates.io", "static.crates.io", "denied.test"]"#
         );
         assert_eq!(exits[2]["exit"]["code"], 0, "{events:?}");
+        assert!(inspect(false).is_empty());
         assert_eq!(
             events.last().unwrap()["policy_line"],
             exits[1]["policy_line"]

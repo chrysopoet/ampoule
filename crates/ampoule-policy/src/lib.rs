@@ -12,6 +12,7 @@
 
 mod cargo_paths;
 mod detect;
+pub mod preflight;
 mod propose;
 pub use cargo_paths::{cargo_grants, CargoGrants, ProposedGrant};
 pub use detect::{default_version, detect, Detected, DEFAULT_VERSIONS};

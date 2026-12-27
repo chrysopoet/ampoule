@@ -12,6 +12,17 @@ use crate::{
     Receipt, Relay, Usage, Workspace, World,
 };
 
+#[cfg(feature = "start-profile")]
+thread_local! {
+    static BOOT: std::cell::Cell<Option<(std::time::Instant, std::time::Instant)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Takes the most recent session boot interval on this thread for release profiling.
+#[cfg(feature = "start-profile")]
+pub fn take_boot_interval() -> Option<(std::time::Instant, std::time::Instant)> {
+    BOOT.take()
+}
+
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
 pub const WORKSPACE_GUEST_PATH: &str = "/work";
 /// Where the guest sees ampoule's own folders, such as a layer's. No grant may be under it.
@@ -1039,7 +1050,12 @@ impl<'a> Sandbox<'a> {
             overlay,
         };
         let seed_paths: Vec<String> = request.seeds.iter().map(|s| s.path.clone()).collect();
-        match boot_checked(machine, &world, expected_build) {
+        #[cfg(feature = "start-profile")]
+        let before = std::time::Instant::now();
+        let boot = boot_checked(machine, &world, expected_build);
+        #[cfg(feature = "start-profile")]
+        BOOT.set(Some((before, std::time::Instant::now())));
+        match boot {
             Ok((guest, report)) => Ok(Session {
                 open: Some(Open {
                     guest,

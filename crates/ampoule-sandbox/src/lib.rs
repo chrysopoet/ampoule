@@ -24,6 +24,8 @@ mod native;
 pub mod prediction;
 mod receipt;
 mod run;
+#[cfg(feature = "start-profile")]
+pub use run::take_boot_interval;
 mod view;
 mod workspace;
 
