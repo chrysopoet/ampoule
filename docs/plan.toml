@@ -35,14 +35,6 @@ Start with Cargo and npm. Separate package bytes from build output. Change lock,
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/session-review"
-horizon = "later"
-title = "Review changes by action and undo one command"
-design = '''
-Expose a named session to external harnesses. Bind checkpoints to tool receipts and stale reads. Exercise rewind, merge conflict, discard and reviewed apply including shell writes. Preserve the host on failure.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/userland-exec-footprint"
 horizon = "later"
 title = "A program of the userland that holds less in a world"

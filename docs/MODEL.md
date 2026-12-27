@@ -18,7 +18,6 @@ No goal recorded.
 ### Later
 
 - `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions
-- `chrysopoet/ampoule/session-review` Review changes by action and undo one command
 - `chrysopoet/ampoule/userland-exec-footprint` A program of the userland that holds less in a world
 - `chrysopoet/ampoule/start-path` What the other 35 ms of a world run's start is
 - `chrysopoet/ampoule/pack-first-use-cost` A pack's first use, faster
