@@ -61,6 +61,7 @@ No goal recorded.
 ### Inbox
 
 - `chrysopoet/ampoule/reviewed-delete-test` Explain the intermittent reviewed deletion assertion
+- `chrysopoet/ampoule/reflected-secret` Clarify the trust placed in a host receiving a secret
 
 ## Open questions
 

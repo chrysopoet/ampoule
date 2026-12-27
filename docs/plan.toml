@@ -29,6 +29,7 @@ id = "chrysopoet/ampoule/toolchain-criteria"
 horizon = "next"
 title = "Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack"
 adr = ["chrysopoet/ampoule/cz6e", "chrysopoet/ampoule/p34v"]
+category = "experiment"
 design = '''
 cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). The Rust toolchain is potion's Rust pack with the userland's linker, built through the install world and placed in the world as a shared image (ADR kk9u). Measured with ledgerbook.
 '''
@@ -358,4 +359,16 @@ occurrences = 1
 observed = 2026-12-26
 design = '''
 Report the actual delete_reviewed outcome and distinguish lock contention from a stale listing in the disposable fixture.
+'''
+
+[[item]]
+id = "chrysopoet/ampoule/reflected-secret"
+horizon = "inbox"
+title = "Clarify the trust placed in a host receiving a secret"
+evidence = "runner::canary::a_reflected_marker_is_detected_in_the_paused_guest finds the synthetic value returned by an allowed host. The fixed-response control passed 100 times in 20261227T022334-b3df."
+acceptance = "The stated guarantee and tests agree for both a fixed response and a deliberately reflected marker, including the limits of literal scans."
+occurrences = 1
+observed = 2026-12-27
+design = '''
+Document the response boundary and decide whether the product needs an explicit rule for a destination returning the value. Preserve the distinction between substitution and an untrusted response.
 '''
