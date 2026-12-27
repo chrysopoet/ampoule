@@ -83,15 +83,6 @@ The VM sandbox chooses `LayerCloner` for the project and `DiskCloner` for the wo
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/runner-missing-error"
-horizon = "later"
-title = "Name the belljar runner when it is missing"
-adr = ["chrysopoet/ampoule/kk9u"]
-design = '''
-A product that boots a VM needs `ampoule-belljar-runner` (signed), `ampoule-cell` and `ampoule-confine` beside its own binary. With the runner missing, the run fails with a bare "entity not found". The error should name the runner and the command that builds it, and the way to sign it (see `belljar-runner-signature`). Needs a test that boots from a folder without the runner.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/sandbox-bootstrap-held-files"
 horizon = "later"
 title = "The bootstrap image holds the files the userland's plan fetches"
