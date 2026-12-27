@@ -78,6 +78,7 @@ The VM sandbox chooses `LayerCloner` for the project and `DiskCloner` for the wo
 id = "chrysopoet/ampoule/sandbox-bootstrap-held-files"
 horizon = "later"
 title = "The bootstrap image holds the files the userland's plan fetches"
+category = "experiment"
 design = '''
 ampoule writes its bootstrap image with `write_image(potion_apk::PACKAGES, ...)`, so its world still fetches the set again for `apk`. Passing `potion_apk::bootstrap::root_packages()` puts every file the plan names in the image's held folder, and its first install fetches each once (potion ADR n5rb, decision 16). Measured with ledgerbook against potion's measurement `potion-first-install`. Needs nothing else.
 '''
