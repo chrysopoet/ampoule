@@ -945,6 +945,7 @@ impl WorldState {
                 return Ok(Some(Answer::Kept {
                     number,
                     digest: snapshot.digest,
+                    checked: snapshot.checked.words(),
                     memory: snapshot.memory,
                     output,
                 }));
@@ -1131,10 +1132,19 @@ pub fn serve_clone(args: CloneArgs, platform: &mut dyn Platform) -> Result<(), F
         };
         let answer = match read_asked(&mut connection) {
             Ok(Some(Asked::Wire(Request::Ping))) => Some(Answer::Pong),
-            Ok(Some(Asked::Clone(input))) => {
+            Ok(Some(request)) => {
+                let mut world = belljar::World::clone_of(&args.state);
+                let input = match request {
+                    Asked::Clone(input) => input,
+                    Asked::CheckedClone(words, input) => {
+                        world = world.checked(belljar::Checked::from_words(words));
+                        input
+                    }
+                    _ => continue,
+                };
                 let cancel = Cancel::new();
                 watch_connection(&connection, &cancel)?;
-                let world = belljar::World::clone_of(&args.state)
+                let world = world
                     .image(&args.image)
                     .input(input)
                     .cancelled_by(&cancel)
@@ -1155,7 +1165,7 @@ pub fn serve_clone(args: CloneArgs, platform: &mut dyn Platform) -> Result<(), F
                     Err(error) => Some(not_run(end_of(error))),
                 }
             }
-            Ok(Some(_)) | Ok(None) | Err(_) => None,
+            Ok(None) | Err(_) => None,
         };
         if let Some(answer) = answer {
             let _ = write_frame(&mut connection, &answer.encode(), ANSWER_LIMIT);

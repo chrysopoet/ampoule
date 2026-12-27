@@ -815,7 +815,7 @@ belljar, another product, keeps a running world, read at its commit `b710b70` on
 - **`Platform::snapshot(world, path)`** runs a world until its program reads standard input with none left, and writes the world there to a carboy file of extents; it gives the file's digest, the memory kept and the output so far. A program that ends first is `NotPaused`; a world with more than one running thread, or with a layer, is `SnapshotRefused`.
 - **`World::clone_of(path)`** with the same image and its own input goes on from that point, in any process. The file's pages are in the system's cache once for every clone on the machine; a clone is charged only the pages it writes.
 - **A clone keeps no layer:** its writes fail, as in a world with none. Threads and a layer in clones are belljar's later items (`clone-threads`, `clone-layer`).
-- **The platform checks the file's digest** once for each file it has not seen, so a clone in a new process reads the whole file first.
+- **The platform checks the file's digest** on first open unless it recognizes the identity recorded by the trusted snapshot writer. Belljar compares that identity with current file metadata before use.
 - **One VM for each process,** so clones that run at once are in processes of their own.
 
 ampoule's belljar tier runs each command of a guest in a runner process, over one carboy image of the root and the grants, packed again when anything changed ([ADR nbn5](2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md)). A kept copy of a session's workspace has no forks ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)).
@@ -846,7 +846,7 @@ body = """
 
 - **The runner keeps the command** with no layer, through the image's `/bin/sh` with its standard error left with its output, in its scratch folder as `kept-N.state`, with a link `kept-N.img` to the image the command saw, so the image stays when the world is packed again after a host's edit or a write. Both go with the guest's folder when it stops, so clones start while the guest that kept them runs.
 - **A clone is a runner of its own,** started as `--clone STATE --image IMAGE`, which answers a ping, then runs the clone when the host sends its input. Its peak footprint is the clone's memory.
-- **The host asks with two requests of the runner's own,** keep and clone, beside the wire's, each one frame whose first byte is past the wire's tags. The runner's protocol is 2.
+- **Protocol 12** carries the snapshot writer identity in the keep reply. The guest remembers it by state path for this session. A clone request with this identity carries seven words before its input. Unknown paths use the ordinary clone request. Both keep the same input limit. Only the trusted host and runner may write the private scratch directory or send these frames.
 
 ### What a swarm costs
 
@@ -855,7 +855,7 @@ Measured with ledgerbook (`measurements/sandbox-sessions/swarm.rs`, `measurement
 - **The clone time and the memory of 1, 10 and 50 clones are recorded** (claim c5).
 - **A clone holds a small part of a world's memory:** 50 clones each hold a peak at least 80 % below a world run from its start (claim c6), since the kept pages are the file's.
 - **A swarm ends sooner than as many worlds:** 10 clones started at once end at least 50 % sooner than 10 worlds run one after another (claim c7).
-- **The gap:** a lone clone takes longer than a world started fresh, because each clone's runner is a new process whose platform reads the whole kept state for its digest, in proportion to the memory kept.
+- **Startup** is compared in `measurements/sandbox-sessions/clone-start.toml` for full checks, identity reuse and fresh starts. The comparison excludes creating the snapshot. A clone pays for a full read when its file identity changes.
 
 """
 
@@ -875,7 +875,7 @@ body = """
 
 - A clone cannot write: no changeset, and no output to a file, until belljar's `clone-layer`.
 - A command with threads, as most toolchains and harnesses have, cannot be kept until belljar's `clone-threads`.
-- Each clone pays a new process and the check of the kept state; a clone runner that runs many clones, or a check that a new process need not repeat, would remove most of it.
+- Each clone starts a new process. A missing or changed identity costs a full check. The guest retains one path and seven words per kept state until shutdown.
 - The kept state lives while its guest runs, so a swarm is inside a session; nothing of it is kept on disk after.
 - No command of ampoule starts a swarm yet; another product uses the libraries.
 - Not verified: Linux and Windows, where belljar has no platform.

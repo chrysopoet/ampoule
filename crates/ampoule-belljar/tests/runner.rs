@@ -241,7 +241,7 @@ impl belljar::Platform for FakePlatform {
                 Ok(belljar::Snapshot {
                     path: path.to_path_buf(),
                     digest: [0xab; 32],
-                    checked: belljar::Checked::from_words([0; 7]),
+                    checked: belljar::Checked::from_words([42; 7]),
                     memory: 4 << 20,
                     output: b"ready\n".to_vec(),
                 })
@@ -255,6 +255,7 @@ impl belljar::Platform for FakePlatform {
 
     fn run(&mut self, world: &belljar::World) -> Result<belljar::Outcome, belljar::Error> {
         if let Some(state) = &world.clone_of {
+            assert_eq!(world.checked, Some(belljar::Checked::from_words([42; 7])));
             assert_eq!(fs::read(state).unwrap(), b"state");
             let image = world.image.as_ref().expect("a clone has its image");
             let mut output = b"got:".to_vec();
@@ -816,6 +817,7 @@ fn a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_
     let Some(Answer::Kept {
         number,
         digest,
+        checked,
         memory,
         output,
     }) = keep(&["wait"])
@@ -859,7 +861,7 @@ fn a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_
     }
     assert_eq!(ask(&clone_socket, &Request::Ping), Some(Answer::Pong));
     let mut stream = UnixStream::connect(&clone_socket).unwrap();
-    write_asked(&mut stream, &Asked::Clone(b"task".to_vec())).unwrap();
+    write_asked(&mut stream, &Asked::CheckedClone(checked, b"task".to_vec())).unwrap();
     let answer = read_frame(&mut stream, ANSWER_LIMIT)
         .unwrap()
         .map(|frame| Answer::decode(&frame).unwrap());

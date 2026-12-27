@@ -53,15 +53,6 @@ These are reviewed as files now. A changeset as a branch is where they may find 
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/section-text-from-spile"
-horizon = "later"
-title = "Write a first policy's network section with a writer of spile's, not by hand"
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-The network section is read by spile's parser (ADR cz6e), but `ampoule policy init` still writes the proposed `hosts` line and `[[secrets]]` blocks by hand (`hosts_lines` and `secrets_lines` in `ampoule-policy`'s `propose.rs`), commented out. A writer in `spile-toml` that renders a section as TOML lines would keep the format in one product; ampoule would comment its lines out. Needs that writer first, an item for spile's plan that does not exist yet. The tests that parse the uncommented text back stay as they are.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/linux-host"
 horizon = "later"
 title = "Linux steps of the plan"
@@ -77,15 +68,6 @@ title = "Run the contract tests and the change-time check on a real Windows mach
 adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 Whether the contract tests pass on Windows, and whether NTFS moves its change time when a write time is set through a handle, are not checked. The likely way is over SSH to a Windows x86-64 machine, which the owner would provide. Until then a changeset on Windows may miss a change whose times were put back. The VM sandbox there waits for a belljar platform for Windows (belljar's plan); until then it is `sandbox_unsupported`.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/swarm-clone-start"
-horizon = "later"
-title = "A clone that starts sooner than a world booted fresh"
-adr = ["chrysopoet/ampoule/nm3g"]
-design = '''
-Each clone of a swarm is a runner of its own whose belljar platform reads the whole kept state for its digest, so a lone clone takes longer than a world booted fresh, in proportion to the memory kept (ADR nm3g; measurement `ampoule-clone-swarm`). Two ways: a check of the kept state that a new process need not repeat, which needs an item for belljar's plan that does not exist yet (its `clone` item checks the digest once per file per platform); or a runner that runs many clones of one kept state, one platform for all of them, which runs them one after another. Measured with ledgerbook (`measurements/sandbox-sessions/swarm.toml`) before and after.
 '''
 
 [[item]]

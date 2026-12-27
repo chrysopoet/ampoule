@@ -17,7 +17,7 @@ helper is opt-in and does not change ordinary command dispatch.
 |---|---|
 | `BelljarMachine` | The `Machine`. `with_socket_folder` and `with_boot_timeout` change where each guest's socket and scratch folder go (keep the path short: 104 bytes on macOS) and how long the runner may take to pack the world and answer |
 | `ampoule-belljar-runner` | The binary that holds one guest's VM, or one clone's, and answers the host on a Unix socket until it is stopped. `--help` prints its protocol and exit codes. Its command line is `protocol::RunnerLine`: a world's (`RunnerArgs`, `--root`) or a clone's (`CloneArgs`, `--clone STATE --image IMAGE [--priority normal|utility|background]`, the clone's world at that belljar priority, `normal` if not given), and starts with `--protocol N` (`protocol::PROTOCOL`); its exit codes are `protocol::EXIT_*`. With `EXIT_PROTOCOL` its standard error is its own protocol number, alone |
-| `protocol` | The runner's command line, its requests beside the wire's (`Asked`: `Keep`, `Clone`, with `write_asked` and `read_asked`), and its answers (`Answer`: `Pong`, `Checked`, `Output`, `Peak`, `Ran`, `Kept`), each one frame of the wire's form; a run's output comes in `Output` frames of at most `OUTPUT_PIECE` bytes, and the world's peak memory in a `Peak` frame, before its `Ran` |
+| `protocol` | The runner's command line, its requests beside the wire's (`Asked` includes `Keep`, `Clone` and `CheckedClone`) and its answers (`Pong`, `Checked`, `Output`, `Peak`, `Ran`, `Kept`). Each uses one frame. A run sends `Output` pieces of at most `OUTPUT_PIECE` bytes and a `Peak` frame before `Ran`. |
 | `compose` | The world's image as a carboy `Source`: the root folder with each grant's folder at its guest path, each disk's image (`ImageSource`), and a layer's overlay (`OverlaySource`) |
 | `command` | Finding a program in the image as a shell would, and the environment a command starts with |
 | `terminal` | A terminal command's pseudo-terminal (`Pty`, its `Controller`), and the keys that send signals (`signal_of`) |
@@ -56,6 +56,13 @@ helper is opt-in and does not change ordinary command dispatch.
 | `runner_mismatch` | The runner exited with `EXIT_PROTOCOL` and stated its protocol number |
 
 ## Setting up
+
+Build the host and runner together for protocol 12. The guest remembers the
+file identity returned by each successful keep. Only the trusted host sends
+that identity to the clone runner. Belljar checks the file again if the
+identity changes or the host has no record for the path. Keep the scratch
+directory private throughout the session. File identity assumes a trusted
+writer and provides no authentication. Receipt contents stay unchanged.
 
 - **belljar's build** needs the sentry's target and `ld.lld` on macOS: `rustup target add aarch64-unknown-none-softfloat` and `brew install lld`. On other systems belljar builds a platform that runs no world.
 - **On macOS the runner must be signed** with `hypervisor.entitlements`, or the system refuses the hypervisor: `codesign -s - -f --entitlements crates/ampoule-belljar/hypervisor.entitlements PATH`. The tests do it on a copy.

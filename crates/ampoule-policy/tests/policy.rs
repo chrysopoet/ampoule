@@ -679,6 +679,21 @@ fn uncommented(text: &str) -> String {
     out
 }
 
+#[test]
+fn a_proposed_name_stays_in_comments_even_with_a_line_break() {
+    let proposal = ampoule_policy::Proposal {
+        secrets: vec![ampoule_policy::ProposedSecret {
+            name: "FIRST\nother = true".into(),
+            hosts: vec![],
+        }],
+        ..Default::default()
+    };
+    let text = ampoule_policy::proposed_text(4, &proposal);
+    assert!(!text.lines().any(|line| line.starts_with("other")));
+    let file = ampoule_policy::parse(&text).unwrap();
+    assert!(file.network == ampoule_sandbox::NetworkSection::default());
+}
+
 /// The registry hosts of each detected toolchain and the remote's host are proposed on one
 /// commented line, with a git token bound to the remote's host; the file as written allows nothing.
 #[cfg(unix)]

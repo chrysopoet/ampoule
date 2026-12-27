@@ -145,6 +145,7 @@ impl Machine for BelljarMachine {
             socket,
             scratch,
             world_peak: None,
+            identities: Default::default(),
             starter: self.starter.clone(),
             _folder: folder,
         }))
@@ -340,6 +341,8 @@ struct BelljarGuest {
     socket: PathBuf,
     /// The runner's scratch folder, where it keeps worlds for clones.
     scratch: PathBuf,
+    /// Only files written by this guest can carry a prior check to its clones.
+    identities: std::collections::BTreeMap<PathBuf, [u64; 7]>,
     /// The most memory a world of this guest held at once, over its commands.
     world_peak: Option<u64>,
     starter: Rc<Starter>,
@@ -605,10 +608,12 @@ impl Guest for BelljarGuest {
             Some(Answer::Kept {
                 number,
                 digest,
+                checked,
                 memory,
                 output,
             }) => {
                 let (state, image) = kept_files(&self.scratch, number);
+                self.identities.insert(state.clone(), checked);
                 Ok(KeepOutcome::Kept(CloneSource {
                     digest: digest.iter().map(|b| format!("{b:02x}")).collect(),
                     memory,
@@ -642,8 +647,11 @@ impl Guest for BelljarGuest {
         };
         let mut service = self.starter.start(args.to_command_line(), &socket)?;
         let sent = UnixStream::connect(&socket).and_then(|mut stream| {
-            write_asked(&mut stream, &Asked::Clone(command.input.clone()))
-                .map_err(|e| io::Error::other(e.to_string()))?;
+            let request = match self.identities.get(&source.state) {
+                Some(words) => Asked::CheckedClone(*words, command.input.clone()),
+                None => Asked::Clone(command.input.clone()),
+            };
+            write_asked(&mut stream, &request).map_err(|e| io::Error::other(e.to_string()))?;
             Ok(stream)
         });
         let stream = match sent {
