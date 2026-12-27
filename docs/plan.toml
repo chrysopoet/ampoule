@@ -52,14 +52,6 @@ Exit 2 of vm run --apply with a refused path was checked by hand on the microVM,
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/kept-patch-ignored"
-horizon = "next"
-title = "kept patch, kept show and kept apply give only the reviewed change set"
-design = '''
-With no paths, `kept patch`, `kept show` and `kept apply` include the changes that the git ignore rules cover, which the session's change set and its receipt count only as ignored: after one `cargo test` in a session, `kept show` listed 1335 changes and `kept patch` wrote 947 sections (240 MB) beside the one reviewed file. They should give the reviewed change set, with the policy's `review` paths, as the session does, or `kept patch` should take paths as `kept apply` does. A caller filters the patch to the session's change set until then.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/first-policy-locks-kept-packs"
 horizon = "next"
 title = "A workspace's first policy locks the packs this machine already keeps"
