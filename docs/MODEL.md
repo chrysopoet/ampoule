@@ -19,7 +19,6 @@ No goal recorded.
 
 - `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions
 - `chrysopoet/ampoule/userland-exec-footprint` A program of the userland that holds less in a world
-- `chrysopoet/ampoule/start-path` What the other 35 ms of a world run's start is
 - `chrysopoet/ampoule/pack-first-use-cost` A pack's first use, faster
 - `chrysopoet/ampoule/first-image-no-sync` Measure again the world's first image written without a sync, and the runner looked for at doubling waits
 - `chrysopoet/ampoule/git-internal-changes` Changes inside .git, as when a command commits in the copy
