@@ -17,13 +17,12 @@ No goal recorded.
 
 ### Later
 
-- `chrysopoet/ampoule/grader-worlds` Prove Apprentice candidate and grader worlds are independent
 - `chrysopoet/ampoule/compounder-execution` Run composed reads under the original workspace grants
-- `chrysopoet/ampoule/charge-boundary` Reconcile a cancelled composed request with actual world effects · after `chrysopoet/ampoule/grader-worlds`
-- `chrysopoet/ampoule/branch-commit` Prove a speculative result can be adopted under current authority · after `chrysopoet/ampoule/grader-worlds`
+- `chrysopoet/ampoule/charge-boundary` Reconcile a cancelled composed request with actual world effects
+- `chrysopoet/ampoule/branch-commit` Prove a speculative result can be adopted under current authority
 - `chrysopoet/ampoule/project-preflight` Explain missing tools and registry access before a guest build
-- `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions · after `chrysopoet/ampoule/grader-worlds`
-- `chrysopoet/ampoule/session-review` Review changes by action and undo one command · after `chrysopoet/ampoule/grader-worlds`
+- `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions
+- `chrysopoet/ampoule/session-review` Review changes by action and undo one command
 - `chrysopoet/ampoule/workspace-pinned-evaluation` A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project
 - `chrysopoet/ampoule/runner-missing-error` Name the belljar runner when it is missing
 - `chrysopoet/ampoule/sandbox-bootstrap-held-files` The bootstrap image holds the files the userland's plan fetches

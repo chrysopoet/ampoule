@@ -27,14 +27,6 @@ namespace = "chrysopoet/ampoule"
 # --------------------------------------------------------------- later
 
 [[item]]
-id = "chrysopoet/ampoule/grader-worlds"
-horizon = "later"
-title = "Prove Apprentice candidate and grader worlds are independent"
-design = '''
-Fork disposable attempts from one pinned seed. Change a source file, test and ignored artifact in the candidate. Verify only the reviewed source patch reaches a fresh grader and a second attempt starts clean. Keep this product regression check separate from the completed Apprentice A0 controls.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/compounder-execution"
 horizon = "later"
 title = "Run composed reads under the original workspace grants"
@@ -46,7 +38,6 @@ Expose a guarded executor through the caller. Associate operation IDs with recei
 id = "chrysopoet/ampoule/charge-boundary"
 horizon = "later"
 title = "Reconcile a cancelled composed request with actual world effects"
-after = ["chrysopoet/ampoule/grader-worlds"]
 design = '''
 Cancel before launch, after a private write and during teardown. Expose one authoritative outcome, revision and cleanup status to the caller. A resumed observer must not rerun an operation. Verify a cancelled command cannot leak a host write, a live child or a reusable grant.
 '''
@@ -55,7 +46,6 @@ Cancel before launch, after a private write and during teardown. Expose one auth
 id = "chrysopoet/ampoule/branch-commit"
 horizon = "later"
 title = "Prove a speculative result can be adopted under current authority"
-after = ["chrysopoet/ampoule/grader-worlds"]
 design = '''
 Classify operations by effect. Replay an allowed read, conflicting private edit, revoked grant and external effect. Recheck the accepted call and read set at adoption. A wrong prediction must expose no write, network effect or reusable privilege.
 '''
@@ -72,7 +62,6 @@ Dry-run project detection against pinned packs and a clean image. Report missing
 id = "chrysopoet/ampoule/build-seeds"
 horizon = "later"
 title = "Compare isolated package and build caches across sessions"
-after = ["chrysopoet/ampoule/grader-worlds"]
 design = '''
 Start with Cargo and npm. Separate package bytes from build output. Change lock, target, toolchain and image individually. Reject stale hits and compare warm time, network and peak memory with clean builds.
 '''
@@ -81,7 +70,6 @@ Start with Cargo and npm. Separate package bytes from build output. Change lock,
 id = "chrysopoet/ampoule/session-review"
 horizon = "later"
 title = "Review changes by action and undo one command"
-after = ["chrysopoet/ampoule/grader-worlds"]
 design = '''
 Expose a named session to external harnesses. Bind checkpoints to tool receipts and stale reads. Exercise rewind, merge conflict, discard and reviewed apply including shell writes. Preserve the host on failure.
 '''
