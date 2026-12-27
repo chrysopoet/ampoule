@@ -43,15 +43,6 @@ Find what the rest of the build's peak is, whether a shorter sampling interval r
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/real-vm-revert-test"
-horizon = "next"
-title = "Automate the real-VM checks: vm run --apply with a refused path, and the revert test"
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-Exit 2 of vm run --apply with a refused path was checked by hand on the microVM, with a user's edit made while the guest ran, and the real-VM revert test was never run. Both now run on the belljar machine over potion's userland pack (ADR kk9u), with `AMPOULE_TEST_TOOLCHAINS` set as the command's other real tests are.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/first-policy-locks-kept-packs"
 horizon = "next"
 title = "A workspace's first policy locks the packs this machine already keeps"
