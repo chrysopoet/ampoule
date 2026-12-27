@@ -21,7 +21,6 @@ No goal recorded.
 - `chrysopoet/ampoule/git-internal-changes` Changes inside .git, as when a command commits in the copy
 - `chrysopoet/ampoule/linux-host` Linux steps of the plan
 - `chrysopoet/ampoule/windows-verification` Run the contract tests and the change-time check on a real Windows machine
-- `chrysopoet/ampoule/swarm-clone-writes-and-threads` Clones of a command with multiple running threads
 - `chrysopoet/ampoule/swarm-command` A command of ampoule that starts a swarm
 - `chrysopoet/ampoule/several-workspace-folders` Several folders in a workspace
 - `chrysopoet/ampoule/slower-disk` Measure the cold cost on a slower host disk

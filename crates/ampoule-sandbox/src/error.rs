@@ -94,8 +94,7 @@ impl ForkResource {
 pub enum TierFeature {
     /// A system call the tier does not answer, by its Linux number.
     SystemCall(u64),
-    /// Keeping a running world for clones: none of a command with more than one thread when it
-    /// waits.
+    /// Keeping a world for clones requires siblings to park in guest waits or sleeps.
     Clones,
 }
 

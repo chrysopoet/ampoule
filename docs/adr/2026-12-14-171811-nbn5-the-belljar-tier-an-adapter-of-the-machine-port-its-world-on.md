@@ -74,7 +74,7 @@ Measured with ledgerbook (`measurements/sandbox-sessions/turns.rs`, `measurement
 
 ### What the tier refuses
 
-- **`tier_unsupported`, a code of the core,** with what the tier cannot give as data (`TierFeature`): a system call belljar does not answer (with its number), and a command kept for clones with more than one thread. Both are known only once a command runs; the tier refuses no world at `boot`.
+- **`tier_unsupported`, a code of the core,** with what the tier cannot give as data (`TierFeature`): a system call belljar does not answer (with its number), and a command kept for clones while a sibling is busy. Both are known only once a command runs; the tier refuses no world at `boot`.
 - **The world's memory and processors are belljar's ceilings:** the runner takes `--memory-mib` and `--cpus` and gives them to each run's world. A command past the memory ends with `SIGKILL`, as Linux's out-of-memory killer ends a process, and its run leaves no change. The processors are what the command is told of (`nproc`, `sched_getaffinity`), not a hold on how many threads run at once.
 
 ### The machine contract
