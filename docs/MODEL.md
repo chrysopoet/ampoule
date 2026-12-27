@@ -18,7 +18,6 @@ No goal recorded.
 ### Next
 
 - `chrysopoet/ampoule/toolchain-criteria` Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack · ready
-- `chrysopoet/ampoule/build-peak-and-write-timing` What the rest of the build's peak is, and which step of the write run is slower · ready
 
 ### Later
 

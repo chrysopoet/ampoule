@@ -33,16 +33,6 @@ design = '''
 cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). The Rust toolchain is potion's Rust pack with the userland's linker, built through the install world and placed in the world as a shared image (ADR kk9u). Measured with ledgerbook.
 '''
 
-[[item]]
-id = "chrysopoet/ampoule/build-peak-and-write-timing"
-horizon = "next"
-title = "What the rest of the build's peak is, and which step of the write run is slower"
-adr = ["chrysopoet/ampoule/494k"]
-category = "experiment"
-design = '''
-Find what the rest of the build's peak is, whether a shorter sampling interval removes it at an acceptable cost, and which step of the write run is slower, and why. Measured with ledgerbook.
-'''
-
 # --------------------------------------------------------------- later
 
 [[item]]
