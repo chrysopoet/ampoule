@@ -2,6 +2,22 @@
 
 A stand-in for a product that starts programs. It has no code: its tests are the code. They use the library crates [`ampoule-sandbox`](../ampoule-sandbox/README.md), [`ampoule-clone`](../ampoule-clone/README.md) and [`ampoule-vm`](../ampoule-vm/README.md) only, never the command, with sequester's supervisor under them, so anything that only the command knows shows up as a test that cannot be written.
 
+## Loopback compute fixture
+
+The ignored `vm_library` test `compute::loopback_compute` opens a host
+listener on an ephemeral IPv4 loopback port and grants that single port
+to one signed Belljar session. The guest calls it on its own loopback.
+An ungranted world cannot reach the listener. The host checks a fixed
+operation, a small work budget and revocation on every call. The test
+observes rejection while the transport remains open and confirms the
+next session has no port. Closing the service releases the listener.
+
+The receipt identifies the port only. Loopback does not authenticate a
+local client. This test service has no secrets, device access or arbitrary
+programs. A real host would have to authenticate the requesting session
+and bound connections as well as work. Run the signed test with the
+userland pack and runner described in `tests/vm_library.rs`.
+
 ## What the tests do
 
 1. Copy a folder, run a command in the copy, read what it changed, and apply it.

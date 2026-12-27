@@ -1,0 +1,6 @@
+commit = "728cd06b835d3d6c69f488bbddf42f9873e1ef36"
+date = 2026-12-27
+
+[[result]]
+check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/chrysopoet/ledgerbook/ledgerbook.db\" summary --measurement ampoule-fork-priority --batch 20261227T103231-82bd --require-completed --require-median-at-most time_to_result_ms=250ms"
+verdict = "pass"

@@ -150,6 +150,7 @@ dependencies = [
 name = "ampoule-consumer"
 version = "0.1.0"
 dependencies = [
+ "ampoule-belljar",
  "ampoule-carboy",
  "ampoule-clone",
  "ampoule-data",
@@ -2409,6 +2410,7 @@ dependencies = [
  "base64",
  "getrandom 0.3.4",
  "rcgen",
+ "rustix",
  "rustls",
  "rustls-pki-types",
  "spile",

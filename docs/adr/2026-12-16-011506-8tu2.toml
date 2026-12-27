@@ -51,3 +51,8 @@ check = "test crates/ampoule-consumer/tests/consumer.rs::a_fork_runs_at_backgrou
 id = "c10"
 text = "On the belljar tier, a clone's runner gives the priority of its command line to the clone's world"
 check = "test crates/ampoule-belljar/tests/runner.rs::a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_its_input"
+
+[[claim]]
+id = "c11"
+text = "The four-miss and direct groups under both host loads each completed with median time to result at most 250 ms in the priority comparison"
+check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/chrysopoet/ledgerbook/ledgerbook.db\" summary --measurement ampoule-fork-priority --batch 20261227T103231-82bd --require-completed --require-median-at-most time_to_result_ms=250ms"
