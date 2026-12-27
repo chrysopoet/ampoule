@@ -1,5 +1,13 @@
 # ampoule-vm
 
+## VM sockets on Unix
+
+Each session keeps its runner, relay and port sockets in a private directory
+with mode `0700`. If the relay path would reach 100 bytes under the system
+temporary directory, the session creates this directory under `/tmp`.
+Only the sockets and runner scratch files move. The session removes the
+directory on close, on drop or if startup fails.
+
 ## Execute a scoped step
 
 Use `Vm::scoped_step` with the trusted catalog and Compounder’s bound

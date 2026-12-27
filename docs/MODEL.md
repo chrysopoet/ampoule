@@ -15,6 +15,15 @@ No goal recorded.
 
 ## Plan
 
+### Next
+
+- `chrysopoet/ampoule/relay-scratch-path` Support long temporary paths when installing a guest toolchain · ready
+- `chrysopoet/ampoule/reviewed-delete-test` Explain the intermittent reviewed deletion assertion · ready
+- `chrysopoet/ampoule/install-apply-cost` Profile applying a complete installer output tree · ready
+- `chrysopoet/ampoule/reflected-secret` Clarify the trust placed in a host receiving a secret · ready
+- `chrysopoet/ampoule/cargo-run-launch` Explain guest Cargo launch failure after a successful build · ready
+- `chrysopoet/ampoule/interrupted-pack-mount` Diagnose pack mounts left after an interrupted build · ready
+
 ### Later
 
 - `chrysopoet/ampoule/userland-exec-footprint` A program of the userland that holds less in a world
@@ -24,15 +33,6 @@ No goal recorded.
 - `chrysopoet/ampoule/swarm-command` A command of ampoule that starts a swarm
 - `chrysopoet/ampoule/several-workspace-folders` Several folders in a workspace
 - `chrysopoet/ampoule/slower-disk` Measure the cold cost on a slower host disk
-
-### Inbox
-
-- `chrysopoet/ampoule/reviewed-delete-test` Explain the intermittent reviewed deletion assertion
-- `chrysopoet/ampoule/reflected-secret` Clarify the trust placed in a host receiving a secret
-- `chrysopoet/ampoule/cargo-run-launch` Explain guest Cargo launch failure after a successful build
-- `chrysopoet/ampoule/interrupted-pack-mount` Diagnose pack mounts left after an interrupted build
-- `chrysopoet/ampoule/relay-scratch-path` Support long temporary paths when installing a guest toolchain
-- `chrysopoet/ampoule/install-apply-cost` Profile applying a complete installer output tree
 
 ## Open questions
 

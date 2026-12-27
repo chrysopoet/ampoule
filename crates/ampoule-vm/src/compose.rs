@@ -95,6 +95,29 @@ pub struct VmSession {
     session: Session,
     source: &'static str,
     _hold: Hold,
+    // Drop after the session has stopped the runner, relay and port links.
+    _sockets: tempfile::TempDir,
+}
+
+/// Keep the longest socket below the adapters' 100-byte limit. Both
+/// temporary names use six random bytes. The runner and port paths are shorter.
+fn socket_folder(temp: &Path) -> Result<tempfile::TempDir, SandboxError> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let longest = temp.join("avXXXXXX/relayXXXXXX/relay.sock");
+    let parent = if longest.as_os_str().len() < 100 {
+        temp
+    } else {
+        Path::new("/tmp")
+    };
+    tempfile::Builder::new()
+        .prefix("av")
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(parent)
+        .map_err(|source| SandboxError::SandboxUnavailable {
+            missing: format!("a private folder for VM sockets in {}", parent.display()),
+            source,
+        })
 }
 
 impl Vm {
@@ -435,13 +458,13 @@ impl Vm {
             LayerCloner::new(layers.as_ref().unwrap_or(&copies)).with_kept(locations.kept_dir());
         let root_cloner = DiskCloner::new(&copies);
         let store = self.kept();
-        let folder = std::env::temp_dir();
-        let egress = RelayEgress::new(folder.join("ampoule-relays"));
+        let sockets = socket_folder(&std::env::temp_dir())?;
+        let egress = RelayEgress::new(sockets.path());
         let machine = ampoule_belljar::BelljarMachine::new(
             Box::new(System::new(self.interrupted.clone())),
             self.runner.clone(),
         )
-        .with_socket_folder(folder);
+        .with_socket_folder(sockets.path());
         let sandbox = Sandbox::new(&cloner, &machine, &egress, ampoule_belljar::build())
             .with_root_cloner(&root_cloner);
         let session = match kept {
@@ -454,6 +477,7 @@ impl Vm {
             session,
             source,
             _hold: hold,
+            _sockets: sockets,
         })
     }
 
@@ -663,4 +687,47 @@ fn write_bootstrap(fetch: &dyn ampoule_potion::bootstrap::Fetch) -> Result<Boots
         image_digest: written.image_digest,
     };
     Ok(bootstrap)
+}
+
+#[cfg(test)]
+mod socket_tests {
+    use super::*;
+    use ampoule_sandbox::{Egress, EgressRules};
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+
+    #[test]
+    fn a_long_temporary_path_keeps_the_relay_private_until_close_or_drop() {
+        let temp = tempfile::tempdir().unwrap();
+        let long = temp.path().join("a".repeat(110));
+        std::fs::create_dir(&long).unwrap();
+        for close in [true, false] {
+            let folder = socket_folder(&long).unwrap();
+            let parent = folder.path().to_owned();
+            assert_eq!(
+                parent.metadata().unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+            let relay = RelayEgress::new(&parent)
+                .open(&EgressRules::default())
+                .unwrap();
+            let path = relay.address().to_owned();
+            assert!(path.starts_with(&parent));
+            assert!(path.metadata().unwrap().file_type().is_socket());
+            if close {
+                relay.close().unwrap();
+            } else {
+                drop(relay);
+            }
+            assert!(!path.exists());
+            drop(folder);
+            assert!(!parent.exists());
+        }
+    }
+
+    #[test]
+    fn a_short_temporary_path_stays_in_use() {
+        let temp = tempfile::tempdir_in("/tmp").unwrap();
+        let folder = socket_folder(temp.path()).unwrap();
+        assert_eq!(folder.path().parent(), Some(temp.path()));
+    }
 }
