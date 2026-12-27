@@ -32,6 +32,7 @@ No goal recorded.
 - `chrysopoet/ampoule/reflected-secret` Clarify the trust placed in a host receiving a secret
 - `chrysopoet/ampoule/cargo-run-launch` Explain guest Cargo launch failure after a successful build
 - `chrysopoet/ampoule/interrupted-pack-mount` Diagnose pack mounts left after an interrupted build
+- `chrysopoet/ampoule/relay-scratch-path` Support long temporary paths when installing a guest toolchain
 
 ## Open questions
 
