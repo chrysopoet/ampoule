@@ -41,8 +41,7 @@ pub struct Heavy {
 }
 
 /// Decides, for a folder of the caller's, which of its paths the guest is not shown: a path the
-/// policy skips, and a folder that the project's ignore rules cover, that no `review` pattern
-/// names, and that is tagged as a cache.
+/// policy skips, and regenerable folders or ignored tagged caches outside explicit review.
 pub struct Unseen {
     root: PathBuf,
     review: Vec<String>,
@@ -91,7 +90,23 @@ impl Unseen {
         if self.skip.ignores(path, kind) {
             return true;
         }
-        kind == Kind::Directory && self.is_cache(path) && self.project_rules(path).hides(path, kind)
+        if kind != Kind::Directory {
+            return false;
+        }
+        if self.regenerable(path) {
+            return self.project_rules(path).outside_review(path, kind);
+        }
+        self.is_cache(path) && self.project_rules(path).hides(path, kind)
+    }
+
+    fn regenerable(&self, path: &Path) -> bool {
+        let marker = match path.file_name().and_then(|name| name.to_str()) {
+            Some("__pycache__") => return true,
+            Some("target") => self.root.join(path).with_file_name("Cargo.toml"),
+            Some(".venv") => self.root.join(path).join("pyvenv.cfg"),
+            _ => return false,
+        };
+        fs::symlink_metadata(marker).is_ok_and(|meta| meta.is_file())
     }
 
     /// What the guest is shown of the folder when it is more than `limit` bytes: the bytes of
@@ -232,6 +247,42 @@ mod tests {
                 skip: words(skip),
             },
         )
+    }
+
+    #[test]
+    fn a_target_needs_a_manifest_in_its_own_parent() {
+        let dir = project("");
+        fs::create_dir_all(dir.path().join("pkg/target")).unwrap();
+        fs::write(dir.path().join("Cargo.toml"), "").unwrap();
+        let path = Path::new("pkg/target");
+        assert!(!unseen(&dir, &[], &[]).hides(path, Kind::Directory));
+        fs::write(dir.path().join("pkg/Cargo.toml"), "").unwrap();
+        assert!(unseen(&dir, &[], &[]).hides(path, Kind::Directory));
+        assert!(!unseen(&dir, &["target/"], &[]).hides(path, Kind::Directory));
+    }
+
+    #[test]
+    fn python_bytecode_folders_are_hidden_but_files_are_shown() {
+        let dir = project("");
+        let view = unseen(&dir, &[], &[]);
+        let path = Path::new("pkg/__pycache__");
+        assert!(view.hides(path, Kind::Directory));
+        assert!(!view.hides(path, Kind::File));
+        assert!(!view.hides(Path::new("pkg/__pycache__old"), Kind::Directory));
+    }
+
+    #[test]
+    fn a_virtual_environment_needs_a_regular_configuration_file() {
+        let dir = project(".venv/\n");
+        let path = Path::new(".venv");
+        let cfg = dir.path().join(path).join("pyvenv.cfg");
+        fs::create_dir(dir.path().join(path)).unwrap();
+        assert!(!unseen(&dir, &[], &[]).hides(path, Kind::Directory));
+        fs::create_dir(&cfg).unwrap();
+        assert!(!unseen(&dir, &[], &[]).hides(path, Kind::Directory));
+        fs::remove_dir(&cfg).unwrap();
+        fs::write(cfg, "home = /usr").unwrap();
+        assert!(unseen(&dir, &[], &[]).hides(path, Kind::Directory));
     }
 
     #[test]

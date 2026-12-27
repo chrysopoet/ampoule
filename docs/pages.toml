@@ -1234,7 +1234,7 @@ heading = """
 """
 body = """
 
-- **A folder that a build tool tagged as a cache is not shown.** It carries a valid `CACHEDIR.TAG`, and the project's `.gitignore` or `.git/info/exclude` ignores it, and no `review` pattern names it. A folder with no tag, or a wrong one, is shown though ignored, so ampoule never hides what only looks like a cache.
+- **Hide regenerable folders unless reviewed.** Hide `target/` beside a regular `Cargo.toml`, `__pycache__/` and `.venv/` containing a regular `pyvenv.cfg` even without ignore rules. Marker files cannot be symlinks. Also hide an ignored folder carrying a valid `CACHEDIR.TAG`. A `review` pattern on the folder or a parent shows either kind.
 - **`skip` in the policy hides any path.** It takes the same patterns as `review`; a path it matches is not shown, whether or not the project ignores it. `skip` wins over `review`. An empty or multi-line pattern is `policy_invalid`.
 - **A hidden folder is opaque.** A folder the guest makes at a hidden path starts empty: nothing of the host's folder shows through, so the guest's `target/` is a fresh one in its layer. What the guest writes is shown as before, and the host's binaries are never replaced by Linux ones.
 - **The core decides.** `Hide` and `Unseen` in the sandbox core answer whether a path is shown. The belljar's composition and its folder hints ask them; the runner gets the patterns as `--review` and `--skip` words (protocol 10). No adapter holds the rule.
