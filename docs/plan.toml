@@ -46,6 +46,8 @@ Find what the rest of the build's peak is, whether a shorter sampling interval r
 id = "chrysopoet/ampoule/apply-speed"
 horizon = "next"
 title = "Apply a run's changes to the folder faster"
+adr = ["chrysopoet/ampoule/nbn5"]
+category = "experiment"
 design = '''
 Applying the changes of a VM run to the host folder takes 7.3 s of a 14.3 s Go install (about half; potion's measurement install-vm-phases, 2026-12-16): the same script that fails, so is not applied, takes 6.9 s. Find where the apply spends it (per path syscalls, hashing, copies, one file at a time), and make it faster without changing what it refuses or the order it applies in. Claim to measure before and after: the apply of a Go archive's tree. potion's plan item install-without-vm waits for this.
 '''
