@@ -127,14 +127,6 @@ Tried in the loop of 2026-12-15 and not kept: the two together gave about 4 ms (
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/skip-ignored-opt-in"
-horizon = "later"
-title = "A policy setting that leaves every git-ignored path out of the guest's view, except the `review` paths"
-design = '''
-Smallest images, no list to keep: one boolean in the policy, off by default. Not on by default because an ignored file is sometimes an input (generated code, vendored data, a local `.env`), and a guest without it fails with a confusing error. Risk: no added exposure, the guest is shown less; the cost is correctness, so the help text and the `workspace_too_large` hint name it as the other way to shrink a folder. Tests with a fixture repository whose ignore rules cover a folder and a `review` path.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/git-internal-changes"
 horizon = "later"
 title = "Changes inside .git, as when a command commits in the copy"

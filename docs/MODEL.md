@@ -29,7 +29,6 @@ No goal recorded.
 - `chrysopoet/ampoule/start-path` What the other 35 ms of a world run's start is
 - `chrysopoet/ampoule/pack-first-use-cost` A pack's first use, faster
 - `chrysopoet/ampoule/first-image-no-sync` Measure again the world's first image written without a sync, and the runner looked for at doubling waits
-- `chrysopoet/ampoule/skip-ignored-opt-in` A policy setting that leaves every git-ignored path out of the guest's view, except the `review` paths
 - `chrysopoet/ampoule/git-internal-changes` Changes inside .git, as when a command commits in the copy
 - `chrysopoet/ampoule/guest-registry-hosts` Test an explicitly granted Cargo registry fetch and a refused host
 - `chrysopoet/ampoule/section-text-from-spile` Write a first policy's network section with a writer of spile's, not by hand
