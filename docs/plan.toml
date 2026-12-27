@@ -268,3 +268,15 @@ observed = 2026-12-27
 design = '''
 Document the response boundary and decide whether the product needs an explicit rule for a destination returning the value. Preserve the distinction between substitution and an untrusted response.
 '''
+
+[[item]]
+id = "chrysopoet/ampoule/cargo-run-launch"
+horizon = "inbox"
+title = "Explain guest Cargo launch failure after a successful build"
+evidence = "Replace cargo build --frozen and the separate launch in a_locked_registry_build_records_an_unlisted_host_refusal with cargo run --frozen. On the first fresh fetch Rust 1.100.1 compiled probe then failed to launch it with OS error 11. A separate shell launch passed."
+acceptance = "Explain the observed failure with a controlled reproduction and show when the guest executes both paths successfully."
+occurrences = 1
+observed = 2026-12-27
+design = '''
+Compare direct and Cargo launches with an offline dependency and inspect guest process limits when launch fails.
+'''

@@ -47,6 +47,7 @@ No goal recorded.
 
 - `chrysopoet/ampoule/reviewed-delete-test` Explain the intermittent reviewed deletion assertion
 - `chrysopoet/ampoule/reflected-secret` Clarify the trust placed in a host receiving a secret
+- `chrysopoet/ampoule/cargo-run-launch` Explain guest Cargo launch failure after a successful build
 
 ## Open questions
 
