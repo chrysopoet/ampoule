@@ -27,6 +27,8 @@ pub const EXIT_NO_PLATFORM: i32 = 3;
 pub const EXIT_FAILED: i32 = 4;
 /// The host sent another [`PROTOCOL`]. The runner's standard error is then its own number, alone.
 pub const EXIT_PROTOCOL: i32 = 5;
+/// The running process lacks permission to use Hypervisor.framework.
+pub const EXIT_ENTITLEMENT: i32 = 6;
 
 /// The most bytes of one answer: both streams at their limit, and room for the rest.
 pub const ANSWER_LIMIT: usize = 2 * OUTPUT_LIMIT + (64 << 10);
@@ -164,7 +166,7 @@ pub fn help() -> String {
          Exit codes: {EXIT_USAGE} the command line was wrong; {EXIT_NO_PLATFORM} this system has no belljar \
          platform;\n\
          {EXIT_FAILED} the world could not be made; {EXIT_PROTOCOL} another protocol (standard error is the \
-         runner's number).\n"
+         runner's number); {EXIT_ENTITLEMENT} missing com.apple.security.hypervisor entitlement.\n"
     )
 }
 
@@ -1154,7 +1156,13 @@ mod tests {
     #[test]
     fn the_help_names_every_exit_code() {
         let help = help();
-        for code in [EXIT_USAGE, EXIT_NO_PLATFORM, EXIT_FAILED, EXIT_PROTOCOL] {
+        for code in [
+            EXIT_USAGE,
+            EXIT_NO_PLATFORM,
+            EXIT_FAILED,
+            EXIT_PROTOCOL,
+            EXIT_ENTITLEMENT,
+        ] {
             assert!(help.contains(&code.to_string()), "{code}");
         }
         assert!(help.contains(&format!("--protocol {PROTOCOL}")));

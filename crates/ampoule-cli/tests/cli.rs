@@ -1469,6 +1469,11 @@ mod vm {
     /// A sandbox session of `lines` with `policy`, and its events.
     #[cfg(target_os = "macos")]
     fn session(real: &Real, policy: &Path, lines: &[&str]) -> Vec<Json> {
+        session_with(real, policy, &[], lines)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn session_with(real: &Real, policy: &Path, extra: &[&str], lines: &[&str]) -> Vec<Json> {
         let mut child = Command::new(env!("CARGO_BIN_EXE_ampoule"))
             .args([
                 "vm",
@@ -1478,6 +1483,7 @@ mod vm {
                 "--policy",
                 policy.to_str().unwrap(),
             ])
+            .args(extra)
             .env("HOME", &real.home)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1497,6 +1503,86 @@ mod vm {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect()
+    }
+
+    #[test]
+    #[ignore = "needs AMPOULE_TEST_TOOLCHAINS and the signed belljar runner"]
+    #[cfg(target_os = "macos")]
+    fn real_vm_apply_preserves_a_concurrent_edit_and_applies_the_other_path() {
+        use std::io::{BufRead, BufReader};
+        let real = real();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .env("HOME", &real.home)
+            .args(["vm", "run", "--apply", "--workspace"])
+            .arg(&real.project)
+            .arg("--policy")
+            .arg(&real.policy)
+            .args([
+                "--",
+                "sh",
+                "-c",
+                "cd /work && echo guest > notes.txt && echo done > done.txt && echo ready && sleep 2",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Wait for the guest's writes before editing the source, independent of boot time.
+        let mut ready = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
+        let notes = real.project.join("notes.txt");
+        fs::write(&notes, "host").unwrap();
+        let output = child.wait_with_output().unwrap();
+        let report = stderr(&output);
+        assert_eq!(ready, "ready\n", "{report}");
+        assert_eq!(output.status.code(), Some(2), "{report}");
+        assert!(report.contains("notes.txt (workspace_changed)"), "{report}");
+        assert_eq!(fs::read_to_string(notes).unwrap(), "host");
+        assert_eq!(
+            fs::read_to_string(real.project.join("done.txt")).unwrap(),
+            "done\n"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs AMPOULE_TEST_TOOLCHAINS and the signed belljar runner"]
+    #[cfg(target_os = "macos")]
+    fn real_vm_discard_between_sessions_is_visible_to_the_next_guest() {
+        let real = real();
+        let run = |extra: &[&str], line: &str, expected: &str| {
+            let events = session_with(&real, &real.policy, extra, &[line]);
+            let mut text = String::new();
+            for event in &events {
+                assert_matches("vm_session_event", event);
+                if event["event"] == "output" {
+                    text.push_str(event["text"].as_str().unwrap());
+                }
+            }
+            assert_eq!(text, expected);
+            events.last().unwrap()["kept"].as_str().unwrap().to_owned()
+        };
+        let id = run(
+            &["--keep"],
+            r#"{"argv":["sh","-c","echo guest > /work/notes.txt && cat /work/notes.txt"]}"#,
+            "guest\n",
+        );
+        let read = r#"{"argv":["cat","/work/notes.txt"]}"#;
+        let reopen = ["--kept", id.as_str()];
+        assert_eq!(run(&reopen, read, "guest\n"), id);
+        fs::write(real.project.join("notes.txt"), "host").unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .env("HOME", &real.home)
+            .args(["--json", "kept", "discard", &id, "notes.txt"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", stderr(&output));
+        let result: Json = serde_json::from_slice(&output.stdout).unwrap();
+        assert_matches("kept_discard", &result);
+        assert_eq!(result["discarded"]["changed"][0]["path"], "notes.txt");
+        assert_eq!(run(&reopen, read, "host"), id);
     }
 
     /// `vm shell` on a terminal, driven through `script`, which gives it one: the program
@@ -1779,8 +1865,8 @@ mod vm {
         assert_eq!(value["outcome"]["exit"], serde_json::json!({"code": 0}));
     }
 
-    /// `--timeout` stops a command that runs past it and reports it. Its partial changes are recorded
-    /// in the receipt, and the project is unchanged, since the run was not asked to apply them.
+    /// Cancellation keeps output but discards the layer (ADR nbn5). Read the edit back so
+    /// the test cannot pass if the deadline fired before the command wrote anything.
     #[test]
     #[ignore = "needs the runner, the userland pack and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
@@ -1790,7 +1876,11 @@ mod vm {
         let output = real
             .command(
                 &["--timeout", "2s"],
-                &["sh", "-c", "echo x > /work/notes.txt; sleep 60"],
+                &[
+                    "sh",
+                    "-c",
+                    "echo x > /work/notes.txt && cat /work/notes.txt && sleep 60",
+                ],
             )
             .output()
             .unwrap();
@@ -1805,10 +1895,11 @@ mod vm {
             value["outcome"]["exit"],
             serde_json::json!({"timed_out": true})
         );
+        assert_eq!(value["outcome"]["stdout"], "x\n");
         assert_eq!(value["applied"], Json::Bool(false));
         assert_eq!(
-            value["changeset"]["changed"],
-            serde_json::json!([{"path": "notes.txt", "kind": "file"}])
+            value["changeset"],
+            serde_json::json!({"added": [], "changed": [], "deleted": []})
         );
         assert_eq!(
             fs::read_to_string(real.project.join("notes.txt")).unwrap(),
@@ -2496,6 +2587,39 @@ mod kept_commands {
         fs::write(copy.root().join("new.txt"), "new\n").unwrap();
         fs::write(project.join("notes.txt"), "user\n").unwrap();
         (project, copy.keep().unwrap().to_string())
+    }
+
+    #[test]
+    fn kept_patch_selects_paths_and_refuses_an_unmatched_one() {
+        let home = home();
+        let (_, id) = git_copy(&home);
+        let selected = kept_in(&home, &["--json", "kept", "patch", &id, "new.txt"]);
+        let document = json_of(&selected);
+        let patch = document["patch"].as_str().unwrap();
+        assert!(patch.contains("+new"));
+        assert!(!patch.contains("notes.txt"));
+        let bad = kept_in(&home, &["--json", "kept", "patch", &id, "new.txt", "new"]);
+        assert_eq!(json_error(&bad, 2), "usage");
+        let all = json_of(&kept_in(&home, &["--json", "kept", "patch", &id]));
+        assert!(all["patch"].as_str().unwrap().contains("+copy"));
+    }
+
+    #[test]
+    fn kept_patch_reports_git_unavailable_when_git_is_off_the_path() {
+        let home = home();
+        let (_, id) = git_copy(&home);
+        let args = ["--json", "kept", "patch", &id];
+        let empty = tempfile::tempdir().unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .args(args)
+            .env("HOME", &home.home)
+            .env("PATH", empty.path())
+            .output()
+            .unwrap();
+        assert_eq!(json_error(&output, 1), "git_unavailable");
+
+        let retry = json_of(&kept_in(&home, &args));
+        assert!(retry["patch"].as_str().unwrap().contains("+copy"));
     }
 
     #[test]

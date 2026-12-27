@@ -18,6 +18,8 @@ ampoule --json vm run --workspace . --policy "$policy" -- sh -c 'exit 7' > "$res
 
 Check the launcher first. A refusal can return an error on stderr. A completed launch can return 0 while the guest exits 7. Check `outcome.exit` for code, signal, timeout or failure to start, and `outcome.truncated` before using captured output. Keep the receipt and signature with the result. A receipt records the run. Check `applied` and the launcher status separately because a partial apply exits 2 and can leave changes in the source.
 
+When a Belljar command times out, the receipt retains output already collected. Cancellation discards that command's write layer, so even a file the command read back before the timeout can be absent from the changeset.
+
 A plain run drops its copy. Use a kept session to inspect a change before writing it to the project.
 
 ```sh

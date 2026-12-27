@@ -121,10 +121,15 @@ fn a_patch_applies_to_the_base_and_gives_the_copys_tree() {
     let root = workspace.root().to_path_buf();
     write(&root, "README.md", "two\n");
     fs::remove_file(root.join("gone.txt")).unwrap();
+    let selected = workspace.changes().unwrap();
     write(&root, "new/sub/x.txt", "x\n");
     fs::set_permissions(root.join("run.sh"), fs::Permissions::from_mode(0o644)).unwrap();
     std::os::unix::fs::symlink("README.md", root.join("link")).unwrap();
 
+    let partial = workspace.patch_only(&selected).unwrap();
+    assert!(partial.contains("+two"));
+    assert!(partial.contains("deleted file mode"));
+    assert!(!partial.contains("new/sub"));
     let patch = workspace.patch().unwrap();
     assert!(
         !patch.contains(".git/"),

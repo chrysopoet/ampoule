@@ -203,6 +203,8 @@ enum KeptCommand {
     Patch {
         /// The kept copy's id.
         id: String,
+        /// Include changes at or below these relative paths. Omit to include all changes.
+        paths: Vec<PathBuf>,
         /// Write the patch to this file instead of standard output.
         #[arg(long, value_name = "FILE")]
         out: Option<PathBuf>,
@@ -800,7 +802,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     KeptCommand::Delete { id, yes, review } => {
                         kept::Action::Delete { id, yes, review }
                     }
-                    KeptCommand::Patch { id, out } => kept::Action::Patch { id, out },
+                    KeptCommand::Patch { id, paths, out } => kept::Action::Patch { id, paths, out },
                     KeptCommand::Branch { id, name } => kept::Action::Branch { id, name },
                 })
             }

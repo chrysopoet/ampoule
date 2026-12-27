@@ -11,25 +11,18 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 
 ## Goals
 
-- **Current** · `chrysopoet/ampoule/runner-diagnosis` Identify unsigned runners before launching a VM
-  - [ ] `chrysopoet/ampoule/zpcg/c1` Signed, unsigned and missing runner fixtures give distinct results and the unsigned case explains the required entitlement.
+No goal recorded.
 
 ## Plan
 
 ### Next
 
-- `chrysopoet/ampoule/belljar-runner-signature` Say when the belljar runner is there but not signed · ready
-- `chrysopoet/ampoule/timeout-keeps-earlier-writes` A command stopped at its timeout reports the writes it made before · ready
 - `chrysopoet/ampoule/toolchain-criteria` Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack · ready
 - `chrysopoet/ampoule/build-peak-and-write-timing` What the rest of the build's peak is, and which step of the write run is slower · ready
-- `chrysopoet/ampoule/real-vm-revert-test` Automate the real-VM checks: vm run --apply with a refused path, and the revert test · ready
-- `chrysopoet/ampoule/kept-patch-ignored` kept patch, kept show and kept apply give only the reviewed change set · ready
-- `chrysopoet/ampoule/git-unavailable-test` Cover git_unavailable with a test · ready
 - `chrysopoet/ampoule/first-policy-locks-kept-packs` A workspace's first policy locks the packs this machine already keeps · ready
 - `chrysopoet/ampoule/no-install-world-error-says-unlocked` Say when a pack is kept but not locked · after `chrysopoet/ampoule/first-policy-locks-kept-packs`
 - `chrysopoet/ampoule/apply-speed` Apply a run's changes to the folder faster · ready
 - `chrysopoet/ampoule/hide-regenerable-by-marker` Hide the folders a tool's marker file names as regenerable, tagged or not · ready
-- `chrysopoet/ampoule/crates-inherit-workspace-lints` Every crate inherits the workspace lints · ready
 
 ### Later
 
@@ -69,6 +62,10 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 - `chrysopoet/ampoule/compute-ports` Evaluate explicit compute and guest service grants
 - `chrysopoet/ampoule/idle-world-cost` Compare idle reclaim and wake costs in a Belljar session · after `chrysopoet/ampoule/start-path`
 - `chrysopoet/ampoule/effect-grants` Translate operation requirements into bounded execution grants
+
+### Inbox
+
+- `chrysopoet/ampoule/reviewed-delete-test` Explain the intermittent reviewed deletion assertion
 
 ## Open questions
 
@@ -116,7 +113,7 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 - [`chrysopoet/ampoule/zkbg` A hidden cache path may start from a seed image, read only and copied on write](adr/2026-12-17-183554-zkbg-a-hidden-cache-path-may-start-from-a-seed-image-read-only-an.md#decision)
   > - **A seed is a carboy image that a hidden path of the copy starts from.** `vm session --seed PATH=DIGEST` puts the image under the copy's own upper folder at `PATH`, in overlayfs's form: the guest sees the image's entries there, and what…
 - [`chrysopoet/ampoule/zpcg` Identify unsigned runners before launching a VM](adr/2026-12-24-201728-zpcg-identify-unsigned-runners-before-launching-a-vm.md#decision)
-  > Check entitlement failures separately from missing executables.
+  > On Apple silicon the runner checks its own com.apple.security.hypervisor entitlement through Security.framework after parsing the request and before starting the platform. This checks the running image without launching a signature…
 
 ## Reference
 

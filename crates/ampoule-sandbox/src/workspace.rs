@@ -150,6 +150,15 @@ pub trait Workspace: Send {
     /// The copy's changes as one git patch against the base commit.
     fn patch(&self) -> Result<String, Error>;
 
+    /// Patch only current changes also present in `wanted`. An adapter without selection
+    /// support must refuse the request instead of exposing the whole copy.
+    fn patch_only(&self, _wanted: &Changeset) -> Result<String, Error> {
+        Err(Error::WorkspaceFailed(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "this workspace cannot export selected changes",
+        )))
+    }
+
     /// Creates branch `name` in the project's repository, with one commit on the base commit that
     /// holds the copy's changes. Returns the commit's id.
     fn branch(&self, name: &str) -> Result<String, Error>;

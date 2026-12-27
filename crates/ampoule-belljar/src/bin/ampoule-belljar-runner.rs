@@ -32,6 +32,11 @@ fn main() {
         eprintln!("ampoule-belljar-runner: {message}");
         std::process::exit(EXIT_USAGE)
     });
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if !has_hypervisor_entitlement() {
+        eprintln!("ampoule-belljar-runner: sign the runner with the com.apple.security.hypervisor entitlement");
+        std::process::exit(ampoule_belljar::protocol::EXIT_ENTITLEMENT)
+    }
     let mut platform = match belljar_hvf::HvfPlatform::new() {
         Ok(platform) => platform,
         Err(belljar::Error::NoPlatform) => {
@@ -50,6 +55,47 @@ fn main() {
     if let Err(failure) = served {
         eprintln!("ampoule-belljar-runner: {}", failure.message);
         std::process::exit(failure.code)
+    }
+}
+
+/// Inspect the running image, even if its path has since been replaced.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn has_hypervisor_entitlement() -> bool {
+    use core_foundation::base::{CFAllocatorRef, CFType, CFTypeRef, TCFType};
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::error::CFErrorRef;
+    use core_foundation::string::{CFString, CFStringRef};
+    use std::ptr;
+
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        fn SecTaskCreateFromSelf(allocator: CFAllocatorRef) -> CFTypeRef;
+        fn SecTaskCopyValueForEntitlement(
+            task: CFTypeRef,
+            key: CFStringRef,
+            error: *mut CFErrorRef,
+        ) -> CFTypeRef;
+    }
+
+    let key = CFString::new("com.apple.security.hypervisor");
+    // SAFETY: Security accepts the default allocator and a null error output.
+    // Both Create and Copy return owned references. Keep the task and key
+    // alive through the call and wrap each non-null result exactly once.
+    unsafe {
+        let task = SecTaskCreateFromSelf(ptr::null());
+        if task.is_null() {
+            return false;
+        }
+        let task = CFType::wrap_under_create_rule(task);
+        let value = SecTaskCopyValueForEntitlement(
+            task.as_CFTypeRef(),
+            key.as_concrete_TypeRef(),
+            ptr::null_mut(),
+        );
+        !value.is_null()
+            && CFType::wrap_under_create_rule(value)
+                .downcast::<CFBoolean>()
+                .is_some_and(bool::from)
     }
 }
 

@@ -22,30 +22,7 @@ namespace = "chrysopoet/ampoule"
 
 # ---- goals
 
-[[goal]]
-id = "chrysopoet/ampoule/runner-diagnosis"
-title = "Identify unsigned runners before launching a VM"
-adr = "chrysopoet/ampoule/zpcg"
-
 # --------------------------------------------------------------- next
-
-[[item]]
-id = "chrysopoet/ampoule/belljar-runner-signature"
-horizon = "next"
-title = "Say when the belljar runner is there but not signed"
-adr = ["chrysopoet/ampoule/kk9u"]
-delivers = ["chrysopoet/ampoule/zpcg/c1"]
-design = '''
-A runner beside `ampoule` that is not signed with the hypervisor entitlement fails every run with an error that does not name the signature (ADR kk9u). The runner could say at its start that the system refused the hypervisor, with its own exit code, so `boot` gives `sandbox_unavailable` naming the signature. Needs a test with an unsigned copy of the runner.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/timeout-keeps-earlier-writes"
-horizon = "next"
-title = "A command stopped at its timeout reports the writes it made before"
-design = '''
-The real-VM test `vm::a_command_past_its_timeout_is_stopped_and_reported_and_changes_nothing` (crates/ampoule-cli/tests/cli.rs) fails at 9df243f and after: `echo x > /work/notes.txt; sleep 60` with `--timeout 2s` is stopped and reported as timed out, but its changeset is empty where the test expects `notes.txt`. Either the guest's write has not reached the layer's upper folder when the world is stopped, or the stop drops it. The guest should be asked to sync its writes before it is stopped at its limit, or the test's expectation should change with an ADR if a stopped run is meant to lose them. Needs only this machine.
-'''
 
 [[item]]
 id = "chrysopoet/ampoule/toolchain-criteria"
@@ -63,32 +40,6 @@ title = "What the rest of the build's peak is, and which step of the write run i
 adr = ["chrysopoet/ampoule/494k"]
 design = '''
 Find what the rest of the build's peak is, whether a shorter sampling interval removes it at an acceptable cost, and which step of the write run is slower, and why. Measured with ledgerbook.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/real-vm-revert-test"
-horizon = "next"
-title = "Automate the real-VM checks: vm run --apply with a refused path, and the revert test"
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-Exit 2 of vm run --apply with a refused path was checked by hand on the microVM, with a user's edit made while the guest ran, and the real-VM revert test was never run. Both now run on the belljar machine over potion's userland pack (ADR kk9u), with `AMPOULE_TEST_TOOLCHAINS` set as the command's other real tests are.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/kept-patch-ignored"
-horizon = "next"
-title = "kept patch, kept show and kept apply give only the reviewed change set"
-design = '''
-With no paths, `kept patch`, `kept show` and `kept apply` include the changes that the git ignore rules cover, which the session's change set and its receipt count only as ignored: after one `cargo test` in a session, `kept show` listed 1335 changes and `kept patch` wrote 947 sections (240 MB) beside the one reviewed file. They should give the reviewed change set, with the policy's `review` paths, as the session does, or `kept patch` should take paths as `kept apply` does. A caller filters the patch to the session's change set until then.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/git-unavailable-test"
-horizon = "next"
-title = "Cover git_unavailable with a test"
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-A test with git removed from the PATH covers the git_unavailable error, which has no test yet.
 '''
 
 [[item]]
@@ -124,14 +75,6 @@ horizon = "next"
 title = "Hide the folders a tool's marker file names as regenerable, tagged or not"
 design = '''
 A Rust `target/` is hidden today only when it carries `CACHEDIR.TAG` (ADR 47ha). Also hide, by a fixed rule and with no setting, `target/` beside a `Cargo.toml`, `__pycache__/`, and a `.venv/` with a `pyvenv.cfg`, so an untagged one does not weigh into the image (the limit is 16 GiB). Risk: none added, the guest is shown less; the only failure is a wrong guess that hides a folder a command needs, which fails loudly, and the rule names only folders by marker, so nothing in a project can widen what is shown. A test per marker, a test that a folder beside no marker is still shown, and a measurement of the image size and the copy time before and after with ledgerbook.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/crates-inherit-workspace-lints"
-horizon = "next"
-title = "Every crate inherits the workspace lints"
-design = '''
-22 crates under `crates/` have no `[lints] workspace = true`, so cargo warns `missing_lints_inheritance` in the build of every product that depends on them by path. Add it to each, and make a check fail on a crate without it (an ast-grep or `check` rule, not a hand-kept list).
 '''
 
 # --------------------------------------------------------------- later
@@ -445,4 +388,18 @@ title = "Translate operation requirements into bounded execution grants"
 acceptance = "A grant matrix covers allowed, missing, revoked and overbroad requests. No denied operation starts, no layer change reaches the host and a stale grant cannot be reused."
 design = '''
 Helios priority 2 of 6. Intersect compounder/plan-effects with the caller policy and current revision. Bind each step to specific workspace paths, writable layer, launch rights and network targets. Pass restrictions to Belljar and Spile and bind receipts to the policy revision. Refuse unsupported restrictions. Provide fixtures for belljar/guest-effects, spile/destination-scope and touchmark/grant-evidence.
+'''
+
+# ---- inbox
+
+[[item]]
+id = "chrysopoet/ampoule/reviewed-delete-test"
+horizon = "inbox"
+title = "Explain the intermittent reviewed deletion assertion"
+evidence = "On macOS cargo test --workspace failed at ampoule-clone/src/layer.rs:1592 in a_new_child_after_review_stops_every_mutation during concurrent verification. The isolated test passed."
+acceptance = "Concurrent and isolated tests explain the refusal and confirm both new children survive the attempted deletion."
+occurrences = 1
+observed = 2026-12-26
+design = '''
+Report the actual delete_reviewed outcome and distinguish lock contention from a stale listing in the disposable fixture.
 '''

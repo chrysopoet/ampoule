@@ -67,6 +67,7 @@ dependencies = [
  "carboy",
  "carboy-fs",
  "carboy-walk",
+ "core-foundation",
  "libc",
  "memmap2",
  "proptest",
@@ -123,6 +124,7 @@ dependencies = [
  "sequester-process",
  "serde_json",
  "tempfile",
+ "toml",
  "workroom",
  "workroom-fs",
 ]
@@ -2401,6 +2403,9 @@ version = "0.1.0"
 name = "spile-relay"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "getrandom 0.3.4",
  "rcgen",
  "rustls",
  "rustls-pki-types",

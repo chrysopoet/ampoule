@@ -6,6 +6,24 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
+#[test]
+fn each_crate_inherits_workspace_lints() {
+    let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    for entry in fs::read_dir(crates).expect("read crates/") {
+        let path = entry.expect("crate directory").path().join("Cargo.toml");
+        if !path.is_file() {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("read manifest");
+        let manifest: toml::Table = toml::from_str(&text).expect("parse manifest");
+        let inherits = manifest
+            .get("lints")
+            .and_then(|lints| lints.get("workspace"))
+            .and_then(toml::Value::as_bool);
+        assert_eq!(inherits, Some(true), "check [lints] in {}", path.display());
+    }
+}
+
 /// The ampoule, sequester, touchmark, spile, carboy and belljar crates each crate may depend on in
 /// its normal `[dependencies]` section. sequester is the supervisor, another product: its core is a
 /// port every crate may use, and its process adapter is taken only where programs are started for

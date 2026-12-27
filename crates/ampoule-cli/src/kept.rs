@@ -38,7 +38,11 @@ pub enum Action {
         review: crate::Review,
     },
     /// The copy's changes as a git patch, to standard output or to a file.
-    Patch { id: String, out: Option<PathBuf> },
+    Patch {
+        id: String,
+        paths: Vec<PathBuf>,
+        out: Option<PathBuf>,
+    },
     /// A branch in the source's repository, with the copy's changes as one commit.
     Branch { id: String, name: String },
 }
@@ -350,10 +354,14 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
             out.exit = if skipped.is_empty() { 0 } else { 2 };
             Ok(out)
         }
-        Action::Patch { id, out } => {
+        Action::Patch { id, paths, out } => {
             let id = id_of(&id)?;
             let copy = store.open(&id)?;
-            let patch = copy.patch()?;
+            let patch = if paths.is_empty() {
+                copy.patch()?
+            } else {
+                copy.patch_only(&chosen(&copy.list()?, &paths)?)?
+            };
             match out {
                 None => Ok(answer(patch.clone(), json!({ "patch": patch }))),
                 Some(path) => {
