@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
-use ampoule_clone::{DiskCloner, Strategy};
+use ampoule_clone::{DiskCloner, LayerCloner, Strategy};
 use ampoule_sandbox::{Cloner, ErrorCode};
 
 /// Runs git in `dir` with a fixed identity, and returns its standard output.
@@ -83,8 +83,8 @@ fn tree(root: &Path) -> BTreeMap<String, String> {
                 walk(root, &path, out);
             } else {
                 let executable = meta.permissions().mode() & 0o100 != 0;
-                let text = String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned();
-                out.insert(relative, format!("file exec={executable} {text}"));
+                let bytes = fs::read(&path).unwrap();
+                out.insert(relative, format!("file exec={executable} {bytes:?}"));
             }
         }
     }
@@ -162,6 +162,74 @@ fn a_commit_made_in_the_copy_does_not_move_the_base() {
         fs::read_to_string(check.join("README.md")).unwrap(),
         "two\n"
     );
+}
+
+#[test]
+fn a_commit_in_the_copy_exports_files_without_importing_its_git_state() {
+    for layer in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("project");
+        project(&source);
+        let base = git(&source, &["rev-parse", "HEAD"]);
+        let copies = temp.path().join("copies");
+        let kept = temp.path().join("kept");
+        let mut workspace = if layer {
+            LayerCloner::new(&copies)
+                .with_kept(&kept)
+                .clone_workspace(&source)
+        } else {
+            cloner(temp.path())
+                .with_kept(&kept)
+                .clone_workspace(&source)
+        }
+        .unwrap();
+        let root = workspace.root();
+        if layer {
+            // Populate only the upper's Git state. The unchanged files live in the base.
+            git(
+                root,
+                &[
+                    "clone",
+                    "-q",
+                    "--no-hardlinks",
+                    "--no-checkout",
+                    source.to_str().unwrap(),
+                    ".",
+                ],
+            );
+            git(root, &["read-tree", "HEAD"]);
+        }
+        git(root, &["switch", "-c", "inside"]);
+        write(root, "README.md", "committed\n");
+        git(root, &["add", "README.md"]);
+        git(root, &["commit", "-qm", "inside the copy"]);
+        let internal = git(root, &["rev-parse", "HEAD"]);
+        write(root, "after.txt", "uncommitted\n");
+        workspace.keep().unwrap();
+        let before = workspace.changes().unwrap();
+        assert!(before.added.iter().any(|c| c.path.starts_with(".git")));
+        let files = tree(workspace.root());
+        let metadata = tree(&workspace.root().join(".git"));
+        let patch = workspace.patch().unwrap();
+        assert!(patch.contains("+committed") && patch.contains("+uncommitted"));
+        assert!(!patch.contains(".git/"));
+        let exported = workspace.branch("outside").unwrap();
+        assert_ne!(exported, internal.trim());
+        assert_eq!(git(&source, &["rev-parse", "outside^"]), base);
+        assert_eq!(git(&source, &["show", "outside:README.md"]), "committed\n");
+        assert_eq!(
+            git(&source, &["show", "outside:after.txt"]),
+            "uncommitted\n"
+        );
+        assert_eq!(git(&source, &["branch", "--list", "inside"]), "");
+        assert_eq!(git(&source, &["rev-parse", "HEAD"]), base);
+        assert_eq!(git(&source, &["status", "--porcelain"]), "");
+        assert_eq!(git(workspace.root(), &["rev-parse", "HEAD"]), internal);
+        // A layer compares against the live source. Its listing can shrink
+        // when publishing the branch adds an identical Git object there.
+        assert_eq!(tree(workspace.root()), files);
+        assert_eq!(tree(&workspace.root().join(".git")), metadata);
+    }
 }
 
 #[test]

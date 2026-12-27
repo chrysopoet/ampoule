@@ -62,6 +62,7 @@ body = """
 - `ampoule policy init`, `ampoule toolchain lock`, `ampoule secret set|delete`, `ampoule receipt verify|key`.
 - `ampoule vm run`, `ampoule vm session`, `ampoule vm shell`: one command, a session of many commands in one VM, and an interactive shell.
 - `ampoule kept`: the copies kept on disk, their changes, a git patch or a branch from them.
+  - **A commit inside a copy.** Review changes under `.git` as files. To bring back the work, export a patch or branch. Both take the current project files against the original base and exclude the copy’s top-level `.git`. The branch has one new commit on that base, including edits made since the command committed. The source keeps its checked-out branch, index and working files. The copy keeps its own history. File-level apply remains separate from branch export.
 - `ampoule native run`: a program in the native sandbox.
 - Every command has `--json`, and `ampoule schema` prints the schema of every output and input. Exit codes and errors follow the project's command-line rules.
 
