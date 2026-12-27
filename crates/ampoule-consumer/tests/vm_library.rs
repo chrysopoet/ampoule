@@ -16,6 +16,75 @@ use ampoule_policy::{PolicyFile, Source};
 use ampoule_sandbox::GuestCommand;
 
 #[test]
+#[ignore = "needs the userland pack and signed Belljar runner"]
+fn named_actions_rewind_stale_conflict_and_reviewed_apply() {
+    use ampoule_sandbox::GuestExit;
+    use ampoule_vm::review::{Failure, Named};
+    let scratch = tempfile::tempdir().unwrap();
+    let (vm, project, _) = composed(scratch.path());
+    let project = fs::canonicalize(project).unwrap();
+    let open = |name: &str| {
+        let file = ampoule_policy::default_file(2);
+        let prepared = vm
+            .prepare(&project, file, &Source::Default, &|_| {})
+            .unwrap();
+        Named::open(&vm, name.to_string(), prepared).unwrap()
+    };
+    let shell = |script: &str| GuestCommand::new(["sh", "-ec", script]);
+    let first = project.join("first");
+    let last = project.join("last");
+    let (session, out) = open("review").exec(1, shell("printf one >first")).unwrap();
+    assert_eq!(out.exit, GuestExit::Code(0));
+    let (session, out) = session.exec(2, shell("cat first >last")).unwrap();
+    assert_eq!(out.exit, GuestExit::Code(0));
+    let review = session.finish().unwrap();
+    assert_eq!(review.name(), "review");
+    assert_eq!(review.actions().len(), 2);
+    let index = review.actions()[1].index;
+    assert_eq!(review.receipt().commands[index].argv[2], "cat first >last");
+    assert_eq!(
+        review.actions()[index].changes.added[0].path,
+        Path::new("last")
+    );
+    let review = review.rewind().unwrap();
+    assert_eq!(review.actions().len(), 1);
+    assert_eq!(review.receipt().commands.len(), 2);
+    assert!(!first.exists() && !last.exists());
+    let result = review.apply(0, |action| action.revision == 1).unwrap();
+    assert!(result.refused.is_empty());
+    assert_eq!(fs::read(&first).unwrap(), b"one");
+    assert!(!last.exists());
+
+    let edit = |name: &str| open(name).exec(3, shell("printf two >first")).unwrap().0;
+    edit("discard").finish().unwrap().discard().unwrap();
+    let stale = edit("stale").finish().unwrap();
+    assert!(matches!(
+        stale.apply(0, |a| a.revision == 4),
+        Err(Failure::Stale)
+    ));
+    assert!(matches!(
+        edit("overlap").exec(4, shell("printf three >first")),
+        Err(Failure::Unsupported)
+    ));
+    assert_eq!(fs::read(&first).unwrap(), b"one");
+    let failed = open("failed")
+        .exec(4, shell("printf no >last; exit 1"))
+        .unwrap()
+        .0
+        .finish()
+        .unwrap();
+    assert!(matches!(
+        failed.apply(0, |_| true),
+        Err(Failure::Unsupported)
+    ));
+    assert!(!last.exists());
+    let conflict = edit("conflict").finish().unwrap();
+    fs::write(&first, b"host").unwrap();
+    assert_eq!(conflict.apply(0, |_| true).unwrap().refused.len(), 1);
+    assert_eq!(fs::read(&first).unwrap(), b"host");
+}
+
+#[test]
 #[ignore = "needs the userland pack (AMPOULE_TEST_TOOLCHAINS) and the hypervisor entitlement"]
 fn composed_read_stops_on_revocation() {
     use ampoule_vm::{Read, Refused};

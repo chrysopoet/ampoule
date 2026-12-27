@@ -1,5 +1,28 @@
 # ampoule-vm
 
+## Review a named session
+
+An external harness calls `review::Named::open` with its unique name and
+a fresh prepared workspace without external grants or seeds. For each
+`exec`, supply a revision naming complete input and permission evidence.
+Retain the returned session. On `finish` the guest stops and each action
+names the command at the same index in the original receipt. The name
+and revisions belong to the host and are outside the receipt signature.
+Keep the action list private. It includes ignored paths for undo.
+
+`Review::rewind` discards the latest action from the private copy.
+The receipt remains the historical execution record. Changes must be
+disjoint from earlier pending edits. An overlap ends review without
+publishing. This covers workspace changes only. It cannot rewind a running
+process or undo changes already published.
+
+Use `discard` for the whole copy or `apply` for a successful, reviewed
+single-path action. Check the returned refusals. Apply consumes the review
+and drops all other pending work. This limits the operation to one path
+because workspace apply resolves conflicts per path. The host must keep
+the copy exclusive, revalidate all remaining read revisions and permissions,
+and hold that authority through apply. A failed check prevents publication.
+
 For a composed file read, the trusted host prepares its usual policy and
 calls `Vm::guarded_read` with a host operation number, absolute guest path,
 deadline and cancellation flag. The host checks the exact file and request
