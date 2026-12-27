@@ -15,10 +15,6 @@ No goal recorded.
 
 ## Plan
 
-### Next
-
-- `chrysopoet/ampoule/toolchain-criteria` Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack · ready
-
 ### Later
 
 - `chrysopoet/ampoule/grader-worlds` Prove Apprentice candidate and grader worlds are independent

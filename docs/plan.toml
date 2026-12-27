@@ -24,16 +24,6 @@ namespace = "chrysopoet/ampoule"
 
 # --------------------------------------------------------------- next
 
-[[item]]
-id = "chrysopoet/ampoule/toolchain-criteria"
-horizon = "next"
-title = "Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack"
-adr = ["chrysopoet/ampoule/cz6e", "chrysopoet/ampoule/p34v"]
-category = "experiment"
-design = '''
-cargo test of a Rust project in the guest at most 25% slower than on the host, the changeset exact in 100 runs, and the secret scan over 100 runs (a secret's value in no VM memory or disk). The Rust toolchain is potion's Rust pack with the userland's linker, built through the install world and placed in the world as a shared image (ADR kk9u). Measured with ledgerbook.
-'''
-
 # --------------------------------------------------------------- later
 
 [[item]]
