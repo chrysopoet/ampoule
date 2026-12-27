@@ -1081,7 +1081,7 @@ body = """
 - **`Session::adopt(id, call)`** gives `Adoption::Matched` with the fork's `CloneEnd` (outcome, memory, its own receipt with `clone_of`) only when `call` is the predicted call byte for byte and no command ran in the session since the source was kept. Otherwise it gives `Adoption::Missed` with `Miss::Call` or `Miss::Stale`, and nothing of the fork. Either way the session no longer holds the fork.
 - **`Session::discard(ids)`** tells every named fork to stop before it waits for any, so they stop together. An id the session does not hold, or one named twice, is `fork_unknown` and nothing is stopped. **`Session::forks()`** lists the forks held.
 - **A fork from a source kept before the session's last command is refused** with `fork_stale`, since it would answer from a world the next call no longer sees.
-- **A missed fork costs no time:** it is told to stop and the caller has its answer at once; the session waits for it at the next discard or at its end. `finish`, an error that ends the session, and a dropped session stop every fork.
+- **A miss requests a stop without waiting for teardown.** The session waits at discard or finish. Dropping the session stops its forks. Running the real command can still take longer.
 - **One level:** a fork keeps nothing and cannot be forked.
 - **Read-only, with no network:** a fork is a clone, so its writes fail and, on the belljar tier, its connections are refused. It changes nothing the session sees.
 - **A fork runs at background priority** (`ForkRequest::priority`, `ClonePriority::Background` by default), so a guess yields the processors to the session and to whatever else the machine runs that someone waits for. A caller that waits on a fork may ask for `Utility` or `Normal`. On the belljar tier the clone's runner takes it as `--priority` and gives it to belljar's priority for the clone's world (claims c9, c10).
@@ -1094,6 +1094,8 @@ Measured with ledgerbook (`measurements/sandbox-sessions/fork.rs`, `measurements
 - **Each group's time to result, the processor time of the forks not used, and every run's pass are recorded** (claim c7).
 - **A right guess gives the result at least 50 % sooner** with 4 forks than the call run after the lead (claim c8).
 
+In Ledgerbook batch 20261227T103231-82bd (`priority.toml`, claim c11), all eight groups met a 250 ms median bound, one sixth of the 1.5 second lead. With no added workers, normal and background misses took 127.975 and 127.790 ms versus direct controls at 107.082 and 106.526 ms. With twelve host CPU workers the misses took 140.786 and 138.368 ms versus 117.036 and 115.134 ms. The median penalty was under 24 ms in all four comparisons. Background versus normal misses was within noise (two-sided rank p = 0.529 and 0.971). Each cell repeated the same call ten times on one Apple Silicon host with userland 2026.12.22. Priority on direct cells is a label only. These bounds describe the sample, with no speed guarantee for other calls.
+
 """
 
 [["docs/adr/2026-12-16-011506-8tu2-a-session-tree-forks-of-a-session-on-predicted-calls-a-resul.md"]]
@@ -1105,13 +1107,13 @@ body = """
 **Positive**
 
 - A right guess turns a tool call's time into the time to hand over a held result.
-- A wrong guess never gives a result, and costs the caller no time: only the processor time of its forks.
+- A wrong guess never supplies an answer. The caller can start the real call before the session finishes discarding the guess.
 - A held result can only stand for the exact call from the exact world, which the session checks, not the caller.
 
 **Negative**
 
 - Keeping the tool costs about as much as a command, on every turn the caller forks; it pays only when the lead is longer than that.
-- Forks share the machine with the session: a missed guess gives its result later than no fork, since the forks still run beside the real call, and on a loaded machine they slow it more. Background priority lowers that cost but does not remove it, and how much it lowers it was not measured: the measurement above ran before forks had a priority.
+- Forks share the machine with the session. Four misses delayed the real call under both tested loads. The comparison found no clear reduction from background priority.
 - The runner's command line gained `--priority`, so its protocol number rose: a runner built before it is refused with `runner_mismatch` until rebuilt.
 - A fork cannot write and cannot reach the network, so only read-only calls are forked, until belljar's `clone-layer`.
 - The measurement ran with belljar's working tree as it was, which its conditions record.

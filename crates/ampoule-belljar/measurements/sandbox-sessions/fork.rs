@@ -120,6 +120,43 @@ mod mac {
                 .is_ok_and(|n| n > 0)
     }
 
+    // Keep host CPU work separate from the child CPU observation.
+    fn loaded(
+        workers: u64,
+        trial: impl FnOnce() -> Result<String, String>,
+    ) -> Result<String, String> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        if workers == 0 {
+            return trial();
+        }
+        if workers > 12 {
+            return Err("at most 12 host workers".into());
+        }
+        let ready = std::sync::Barrier::new(workers as usize + 1);
+        let done = AtomicBool::new(false);
+        let end = Instant::now() + Duration::from_secs(10);
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| {
+                    let mut word = 1u64;
+                    ready.wait();
+                    while !done.load(Ordering::Relaxed) && Instant::now() < end {
+                        for _ in 0..1024 {
+                            word = std::hint::black_box(word.wrapping_mul(31).wrapping_add(1));
+                        }
+                    }
+                });
+            }
+            ready.wait();
+            let result = trial();
+            done.store(true, Ordering::Relaxed);
+            if Instant::now() >= end {
+                return Err("host load ended before trial".into());
+            }
+            result
+        })
+    }
+
     pub fn main() -> Result<(), String> {
         let words: Vec<String> = std::env::args().skip(1).collect();
         let runner = PathBuf::from(needed(&words, "--runner")?);
@@ -132,7 +169,9 @@ mod mac {
             return Err(format!("--forks is 1 to {}", WRONG.len()));
         }
         let place = scratch.join(format!("fork-{}", std::process::id()));
-        let result = run(&runner, &image, &place, &cell, forks, lead);
+        let result = loaded(number(&words, "--workers", 0)?, || {
+            run(&runner, &image, &place, &cell, forks, lead)
+        });
         let _ = std::fs::remove_dir_all(&place);
         println!("{}", result?);
         Ok(())
@@ -155,6 +194,13 @@ mod mac {
             std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
         }
         std::fs::write(project.join("notes.txt"), "a project").map_err(|e| e.to_string())?;
+        let priority = match std::env::var("FORK_PRIORITY").as_deref() {
+            Ok("normal") => ampoule_sandbox::ClonePriority::Normal,
+            Ok("background") | Err(std::env::VarError::NotPresent) => {
+                ampoule_sandbox::ClonePriority::Background
+            }
+            _ => return Err("unknown FORK_PRIORITY".into()),
+        };
         let load = load_1m();
         let cloner = DiskCloner::new(&copies);
         let machine = BelljarMachine::new(Box::<System>::default(), runner);
@@ -211,7 +257,8 @@ mod mac {
                 });
                 let mut ids = vec![];
                 for call in calls {
-                    let request = ForkRequest::new(format!("{call}\n"));
+                    let mut request = ForkRequest::new(format!("{call}\n"));
+                    request.priority = priority;
                     ids.push(session.fork(&source, request).map_err(|e| e.to_string())?);
                 }
                 setup_ms = ms(started);
