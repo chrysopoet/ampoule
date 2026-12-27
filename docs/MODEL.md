@@ -17,7 +17,6 @@ No goal recorded.
 
 ### Later
 
-- `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions
 - `chrysopoet/ampoule/userland-exec-footprint` A program of the userland that holds less in a world
 - `chrysopoet/ampoule/git-internal-changes` Changes inside .git, as when a command commits in the copy
 - `chrysopoet/ampoule/linux-host` Linux steps of the plan

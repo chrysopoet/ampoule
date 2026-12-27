@@ -27,16 +27,6 @@ namespace = "chrysopoet/ampoule"
 # --------------------------------------------------------------- later
 
 [[item]]
-id = "chrysopoet/ampoule/build-seeds"
-horizon = "later"
-title = "Compare isolated package and build caches across sessions"
-adr = ["chrysopoet/ampoule/zkbg"]
-category = "experiment"
-design = '''
-Start with Cargo and npm. Separate package bytes from build output. Change lock, target, toolchain and image individually. Reject stale hits and compare warm time, network and peak memory with clean builds.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/userland-exec-footprint"
 horizon = "later"
 title = "A program of the userland that holds less in a world"
