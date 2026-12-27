@@ -141,14 +141,6 @@ Compare locked target outputs across native, VM and compatibility runs. Distingu
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/compute-ports"
-horizon = "later"
-title = "Evaluate explicit compute and guest service grants"
-design = '''
-Test a constrained compute service and a guest port bound to loopback. Verify denial by default, budget enforcement, revocation and cleanup. Defer device access to a separate decision.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/effect-grants"
 horizon = "later"
 title = "Translate operation requirements into bounded execution grants"

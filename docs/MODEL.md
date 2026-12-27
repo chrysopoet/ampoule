@@ -30,7 +30,6 @@ No goal recorded.
 - `chrysopoet/ampoule/slower-disk` Measure the cold cost on a slower host disk
 - `chrysopoet/ampoule/world-boundaries` Stop a world when its enforcing service disappears
 - `chrysopoet/ampoule/target-receipts` State and test which outputs agree across hosts
-- `chrysopoet/ampoule/compute-ports` Evaluate explicit compute and guest service grants
 - `chrysopoet/ampoule/effect-grants` Translate operation requirements into bounded execution grants
 
 ### Inbox
