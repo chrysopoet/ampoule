@@ -107,16 +107,6 @@ A swarm is reached only through the libraries (`Session::keep`, `Session::swarm`
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/fork-priority-cost"
-horizon = "later"
-title = "Measure what background priority saves the real call when guesses miss"
-adr = ["chrysopoet/ampoule/8tu2"]
-category = "experiment"
-design = '''
-The session tree's measurement (`ampoule-session-tree`) ran before forks had a priority: with 4 missed forks the real call was slower than with none. Measure the `missed-4` and `direct-4` groups again with forks at `ClonePriority::Background` and at `Normal`, on an idle machine and under a processor load, with ledgerbook's compare, and state in ADR 8tu2 the bound the difference meets. Needs nothing else.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/several-workspace-folders"
 horizon = "later"
 title = "Several folders in a workspace"
