@@ -140,7 +140,7 @@ pub fn help() -> String {
          Usage: ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --scratch DIR --root DIR\n\
          \x20                             [--root-image IMAGE] [--grant HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
          \x20                             [--overlay TARGET LOWER UPPER [--review PATTERN]... [--skip PATTERN]...\n\
-         \x20                              [--seed IMAGE PATH]...]\n\
+         \x20                              [--skip-ignored] [--seed IMAGE PATH]...]\n\
          \x20                             [--memory-mib MIB] [--cpus N]\n\
          \x20      ampoule-belljar-runner --protocol {PROTOCOL} --socket PATH --clone STATE --image IMAGE\n\
          \x20                             [--priority normal|utility|background]\n\
@@ -153,7 +153,8 @@ pub fn help() -> String {
          keep is kept in DIR. With --overlay the world sees at TARGET the grant at LOWER under the\n\
          folder UPPER, a guest path under a read-write grant, and its changes there are written to\n\
          UPPER in overlayfs's form; the grants that hold LOWER and UPPER are not shown. Of LOWER\n\
-         it hides skipped paths. Unless reviewed it also hides ignored tagged caches, __pycache__,\n\
+         it hides skipped paths. --skip-ignored hides ignored paths outside review too.\n\
+         Unless reviewed it also hides ignored tagged caches, __pycache__,\n\
          target beside Cargo.toml and .venv with pyvenv.cfg. With --seed it sees the contents of\n\
          the carboy image IMAGE, read-only, at PATH under TARGET, a relative path, its changes there\n\
          written to UPPER at PATH in overlayfs's form. A world uses at most MIB MiB of memory, and is told of at most N\n\
@@ -341,6 +342,9 @@ impl RunnerArgs {
                 words.push("--review".into());
                 words.push(pattern.clone().into());
             }
+            if overlay.hide.skip_ignored {
+                words.push("--skip-ignored".into());
+            }
             for pattern in &overlay.hide.skip {
                 words.push("--skip".into());
                 words.push(pattern.clone().into());
@@ -467,6 +471,14 @@ impl RunnerArgs {
                     }
                     at += 2;
                 }
+                "--skip-ignored" => {
+                    if hide.skip_ignored {
+                        return Err("--skip-ignored twice".to_string());
+                    }
+                    hide.skip_ignored = true;
+                    at += 1;
+                    continue;
+                }
                 "--review" | "--skip" => {
                     let pattern = value(at + 1)?
                         .into_string()
@@ -509,7 +521,9 @@ impl RunnerArgs {
                 overlay.seeds = seeds;
             }
             None if hide == Hide::default() && seeds.is_empty() => {}
-            None => return Err("--review, --skip and --seed need --overlay".to_string()),
+            None => {
+                return Err("--review, --skip, --skip-ignored and --seed need --overlay".to_string())
+            }
         }
         Ok(RunnerArgs {
             socket: socket.ok_or("no --socket")?,
@@ -970,6 +984,7 @@ mod tests {
                 hide: Hide {
                     review: vec!["target".into()],
                     skip: vec!["repos/".into(), "a b".into()],
+                    skip_ignored: true,
                 },
                 seeds: vec![
                     SeedArg {
@@ -1022,6 +1037,12 @@ mod tests {
                 .contains("twice")
         );
         assert!(parse(&["--skip", "x"]).unwrap_err().contains("--overlay"));
+        assert!(parse(&["--skip-ignored"])
+            .unwrap_err()
+            .contains("--overlay"));
+        assert!(parse(&["--skip-ignored", "--skip-ignored"])
+            .unwrap_err()
+            .contains("twice"));
         assert!(parse(&["--seed", "/i", "target"])
             .unwrap_err()
             .contains("--overlay"));

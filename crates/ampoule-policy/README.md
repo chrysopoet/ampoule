@@ -11,6 +11,7 @@ memory_mib = 512
 cpus = 2
 hosts = ["crates.io", "static.crates.io", "*.github.com"]   # top-level keys come before the tables; `*.` allows every host under a name
 review = ["dist/"]      # reviewed and applied even though .gitignore covers it
+skip_ignored = false    # true hides ignored inputs except review paths. Explicit skip wins.
 skip = ["repos/"]       # never shown to the guest: not packed into its world, so a folder too large for it costs nothing
 toolchains = ["node@26.14.0", "go@1.27.4"]   # packs potion builds, mounted read-only; locked beside this file
 ports = ["127.0.0.1:11434"]   # a host loopback port the guest reaches at its own 127.0.0.1

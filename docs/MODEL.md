@@ -17,22 +17,18 @@ No goal recorded.
 
 ### Later
 
-- `chrysopoet/ampoule/grader-worlds` Prove Apprentice candidate and grader worlds are independent
 - `chrysopoet/ampoule/compounder-execution` Run composed reads under the original workspace grants
-- `chrysopoet/ampoule/charge-boundary` Reconcile a cancelled composed request with actual world effects · after `chrysopoet/ampoule/grader-worlds`
-- `chrysopoet/ampoule/branch-commit` Prove a speculative result can be adopted under current authority · after `chrysopoet/ampoule/grader-worlds`
+- `chrysopoet/ampoule/charge-boundary` Reconcile a cancelled composed request with actual world effects
+- `chrysopoet/ampoule/branch-commit` Prove a speculative result can be adopted under current authority
 - `chrysopoet/ampoule/project-preflight` Explain missing tools and registry access before a guest build
-- `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions · after `chrysopoet/ampoule/grader-worlds`
-- `chrysopoet/ampoule/session-review` Review changes by action and undo one command · after `chrysopoet/ampoule/grader-worlds`
+- `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions
+- `chrysopoet/ampoule/session-review` Review changes by action and undo one command
 - `chrysopoet/ampoule/workspace-pinned-evaluation` A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project
-- `chrysopoet/ampoule/runner-missing-error` Name the belljar runner when it is missing
 - `chrysopoet/ampoule/sandbox-bootstrap-held-files` The bootstrap image holds the files the userland's plan fetches
 - `chrysopoet/ampoule/userland-exec-footprint` A program of the userland that holds less in a world
 - `chrysopoet/ampoule/start-path` What the other 35 ms of a world run's start is
 - `chrysopoet/ampoule/pack-first-use-cost` A pack's first use, faster
 - `chrysopoet/ampoule/first-image-no-sync` Measure again the world's first image written without a sync, and the runner looked for at doubling waits
-- `chrysopoet/ampoule/layer-ignore-files-as-made` The layer gives the ignore files of the copy as it was made, not of the caller's folder now
-- `chrysopoet/ampoule/skip-ignored-opt-in` A policy setting that leaves every git-ignored path out of the guest's view, except the `review` paths
 - `chrysopoet/ampoule/git-internal-changes` Changes inside .git, as when a command commits in the copy
 - `chrysopoet/ampoule/guest-registry-hosts` Test an explicitly granted Cargo registry fetch and a refused host
 - `chrysopoet/ampoule/section-text-from-spile` Write a first policy's network section with a writer of spile's, not by hand

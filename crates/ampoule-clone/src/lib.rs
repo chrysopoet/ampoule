@@ -136,7 +136,22 @@ fn start(source: &Path, root: &Path, strategy: Strategy, home: &Path) -> io::Res
 /// `.git/info/exclude` first, then every `.gitignore` found in `snapshot`, in path order.
 fn ignore_files(root: &Path, snapshot: &Snapshot) -> io::Result<Vec<IgnoreFile>> {
     let read = |path: &Path| -> io::Result<String> {
-        Ok(String::from_utf8_lossy(&fs::read(root.join(path))?).into_owned())
+        use std::io::Read;
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // A link or pipe may have replaced a rule file since the walk.
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        let mut file = options.open(root.join(path))?;
+        if !file.metadata()?.is_file() {
+            return Err(io::Error::other("ignore file changed kind during snapshot"));
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     };
     let mut files = vec![];
     let exclude = Path::new(".git/info/exclude");

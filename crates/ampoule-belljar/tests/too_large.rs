@@ -84,6 +84,7 @@ fn a_skipped_folder_is_not_counted() {
     let hide = Hide {
         review: vec![],
         skip: vec!["repos/".into()],
+        skip_ignored: false,
     };
     // Past the check, the runner is missing: that is the error of a world let through.
     let error = boot(&world(dir.path(), hide)).unwrap_err();

@@ -1,7 +1,6 @@
-//! A workspace that is a layer over the caller's folder. Nothing is copied: the guest
-//! reads the caller's folder through a read-only share and writes an overlay's upper folder, which is
-//! a folder of the layer on this machine. The changes are read from that folder alone, so a start,
-//! a listing and an apply cost what was changed, not the size of the caller's folder.
+//! A layer reads the caller's folder through a read-only share and writes an overlay's upper
+//! folder on this machine. Creation walks the source once to freeze its ignore rules for review.
+//! Listings and applies read changes from the upper folder.
 //!
 //! The upper folder is written by the guest's kernel through the file-sharing server. A special file
 //! the guest makes is an empty regular file here, with its real type in [`ampoule_upper::OVERRIDE`]; a deleted path
@@ -72,8 +71,10 @@ impl Cloner for LayerCloner {
         fs::create_dir_all(&self.base).map_err(failed)?;
         let dir = TempDir::with_prefix_in("layer-", &self.base).map_err(failed)?;
         make_layer(dir.path()).map_err(failed)?;
+        let entries = crate::snapshot::ignore_entries(source).map_err(failed)?;
         let state = State {
             source: source.to_path_buf(),
+            ignore_files: crate::ignore_files(source, &entries).map_err(failed)?,
             made: 0,
             base: git::head_of(source),
             session_started: now_in(dir.path()),
@@ -103,6 +104,8 @@ fn make_layer(home: &Path) -> io::Result<()> {
 struct State {
     /// The caller's folder.
     source: PathBuf,
+    /// Review follows the rules at creation, even across kept sessions.
+    ignore_files: Vec<IgnoreFile>,
     /// When it was kept, in seconds since the Unix epoch; 0 before.
     made: u64,
     /// The caller's `HEAD` commit when the layer was made, for a patch and a branch.
@@ -144,6 +147,12 @@ impl State {
         }
         Ok(State {
             source: PathBuf::from(source),
+            // Older layers have no baseline. Newer host rules cannot hide their changes.
+            ignore_files: value
+                .get("ignore_files")
+                .map(crate::state::read_ignore)
+                .transpose()?
+                .unwrap_or_default(),
             made: value["made"].as_u64().unwrap_or(0),
             base: value["base"].as_str().map(str::to_string),
             session_started: stamp_of(&value["session_started"])
@@ -159,6 +168,7 @@ impl State {
         }
         let value = json!({
             "source": self.source.to_string_lossy(),
+            "ignore_files": crate::state::ignore_json(&self.ignore_files)?,
             "made": self.made,
             "base": self.base,
             "session_started": stamp_json(self.session_started),
@@ -950,35 +960,21 @@ impl Workspace for LayerWorkspace {
     }
 
     fn ignore_files(&self) -> Result<Vec<IgnoreFile>, Error> {
-        let failed = Error::WorkspaceFailed;
-        let read = |path: &Path| -> Option<String> {
-            let path = self.source.join(path);
-            fs::symlink_metadata(&path)
-                .ok()
-                .filter(fs::Metadata::is_file)
-                .and_then(|_| fs::read(&path).ok())
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        };
-        let mut files = vec![];
-        if let Some(text) = read(Path::new(".git/info/exclude")) {
-            files.push(IgnoreFile {
-                dir: PathBuf::new(),
-                text,
-            });
-        }
         // Only the folders above a change can hold an ignore file that speaks of it.
         let mut folders = BTreeSet::from([PathBuf::new()]);
-        for (path, ..) in walk_upper(&self.upper).map_err(failed)? {
+        for (path, ..) in walk_upper(&self.upper).map_err(Error::WorkspaceFailed)? {
             for folder in path.ancestors().skip(1) {
                 folders.insert(folder.to_path_buf());
             }
         }
-        for folder in folders {
-            if let Some(text) = read(&folder.join(".gitignore")) {
-                files.push(IgnoreFile { dir: folder, text });
-            }
-        }
-        Ok(files)
+        self.with_state(|state| {
+            Ok(state
+                .ignore_files
+                .iter()
+                .filter(|file| folders.contains(&file.dir))
+                .cloned()
+                .collect())
+        })
     }
 
     fn drop_seeds(&mut self, paths: &[String]) -> Result<(), Error> {
@@ -1738,6 +1734,67 @@ mod tests {
             applied.refused.len(),
             1,
             "the edit came after the agent's change"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_replaced_ignore_file_cannot_redirect_the_snapshot_read() {
+        let s = scratch();
+        put(&s.source, ".gitignore", "first\n");
+        let entries = crate::snapshot::ignore_entries(&s.source).unwrap();
+        let path = s.source.join(".gitignore");
+        fs::remove_file(&path).unwrap();
+        put(&s.source, "other", "second\n");
+        std::os::unix::fs::symlink("other", path).unwrap();
+        assert!(crate::ignore_files(&s.source, &entries).is_err());
+        assert!(crate::snapshot::ignore_entries(&s.source)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn older_kept_layers_cannot_hide_changes_under_new_host_rules() {
+        let s = scratch();
+        let mut copy = LayerCloner::new(&s.base)
+            .with_kept(&s.kept)
+            .clone_workspace(&s.source)
+            .unwrap();
+        let id = copy.keep().unwrap();
+        drop(copy);
+        let store = LayerKept::new(&s.kept);
+        let path = store.home(&id).unwrap().join(STATE);
+        let mut saved: Json = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        saved.as_object_mut().unwrap().remove("ignore_files");
+        fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+        put(&s.source, ".gitignore", "*\n");
+        assert!(store.open(&id).unwrap().ignore_files().unwrap().is_empty());
+        saved["ignore_files"] = json!(false);
+        fs::write(path, serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert!(store.open(&id).is_err());
+    }
+
+    #[test]
+    fn a_kept_layer_uses_the_initial_ignore_files_even_after_reopening() {
+        let s = scratch();
+        put(&s.source, ".gitignore", "before\n");
+        let mut copy = LayerCloner::new(&s.base)
+            .with_kept(&s.kept)
+            .clone_workspace(&s.source)
+            .unwrap();
+        guest_file(copy.root(), "src/change", "x", 0o100_644);
+        put(&s.source, ".gitignore", "between\n");
+        let id = copy.keep().unwrap();
+        drop(copy);
+        put(&s.source, "src/.gitignore", "change\n");
+        fs::remove_file(s.source.join(".gitignore")).unwrap();
+        let reopened = LayerKept::new(&s.kept).open(&id).unwrap();
+        assert_eq!(
+            reopened.ignore_files().unwrap(),
+            vec![IgnoreFile {
+                dir: PathBuf::new(),
+                text: "before\n".into(),
+            }]
         );
     }
 

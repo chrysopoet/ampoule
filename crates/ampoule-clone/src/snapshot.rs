@@ -15,6 +15,16 @@ use carboy::build::{Source, SourceError, SourceErrorKind};
 /// with the system's bulk call where there is one (ADR 494k). An entry removed while the walk goes
 /// on was not there: a subfolder gone before it is listed is skipped. Only `root` must be there.
 pub(crate) fn take(root: &Path) -> io::Result<Snapshot> {
+    collect(root, false)
+}
+
+/// Keep only ignore file entries during a layer's initial walk. A layer needs
+/// neither a second copy of the tree nor metadata for every ordinary file.
+pub(crate) fn ignore_entries(root: &Path) -> io::Result<Snapshot> {
+    collect(root, true)
+}
+
+fn collect(root: &Path, only_ignore: bool) -> io::Result<Snapshot> {
     let source = carboy_walk::DirSource::new(root);
     let mut snapshot = Snapshot::new();
     let mut folders = vec![Vec::<u8>::new()];
@@ -30,12 +40,24 @@ pub(crate) fn take(root: &Path) -> io::Result<Snapshot> {
                 Some(carboy::Kind::Folder) => Kind::Directory,
                 Some(carboy::Kind::Fifo | carboy::Kind::Socket) | None => continue,
             };
+            if only_ignore
+                && kind != Kind::Directory
+                && !(kind == Kind::File
+                    && (entry.name == b".gitignore"
+                        || (folder == b".git/info" && entry.name == b"exclude")))
+            {
+                continue;
+            }
             let mut path = folder.clone();
             if !path.is_empty() {
                 path.push(b'/');
             }
             path.extend_from_slice(&entry.name);
             if kind == Kind::Directory {
+                if only_ignore {
+                    folders.push(path);
+                    continue;
+                }
                 folders.push(path.clone());
             }
             let changed = Stamp {

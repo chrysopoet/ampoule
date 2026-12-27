@@ -703,6 +703,7 @@ mod tests {
         let hide = ampoule_sandbox::Hide {
             review: vec![],
             skip: vec!["repos/".into(), "docs/".into()],
+            skip_ignored: false,
         };
         let source =
             OverlaySource::new(&lower, &upper).hiding(Arc::new(Unseen::new(&lower, &hide)));
@@ -819,6 +820,7 @@ mod tests {
         let hide = ampoule_sandbox::Hide {
             review: vec![],
             skip: vec![],
+            skip_ignored: false,
         };
         let project =
             OverlaySource::new(&lower, &upper).hiding(Arc::new(Unseen::new(&lower, &hide)));

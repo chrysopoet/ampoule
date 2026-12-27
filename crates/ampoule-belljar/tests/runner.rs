@@ -53,6 +53,35 @@ fn boot_with(body: &str) -> Error {
 }
 
 #[test]
+fn missing_runner_names_its_location_build_and_signing_steps() {
+    let dir = tempfile::tempdir().unwrap();
+    let runner = dir.path().join("ampoule-belljar-runner");
+    let error = BelljarMachine::new(Box::<System>::default(), &runner)
+        .with_socket_folder(dir.path())
+        .boot(&world(dir.path()))
+        .err()
+        .expect("no runner in the empty directory");
+    assert!(matches!(
+        error,
+        Error::SandboxUnavailable { ref source, .. }
+            if source.kind() == std::io::ErrorKind::NotFound
+    ));
+    let message = error.to_string();
+    assert!(message.contains(runner.to_str().unwrap()), "{message}");
+    assert!(
+        message.contains("cargo build --locked -p ampoule-belljar"),
+        "{message}"
+    );
+    if cfg!(target_os = "macos") {
+        assert!(
+            message.contains("codesign -s - -f --entitlements"),
+            "{message}"
+        );
+        assert!(message.contains("crates/ampoule-belljar/hypervisor.entitlements"));
+    }
+}
+
+#[test]
 fn each_way_a_runner_ends_before_it_answers_has_its_own_code() {
     let error = boot_with("echo 'unknown argument --x' >&2; exit 2");
     assert_eq!(error.code(), ErrorCode::RunnerRefused, "{error}");

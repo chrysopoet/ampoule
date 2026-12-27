@@ -341,6 +341,9 @@ pub fn the_ignore_files_are_those_of_the_copy_as_it_was_made(subject: &dyn Subje
     write(&scratch.source, "web/.gitignore", "dist/\n");
     write(&scratch.source, "docs/.gitignore", "out/\n");
     let workspace = scratch.cloner.clone_workspace(&scratch.source).unwrap();
+    write(&scratch.source, ".git/info/exclude", "later/\n");
+    write(&scratch.source, ".gitignore", "later/\n");
+    write(&scratch.source, "web/.gitignore", "later/\n");
     let copy = subject.command(&*workspace);
     copy.write(".gitignore", "*\n").unwrap();
     copy.write("web/dist/app.js", "built").unwrap();

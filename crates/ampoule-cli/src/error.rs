@@ -186,7 +186,7 @@ impl fmt::Display for CliError {
             Self::Supervisor(error) => write!(f, "{error}"),
             Self::Sandbox(error @ SandboxError::WorkspaceTooLarge { .. }) => write!(
                 f,
-                "{error}; list what the commands do not need in `skip` in the policy"
+                "{error}. List unused paths in `skip` in the policy or set `skip_ignored = true` if ignored inputs are unnecessary"
             ),
             Self::Sandbox(error @ SandboxError::SeedNotFound { .. }) => write!(
                 f,
@@ -335,6 +335,7 @@ mod tests {
         assert_eq!(error.exit_code(), 2);
         assert_eq!(error.code(), "workspace_too_large");
         assert!(error.to_string().contains("`skip` in the policy"));
+        assert!(error.to_string().contains("skip_ignored = true"));
         // The library's own words name no flag or setting.
         assert!(!ErrorCode::WorkspaceTooLarge
             .example()

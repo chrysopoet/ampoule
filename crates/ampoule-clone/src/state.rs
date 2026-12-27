@@ -161,14 +161,32 @@ fn read_json(path: &Path) -> io::Result<Json> {
     serde_json::from_slice(&fs::read(path)?).map_err(|_| invalid("file"))
 }
 
+pub(crate) fn ignore_json(files: &[IgnoreFile]) -> io::Result<Vec<Json>> {
+    files
+        .iter()
+        .map(|file| Ok(json!({"dir": text(&file.dir)?, "text": file.text})))
+        .collect()
+}
+
+pub(crate) fn read_ignore(value: &Json) -> io::Result<Vec<IgnoreFile>> {
+    let bad = || invalid("ignore_files");
+    value
+        .as_array()
+        .ok_or_else(bad)?
+        .iter()
+        .map(|file| {
+            Ok(IgnoreFile {
+                dir: PathBuf::from(file["dir"].as_str().ok_or_else(bad)?),
+                text: file["text"].as_str().ok_or_else(bad)?.to_owned(),
+            })
+        })
+        .collect()
+}
+
 impl State {
     /// Writes the state into the kept copy's folder `dir`.
     pub(crate) fn save(&self, dir: &Path) -> io::Result<()> {
-        let ignore: Vec<Json> = self
-            .ignore_files
-            .iter()
-            .map(|file| Ok(json!({"dir": text(&file.dir)?, "text": file.text})))
-            .collect::<io::Result<_>>()?;
+        let ignore = ignore_json(&self.ignore_files)?;
         write_json(
             &dir.join(STATE),
             &json!({
@@ -186,24 +204,7 @@ impl State {
     pub(crate) fn load(dir: &Path) -> io::Result<State> {
         let value = read_json(&dir.join(STATE))?;
         let field = |name: &str| value.get(name).ok_or_else(|| invalid(name));
-        let ignore_files = field("ignore_files")?
-            .as_array()
-            .ok_or_else(|| invalid("ignore_files"))?
-            .iter()
-            .map(|file| {
-                Ok(IgnoreFile {
-                    dir: PathBuf::from(
-                        file["dir"]
-                            .as_str()
-                            .ok_or_else(|| invalid("ignore_files"))?,
-                    ),
-                    text: file["text"]
-                        .as_str()
-                        .ok_or_else(|| invalid("ignore_files"))?
-                        .to_string(),
-                })
-            })
-            .collect::<io::Result<_>>()?;
+        let ignore_files = read_ignore(field("ignore_files")?)?;
         // A state written before the base was kept has no base: such a copy has none, and a patch
         // refuses it.
         let base = match value.get("base") {

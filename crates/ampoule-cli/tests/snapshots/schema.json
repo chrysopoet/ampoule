@@ -291,6 +291,11 @@
           },
           "type": "array"
         },
+        "skip_ignored": {
+          "default": false,
+          "description": "Hide ignored project paths except review paths. Explicit skip takes precedence. Ignored build inputs may be needed.",
+          "type": "boolean"
+        },
         "sockets": {
           "default": [],
           "description": "Unix sockets of the host the guest may reach, each at its own 127.0.0.1 and the port given. A port is not 0, not the proxy port, and not a port of `ports` or of another socket. Everything that serves on the socket is granted.",

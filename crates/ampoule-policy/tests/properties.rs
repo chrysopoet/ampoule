@@ -285,13 +285,17 @@ fn document() -> impl Strategy<Value = Value> {
     (
         (memory, cpus, hosts),
         (grants, secrets, review, skip, toolchains, ports, proxy_port),
-        (sockets, prop::bool::weighted(0.05)),
+        (
+            sockets,
+            prop::bool::weighted(0.05),
+            prop::option::of(any::<bool>()),
+        ),
     )
         .prop_map(
             |(
                 (memory, cpus, hosts),
                 (grants, secrets, review, skip, toolchains, ports, proxy_port),
-                (sockets, extra),
+                (sockets, extra, skip_ignored),
             )| {
                 let mut document = Map::new();
                 for (key, value) in [
@@ -302,6 +306,7 @@ fn document() -> impl Strategy<Value = Value> {
                     ("secrets", secrets),
                     ("review", review),
                     ("skip", skip),
+                    ("skip_ignored", skip_ignored.map(Value::Bool)),
                     ("toolchains", toolchains),
                     ("ports", ports),
                     ("proxy_port", proxy_port),

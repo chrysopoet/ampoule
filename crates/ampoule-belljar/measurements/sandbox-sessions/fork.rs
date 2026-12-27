@@ -170,6 +170,7 @@ mod mac {
                 cpus: 1,
                 review: vec![],
                 skip: vec![],
+                skip_ignored: false,
                 toolchains: vec![],
                 ports: vec![],
                 proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,

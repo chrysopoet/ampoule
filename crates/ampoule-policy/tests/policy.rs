@@ -117,6 +117,10 @@ fn skip_patterns_are_read_and_an_empty_or_split_one_is_refused() {
     .unwrap();
     assert_eq!(read.skip, ["repos/", "*.bak"]);
     assert!(policy(&full(), &value).unwrap().skip.is_empty());
+    assert!(!policy(&full(), &value).unwrap().skip_ignored);
+    let enabled = format!("skip_ignored = true\n{}", full());
+    assert!(policy(&enabled, &value).unwrap().skip_ignored);
+    assert!(policy(&format!("skip_ignored = 1\n{}", full()), &value).is_err());
     for bad in ["\"\"", "\"  \"", "\"a\\nb\""] {
         let text = format!("skip = [{bad}]\n{}", full());
         assert!(
@@ -236,6 +240,7 @@ fn the_schema_describes_exactly_the_keys_the_parser_reads() {
             "review",
             "secrets",
             "skip",
+            "skip_ignored",
             "sockets",
             "toolchains"
         ]
