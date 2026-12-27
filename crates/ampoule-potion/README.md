@@ -23,6 +23,14 @@ let ready = packs.ensure(&node, Some(&lock), Some(&world), &ampoule_carboy::Carb
 
 ## How a pack is made
 
+For file policies a matching pin always takes precedence. Without a pin,
+Ampoule can reuse one exact local match for the kind, version, architecture
+and disk producer. It checks the disk and sidecar before writing the new
+pin. Cache probes leave the policy untouched. Two different matching digests
+require an explicit pin or an install. A new installation stores its identity
+as `pack.lock` beside the disk. Older disks still work with existing pins.
+Their stamps alone cannot establish a toolchain version.
+
 1. The installer's plan runs in the install world, which reaches only the installer's hosts. potion's folder store, in a work folder of its own (in the system's temporary folder, or the folder `with_work_folder` names; never in the products' data folder, since the install world makes it a workspace), keeps the result by its digest and writes its tree back, checked against that digest. A locked pack must come out with its locked digest (`toolchain_mismatch`).
 2. For the userland, ampoule writes its scripts at `.ampoule/bin` (below).
 3. The tree is written as a disk through the `DiskWriter`: `pack.img` and its sidecar `pack.img.sidecar`. The SHA-256 of each, and the writer's `producer`, are stamped beside them, in `pack.img.sha256`, one line each, and the work folder is removed. Nothing is kept from a failure or an interruption. A pack whose sidecar is gone, whose stamp is of another form, or whose stamp names another producer than the writer given, is not kept, and is built again.

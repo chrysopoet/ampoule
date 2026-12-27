@@ -25,3 +25,7 @@ ampoule-carboy = { path = "../ampoule-carboy" }
 ampoule-testkit = { path = "../ampoule-testkit" }
 potion-testkit = { path = "../../../../potion/src/crates/potion-testkit" }
 tempfile = "3"
+
+[[example]]
+name = "fresh-policy"
+path = "measurements/fresh-policy/main.rs"

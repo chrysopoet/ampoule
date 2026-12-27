@@ -195,16 +195,10 @@ impl Vm {
         let root = PackRef::parse(&format!("userland@{}", ampoule_potion::USERLAND_VERSION))?;
         let references = self.packs(file)?;
         let lock = policy.map(ampoule_potion::lock_path);
-        let cached = |reference: &PackRef, path: Option<&Path>| match packs.ensure(
-            reference,
-            path,
-            None,
-            &ampoule_carboy::CarboyWriter,
-            &|_| {},
-        ) {
-            Ok(_) => Ok(1usize),
-            Err(ampoule_potion::PackError::NoInstallWorld { .. }) => Ok(0),
-            Err(e) => Err(VmError::from(e)),
+        let cached = |reference: &PackRef, path: Option<&Path>| {
+            packs
+                .cached(reference, path, &ampoule_carboy::CarboyWriter)
+                .map(usize::from)
         };
         let mut present = cached(&root, Some(&folder.join(ROOT_LOCK)))?;
         for reference in &references {
