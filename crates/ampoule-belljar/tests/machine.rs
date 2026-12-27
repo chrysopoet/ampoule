@@ -766,6 +766,42 @@ fn root_image() -> PathBuf {
         .into()
 }
 
+/// Slim objects carry intermediate code only. Disabling the linker plugin must fail.
+#[test]
+#[ignore = "needs macOS on Apple silicon and the GCC userland pack"]
+fn the_guest_links_slim_lto_objects_across_translation_units() {
+    let mut world = Real.world(vec![]);
+    world.memory_mib = 2048;
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let mut build = shell::sh(
+        r#"set -eu
+cd /tmp
+echo 'int twice(int x) { return x * 2; }' > twice.c
+echo 'int twice(int); int main(void) { return twice(21) != 42; }' > main.c
+for driver in cc c++; do
+    "$driver" -O2 -flto=1 -fno-fat-lto-objects -c twice.c main.c
+    if "$driver" -fno-lto -fno-use-linker-plugin twice.o main.o -o bad 2>log; then
+        exit 1
+    fi
+    grep -qi 'plugin needed' log || { cat log >&2; exit 2; }
+    "$driver" -O2 -flto=1 twice.o main.o -o check
+    ./check
+    echo "$driver passed"
+done"#,
+        &[],
+    );
+    build.timeout = Some(std::time::Duration::from_secs(60));
+    let result = guest.exec(&build).unwrap();
+    guest.stop().unwrap();
+    assert_eq!(
+        result.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"cc passed\nc++ passed\n");
+}
+
 /// Gate A run 23876 lost the world when file probed for Landlock.
 #[test]
 #[ignore = "needs macOS on Apple silicon and a userland pack with file and bash"]

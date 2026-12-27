@@ -98,3 +98,21 @@ relay setup and a second clone through the one checked reply and exit.
 The latter is an upper bound on first response and can benefit from the
 earlier clone. Both timings exclude snapshot creation and receipt signing.
 For 100 completed runs report the 95th sorted observation for each metric.
+
+## Link-time optimization
+
+On Apple silicon with the signed Belljar runner, set
+`AMPOULE_TEST_ROOT_IMAGE` to the cached 2026.12.22 userland pack.img
+(`33d2a2546b84e10b553c3888619c3ba0195f913d2732950fe0ed735e0cdd0c88`).
+Run from the workspace root with the runner built.
+
+```sh
+cargo test --locked --offline -p ampoule-belljar --test machine \
+  the_guest_links_slim_lto_objects_across_translation_units -- --ignored --exact
+```
+
+Both cc and c++ compiled two slim objects in the Linux guest. Linking
+without the plugin failed with the expected diagnostic for each driver.
+Both optimized executables returned the expected result. This checks
+the GCC plugin path only. It makes no claim about speed, inlining,
+cross-language linking or other toolchains.
