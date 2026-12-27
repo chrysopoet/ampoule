@@ -17,7 +17,6 @@ No goal recorded.
 
 ### Later
 
-- `chrysopoet/ampoule/charge-boundary` Reconcile a cancelled composed request with actual world effects
 - `chrysopoet/ampoule/project-preflight` Explain missing tools and registry access before a guest build
 - `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions
 - `chrysopoet/ampoule/session-review` Review changes by action and undo one command
