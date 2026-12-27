@@ -25,6 +25,7 @@ pub mod runner;
 pub mod seed;
 #[cfg(unix)]
 pub mod terminal;
+pub mod wake;
 
 #[cfg(unix)]
 mod machine;

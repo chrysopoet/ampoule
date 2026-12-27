@@ -230,6 +230,7 @@ cgo and C++ builds are tested; LTO is not tried. The criteria say so.
 id = "chrysopoet/ampoule/restore-grants"
 horizon = "later"
 title = "Revalidate authority when a kept world wakes"
+category = "experiment"
 design = '''
 Keep a synthetic credential placeholder, then expire or narrow the host grant before cloning. Refuse stale access before execution. Inspect child state and receipts for a dummy secret. Record wake to first authorized response at p95 separately from clone time.
 '''

@@ -50,6 +50,8 @@ tempfile = "3"
 # The test program that makes a system call belljar does not answer, built for aarch64 Linux.
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dev-dependencies]
 belljar-testkit = { path = "../../../../belljar/src/crates/belljar-testkit" }
+ampoule-receipt = { path = "../ampoule-receipt" }
+serde_json.workspace = true
 
 [[example]]
 name = "markers"

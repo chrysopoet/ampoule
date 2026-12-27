@@ -65,7 +65,7 @@ the Ampoule root with an empty client directory run
 cp crates/ampoule-vm/measurements/worlds/client.rs "$AC/client/"
 HOME="$AC/isolated" "$AC/bin/ampoule" --json vm run --init \
   --workspace "$AC/client" --policy "$AC/policy.toml" --apply -- \
-  rustc --edition 2021 -O -C target-feature=+crt-static client.rs -o probe
+  sh -c 'rustc --edition 2021 -O -C target-feature=+crt-static client.rs -o probe'
 cargo test --release --offline --locked --lib -p ampoule-belljar --no-run
 ```
 
@@ -80,3 +80,21 @@ AMPOULE_TEST_CLIENT="$AC/client" "$AC/bin/canary" --ignored --test-threads=1 run
 Require both tests to pass. Use `ledgerbook spec check` then
 `ledgerbook spec run` on each criteria TOML file. The signed test only
 uses a loopback stand-in. Keep real credentials out of these fixtures.
+
+## Revalidating a grant
+
+Use the same signed binary and client. Run `ledgerbook spec check` and
+`ledgerbook spec run` with `crates/ampoule-vm/measurements/worlds/wake.toml`.
+The guest pauses with a placeholder before connecting. Its parent supports
+a boundary with no allowed endpoints. Expired and narrowed bindings must
+skip the launch callback. The authorized clone receives a fresh local relay.
+The fixture checks the entire reply returned by the guest and the signed
+receipt assembled from the relay decisions. It checks the paused memory
+and image for a literal synthetic marker. Transient child memory and
+transformed values are outside this check.
+
+Each trial first times a no-op clone through exit. It then times admission,
+relay setup and a second clone through the one checked reply and exit.
+The latter is an upper bound on first response and can benefit from the
+earlier clone. Both timings exclude snapshot creation and receipt signing.
+For 100 completed runs report the 95th sorted observation for each metric.
