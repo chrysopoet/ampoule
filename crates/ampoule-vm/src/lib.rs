@@ -23,6 +23,8 @@ pub use ampoule_channel as channel;
 #[cfg(unix)]
 mod compose;
 #[cfg(unix)]
+pub mod effects;
+#[cfg(unix)]
 mod read;
 #[cfg(unix)]
 pub mod review;

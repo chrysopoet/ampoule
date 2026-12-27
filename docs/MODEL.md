@@ -29,7 +29,6 @@ No goal recorded.
 - `chrysopoet/ampoule/several-workspace-folders` Several folders in a workspace
 - `chrysopoet/ampoule/slower-disk` Measure the cold cost on a slower host disk
 - `chrysopoet/ampoule/target-receipts` State and test which outputs agree across hosts
-- `chrysopoet/ampoule/effect-grants` Translate operation requirements into bounded execution grants
 
 ### Inbox
 

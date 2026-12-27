@@ -1,5 +1,31 @@
 # ampoule-vm
 
+## Execute a scoped step
+
+Use `Vm::scoped_step` with the trusted catalog and Compounder’s bound
+`requirements().steps[index]`. Resolve exactly one resource for that step.
+Use the same revision as the executor and a unique operation number.
+
+| Resource | Action | Required host launch permission |
+|---|---|---|
+| Workspace file | Read | /usr/bin/cat |
+| Absent layer file | Create | /usr/bin/touch |
+| Exact host | Fetch HTTP root | /usr/bin/wget |
+
+The host resolves the whole current grant twice, including after boot.
+Return None for a missing right, an unsupported effect, an ambiguous union
+or a stale plan. Pin the root image and freeze the workspace and policy
+through execution. This interface grants fixed tools only. It cannot
+mediate arbitrary programs, individual syscalls, clocks or randomness.
+Fetch allows one host under Spile’s normal port rules, including redirects
+within that authority. Reject policies requiring path-level network checks.
+Preparation and any pack installation need separate authorization.
+
+The VM discards the layer. The policy field includes the source followed
+by `/v1/revision/step`. Sign the returned receipt before sharing it.
+The signed guest fixture in `ampoule-consumer/tests/vm_library/effects.rs`
+checks refused launches, destinations, stale revisions and tampered evidence.
+
 ## Review a named session
 
 An external harness calls `review::Named::open` with its unique name and

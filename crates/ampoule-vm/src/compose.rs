@@ -540,6 +540,10 @@ impl Vm {
 }
 
 impl Prepared {
+    pub(crate) fn has_seeds(&self) -> bool {
+        !self.seeds.is_empty() || !self.request.seeds.is_empty()
+    }
+
     /// The request the sandbox session will open with.
     pub fn request(&self) -> &Request {
         &self.request
