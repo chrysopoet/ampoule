@@ -36,15 +36,6 @@ Each program a world starts from potion's userland holds more than the guest ima
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/git-internal-changes"
-horizon = "later"
-title = "Changes inside .git, as when a command commits in the copy"
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-These are reviewed as files now. A changeset as a branch is where they may find their form.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/linux-host"
 horizon = "later"
 title = "Linux steps of the plan"
