@@ -17,7 +17,6 @@ No goal recorded.
 
 ### Later
 
-- `chrysopoet/ampoule/compounder-execution` Run composed reads under the original workspace grants
 - `chrysopoet/ampoule/charge-boundary` Reconcile a cancelled composed request with actual world effects
 - `chrysopoet/ampoule/branch-commit` Prove a speculative result can be adopted under current authority
 - `chrysopoet/ampoule/project-preflight` Explain missing tools and registry access before a guest build
