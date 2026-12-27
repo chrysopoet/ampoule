@@ -127,14 +127,6 @@ Tried in the loop of 2026-12-15 and not kept: the two together gave about 4 ms (
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/layer-ignore-files-as-made"
-horizon = "later"
-title = "The layer gives the ignore files of the copy as it was made, not of the caller's folder now"
-design = '''
-`LayerWorkspace::ignore_files` reads `.git/info/exclude` and each `.gitignore` from the caller's live folder, the overlay's lower. The port says the ignore files are those of the copy as it was made, so a caller's edit of a `.gitignore` after the copy was made changes what a review of the changes is shown. Add a case to the workspace contract that edits the source's `.gitignore` after the copy is made and expects the earlier text, then have the layer read the ignore files once when it is made and keep them in its state (a kept layer keeps them too). Needs nothing else.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/skip-ignored-opt-in"
 horizon = "later"
 title = "A policy setting that leaves every git-ignored path out of the guest's view, except the `review` paths"
