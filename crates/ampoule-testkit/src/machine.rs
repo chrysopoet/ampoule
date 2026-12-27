@@ -325,9 +325,18 @@ impl Guest for FakeGuest {
         }))
     }
 
+    fn keep_writable(&mut self, command: &GuestCommand) -> Result<KeepOutcome, Error> {
+        let mut outcome = self.keep(command)?;
+        if let KeepOutcome::Kept(source) = &mut outcome {
+            source.state.set_file_name("writable.state");
+            source.digest = "d".repeat(64);
+        }
+        Ok(outcome)
+    }
+
     fn start_clone(
         &mut self,
-        _source: &CloneSource,
+        source: &CloneSource,
         command: &CloneCommand,
     ) -> Result<Box<dyn CloneRun>, Error> {
         if self.machine.no_clones {
@@ -343,6 +352,7 @@ impl Guest for FakeGuest {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(command.priority);
         Ok(Box::new(FakeClone {
+            writable: source.state.ends_with("writable.state"),
             input: command.input.clone(),
             usage: self.machine.usage,
             interrupted: command.interrupted.clone(),
@@ -357,6 +367,7 @@ impl Guest for FakeGuest {
 
 /// A clone of a fake guest's kept `wait-input`.
 struct FakeClone {
+    writable: bool,
     input: Vec<u8>,
     usage: Usage,
     interrupted: Option<Arc<AtomicBool>>,
@@ -364,6 +375,19 @@ struct FakeClone {
 }
 
 impl CloneRun for FakeClone {
+    fn wait_with_changes(
+        self: Box<Self>,
+    ) -> Result<(GuestOutcome, Usage, ampoule_sandbox::Changeset), Error> {
+        let mut changes = ampoule_sandbox::Changeset::default();
+        if self.writable {
+            changes.added.push(ampoule_sandbox::Change::file(
+                String::from_utf8_lossy(&self.input).into_owned(),
+            ));
+        }
+        let (outcome, usage) = self.wait()?;
+        Ok((outcome, usage, changes))
+    }
+
     fn wait(self: Box<Self>) -> Result<(GuestOutcome, Usage), Error> {
         self.clones.fetch_sub(1, Ordering::SeqCst);
         let text = String::from_utf8_lossy(&self.input).into_owned();

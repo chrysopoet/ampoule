@@ -65,10 +65,10 @@ Whether the contract tests pass on Windows, and whether NTFS moves its change ti
 [[item]]
 id = "chrysopoet/ampoule/swarm-clone-writes-and-threads"
 horizon = "later"
-title = "Clones that write, and clones of a command with threads"
+title = "Clones of a command with multiple running threads"
 adr = ["chrysopoet/ampoule/nm3g"]
 design = '''
-A clone's writes fail and a command with more than one thread when it waits cannot be kept (ADR nm3g). Each closes in `ampoule-belljar` once belljar has it: its items `clone-layer` (a clone with a layer, whose changes become the clone's own changeset in its receipt) and `clone-threads` (a kept world of several threads, as toolchains and harnesses have).
+Session::keep_writable captures a single-threaded command with a layer. Each clone reports its own workspace changes in its receipt (ADR nm3g, claims c8 and c9). A command with multiple running threads at the wait still needs Belljar clone-threads. Once available, verify capture and independent resumption of those threads through ampoule-belljar in both modes.
 '''
 
 [[item]]

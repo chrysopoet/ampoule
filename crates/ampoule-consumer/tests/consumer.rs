@@ -675,6 +675,41 @@ mod vm_run {
         run.workspace.delete().unwrap();
     }
 
+    #[test]
+    fn writable_swarm_and_adopted_changes_stay_in_each_clones_receipt() {
+        use ampoule_sandbox::{Adoption, Change, CloneCommand, ForkRequest, KeepOutcome};
+        let place = place();
+        let run = with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let KeepOutcome::Kept(source) = session
+                .keep_writable(GuestCommand::new(["wait-input"]))
+                .unwrap()
+            else {
+                panic!("expected a kept source");
+            };
+            let results = session
+                .swarm(
+                    &source,
+                    vec![CloneCommand::new("one"), CloneCommand::new("two")],
+                )
+                .unwrap();
+            assert_eq!(results.len(), 2);
+            for (end, name) in results.into_iter().zip(["one", "two"]) {
+                let receipt = end.unwrap().receipt;
+                assert_eq!(receipt.changeset.added, [Change::file(name)]);
+                assert_eq!(receipt.clone_of.as_ref(), Some(&source.digest));
+            }
+            let fork = session.fork(&source, ForkRequest::new("three")).unwrap();
+            let Adoption::Matched(end) = session.adopt(fork, b"three").unwrap() else {
+                panic!("expected a matched fork");
+            };
+            assert_eq!(end.receipt.changeset.added, [Change::file("three")]);
+            session.finish().unwrap()
+        });
+        assert_eq!(run.receipt.changeset, Changeset::default());
+        run.workspace.delete().unwrap();
+    }
+
     /// A command that ends before it waits is not kept, and a tier with no clones refuses with
     /// `tier_unsupported`; neither ends the sandbox session.
     #[test]

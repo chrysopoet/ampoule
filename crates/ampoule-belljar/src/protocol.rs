@@ -18,7 +18,7 @@ use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 12;
+pub const PROTOCOL: u32 = 13;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -49,6 +49,10 @@ const ASK_CLONE: u8 = 0x41;
 #[cfg(unix)]
 const ASK_CHECKED_CLONE: u8 = 0x42;
 #[cfg(unix)]
+const ASK_WRITABLE_KEEP: u8 = 0x43;
+#[cfg(unix)]
+const ASK_WRITABLE_CLONE: u8 = 0x44;
+#[cfg(unix)]
 const CHECKED_LIMIT: usize = INPUT_LIMIT + 1 + std::mem::size_of::<[u64; 7]>();
 
 /// A request a runner reads: one of the wire's, or one of its own.
@@ -60,11 +64,15 @@ pub enum Asked {
     /// Run this command until it waits for its standard input, and keep the world there. Answered
     /// with [`Answer::Kept`], or with [`Answer::Ran`] when nothing was kept.
     Keep(RunRequest),
+    /// Keep this command with a private layer.
+    WritableKeep(RunRequest),
     /// Run the clone this runner holds, with these bytes as its standard input. Answered with
     /// [`Answer::Ran`].
     Clone(Vec<u8>),
     /// As [Asked::Clone], with the identity returned by the snapshot writer.
     CheckedClone([u64; 7], Vec<u8>),
+    /// Resume a writable source into the clone runner's own scratch folder.
+    WritableClone([u64; 7], Vec<u8>),
 }
 
 /// The payload of a wire request's frame.
@@ -83,8 +91,12 @@ pub fn write_asked(
 ) -> Result<(), ampoule_wire::WireError> {
     match asked {
         Asked::Wire(request) => write_request(to, request),
-        Asked::Keep(run) => {
-            let mut payload = vec![ASK_KEEP];
+        Asked::Keep(run) | Asked::WritableKeep(run) => {
+            let mut payload = vec![if matches!(asked, Asked::Keep(_)) {
+                ASK_KEEP
+            } else {
+                ASK_WRITABLE_KEEP
+            }];
             payload.extend(wire_payload(&Request::Run(run.clone()))?);
             write_frame(to, &payload, ampoule_wire::MAX_FRAME)
         }
@@ -93,8 +105,12 @@ pub fn write_asked(
             payload.extend_from_slice(input);
             write_frame(to, &payload, INPUT_LIMIT + 1)
         }
-        Asked::CheckedClone(words, input) => {
-            let mut payload = vec![ASK_CHECKED_CLONE];
+        Asked::CheckedClone(words, input) | Asked::WritableClone(words, input) => {
+            let mut payload = vec![if matches!(asked, Asked::CheckedClone(..)) {
+                ASK_CHECKED_CLONE
+            } else {
+                ASK_WRITABLE_CLONE
+            }];
             put_identity(&mut payload, words);
             payload.extend_from_slice(input);
             write_frame(to, &payload, CHECKED_LIMIT)
@@ -121,7 +137,10 @@ pub fn read_asked(from: &mut impl std::io::Read) -> Result<Option<Asked>, ampoul
         read_request(&mut framed.as_slice())?.ok_or(WireError::Malformed)
     };
     match payload.first() {
-        Some(&ASK_KEEP) => match wire(&payload[1..])? {
+        Some(&ASK_KEEP) | Some(&ASK_WRITABLE_KEEP) => match wire(&payload[1..])? {
+            Request::Run(run) if payload[0] == ASK_WRITABLE_KEEP => {
+                Ok(Some(Asked::WritableKeep(run)))
+            }
             Request::Run(run) => Ok(Some(Asked::Keep(run))),
             _ => Err(WireError::Malformed),
         },
@@ -129,16 +148,18 @@ pub fn read_asked(from: &mut impl std::io::Read) -> Result<Option<Asked>, ampoul
             length: payload.len(),
         }),
         Some(&ASK_CLONE) => Ok(Some(Asked::Clone(payload[1..].to_vec()))),
-        Some(&ASK_CHECKED_CLONE) => {
+        Some(&ASK_CHECKED_CLONE) | Some(&ASK_WRITABLE_CLONE) => {
             let mut reader = Reader {
                 bytes: &payload,
                 at: 1,
             };
             let words = reader.identity().map_err(|_| WireError::Malformed)?;
-            Ok(Some(Asked::CheckedClone(
-                words,
-                payload[reader.at..].to_vec(),
-            )))
+            let input = payload[reader.at..].to_vec();
+            Ok(Some(if payload[0] == ASK_WRITABLE_CLONE {
+                Asked::WritableClone(words, input)
+            } else {
+                Asked::CheckedClone(words, input)
+            }))
         }
         _ => Ok(Some(Asked::Wire(wire(&payload)?))),
     }
@@ -1207,6 +1228,8 @@ mod tests {
         for asked in [
             Asked::Wire(Request::Ping),
             Asked::Wire(Request::Run(run.clone())),
+            Asked::WritableKeep(run.clone()),
+            Asked::WritableClone([1; 7], vec![0, 255]),
             Asked::Keep(run),
             Asked::Clone(b"task 1\n".to_vec()),
             Asked::Clone(vec![]),

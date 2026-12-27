@@ -343,6 +343,53 @@ fn a_swarm_starts_from_clones_of_a_running_world() {
     guest.stop().unwrap();
 }
 
+#[test]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
+fn writable_clones_have_private_workspace_changes() {
+    use ampoule_sandbox::{Change, CloneCommand, KeepOutcome};
+    let (_dir, rw, ro, grants) = grants();
+    fs::write(rw.join("old"), "original").unwrap();
+    fs::write(rw.join("remove"), "original").unwrap();
+    let world = Real.world(grants);
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let warm = shell::sh(
+        r#"echo start > /work/pre || exit 1
+read line
+echo "$line" > /work/"$line" || exit 2
+echo "$line" > /work/old || exit 3
+rm /work/remove || exit 4
+if { echo denied > /vendor/bad; } 2>/dev/null; then exit 5; fi
+read seen < /work/pre; echo "$line $seen""#,
+        &[],
+    );
+    let KeepOutcome::Kept(source) = guest.keep_writable(&warm).unwrap() else {
+        panic!("expected the command to wait");
+    };
+    let runs: Vec<_> = ["one", "two"]
+        .into_iter()
+        .map(|name| {
+            let run = guest
+                .start_clone(&source, &CloneCommand::new(format!("{name}\n")))
+                .unwrap();
+            (name, run)
+        })
+        .collect();
+    for (name, run) in runs {
+        let (out, _, changes) = run.wait_with_changes().unwrap();
+        assert_eq!(out.exit, GuestExit::Code(0), "{out:?}");
+        assert_eq!(out.stdout, format!("{name} start\n").as_bytes());
+        let mut added = vec![Change::file("pre"), Change::file(name)];
+        added.sort();
+        assert_eq!(changes.added, added);
+        assert_eq!(changes.changed, [Change::file("old")]);
+        assert_eq!(changes.deleted, [Change::file("remove")]);
+    }
+    assert_eq!(fs::read(rw.join("old")).unwrap(), b"original");
+    assert!(rw.join("remove").exists());
+    assert!(!rw.join("pre").exists() && !ro.join("bad").exists());
+    guest.stop().unwrap();
+}
+
 /// A disk, such as a toolchain pack, is its carboy image: the world sees its contents at its guest
 /// path, read-only, packed into the world's image with no folder written out (ADR kk9u). A write
 /// under it is refused, and the next command sees the disk as it was.
