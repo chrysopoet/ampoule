@@ -52,6 +52,9 @@ pub struct PolicyFile {
     /// Paths the guest is never shown, in the ignore files' syntax.
     #[serde(default)]
     pub skip: Vec<String>,
+    /// Omit ignored project paths except those explicitly reviewed.
+    #[serde(default)]
+    pub skip_ignored: bool,
     /// The toolchain packs the guest mounts, each `TOOL@VERSION`.
     #[serde(default)]
     pub toolchains: Vec<String>,
@@ -134,6 +137,8 @@ pub struct Policy {
     pub review: Vec<String>,
     /// Paths the guest is never shown.
     pub skip: Vec<String>,
+    /// Omit ignored project paths except those explicitly reviewed.
+    pub skip_ignored: bool,
     /// The toolchain packs, one for each tool.
     pub toolchains: Vec<PackRef>,
     /// The host ports the guest may reach.
@@ -255,6 +260,7 @@ impl Policy {
             toolchains,
             review: file.review,
             skip: file.skip,
+            skip_ignored: file.skip_ignored,
             memory_mib: file.memory_mib,
             cpus: file.cpus,
             grants,
@@ -362,6 +368,7 @@ cpus = {cpus}                     # the guest's processors
 {hosts}{toolchains}# ports = ["127.0.0.1:5432"]              # host loopback ports the guest reaches at its own 127.0.0.1
 # review = ["dist/"]                      # reviewed and applied even though .gitignore covers it
 # skip = ["repos/"]                       # never shown to the guest: not packed into its world
+# skip_ignored = true                     # omit ignored inputs too, except review paths (default false)
 # proxy_port = 3128                       # the guest's proxy port, 27631 when absent
 
 {grants}
@@ -515,6 +522,7 @@ pub fn default_file(processors: usize) -> PolicyFile {
         network: NetworkSection::default(),
         review: vec![],
         skip: vec![],
+        skip_ignored: false,
         toolchains: vec![],
         ports: vec![],
         proxy_port: None,
@@ -618,6 +626,11 @@ pub fn schema() -> serde_json::Value {
                 "default": [],
                 "description": "Paths of the project the guest is never shown, in the ignore files' syntax, such as repos/ or *.bak: they are not packed into its world, so a folder too large for a world, or one the commands do not need, costs nothing. A folder the ignore files cover and a build tool tagged as a cache, such as cargo's target/, is left out without being listed, unless review names it.",
                 "items": {"type": "string", "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$"}
+            },
+            "skip_ignored": {
+                "type": "boolean",
+                "default": false,
+                "description": "Hide ignored project paths except review paths. Explicit skip takes precedence. Ignored build inputs may be needed."
             },
             "secrets": secrets
         }

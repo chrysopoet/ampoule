@@ -26,6 +26,8 @@ pub struct Hide {
     pub review: Vec<String>,
     /// Paths the guest is never shown, in the ignore files' syntax.
     pub skip: Vec<String>,
+    /// Hide ignored project paths unless reviewed.
+    pub skip_ignored: bool,
 }
 
 /// How many of the biggest entries [`Unseen::weigh`] names.
@@ -46,6 +48,7 @@ pub struct Unseen {
     root: PathBuf,
     review: Vec<String>,
     skip: IgnoreRules,
+    skip_ignored: bool,
     /// The text of each `.gitignore` read, by its folder; `None` when it has none.
     texts: Mutex<HashMap<PathBuf, Option<String>>>,
 }
@@ -63,6 +66,7 @@ impl Unseen {
         Unseen {
             root: root.into(),
             review: hide.review.clone(),
+            skip_ignored: hide.skip_ignored,
             skip,
             texts: Mutex::new(HashMap::new()),
         }
@@ -90,6 +94,17 @@ impl Unseen {
         if self.skip.ignores(path, kind) {
             return true;
         }
+        if self.skip_ignored {
+            let rules = self.project_rules(path);
+            let folder = kind == Kind::Directory;
+            let hidden = rules.outside_review(path, kind)
+                && (rules.ignores(path, kind)
+                    || path
+                        .ancestors()
+                        .skip(usize::from(!folder))
+                        .any(|parent| self.regenerable(parent)));
+            return hidden && !(folder && self.has_reviewed_entry(path, &rules));
+        }
         if kind != Kind::Directory {
             return false;
         }
@@ -97,6 +112,45 @@ impl Unseen {
             return self.project_rules(path).outside_review(path, kind);
         }
         self.is_cache(path) && self.project_rules(path).hides(path, kind)
+    }
+
+    /// Keep a route to an explicitly reviewed input inside an ignored folder.
+    /// Each child is still checked separately when packing the folder.
+    fn has_reviewed_entry(&self, path: &Path, rules: &IgnoreRules) -> bool {
+        if self.review.is_empty() {
+            return false;
+        }
+        let mut pending = vec![path.to_owned()];
+        while let Some(folder) = pending.pop() {
+            let Ok(entries) = fs::read_dir(self.root.join(&folder)) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let Ok(ty) = entry.file_type() else {
+                    continue;
+                };
+                let child = folder.join(entry.file_name());
+                let kind = if ty.is_dir() {
+                    Kind::Directory
+                } else if ty.is_symlink() {
+                    Kind::Symlink
+                } else if ty.is_file() {
+                    Kind::File
+                } else {
+                    continue;
+                };
+                if self.skip.ignores(&child, kind) {
+                    continue;
+                }
+                if !rules.outside_review(&child, kind) {
+                    return true;
+                }
+                if ty.is_dir() {
+                    pending.push(child);
+                }
+            }
+        }
+        false
     }
 
     fn regenerable(&self, path: &Path) -> bool {
@@ -245,8 +299,36 @@ mod tests {
             &Hide {
                 review: words(review),
                 skip: words(skip),
+                skip_ignored: false,
             },
         )
+    }
+
+    #[test]
+    fn hiding_ignored_inputs_is_optional_and_respects_review_and_skip() {
+        let dir = project("build/\n.env\n*.tmp\n");
+        fs::create_dir(dir.path().join("build")).unwrap();
+        fs::write(dir.path().join("build/input"), "required").unwrap();
+        fs::create_dir(dir.path().join("__pycache__")).unwrap();
+        fs::write(dir.path().join("__pycache__/input"), "required").unwrap();
+        let ordinary = unseen(&dir, &[], &[]);
+        assert!(!ordinary.hides(Path::new(".env"), Kind::File));
+        let view = Unseen::new(
+            dir.path(),
+            &Hide {
+                skip_ignored: true,
+                review: vec!["*/input".into(), "keep.tmp".into(), "secret.tmp".into()],
+                skip: vec!["secret.tmp".into()],
+            },
+        );
+        assert!(view.hides(Path::new(".env"), Kind::File));
+        assert!(view.hides(Path::new("x.tmp"), Kind::Symlink));
+        assert!(!view.hides(Path::new("keep.tmp"), Kind::File));
+        assert!(view.hides(Path::new("secret.tmp"), Kind::File));
+        assert!(!view.hides(Path::new("build/input"), Kind::File));
+        assert!(view.hides(Path::new("build/other"), Kind::File));
+        assert!(!view.hides(Path::new("__pycache__/input"), Kind::File));
+        assert!(view.hides(Path::new("__pycache__/other"), Kind::File));
     }
 
     #[test]

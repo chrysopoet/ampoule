@@ -91,6 +91,8 @@ pub struct Request {
     /// folder the ignore rules cover and a build tool tagged as a cache, such as `target/`, is not
     /// shown unless `review` names it.
     pub skip: Vec<String>,
+    /// Hide ignored project paths unless reviewed.
+    pub skip_ignored: bool,
     /// The toolchain packs the guest mounts.
     pub toolchains: Vec<PackMount>,
     /// The host ports the guest may reach.
@@ -178,6 +180,7 @@ pub fn check_seeds(request: &Request) -> Result<(), Error> {
         &crate::Hide {
             review: request.review.clone(),
             skip: request.skip.clone(),
+            skip_ignored: request.skip_ignored,
         },
     );
     for seed in &request.seeds {
@@ -974,6 +977,7 @@ impl<'a> Sandbox<'a> {
                     hide: crate::Hide {
                         review: request.review.clone(),
                         skip: request.skip.clone(),
+                        skip_ignored: request.skip_ignored,
                     },
                     seeds: request
                         .seeds
@@ -1091,6 +1095,7 @@ mod tests {
             cpus: 1,
             review: vec![],
             skip: vec![],
+            skip_ignored: false,
             toolchains: vec![],
             ports: vec![],
             proxy_port: crate::DEFAULT_PROXY_PORT,

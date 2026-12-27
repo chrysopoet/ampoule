@@ -1505,6 +1505,30 @@ mod vm {
             .collect()
     }
 
+    #[test]
+    #[ignore = "needs AMPOULE_TEST_TOOLCHAINS and the signed belljar runner"]
+    #[cfg(target_os = "macos")]
+    fn real_vm_hides_ignored_inputs_only_when_requested() {
+        let room = real();
+        let build = room.project.join("build");
+        fs::create_dir(&build).unwrap();
+        fs::write(room.project.join(".gitignore"), "build/\nnotes.txt\n").unwrap();
+        fs::write(build.join("input"), "required").unwrap();
+        fs::write(build.join("other"), "private").unwrap();
+        let run = |script: &str| {
+            let line = serde_json::json!({"argv":["sh","-ec",script]}).to_string();
+            let events = session_with(&room, &room.policy, &[], &[&line]);
+            assert!(events.iter().any(|e| e["text"] == "ok\n"), "{events:?}");
+        };
+        run("cd /work; test -f build/other; test -f notes.txt; echo ok");
+        fs::write(
+            &room.policy,
+            "memory_mib = 512\ncpus = 2\nskip_ignored = true\nreview = ['build/input', 'notes.txt']\nskip = ['notes.txt']\n",
+        )
+        .unwrap();
+        run("cd /work; test ! -e notes.txt; test ! -e build/other; test -f build/input; echo ok");
+    }
+
     /// A kept candidate may edit the tests and create ignored files. Only the selected
     /// source diff is transferred to a grader checked out from the pinned tree.
     #[test]

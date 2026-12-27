@@ -327,6 +327,7 @@ impl Vm {
                 cpus: policy.cpus,
                 review: policy.review,
                 skip: policy.skip,
+                skip_ignored: policy.skip_ignored,
                 toolchains,
                 ports: policy.ports,
                 proxy_port: policy.proxy_port,
