@@ -17,14 +17,12 @@ No goal recorded.
 
 ### Later
 
-- `chrysopoet/ampoule/compounder-execution` Run composed reads under the original workspace grants
 - `chrysopoet/ampoule/charge-boundary` Reconcile a cancelled composed request with actual world effects
 - `chrysopoet/ampoule/branch-commit` Prove a speculative result can be adopted under current authority
 - `chrysopoet/ampoule/project-preflight` Explain missing tools and registry access before a guest build
 - `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions
 - `chrysopoet/ampoule/session-review` Review changes by action and undo one command
 - `chrysopoet/ampoule/workspace-pinned-evaluation` A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project
-- `chrysopoet/ampoule/sandbox-bootstrap-held-files` The bootstrap image holds the files the userland's plan fetches
 - `chrysopoet/ampoule/userland-exec-footprint` A program of the userland that holds less in a world
 - `chrysopoet/ampoule/start-path` What the other 35 ms of a world run's start is
 - `chrysopoet/ampoule/pack-first-use-cost` A pack's first use, faster

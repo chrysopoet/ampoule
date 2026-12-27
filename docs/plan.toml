@@ -27,14 +27,6 @@ namespace = "chrysopoet/ampoule"
 # --------------------------------------------------------------- later
 
 [[item]]
-id = "chrysopoet/ampoule/compounder-execution"
-horizon = "later"
-title = "Run composed reads under the original workspace grants"
-design = '''
-Expose a guarded executor through the caller. Associate operation IDs with receipts. Revoke a grant between reads and require the second read to stop without a broader fallback or an applied write. Exercise this optional adapter with a fixture for the Chrysopoet compounder-execution comparison.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/charge-boundary"
 horizon = "later"
 title = "Reconcile a cancelled composed request with actual world effects"
@@ -80,14 +72,6 @@ horizon = "later"
 title = "A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project"
 design = '''
 The VM sandbox chooses `LayerCloner` for the project and `DiskCloner` for the world's root, and both pass the workspace and kept-copy contracts, but no pinned evaluation judges the choice. Add a ledgerbook spec on a fixed project (the vendored crates, pinned by digest) that records the time to make a copy, to list a fixed set of changes, and to apply them, for each cloner, so a later cloner, or a change to the layer, is accepted only when it is no worse on each. Needs nothing else.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/sandbox-bootstrap-held-files"
-horizon = "later"
-title = "The bootstrap image holds the files the userland's plan fetches"
-design = '''
-ampoule writes its bootstrap image with `write_image(potion_apk::PACKAGES, ...)`, so its world still fetches the set again for `apk`. Passing `potion_apk::bootstrap::root_packages()` puts every file the plan names in the image's held folder, and its first install fetches each once (potion ADR n5rb, decision 16). Measured with ledgerbook against potion's measurement `potion-first-install`. Needs nothing else.
 '''
 
 [[item]]

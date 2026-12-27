@@ -15,6 +15,100 @@ use std::sync::Arc;
 use ampoule_policy::{PolicyFile, Source};
 use ampoule_sandbox::GuestCommand;
 
+#[test]
+#[ignore = "needs the userland pack (AMPOULE_TEST_TOOLCHAINS) and the hypervisor entitlement"]
+fn composed_read_stops_on_revocation() {
+    use ampoule_vm::{Read, Refused};
+    use std::time::{Duration, Instant};
+
+    let scratch = tempfile::tempdir().unwrap();
+    let (vm, project, tools) = composed(scratch.path());
+    let project = fs::canonicalize(project).unwrap();
+    fs::write(project.join("hello.txt"), "broader fallback").unwrap();
+    fs::write(tools.join("hello.txt"), "original grant").unwrap();
+    let prepare = || {
+        let file = PolicyFile {
+            memory_mib: 512,
+            cpus: 2,
+            ..ampoule_policy::default_file(2)
+        };
+        let mut prepared = vm
+            .prepare(&project, file, &Source::Default, &|_| {})
+            .unwrap();
+        prepared.add_read_only(&tools, "/tools");
+        prepared
+    };
+    let read = |id| Read {
+        id,
+        path: "/tools/hello.txt",
+        deadline: Instant::now() + Duration::from_secs(30),
+        cancelled: Arc::default(),
+    };
+    let mut granted = true;
+    let run = |id, live| {
+        let mut checks = 0;
+        let report = vm
+            .guarded_read(prepare(), read(id), |op, request| {
+                checks += 1;
+                live && op.path == "/tools/hello.txt"
+                    && request.source == project
+                    && request.grants.len() == 1
+                    && request.grants[0].host == tools
+                    && request.grants[0].guest == "/tools"
+                    && request.grants[0].access == ampoule_sandbox::Access::ReadOnly
+            })
+            .unwrap();
+        assert_eq!(report.id, id);
+        assert_eq!(checks, if live { 2 } else { 1 });
+        report.result
+    };
+    let (out, receipt) = run(41, granted).unwrap();
+    assert_eq!(out.exit, ampoule_sandbox::GuestExit::Code(0));
+    assert_eq!(out.stdout, b"original grant");
+    assert!(!out.truncated);
+    assert!(receipt.applied.is_empty());
+    assert_eq!(receipt.commands.len(), 1);
+    assert_eq!(
+        receipt.commands[0].argv,
+        ["/usr/bin/cat", "/tools/hello.txt"]
+    );
+    granted = false;
+    assert!(matches!(run(42, granted), Err(Refused::Grant)));
+    let mut checks = 0;
+    let during_open = vm
+        .guarded_read(prepare(), read(43), |_, _| {
+            checks += 1;
+            checks == 1
+        })
+        .unwrap();
+    assert_eq!(checks, 2);
+    assert!(matches!(during_open.result, Err(Refused::Grant)));
+    let mut invalid = read(44);
+    invalid.path = "/tools/../work/hello.txt";
+    let mut expired = read(45);
+    expired.deadline = Instant::now();
+    let cancelled = read(46);
+    cancelled
+        .cancelled
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    for (op, reason) in [
+        (invalid, Refused::Grant),
+        (expired, Refused::Deadline),
+        (cancelled, Refused::Cancelled),
+    ] {
+        let report = vm.guarded_read(prepare(), op, |_, _| true).unwrap();
+        assert!(matches!(report.result, Err(why) if why == reason));
+    }
+    assert_eq!(
+        fs::read(project.join("hello.txt")).unwrap(),
+        b"broader fallback"
+    );
+    assert_eq!(
+        fs::read(tools.join("hello.txt")).unwrap(),
+        b"original grant"
+    );
+}
+
 /// The runner beside this test's binary, copied into `dir` and signed with the hypervisor
 /// entitlement, as a product installs it.
 fn signed_runner(dir: &Path) -> PathBuf {

@@ -22,6 +22,10 @@ pub use ampoule_channel as channel;
 
 #[cfg(unix)]
 mod compose;
+#[cfg(unix)]
+mod read;
+#[cfg(unix)]
+pub use read::{Read, ReadReport, Refused};
 mod secrets;
 #[cfg(unix)]
 mod seeds;

@@ -1,0 +1,17 @@
+spec = 1
+measurement = "ampoule-first-userland"
+command = ["target/release/examples/first-userland"]
+repeat = 3
+timeout = "240s"
+observe = [
+    { name = "files", pointer = "/files", unit = "files", equals = 94 },
+    { name = "host_bytes", pointer = "/host_bytes", unit = "bytes" },
+]
+
+[conditions]
+item = "chrysopoet/ampoule/sandbox-bootstrap-held-files"
+userland = "2026.12.22"
+arch = "aarch64"
+guest = "Belljar without host grants for network access"
+host = "pinned local APK cache, disposable store on case-sensitive APFS"
+digest = "33d2a2546b84e10b553c3888619c3ba0195f913d2732950fe0ed735e0cdd0c88"
