@@ -390,6 +390,56 @@ read seen < /work/pre; echo "$line $seen""#,
     guest.stop().unwrap();
 }
 
+#[test]
+#[ignore = "needs macOS on Apple silicon, a userland pack's image and the hypervisor entitlement"]
+fn clones_resume_parked_workers_in_both_workspace_modes() {
+    use ampoule_sandbox::{CloneCommand, KeepOutcome};
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_dir, _rw, _ro, grants) = grants();
+    let world = Real.world(grants);
+    let program = world.image.join("usr/local/bin/pause-workers");
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::write(&program, belljar_testkit::PAUSE).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    assert!(matches!(
+        guest.keep(&command(&["pause-workers", "1", "thread"])),
+        Err(ampoule_sandbox::Error::TierUnsupported {
+            feature: TierFeature::Clones,
+            ..
+        })
+    ));
+    let pool = command(&["pause-workers", "1", "pool"]);
+    for writable in [false, true] {
+        let kept = if writable {
+            guest.keep_writable(&pool)
+        } else {
+            guest.keep(&pool)
+        };
+        let KeepOutcome::Kept(source) = kept.unwrap() else {
+            panic!("expected the worker pool to wait");
+        };
+        assert_eq!(source.output, b"ready 1\n");
+        let runs = [1, 3].map(|n| {
+            let input = CloneCommand::new(vec![b' '; n]);
+            (n, guest.start_clone(&source, &input).unwrap())
+        });
+        for (n, run) in runs {
+            let (out, _, changes) = run.wait_with_changes().unwrap();
+            assert_eq!(out.exit, GuestExit::Code(0), "{out:?}");
+            assert_eq!(
+                out.stdout,
+                format!("workers={}\nread {n}\n", 2 * n + 1).as_bytes()
+            );
+            assert!(changes.added.is_empty());
+            assert!(changes.changed.is_empty());
+            assert!(changes.deleted.is_empty());
+        }
+    }
+    guest.stop().unwrap();
+}
+
 /// A disk, such as a toolchain pack, is its carboy image: the world sees its contents at its guest
 /// path, read-only, packed into the world's image with no folder written out (ADR kk9u). A write
 /// under it is refused, and the next command sees the disk as it was.

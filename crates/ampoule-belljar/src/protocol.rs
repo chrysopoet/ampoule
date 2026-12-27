@@ -687,7 +687,7 @@ pub enum End {
     UnknownCall(u64),
     /// The run failed for a reason of the platform or the host; the detail is for people.
     Failed(String),
-    /// The command waited, but belljar cannot keep its world there, as with more than one thread.
+    /// The command waited, but belljar cannot keep its world there, as with a busy sibling.
     KeepRefused,
     /// The world needed more memory than its ceiling, and was ended.
     OutOfMemory,

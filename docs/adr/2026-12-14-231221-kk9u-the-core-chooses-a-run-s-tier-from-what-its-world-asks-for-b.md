@@ -13,7 +13,7 @@ All three now hold. belljar answers every system call the workloads make, a FIFO
 - **The VM sandbox has one machine, belljar's** (`ampoule-belljar`). The microVM's machine and runner (`ampoule-krun`), its guest agent (`ampoule-agent`), the guest image (`image/`, `ampoule-image`, the image's fetch and archive) and ampoule's libkrun build (`libkrun/`) are deleted (claim c29).
 - **No tier is chosen.** `TierChoice`, `choose_tier`, `BelljarPorts`, `Request::tier`, and the command's `--tier` and `AMPOULE_TIER` are gone: with one machine there is nothing to name, and one way to run a world.
 - **A system without a belljar platform has no VM sandbox:** `Vm::prepare` refuses it with `sandbox_unsupported` before anything is made (its test runs on such a system, in the Linux container of the project's cross-system check), and a missing runner with `sandbox_unavailable`, naming the file (claim c18). Today that is every system but macOS on Apple silicon; belljar's KVM and Windows platforms are one adapter of the machine port each, later. The native sandbox is unchanged.
-- **What belljar cannot answer is known only when a command runs:** a system call it does not answer, or a command kept with more than one thread, is `tier_unsupported` with its feature then.
+- **What belljar cannot answer is known only when a command runs:** a system call it does not answer, or a command kept while a sibling is busy, is `tier_unsupported` with its feature then.
 
 ### A world
 

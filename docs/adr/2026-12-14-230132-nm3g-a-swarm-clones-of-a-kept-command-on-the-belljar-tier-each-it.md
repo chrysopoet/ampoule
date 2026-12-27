@@ -6,9 +6,9 @@ A swarm is many attempts at one task, each starting from the same warm state: a 
 
 belljar, another product, keeps a running world, read at its commit `b710b70` on 2026-12-14:
 
-- **`Platform::snapshot(world, path)`** runs a world until its program reads standard input with none left, and writes the world there to a carboy file of extents; it gives the file's digest, the memory kept and the output so far. A program that ends first is `NotPaused`; a world with more than one running thread, or one resuming an existing layer, is `SnapshotRefused`.
+- **`Platform::snapshot(world, path)`** runs a world until its program reads standard input with none left, and writes the world there to a carboy file of extents; it gives the file's digest, the memory kept and the output so far. A program that ends first is `NotPaused`; a world with a busy sibling, or one resuming an existing layer, is `SnapshotRefused`.
 - **`World::clone_of(path)`** with the same image and its own input goes on from that point, in any process. The file's pages are in the system's cache once for every clone on the machine; for the guest memory outside a writable layer a clone is charged only the pages it writes.
-- **Writable snapshots** carry the used layer pages and open descriptor paths. Each clone copies these into its own scratch space. A snapshot still requires a single running thread.
+- **Writable snapshots** carry the used layer pages and open descriptor paths. Each clone copies these into its own scratch space. Both modes preserve workers parked in guest futex waits and sleeps.
 - **The platform checks the file's digest** on first open unless it recognizes the identity recorded by the trusted snapshot writer. Belljar compares that identity with current file metadata before use.
 - **One VM for each process,** so clones that run at once are in processes of their own.
 
@@ -22,7 +22,7 @@ ampoule's belljar tier runs each command of a guest in a runner process, over on
 - **`Session::keep_writable` and `Guest::keep_writable`** capture a new private layer. The session remains unchanged. Clones inherit writes made before the wait and each gets a new file to continue in. Read-only grants still refuse writes. A tier without writable clones refuses the request.
 - **`Guest::start_clone(source, CloneCommand)`** starts a clone of a source that guest kept, in a process of its own, with its own standard input and a command's time limit and interruption, and returns once it runs. **`CloneRun::wait`** gives how it ended and the memory it held. So many clones run at once, and each is charged on its own.
 - **A clone's output is both of its streams together,** as standard output: belljar gives descriptors 1 and 2 as one in both modes.
-- **A world that cannot be kept is refused with `tier_unsupported` and the feature `clones`:** on the belljar tier, a command with more than one thread when it waits. The guest goes on.
+- **A world that cannot be kept is refused with `tier_unsupported` and the feature `clones`:** on the belljar tier, a command with a sibling outside a guest futex wait or sleep at the input read. The guest goes on.
 
 ### What a clone is
 
@@ -57,7 +57,7 @@ Measured with ledgerbook (`measurements/sandbox-sessions/swarm.rs`, `measurement
 **Negative**
 
 - The measurements above cover read-only clones. Allow for a copy of the used layer data per writable clone and verification of the private layer before the receipt is returned.
-- A command with threads, as most toolchains and harnesses have, cannot be kept until belljar's `clone-threads`.
+- Each clone restores the worker queue and remaining sleeps independently. A command must park its workers before reading input.
 - Each clone starts a new process. A missing or changed identity costs a full check. The guest retains one path and seven words per kept state until shutdown.
 - The kept state lives while its guest runs, so a swarm is inside a session; nothing of it is kept on disk after.
 - No command of ampoule starts a swarm yet; another product uses the libraries.
