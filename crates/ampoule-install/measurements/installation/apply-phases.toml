@@ -1,0 +1,33 @@
+spec = 1
+measurement = "ampoule-python-apply-phases"
+command = ["bash", "-o", "pipefail", "-c", '''
+"$PY_WALK" pinned offline 2>&1 | jq -se '
+  if length != 5 then error("missing or extra phase") else add end
+  | select(.passed == true and .files > 0 and .stage_us > 0 and .publish_us >= .stage_us)
+  | .review = .list_us + .review_us
+  | .publish = .publish_us - .stage_us
+  | .cleanup = .drop_us + .workspace_us
+  | .other = .apply_us - .review - .publish_us
+  | select(.other >= 0 and .cleanup > 0)'
+''']
+repeat = 7
+timeout = "120s"
+observe = [
+  { name = "review", pointer = "/review", unit = "us", better = "lower" },
+  { name = "staging", pointer = "/stage_us", unit = "us", better = "lower" },
+  { name = "publication", pointer = "/publish", unit = "us", better = "lower" },
+  { name = "other", pointer = "/other", unit = "us", better = "lower" },
+  { name = "apply", pointer = "/apply_us", unit = "us", better = "lower" },
+  { name = "cleanup", pointer = "/cleanup", unit = "us", better = "lower" },
+  { name = "files", pointer = "/files", unit = "count" },
+  { name = "world", pointer = "/world", unit = "ms", better = "lower" },
+  { name = "passed", pointer = "/passed", kind = "flag", equals = true },
+]
+[conditions]
+item = "chrysopoet/ampoule/install-apply-cost"
+fixture = "release_walk pinned offline, CPython 3.13.18, 20261026, case-sensitive APFS"
+archive = "578d9da1983463ffb0c8c98ab0da2f18177f44069328eb0af847860c1eb05c3e"
+tree = "9cfb37c84395c922c60c5125baa353a0f8d53ba6c63315bc1a81e165e399bc03"
+[conditions_from]
+revision = ["git", "rev-parse", "HEAD"]
+instrumentation = ["git", "hash-object", "crates/ampoule-install/measurements/installation/apply-phases.patch"]
