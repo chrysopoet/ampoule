@@ -37,18 +37,6 @@ Use the matched offline release-apply fixture and a disposable case-sensitive wo
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/reflected-secret"
-horizon = "next"
-title = "Clarify the trust placed in a host receiving a secret"
-evidence = "runner::canary::a_reflected_marker_is_detected_in_the_paused_guest finds the synthetic value returned by an allowed host. The fixed-response control passed 100 times in 20261227T022334-b3df."
-acceptance = "The stated guarantee and tests agree for both a fixed response and a deliberately reflected marker, including the limits of literal scans."
-occurrences = 1
-observed = 2026-12-27
-design = '''
-Document the response boundary and decide whether the product needs an explicit rule for a destination returning the value. Preserve the distinction between substitution and an untrusted response.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/cargo-run-launch"
 horizon = "next"
 title = "Explain guest Cargo launch failure after a successful build"
