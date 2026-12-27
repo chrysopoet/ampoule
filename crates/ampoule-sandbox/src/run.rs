@@ -593,10 +593,24 @@ impl Session {
     /// [`KeepOutcome::Ended`], and the session goes on; so it does when the tier cannot keep the
     /// world ([`Error::TierUnsupported`]). Any other error ends the session.
     pub fn keep(&mut self, command: GuestCommand) -> Result<KeepOutcome, Error> {
+        self.keep_mode(command, false)
+    }
+
+    /// Like [Session::keep], with a private writable layer for each clone. Its receipt
+    /// lists workspace changes since command start. No clone writes back to the session.
+    pub fn keep_writable(&mut self, command: GuestCommand) -> Result<KeepOutcome, Error> {
+        self.keep_mode(command, true)
+    }
+
+    fn keep_mode(&mut self, command: GuestCommand, writable: bool) -> Result<KeepOutcome, Error> {
         self.check_relay()?;
         let command = self.prepare(command, true);
         let open = self.open.as_mut().ok_or_else(ended)?;
-        let result = open.guest.keep(&command);
+        let result = if writable {
+            open.guest.keep_writable(&command)
+        } else {
+            open.guest.keep(&command)
+        };
         self.check_relay()?;
         match result {
             Ok(KeepOutcome::Kept(mut source)) => {
@@ -619,8 +633,8 @@ impl Session {
     /// A swarm: starts a clone of `source`, which this session kept, for each of `clones`, all at
     /// once, then waits for each, and gives each its outcome, its memory and its own receipt, in
     /// the order given. Each clone is its own world with the session's grants, rules and start
-    /// checks; what it wrote would be its own changeset, never the session's, and is empty while
-    /// a clone's writes fail. A clone that fails is its own error, and the others and the session
+    /// checks. Its changeset belongs to that clone alone. Read-only clones have none.
+    /// A clone that fails is its own error, and the others and the session
     /// go on.
     pub fn swarm(
         &mut self,
@@ -646,9 +660,9 @@ impl Session {
         let ended: Vec<Result<CloneEnd, Error>> = started
             .into_iter()
             .map(|run| {
-                let (outcome, usage) = run?.wait()?;
+                let (outcome, usage, changes) = run?.wait_with_changes()?;
                 self.forks.ended(&usage);
-                Ok(self.clone_end(&source.command, &source.digest, outcome, usage))
+                Ok(self.clone_end(&source.command, &source.digest, outcome, usage, changes))
             })
             .collect();
         if incomplete {
@@ -659,17 +673,18 @@ impl Session {
     }
 
     /// A clone's end, with its own receipt: the session's grants, rules and start checks, the
-    /// kept `command` with the clone's exit, the kept state's `digest`, and no change.
+    /// kept `command` with the clone's exit, the kept state's `digest`, and its private changes.
     fn clone_end(
         &self,
         command: &[String],
         digest: &str,
         outcome: GuestOutcome,
         usage: Usage,
+        changes: Changeset,
     ) -> CloneEnd {
         let mut receipt = self.receipt(
             vec![],
-            Changeset::default(),
+            changes,
             vec![CommandRecord {
                 argv: command.to_vec(),
                 exit: outcome.exit,
@@ -725,11 +740,11 @@ impl Session {
             Err(miss) => return Ok(Adoption::Missed(miss)),
         };
         let (command, digest) = (held.command.clone(), held.digest.clone());
-        let (outcome, usage) = held.wait()?;
+        let (outcome, usage, changes) = held.wait()?;
         self.check_relay()?;
         self.forks.ended(&usage);
         Ok(Adoption::Matched(Box::new(
-            self.clone_end(&command, &digest, outcome, usage),
+            self.clone_end(&command, &digest, outcome, usage, changes),
         )))
     }
 

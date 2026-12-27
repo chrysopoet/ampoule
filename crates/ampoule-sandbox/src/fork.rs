@@ -131,8 +131,8 @@ pub(crate) struct Held {
 
 impl Held {
     /// Waits for the fork to end.
-    pub fn wait(self) -> Result<(GuestOutcome, Usage), Error> {
-        self.run.wait()
+    pub fn wait(self) -> Result<(GuestOutcome, Usage, crate::Changeset), Error> {
+        self.run.wait_with_changes()
     }
 }
 

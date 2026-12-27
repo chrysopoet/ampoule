@@ -554,6 +554,14 @@ pub trait CloneRun {
     /// Waits until the clone's command ends, ends the clone, and gives how the command ended and the
     /// memory the clone held. Its output is both of its streams together, as standard output.
     fn wait(self: Box<Self>) -> Result<(GuestOutcome, Usage), Error>;
+
+    /// Also report this clone's workspace changes. Read-only clones have none.
+    fn wait_with_changes(
+        self: Box<Self>,
+    ) -> Result<(GuestOutcome, Usage, crate::Changeset), Error> {
+        let (outcome, usage) = self.wait()?;
+        Ok((outcome, usage, crate::Changeset::default()))
+    }
 }
 
 /// Boots guests. An adapter drives a virtual machine monitor; it decides nothing about access.
@@ -589,10 +597,17 @@ pub trait Guest {
     /// cannot keep this world is [`Error::TierUnsupported`] with [`crate::TierFeature::Clones`].
     fn keep(&mut self, command: &GuestCommand) -> Result<KeepOutcome, Error>;
 
+    /// Keep a private writable layer. Refuse on tiers without this capability.
+    fn keep_writable(&mut self, _command: &GuestCommand) -> Result<KeepOutcome, Error> {
+        Err(Error::TierUnsupported {
+            tier: "guest",
+            feature: crate::TierFeature::Clones,
+        })
+    }
+
     /// Starts a clone of `source`, which this guest kept, in a process of its own: the kept
     /// command goes on from where it waited, reading `command`'s input, until it ends. It returns
-    /// once the clone runs, so many clones run at once. A clone's writes fail, as the kept
-    /// command's do.
+    /// once the clone runs, so many clones run at once. Writes follow the mode of the kept command.
     fn start_clone(
         &mut self,
         source: &CloneSource,

@@ -915,7 +915,7 @@ impl WorldState {
         Ok(answer)
     }
 
-    /// Runs one command with no layer until it waits for its standard input, and keeps the world
+    /// Runs one command until it waits for its standard input, and keeps the world
     /// there, with a link to the image it saw, so the image stays when the world is packed again.
     /// Gives its answer; `None` when the host ended the connection first.
     fn keep(
@@ -923,6 +923,7 @@ impl WorldState {
         platform: &mut dyn Platform,
         request: &RunRequest,
         connection: &UnixStream,
+        writable: bool,
     ) -> Result<Option<Answer>, Failure> {
         let ready = match self.prepare(request)? {
             Ok(ready) => ready,
@@ -937,8 +938,17 @@ impl WorldState {
         fs::hard_link(&self.image_path, &image).map_err(|e| failed("keeping the image", e))?;
         let cancel = Cancel::new();
         watch_connection(connection, &cancel)?;
-        let world = ready.world(&image, None, &[]).cancelled_by(&cancel);
-        let answer = match platform.snapshot(&world, &state) {
+        let mut world = ready.world(&image, None, &[]).cancelled_by(&cancel);
+        let layer = state.with_extension("layer");
+        if writable {
+            world = world.layer(&layer);
+        }
+        let result = platform.snapshot(&world, &state);
+        if writable && result.is_ok() {
+            // The snapshot includes the layer. The session never applies its writes.
+            fs::remove_file(layer).map_err(|e| failed("removing the captured layer", e))?;
+        }
+        let answer = match result {
             Ok(snapshot) => {
                 let mut output = snapshot.output;
                 output.truncate(OUTPUT_LIMIT);
@@ -1101,7 +1111,10 @@ pub fn serve(args: RunnerArgs, platform: &mut dyn Platform) -> Result<(), Failur
             Ok(Some(Asked::Wire(Request::Terminal { run, rows, cols }))) => {
                 world.terminal(platform, &run, (rows, cols), &connection)?
             }
-            Ok(Some(Asked::Keep(request))) => world.keep(platform, &request, &connection)?,
+            Ok(Some(Asked::Keep(request))) => world.keep(platform, &request, &connection, false)?,
+            Ok(Some(Asked::WritableKeep(request))) => {
+                world.keep(platform, &request, &connection, true)?
+            }
             // A clone, or anything else, is not this runner's: the host asks for none.
             Ok(Some(_)) | Ok(None) | Err(_) => None,
         };
@@ -1136,6 +1149,12 @@ pub fn serve_clone(args: CloneArgs, platform: &mut dyn Platform) -> Result<(), F
                 let mut world = belljar::World::clone_of(&args.state);
                 let input = match request {
                     Asked::Clone(input) => input,
+                    Asked::WritableClone(words, input) => {
+                        world = world
+                            .checked(belljar::Checked::from_words(words))
+                            .layer(args.socket.with_file_name("clone.layer"));
+                        input
+                    }
                     Asked::CheckedClone(words, input) => {
                         world = world.checked(belljar::Checked::from_words(words));
                         input

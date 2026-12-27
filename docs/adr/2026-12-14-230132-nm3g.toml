@@ -2,6 +2,16 @@ area = "design"
 needs = ["chrysopoet/ampoule/cz6e", "chrysopoet/ampoule/nbn5"]
 
 [[claim]]
+id = "c8"
+text = "Writable clones keep their own added, changed and deleted paths, respect a read-only grant and leave the session workspace unchanged"
+check = "test crates/ampoule-belljar/tests/machine.rs::writable_clones_have_private_workspace_changes"
+
+[[claim]]
+id = "c9"
+text = "Each writable swarm member and adopted fork reports its own changes while the session receipt stays clean"
+check = "test crates/ampoule-consumer/tests/consumer.rs::writable_swarm_and_adopted_changes_stay_in_each_clones_receipt"
+
+[[claim]]
 id = "c1"
 text = "A command that read a grant and waits for its input is kept, and a swarm of clones starts from it at once, each with its own input, seeing what the command read and not the host's later edit; a clone cannot write; a command that ends first is not kept"
 check = "test crates/ampoule-belljar/tests/machine.rs::a_swarm_starts_from_clones_of_a_running_world"

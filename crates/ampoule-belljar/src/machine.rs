@@ -342,7 +342,7 @@ struct BelljarGuest {
     /// The runner's scratch folder, where it keeps worlds for clones.
     scratch: PathBuf,
     /// Only files written by this guest can carry a prior check to its clones.
-    identities: std::collections::BTreeMap<PathBuf, [u64; 7]>,
+    identities: std::collections::BTreeMap<PathBuf, ([u64; 7], bool)>,
     /// The most memory a world of this guest held at once, over its commands.
     world_peak: Option<u64>,
     starter: Rc<Starter>,
@@ -350,6 +350,47 @@ struct BelljarGuest {
 }
 
 impl BelljarGuest {
+    fn keep_mode(&mut self, command: &GuestCommand, writable: bool) -> Result<KeepOutcome, Error> {
+        let run = run_request(command);
+        let request = if writable {
+            Asked::WritableKeep(run)
+        } else {
+            Asked::Keep(run)
+        };
+        let mut stream = self.ask_runner(&request)?;
+        let answer = match answer_or_stop(&mut stream, command) {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(stopped)) => return Ok(KeepOutcome::Ended(bare(stopped))),
+            Err(error) => return Err(self.lost(error)),
+        };
+        match answer {
+            Some(Answer::Kept {
+                number,
+                digest,
+                checked,
+                memory,
+                output,
+            }) => {
+                let (state, image) = kept_files(&self.scratch, number);
+                self.identities.insert(state.clone(), (checked, writable));
+                Ok(KeepOutcome::Kept(CloneSource {
+                    digest: digest.iter().map(|b| format!("{b:02x}")).collect(),
+                    memory,
+                    output,
+                    command: vec![],
+                    state,
+                    image,
+                }))
+            }
+            Some(Answer::Ran { end, .. }) => {
+                let exit = exit_of(end, |detail| self.lost(detail))?;
+                Ok(KeepOutcome::Ended(bare(exit)))
+            }
+            None => Err(self.lost("the runner ended before the command waited")),
+            Some(other) => Err(self.lost(format!("the runner answered a keep with {other:?}"))),
+        }
+    }
+
     fn connect(&mut self) -> Result<UnixStream, Error> {
         UnixStream::connect(&self.socket).map_err(|source| self.lost(source))
     }
@@ -421,16 +462,88 @@ fn exit_of(end: End, lost: impl FnOnce(String) -> Error) -> Result<GuestExit, Er
     }
 }
 
+/// Read only workspace metadata after the runner has stopped. No path in the layer
+/// is opened on the host. A clone's private folder goes away after this read.
+fn clone_changes(image: &Path, layer: &Path) -> io::Result<ampoule_sandbox::Changeset> {
+    use ampoule_sandbox::{Change, Changeset, Kind};
+    use carboy::layer::{Change as Edit, LayerView};
+
+    let invalid = |e: &dyn std::fmt::Display| io::Error::other(e.to_string());
+    let mapped = carboy_fs::MappedImage::open(image).map_err(|e| invalid(&e))?;
+    let image = mapped.image();
+    let file = std::fs::File::open(layer)?;
+    // SAFETY: this file belongs to this clone's private scratch directory.
+    // Its sole writer has stopped, and the folder outlives this mapping.
+    let bytes = unsafe { memmap2::Mmap::map(&file) }?;
+    let view = LayerView::open(&bytes, &image).map_err(|e| invalid(&e))?;
+    view.verify().map_err(|e| invalid(&e))?;
+    let mut changes = Changeset::default();
+    let mut record = |path: &[u8], edit: Edit<'_>| -> io::Result<()> {
+        let Some(relative) = path.strip_prefix(b"work/") else {
+            return Ok(());
+        };
+        let relative = std::str::from_utf8(relative).map_err(io::Error::other)?;
+        if relative.split('/').any(|p| matches!(p, "" | "." | "..")) {
+            return Err(io::Error::other("invalid workspace path in clone layer"));
+        }
+        let before = image.find(path).map_err(|e| invalid(&e))?.map(|e| e.kind());
+        let kind = match edit {
+            Edit::Removed => {
+                let old = match before {
+                    Some(carboy::Kind::File) => Kind::File,
+                    Some(carboy::Kind::Symlink) => Kind::Symlink,
+                    Some(carboy::Kind::Folder) => Kind::Directory,
+                    _ => return Err(io::Error::other("unknown removed clone entry")),
+                };
+                changes.deleted.push(Change::new(relative, old));
+                return Ok(());
+            }
+            Edit::Folder { .. } if before == Some(carboy::Kind::Folder) => return Ok(()),
+            Edit::Folder { .. } => Kind::Directory,
+            Edit::File { .. } => Kind::File,
+            Edit::Symlink { .. } => Kind::Symlink,
+            Edit::Node { .. } => return Err(io::Error::other("unsupported node in clone receipt")),
+        };
+        let list = if before.is_some() {
+            &mut changes.changed
+        } else {
+            &mut changes.added
+        };
+        list.push(Change::new(relative, kind));
+        Ok(())
+    };
+    let mut result = Ok(());
+    view.changes(&mut |path, edit| {
+        if result.is_ok() {
+            result = record(path, edit);
+        }
+    })
+    .map_err(|e| invalid(&e))?;
+    result?;
+    changes.added.sort();
+    changes.changed.sort();
+    changes.deleted.sort();
+    Ok(changes)
+}
+
 /// A clone that runs in a runner of its own.
 struct BelljarClone {
     service: Box<dyn Service>,
     stream: UnixStream,
     watch: CommandWatch,
-    _folder: TempDir,
+    image: Option<PathBuf>,
+    folder: TempDir,
 }
 
 impl CloneRun for BelljarClone {
-    fn wait(mut self: Box<Self>) -> Result<(GuestOutcome, Usage), Error> {
+    fn wait(self: Box<Self>) -> Result<(GuestOutcome, Usage), Error> {
+        let (outcome, usage, _) = self.wait_with_changes()?;
+        Ok((outcome, usage))
+    }
+
+    fn wait_with_changes(
+        mut self: Box<Self>,
+    ) -> Result<(GuestOutcome, Usage, ampoule_sandbox::Changeset), Error> {
         let answer = read_answer(&mut self.stream);
         let fired = self.watch.finish();
         let lost = |service: &mut Box<dyn Service>, detail: String| {
@@ -474,7 +587,15 @@ impl CloneRun for BelljarClone {
             .map(Usage::from)
             .map_err(|error| Error::GuestLost(io::Error::other(error.to_string())));
         let outcome = outcome?;
-        Ok((outcome, stopped?))
+        let usage = stopped?;
+        let changes = match (&self.image, outcome.exit) {
+            (Some(image), GuestExit::Code(_)) => {
+                clone_changes(image, &self.folder.path().join("clone.layer"))
+                    .map_err(Error::GuestLost)?
+            }
+            _ => Default::default(),
+        };
+        Ok((outcome, usage, changes))
     }
 }
 
@@ -598,38 +719,11 @@ impl Guest for BelljarGuest {
     }
 
     fn keep(&mut self, command: &GuestCommand) -> Result<KeepOutcome, Error> {
-        let mut stream = self.ask_runner(&Asked::Keep(run_request(command)))?;
-        let answer = match answer_or_stop(&mut stream, command) {
-            Ok(Ok(answer)) => answer,
-            Ok(Err(stopped)) => return Ok(KeepOutcome::Ended(bare(stopped))),
-            Err(error) => return Err(self.lost(error)),
-        };
-        match answer {
-            Some(Answer::Kept {
-                number,
-                digest,
-                checked,
-                memory,
-                output,
-            }) => {
-                let (state, image) = kept_files(&self.scratch, number);
-                self.identities.insert(state.clone(), checked);
-                Ok(KeepOutcome::Kept(CloneSource {
-                    digest: digest.iter().map(|b| format!("{b:02x}")).collect(),
-                    memory,
-                    output,
-                    command: vec![],
-                    state,
-                    image,
-                }))
-            }
-            Some(Answer::Ran { end, .. }) => {
-                let exit = exit_of(end, |detail| self.lost(detail))?;
-                Ok(KeepOutcome::Ended(bare(exit)))
-            }
-            None => Err(self.lost("the runner ended before the command waited")),
-            Some(other) => Err(self.lost(format!("the runner answered a keep with {other:?}"))),
-        }
+        self.keep_mode(command, false)
+    }
+
+    fn keep_writable(&mut self, command: &GuestCommand) -> Result<KeepOutcome, Error> {
+        self.keep_mode(command, true)
     }
 
     fn start_clone(
@@ -648,7 +742,8 @@ impl Guest for BelljarGuest {
         let mut service = self.starter.start(args.to_command_line(), &socket)?;
         let sent = UnixStream::connect(&socket).and_then(|mut stream| {
             let request = match self.identities.get(&source.state) {
-                Some(words) => Asked::CheckedClone(*words, command.input.clone()),
+                Some((words, true)) => Asked::WritableClone(*words, command.input.clone()),
+                Some((words, false)) => Asked::CheckedClone(*words, command.input.clone()),
                 None => Asked::Clone(command.input.clone()),
             };
             write_asked(&mut stream, &request).map_err(|e| io::Error::other(e.to_string()))?;
@@ -675,7 +770,12 @@ impl Guest for BelljarGuest {
             service,
             stream,
             watch,
-            _folder: folder,
+            image: self
+                .identities
+                .get(&source.state)
+                .filter(|(_, writable)| *writable)
+                .map(|_| source.image.clone()),
+            folder,
         }))
     }
 
