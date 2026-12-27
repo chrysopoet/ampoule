@@ -48,6 +48,7 @@ id = "chrysopoet/ampoule/start-path"
 horizon = "later"
 title = "What the other 35 ms of a world run's start is"
 adr = ["chrysopoet/ampoule/kk9u"]
+category = "experiment"
 design = '''
 A run of a command that does nothing is 62 ms at the median since ADR 9n8d (83 ms before). `boot_checked` is 15 to 19 ms of it (a one-off ledgerbook measurement `ampoule-boot` over a pack image, 50 runs per cell, 2026-12-15, its program not kept); the rest, about 40 ms, is the CLI's start, the project's preparation, the exec, the receipt and the finish, and nothing yet splits it. Needs a split of the 40 ms by phase, with ledgerbook. Ledgerbook's compare now has a rank test (ADR j3at), so a gain of about 5 % over many runs can be claimed; `first-image-no-sync` is the first change to judge by it.
 '''

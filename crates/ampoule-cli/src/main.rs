@@ -508,7 +508,12 @@ fn parse_duration(text: &str) -> Result<Duration, String> {
     Ok(duration)
 }
 
+#[cfg(feature = "start-profile")]
+mod start;
+
 fn main() -> ExitCode {
+    #[cfg(feature = "start-profile")]
+    start::mark();
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) => return parse_failure(error, wants_json(std::env::args_os())),
@@ -530,6 +535,8 @@ fn main() -> ExitCode {
                 answer.text
             });
             // A command that did only some of what it was asked says so in its exit code.
+            #[cfg(feature = "start-profile")]
+            start::emit();
             if answer.exit != 0 {
                 return ExitCode::from(answer.exit);
             }

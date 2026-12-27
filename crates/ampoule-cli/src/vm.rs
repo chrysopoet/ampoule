@@ -238,9 +238,17 @@ pub fn here(interrupted: Arc<AtomicBool>) -> Result<Vm, CliError> {
 /// Runs the command. `interrupted` is the flag Ctrl-C sets.
 pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<Answer, CliError> {
     let seeds = parse_seeds(&args.seeds)?;
+    #[cfg(feature = "start-profile")]
+    crate::start::mark();
     let vm = here(interrupted.clone())?;
+    #[cfg(feature = "start-profile")]
+    crate::start::mark();
     let (source, file) = run_policy(&vm, &args.policy, &args.workspace)?;
+    #[cfg(feature = "start-profile")]
+    crate::start::mark();
     let prepared = prepare(&vm, &args.workspace, args.init, file, &source, seeds)?;
+    #[cfg(feature = "start-profile")]
+    crate::start::mark();
     let command = GuestCommand {
         argv: args.argv,
         timeout: args.timeout,
@@ -254,8 +262,16 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
         // The packs are checked while the guest boots, and before the command runs: a session
         // dropped on a failed check is deleted.
         let mut session = vm.open(prepared)?;
+        #[cfg(feature = "start-profile")]
+        crate::start::boot();
+        #[cfg(feature = "start-profile")]
+        crate::start::mark();
         let outcome = session.session().exec(command)?;
+        #[cfg(feature = "start-profile")]
+        crate::start::mark();
         let mut run = session.finish()?;
+        #[cfg(feature = "start-profile")]
+        crate::start::mark();
         if matches!(outcome.exit, GuestExit::Interrupted) {
             // Ctrl-C: the copy is deleted when the run is dropped, and the command ends as
             // ampoule's interruption (exit 130), as `ampoule run` does.
@@ -290,6 +306,8 @@ pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<An
         }
         report.push_str(&refused_line(&refused));
         let mut json = document(Some(&outcome), &run, applied, &vm)?;
+        #[cfg(feature = "start-profile")]
+        crate::start::mark();
         json["policy_line"] = json!(line);
         Ok(Answer {
             exit: refusal_exit(&refused),

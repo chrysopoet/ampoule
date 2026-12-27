@@ -9,6 +9,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+start-profile = []
+
 [dependencies]
 sequester = { path = "../../../../sequester/src/crates/sequester" }
 # The network rules.

@@ -1,0 +1,40 @@
+# Build the release runner and cargo test --release -p ampoule-cli --features
+# start-profile --test cli --no-run. Point CLI_TEST at that executable and
+# AMPOULE_TEST_TOOLCHAINS at the local test packs. Run serially on Apple Silicon.
+spec = 1
+measurement = "ampoule-start-path"
+repeat = 50
+order = "interleaved"
+timeout = "30s"
+group = "{mode}"
+command = ["sh", "-ec", '''
+result="$(START_MODE={mode} "$CLI_TEST" --ignored --nocapture --exact vm::start_profile)"
+printf '%s\n' "$result" | grep -q '^test result: ok. 1 passed; 0 failed;'
+printf '%s\n' "$result" | sed -n 's/^PROFILE //p'
+''']
+observe = [
+  { name = "cli", pointer = "/cli", unit = "ns", better = "lower" },
+  { name = "setup", pointer = "/setup", unit = "ns", better = "lower" },
+  { name = "policy", pointer = "/policy", unit = "ns", better = "lower" },
+  { name = "prepare", pointer = "/prepare", unit = "ns", better = "lower" },
+  { name = "before_boot", pointer = "/before_boot", unit = "ns", better = "lower" },
+  { name = "boot", pointer = "/boot", unit = "ns", better = "lower" },
+  { name = "after_boot", pointer = "/after_boot", unit = "ns", better = "lower" },
+  { name = "exec", pointer = "/exec", unit = "ns", better = "lower" },
+  { name = "finish", pointer = "/finish", unit = "ns", better = "lower" },
+  { name = "receipt", pointer = "/receipt", unit = "ns", better = "lower" },
+  { name = "cleanup", pointer = "/cleanup", unit = "ns", better = "lower" },
+  { name = "outside", pointer = "/outside", unit = "ns", better = "lower" },
+  { name = "total", pointer = "/total", unit = "ns", better = "lower" },
+]
+
+[grid]
+mode = ["first", "warm"]
+
+[conditions]
+item = "chrysopoet/ampoule/start-path"
+fixture = "signed macOS release vm run true, fresh test home, warm repeats once before timing"
+boundary = "child launch to collected output, excludes harness, schema validation and runner signing"
+
+[conditions_from]
+revision = ["git", "describe", "--always", "--dirty"]
