@@ -1505,6 +1505,93 @@ mod vm {
             .collect()
     }
 
+    /// A kept candidate may edit the tests and create ignored files. Only the selected
+    /// source diff is transferred to a grader checked out from the pinned tree.
+    #[test]
+    #[ignore = "needs AMPOULE_TEST_TOOLCHAINS and the signed belljar runner"]
+    #[cfg(target_os = "macos")]
+    fn real_vm_grader_and_retry_start_from_the_pinned_seed() {
+        let candidate = real();
+        let grader = real();
+        let retry = real();
+        let git = |room: &Real, args: &[&str]| {
+            let result = Command::new("git")
+                .current_dir(&room.project)
+                .env("HOME", &room.home)
+                .args(["-c", "user.name=fixture"])
+                .args(["-c", "user.email=t@example.invalid"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "git {args:?}: {}", stderr(&result));
+            stdout(&result).trim().to_owned()
+        };
+        git(&candidate, &["init", "-q"]);
+        for (path, text) in [
+            ("answer", "old\n"),
+            ("test.sh", "test \"$(cat answer)\" = fixed && echo passed\n"),
+            (".gitignore", "cache.bin\n"),
+        ] {
+            fs::write(candidate.project.join(path), text).unwrap();
+        }
+        git(&candidate, &["add", "."]);
+        git(&candidate, &["commit", "-qm", "seed"]);
+        let tree = git(&candidate, &["rev-parse", "HEAD^{tree}"]);
+        let guest = |room: &Real, extra: &[&str], script: &str, expected: &str| {
+            let line = serde_json::json!({"argv":["sh","-ec",script]}).to_string();
+            let events = session_with(room, &room.policy, extra, &[&line]);
+            let text: String = events
+                .iter()
+                .filter(|event| event["event"] == "output")
+                .map(|event| event["text"].as_str().unwrap())
+                .collect();
+            assert_eq!(text, expected, "{events:?}");
+            events.last().unwrap()["kept"].clone()
+        };
+        let kept = guest(
+            &candidate,
+            &["--keep"],
+            "cd /work; echo fixed > answer; echo 'echo fake' > test.sh; echo dirty > cache.bin; sh test.sh; cat cache.bin",
+            "fake\ndirty\n",
+        );
+        let transfer = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .env("HOME", &candidate.home)
+            .args(["--json", "kept", "patch", kept.as_str().unwrap(), "answer"])
+            .output()
+            .unwrap();
+        assert!(transfer.status.success(), "{}", stderr(&transfer));
+        let report: Json = serde_json::from_slice(&transfer.stdout).unwrap();
+        let patch = report["patch"].as_str().unwrap();
+        assert!(patch.contains("+fixed"));
+        assert!(!patch.contains("test.sh") && !patch.contains("cache.bin"));
+        let checkout = |room: &Real| {
+            git(&candidate, &["read-tree", &tree]);
+            let prefix = format!("--prefix={}/", room.project.display());
+            git(&candidate, &["checkout-index", "--all", "--force", &prefix]);
+        };
+        checkout(&grader);
+        let reviewed = grader.home.join("reviewed.patch");
+        fs::write(&reviewed, patch).unwrap();
+        git(&grader, &["apply", reviewed.to_str().unwrap()]);
+        guest(
+            &grader,
+            &[],
+            "cd /work; test ! -e cache.bin; sh test.sh; echo grader > answer",
+            "passed\n",
+        );
+        checkout(&retry);
+        guest(
+            &retry,
+            &[],
+            "cd /work; test -f test.sh; test ! -e cache.bin; if sh test.sh; then exit 1; fi; cat answer",
+            "old\n",
+        );
+        assert_eq!(
+            fs::read(candidate.project.join("answer")).unwrap(),
+            b"old\n"
+        );
+    }
+
     #[test]
     #[ignore = "needs AMPOULE_TEST_TOOLCHAINS and the signed belljar runner"]
     #[cfg(target_os = "macos")]
