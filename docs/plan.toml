@@ -125,14 +125,6 @@ The cold measurement used the Mac's SSD. A slower host disk could show a cost. N
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/world-boundaries"
-horizon = "later"
-title = "Stop a world when its enforcing service disappears"
-design = '''
-Check each swarm member against its parent grants and shared budget. Kill the enforcing relay and test that unguarded traffic and further actions stop. Correlate refusals with redacted traces.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/target-receipts"
 horizon = "later"
 title = "State and test which outputs agree across hosts"
