@@ -45,7 +45,7 @@ Their stamps alone cannot establish a toolchain version.
 
 ## Case
 
-The userland's Linux headers and Python's terminfo hold names that differ only in case, which macOS's default volume cannot hold side by side. For a kind whose installer needs it, the work folder is on a volume that tells them apart: the temporary folder's own, when it does; else, on macOS, the sparse case-sensitive APFS image `case.sparseimage` in the packs' folder, made once with `hdiutil` and attached in the work folder for as long as the pack is made. On another system whose folder ignores case it is `toolchain_case_unavailable`. The image grows to the largest pack made in it and is reused.
+On macOS volumes that ignore case, each userland or Python build creates its own sparse case-sensitive APFS image under the packs folder. Linux headers and Python terminfo can then hold names differing only in case. Overlapping builds mount independently. Cleanup removes the temporary image after a successful detach. A failed detach leaves the backing file in place. Older shared images are left untouched. A case-sensitive work volume needs no image. Other systems with case-insensitive work volumes report `toolchain_case_unavailable`.
 
 ## The scripts
 

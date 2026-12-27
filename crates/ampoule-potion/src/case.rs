@@ -1,7 +1,7 @@
 //! A folder to install and write a pack in, outside the products' data folder, since the install
 //! world makes it a workspace. A pack with names that differ only in case (the userland's Linux
 //! headers, Python's terminfo) needs one that tells them apart; macOS's default volume does not. On
-//! such a volume ampoule makes a sparse case-sensitive APFS disk image in its own folder, once, and
+//! such a volume ampoule makes a private sparse case-sensitive APFS disk image per build and
 //! attaches it in the work folder while the pack is made, with `hdiutil`, the system's program.
 
 use std::fs;
@@ -60,18 +60,25 @@ impl Hdiutil {
 #[derive(Debug)]
 pub struct CaseFolder {
     path: PathBuf,
-    mount: Option<(PathBuf, Hdiutil)>,
+    _mount: Option<Mount>,
+}
+
+#[derive(Debug)]
+struct Mount {
+    point: PathBuf,
+    image: PathBuf,
+    tool: Hdiutil,
 }
 
 /// Whether the folder `dir` tells apart names differing only in case: a file is made, and looked
 /// for under its name in upper case.
 fn tells_case_apart(dir: &Path) -> io::Result<bool> {
-    let probe = dir.join(format!(".case-probe-{}", std::process::id()));
-    fs::write(&probe, b"")?;
-    let upper = dir.join(format!(".CASE-PROBE-{}", std::process::id()));
-    let apart = !upper.exists();
+    let probe = unique(dir, "case-probe");
+    let name = probe.file_name().expect("unique adds a file name");
+    fs::File::create_new(&probe)?;
+    let apart = dir.join(name.to_ascii_uppercase()).try_exists();
     fs::remove_file(&probe)?;
-    Ok(apart)
+    apart.map(|exists| !exists)
 }
 
 fn unique(root: &Path, what: &str) -> PathBuf {
@@ -90,12 +97,12 @@ impl CaseFolder {
     pub fn plain(root: &Path) -> Result<CaseFolder, PackError> {
         let path = unique(root, "work");
         fs::create_dir_all(&path).map_err(PackError::StoreFailed)?;
-        Ok(CaseFolder { path, mount: None })
+        Ok(CaseFolder { path, _mount: None })
     }
 
     /// A new folder that tells apart names differing only in case: in `work` when its file system
-    /// does, else on the sparse case-sensitive disk image `images/case.sparseimage`, made the first
-    /// time and attached in `work` for as long as the folder lives (macOS only). On another system
+    /// does, else on its own sparse case-sensitive disk image in `images`,
+    /// attached in `work` for as long as the folder lives (macOS only). On another system
     /// whose folder ignores case it is [`PackError::CaseUnavailable`].
     pub fn make(work: &Path, images: &Path, hdiutil: &Hdiutil) -> Result<CaseFolder, PackError> {
         fs::create_dir_all(work).map_err(PackError::StoreFailed)?;
@@ -108,8 +115,11 @@ impl CaseFolder {
             });
         }
         fs::create_dir_all(images).map_err(PackError::StoreFailed)?;
-        let image = images.join("case.sparseimage");
-        if !image.is_file() {
+        let private = unique(images, "build");
+        fs::create_dir(&private).map_err(PackError::StoreFailed)?;
+        let image = private.join("case.sparseimage");
+        let mount = unique(work, "case");
+        let attach = || {
             hdiutil.run(&[
                 "create".as_ref(),
                 "-quiet".as_ref(),
@@ -123,23 +133,35 @@ impl CaseFolder {
                 "ampoule-packs".as_ref(),
                 image.as_os_str(),
             ])?;
-        }
-        let mount = unique(work, "case");
-        fs::create_dir_all(&mount).map_err(PackError::StoreFailed)?;
-        if let Err(error) = hdiutil.run(&[
-            "attach".as_ref(),
-            "-quiet".as_ref(),
-            "-nobrowse".as_ref(),
-            "-mountpoint".as_ref(),
-            mount.as_os_str(),
-            image.as_os_str(),
-        ]) {
-            let _ = fs::remove_dir(&mount);
+            fs::create_dir(&mount).map_err(PackError::StoreFailed)?;
+            hdiutil
+                .run(&[
+                    "attach".as_ref(),
+                    "-quiet".as_ref(),
+                    "-nobrowse".as_ref(),
+                    "-mountpoint".as_ref(),
+                    mount.as_os_str(),
+                    image.as_os_str(),
+                ])
+                .inspect_err(|_| {
+                    let _ = fs::remove_dir(&mount);
+                })
+        };
+        if let Err(error) = attach() {
+            // A failed attach might still have left a live mount.
+            if matches!(mount.try_exists(), Ok(false)) {
+                let _ = fs::remove_file(&image);
+                let _ = fs::remove_dir(&private);
+            }
             return Err(error);
         }
         let folder = CaseFolder {
             path: mount.join("work"),
-            mount: Some((mount, hdiutil.clone())),
+            _mount: Some(Mount {
+                point: mount,
+                image,
+                tool: hdiutil.clone(),
+            }),
         };
         fs::create_dir_all(&folder.path).map_err(PackError::StoreFailed)?;
         Ok(folder)
@@ -177,14 +199,26 @@ pub(crate) fn remove_tree(path: &Path) {
 impl Drop for CaseFolder {
     fn drop(&mut self) {
         remove_tree(&self.path);
-        if let Some((mount, hdiutil)) = self.mount.take() {
-            let _ = hdiutil.run(&[
+    }
+}
+
+impl Drop for Mount {
+    fn drop(&mut self) {
+        if self
+            .tool
+            .run(&[
                 "detach".as_ref(),
                 "-quiet".as_ref(),
                 "-force".as_ref(),
-                mount.as_os_str(),
-            ]);
-            let _ = fs::remove_dir(&mount);
+                self.point.as_os_str(),
+            ])
+            .is_ok()
+        {
+            let _ = fs::remove_dir(&self.point);
+            let _ = fs::remove_file(&self.image);
+            if let Some(dir) = self.image.parent() {
+                let _ = fs::remove_dir(dir);
+            }
         }
     }
 }
@@ -242,6 +276,47 @@ mod tests {
         for folder in [&work, &images] {
             let left: Vec<_> = fs::read_dir(folder).unwrap().flatten().collect();
             assert!(left.is_empty(), "{left:?}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn failed_detach_preserves_the_backing_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("case.sparseimage");
+        fs::write(&image, "still in use").unwrap();
+        drop(Mount {
+            point: dir.path().join("mount"),
+            image: image.clone(),
+            tool: Hdiutil::at("/usr/bin/false"),
+        });
+        assert_eq!(fs::read_to_string(image).unwrap(), "still in use");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "mounts two disposable case-sensitive APFS images"]
+    fn overlapping_builds_keep_independent_case_sensitive_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("work");
+        let images = dir.path().join("images");
+        let tool = Hdiutil::default();
+        let first = CaseFolder::make(&work, &images, &tool).unwrap();
+        fs::write(first.path().join("name"), "first").unwrap();
+        fs::write(first.path().join("NAME"), "FIRST").unwrap();
+        let second = CaseFolder::make(&work, &images, &tool).unwrap();
+        assert!(!second.path().join("name").exists());
+        fs::write(second.path().join("name"), "second").unwrap();
+        fs::write(second.path().join("NAME"), "SECOND").unwrap();
+        assert_eq!(fs::read(first.path().join("name")).unwrap(), b"first");
+        assert_eq!(fs::read(first.path().join("NAME")).unwrap(), b"FIRST");
+        drop(first);
+        assert_eq!(fs::read(second.path().join("name")).unwrap(), b"second");
+        assert_eq!(fs::read(second.path().join("NAME")).unwrap(), b"SECOND");
+        drop(second);
+        assert_eq!(work.read_dir().unwrap().count(), 0);
+        if images.exists() {
+            assert_eq!(images.read_dir().unwrap().count(), 0);
         }
     }
 
