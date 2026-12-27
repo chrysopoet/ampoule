@@ -23,7 +23,6 @@ No goal recorded.
 - `chrysopoet/ampoule/section-text-from-spile` Write a first policy's network section with a writer of spile's, not by hand
 - `chrysopoet/ampoule/linux-host` Linux steps of the plan
 - `chrysopoet/ampoule/windows-verification` Run the contract tests and the change-time check on a real Windows machine
-- `chrysopoet/ampoule/concurrent-case-packs` Two runs that build case-sensitive packs at once
 - `chrysopoet/ampoule/swarm-clone-start` A clone that starts sooner than a world booted fresh
 - `chrysopoet/ampoule/swarm-clone-writes-and-threads` Clones that write, and clones of a command with threads
 - `chrysopoet/ampoule/swarm-command` A command of ampoule that starts a swarm

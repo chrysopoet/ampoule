@@ -80,15 +80,6 @@ Whether the contract tests pass on Windows, and whether NTFS moves its change ti
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/concurrent-case-packs"
-horizon = "later"
-title = "Two runs that build case-sensitive packs at once"
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-On macOS a pack whose names differ only in case (the userland, Python) is made on the sparse disk image `case.sparseimage` in the packs' folder, attached while the pack is made. Two runs building such packs at the same moment would attach the same image twice; what `hdiutil` does then is not tested. Needs a test first, then a lock or an image per build if the second attach is refused.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/swarm-clone-start"
 horizon = "later"
 title = "A clone that starts sooner than a world booted fresh"
