@@ -43,15 +43,6 @@ Find what the rest of the build's peak is, whether a shorter sampling interval r
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/no-install-world-error-says-unlocked"
-horizon = "next"
-title = "Say when a pack is kept but not locked"
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-`PackError::NoInstallWorld` says the pack "is not kept on this machine" even when it is kept and only the workspace's lock does not name it, which sent the search the wrong way. Give the two cases their own error codes (not kept; kept but not locked for this workspace), the second naming what to do. Needs a test for each case.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/apply-speed"
 horizon = "next"
 title = "Apply a run's changes to the folder faster"
