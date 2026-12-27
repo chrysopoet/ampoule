@@ -227,7 +227,7 @@ enum Place {
     Kept {
         id: KeptId,
         /// The session lease, held while a sandbox session uses this layer.
-        session: Option<File>,
+        session: Option<Locked>,
     },
 }
 
@@ -247,6 +247,7 @@ pub struct LayerWorkspace {
 }
 
 /// Holds a lock on a file until dropped.
+#[derive(Debug)]
 struct Locked(File);
 
 impl Drop for Locked {
@@ -266,7 +267,7 @@ fn lock(home: &Path) -> io::Result<Locked> {
 }
 
 /// The session lease of `home`, taken without waiting; `None` when a session holds it.
-fn take_lease(home: &Path) -> Result<Option<File>, Error> {
+fn take_lease(home: &Path) -> Result<Option<Locked>, Error> {
     let file = File::options()
         .create(true)
         .truncate(false)
@@ -274,7 +275,9 @@ fn take_lease(home: &Path) -> Result<Option<File>, Error> {
         .open(home.join(SESSION))
         .map_err(Error::WorkspaceFailed)?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
+        // Release explicitly even if a concurrent process launch retained
+        // a duplicate descriptor between fork and exec.
+        Ok(()) => Ok(Some(Locked(file))),
         Err(fs::TryLockError::WouldBlock) => Ok(None),
         Err(fs::TryLockError::Error(error)) => Err(Error::WorkspaceFailed(error)),
     }
@@ -714,7 +717,7 @@ impl LayerWorkspace {
 
     /// The session lease of a kept layer, taken for a write into it: refused with
     /// [`Error::KeptCopyBusy`] while a sandbox session holds it.
-    fn lease(&self) -> Result<Option<File>, Error> {
+    fn lease(&self) -> Result<Option<Locked>, Error> {
         match &self.place {
             Place::Temp { .. } => Ok(None),
             Place::Kept { id, .. } => take_lease(&self.home)?
@@ -1175,7 +1178,7 @@ impl LayerKept {
         }
     }
 
-    fn workspace(&self, id: &KeptId, session: Option<File>) -> Result<LayerWorkspace, Error> {
+    fn workspace(&self, id: &KeptId, session: Option<Locked>) -> Result<LayerWorkspace, Error> {
         let home = self.home(id)?;
         let state = {
             let _lock = lock(&home).map_err(Error::WorkspaceFailed)?;
@@ -1237,8 +1240,8 @@ impl KeptCopies for LayerKept {
             return Err(Error::KeptCopyBusy { id: id.to_string() });
         };
         use std::io::Write;
-        let _ = lease.set_len(0);
-        let _ = writeln!(lease, "{} {}", std::process::id(), now_seconds());
+        let _ = lease.0.set_len(0);
+        let _ = writeln!(lease.0, "{} {}", std::process::id(), now_seconds());
         {
             let _lock = lock(&home).map_err(Error::WorkspaceFailed)?;
             let mut state = State::load(&home).map_err(Error::WorkspaceFailed)?;
@@ -1638,10 +1641,16 @@ mod tests {
             reviewed.discard(&pending.changeset, Conflicts::Take),
             Err(Error::ChangeMoved { .. })
         ));
-        assert!(matches!(
-            store.delete_reviewed(&id, &pending),
-            Err(Error::ChangeMoved { .. })
-        ));
+        // Model a descriptor duplicated while the lease was held. On Unix a
+        // close alone can leave the lock held until the last duplicate closes.
+        let lease = take_lease(&store.home(&id).unwrap()).unwrap().unwrap();
+        let duplicate = lease.0.try_clone().unwrap();
+        let busy = store.delete_reviewed(&id, &pending);
+        assert!(matches!(busy, Err(Error::KeptCopyBusy { .. })), "{busy:?}");
+        drop(lease);
+        let stale = store.delete_reviewed(&id, &pending);
+        assert!(matches!(stale, Err(Error::ChangeMoved { .. })), "{stale:?}");
+        drop(duplicate);
         assert!(!s.source.join("docs").exists());
         assert!(reviewed.root().join("docs/first").is_file());
         assert!(reviewed.root().join("docs/second").is_file());
