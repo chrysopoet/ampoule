@@ -1,0 +1,25 @@
+# See README.md for pinned toolchains and isolated execution.
+spec = 1
+measurement = "ampoule-target-receipts"
+group = "{platform}"
+repeat = 3
+timeout = "180s"
+order = "interleaved"
+command = ["sh", "crates/ampoule-vm/measurements/worlds/target-run.sh", "{platform}"]
+observe = [
+  {name = "deps", pointer = "/deps", kind = "text"},
+  {name = "normal", pointer = "/normal", kind = "text"},
+  {name = "control", pointer = "/control", kind = "text"},
+]
+
+[conditions]
+item = "chrysopoet/ampoule/target-receipts"
+fixture = "Go 1.27.4 cmd/gofmt linux/arm64 v8.0, cgo off, trimpath, buildvcs off"
+pack = "8175eb7c755743b8e3b4981432e93a80021e5c0dd23dfe8582db38d6e3007008"
+[conditions_from]
+darwin = ["sh", "-ec", 'shasum -a 256 "$TARGET_DIR/darwin.tgz" | cut -d" " -f1']
+linux = ["sh", "-ec", 'shasum -a 256 "$TARGET_DIR/linux.tgz" | cut -d" " -f1']
+root = ["sh", "-ec", 'shasum -a 256 "$AMPOULE_TEST_TOOLCHAINS/root.lock" | cut -d" " -f1']
+fixture_script = ["sh", "-ec", 'shasum -a 256 crates/ampoule-vm/measurements/worlds/target-build.sh | cut -d" " -f1']
+[grid]
+platform = ["native", "vm", "belljar"]

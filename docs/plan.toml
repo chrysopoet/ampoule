@@ -27,14 +27,6 @@ namespace = "chrysopoet/ampoule"
 # --------------------------------------------------------------- later
 
 [[item]]
-id = "chrysopoet/ampoule/build-seeds"
-horizon = "later"
-title = "Compare isolated package and build caches across sessions"
-design = '''
-Start with Cargo and npm. Separate package bytes from build output. Change lock, target, toolchain and image individually. Reject stale hits and compare warm time, network and peak memory with clean builds.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/userland-exec-footprint"
 horizon = "later"
 title = "A program of the userland that holds less in a world"
@@ -104,14 +96,6 @@ title = "Measure the cold cost on a slower host disk"
 adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 The cold measurement used the Mac's SSD. A slower host disk could show a cost. Not measured.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/target-receipts"
-horizon = "later"
-title = "State and test which outputs agree across hosts"
-design = '''
-Compare locked target outputs across native, VM and compatibility runs. Distinguish matching dependencies from identical bytes. Record toolchain closure and nondeterminism without trusting an arbitrary host installation.
 '''
 
 # ---- inbox

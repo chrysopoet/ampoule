@@ -300,7 +300,11 @@ mod vm {
     use super::*;
 
     #[cfg(target_os = "macos")]
+    mod build_seeds;
+    #[cfg(target_os = "macos")]
     mod idle;
+    #[cfg(target_os = "macos")]
+    mod target_receipts;
 
     #[cfg(unix)]
     /// A home of the test's own, with a repository `project` that has a `src` folder, a policy, and
