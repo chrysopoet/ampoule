@@ -300,6 +300,8 @@ mod vm {
     use super::*;
 
     #[cfg(target_os = "macos")]
+    mod build_seeds;
+    #[cfg(target_os = "macos")]
     mod idle;
 
     #[cfg(unix)]

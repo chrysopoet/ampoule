@@ -30,6 +30,8 @@ namespace = "chrysopoet/ampoule"
 id = "chrysopoet/ampoule/build-seeds"
 horizon = "later"
 title = "Compare isolated package and build caches across sessions"
+adr = ["chrysopoet/ampoule/zkbg"]
+category = "experiment"
 design = '''
 Start with Cargo and npm. Separate package bytes from build output. Change lock, target, toolchain and image individually. Reject stale hits and compare warm time, network and peak memory with clean builds.
 '''

@@ -83,3 +83,25 @@ session means its former runner has exited. The old `vm-memory-return`
 batch `20261209T095346-df1a` used libkrun 1.19.8-ampoule.7. Its idle medians
 of 116.5 to 116.9 MiB describe a different VM and workload. Keep them out
 of comparisons with these Belljar sessions.
+
+## Package and build seeds
+
+Use the idle test build and one worker. Run
+`ledgerbook spec run crates/ampoule-vm/measurements/worlds/build-seeds.toml`.
+The fixture uses the installed root, Rust 1.100.1 with the 2026.12.21
+linker pack, and Node 26.14.0. Setup in every trial needs the public Cargo
+or npm registry. It fetches a locked dependency and makes two seed images
+in a private workspace. npm lifecycle scripts are disabled.
+
+The timed run starts a separate CLI and guest. Clean runs fetch again.
+Package runs build or install offline. Built runs also use a target tree
+or an installed module tree. Cargo still checks freshness. The rebuilt
+count records a compiler message for itoa or invocation of npm ci.
+Peak comes from that run's usage. Network events count receipt decisions.
+Transfer sizes are unknown. Setup, seed creation and cleanup are outside the
+reported run interval and inside Ledgerbook's whole process wall time.
+
+Only this caller selects seeds. It holds source, environment and flags
+fixed and changes one key field per rejection test. Those tests change
+metadata, without executing other toolchains or targets. A general caller
+must also bind source and all build inputs and trust the seed producer.
