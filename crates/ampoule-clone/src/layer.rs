@@ -630,6 +630,18 @@ fn copy_into_upper(upper: &Path, source: &Path, path: &Path) -> io::Result<()> {
 }
 
 impl LayerWorkspace {
+    fn export_patch(&self, changes: &Changeset) -> Result<String, Error> {
+        let base = self.base()?;
+        let upper = self.upper.clone();
+        git::patch(
+            &self.upper,
+            &self.source.join(".git").join("objects"),
+            &base,
+            changes,
+            &|path| executable(&upper.join(path)),
+        )
+    }
+
     fn new(home: &Path, place: Place, kept: Option<PathBuf>, source: &Path) -> LayerWorkspace {
         LayerWorkspace {
             home: home.to_path_buf(),
@@ -891,16 +903,11 @@ impl Workspace for LayerWorkspace {
     }
 
     fn patch(&self) -> Result<String, Error> {
-        let base = self.base()?;
-        let changes = self.list()?.changeset;
-        let upper = self.upper.clone();
-        git::patch(
-            &self.upper,
-            &self.source.join(".git").join("objects"),
-            &base,
-            &changes,
-            &|path| executable(&upper.join(path)),
-        )
+        self.export_patch(&self.changes()?)
+    }
+
+    fn patch_only(&self, wanted: &Changeset) -> Result<String, Error> {
+        self.export_patch(&self.changes()?.only(wanted))
     }
 
     fn branch(&self, name: &str) -> Result<String, Error> {

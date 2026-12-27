@@ -2504,6 +2504,21 @@ mod kept_commands {
     }
 
     #[test]
+    fn kept_patch_selects_paths_and_refuses_an_unmatched_one() {
+        let home = home();
+        let (_, id) = git_copy(&home);
+        let selected = kept_in(&home, &["--json", "kept", "patch", &id, "new.txt"]);
+        let document = json_of(&selected);
+        let patch = document["patch"].as_str().unwrap();
+        assert!(patch.contains("+new"));
+        assert!(!patch.contains("notes.txt"));
+        let bad = kept_in(&home, &["--json", "kept", "patch", &id, "new.txt", "new"]);
+        assert_eq!(json_error(&bad, 2), "usage");
+        let all = json_of(&kept_in(&home, &["--json", "kept", "patch", &id]));
+        assert!(all["patch"].as_str().unwrap().contains("+copy"));
+    }
+
+    #[test]
     fn kept_patch_reports_git_unavailable_when_git_is_off_the_path() {
         let home = home();
         let (_, id) = git_copy(&home);

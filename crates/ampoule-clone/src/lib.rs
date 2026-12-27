@@ -251,6 +251,18 @@ fn same(a: Option<&Entry>, b: Option<&Entry>) -> bool {
 }
 
 impl DiskWorkspace {
+    fn export_patch(&self, changes: &Changeset) -> Result<String, Error> {
+        let base = self.base()?;
+        let root = self.root.clone();
+        git::patch(
+            &self.root,
+            &self.root.join(".git").join("objects"),
+            &base,
+            changes,
+            &|path| executable(&root.join(path)),
+        )
+    }
+
     /// The copy's own folder, beside its files: where the clock is waited on.
     fn home(&self) -> PathBuf {
         self.root
@@ -501,16 +513,11 @@ impl Workspace for DiskWorkspace {
     }
 
     fn patch(&self) -> Result<String, Error> {
-        let base = self.base()?;
-        let changes = self.list()?.changeset;
-        let root = self.root.clone();
-        git::patch(
-            &self.root,
-            &self.root.join(".git").join("objects"),
-            &base,
-            &changes,
-            &|path| executable(&root.join(path)),
-        )
+        self.export_patch(&self.changes()?)
+    }
+
+    fn patch_only(&self, wanted: &Changeset) -> Result<String, Error> {
+        self.export_patch(&self.changes()?.only(wanted))
     }
 
     fn branch(&self, name: &str) -> Result<String, Error> {
