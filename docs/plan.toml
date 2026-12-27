@@ -147,3 +147,15 @@ observed = 2026-12-27
 design = '''
 Record attachment ownership for diagnostics and preview orphan candidates without detaching on age alone.
 '''
+
+[[item]]
+id = "chrysopoet/ampoule/relay-scratch-path"
+horizon = "inbox"
+title = "Support long temporary paths when installing a guest toolchain"
+evidence = "On macOS a Go 1.27.4 first install with vm run under a cr8st scratch handle in the default per-user TMPDIR failed at relay startup with socket path too long. The same fixture under a private short scratch root succeeded."
+acceptance = "A disposable long TMPDIR supports a first install with the relay bound only inside a private directory. Success and failure both remove the socket."
+occurrences = 1
+observed = 2026-12-27
+design = '''
+Check the socket path before starting the install world. If needed, use a short private directory for the relay and remove it after the run.
+'''
