@@ -15,10 +15,6 @@ No goal recorded.
 
 ## Plan
 
-### Next
-
-- `chrysopoet/ampoule/install-apply-cost` Profile applying a complete installer output tree · ready
-
 ### Later
 
 - `chrysopoet/ampoule/userland-exec-footprint` A program of the userland that holds less in a world

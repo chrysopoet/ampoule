@@ -1,5 +1,49 @@
 # Installation
 
+## What takes time when an installer returns a tree?
+
+Ledgerbook batch `20261227T222640-c529` ran seven offline CPython 3.13.18
+installs on one Apple Silicon Mac with case-sensitive APFS. Every install
+staged 3,480 regular files with zero refusals and matched the pinned tree
+digest. File staging took the most time in every run.
+
+| Phase | Median ms | Range ms |
+|---|---:|---:|
+| List, filter and review paths | 66.1 | 61.3–71.5 |
+| Stage regular files, including permissions | 535.7 | 471.9–1733.9 |
+| Publish, update metadata and order results | 360.5 | 351.5–375.3 |
+| Other time inside apply | 1.0 | 1.0–1.1 |
+| Whole apply | 979.6 | 891.2–2161.4 |
+| Drop run, delete workspace and drop layer | 198.9 | 176.1–261.5 |
+
+The whole apply includes the first four rows. Medians need not add.
+Cleanup excludes the guest session finish and store publication. Clocks
+around each regular file add overhead. These timings do not establish a
+speedup. Keep review, stale-path refusal and per-install isolation intact.
+Investigate the file copy and rename costs before changing guest storage.
+
+### Reproduce the profile
+
+Use Ampoule `d15c466` and the project's `measurements/potion/compare-install`
+fixture at `99bb4f3`. Follow its offline instructions for `PY_ARCHIVE`,
+`PY_RUNNER`, `PY_TRIALS` and `PY_TEST_HOME`. Use a disposable case-sensitive
+volume and a signed runner. The fixture checks the archive in the guest
+and verifies the installed tree with Potion. The guest has no allowed hosts.
+
+1. In a disposable checkout, apply the adjacent `apply-phases.patch` from
+   the Ampoule root with `git apply`. The patch records phase times on
+   standard error for this fixture only.
+2. In a scratch copy of `vmprof`, point all path dependencies at the same
+   sibling repositories. Use relative paths throughout. Refresh the scratch
+   lock offline with `cargo test --offline --bin release_walk`, then build
+   with `cargo build --offline --locked --release --bin release_walk`.
+   Set `PY_WALK` to the absolute path of this instrumented executable.
+3. Reverse the patch with `git apply -R`. From the Ampoule root run
+   `ledgerbook spec check crates/ampoule-install/measurements/installation/apply-phases.toml`
+   and repeat with `spec run`. The command requires Bash and jq. A missing
+   phase, failed digest check or staging time exceeding publication time
+   invalidates a trial.
+
 ## Can installers share a session?
 
 Keep separate sessions for independent plans. Even with identical empty host
