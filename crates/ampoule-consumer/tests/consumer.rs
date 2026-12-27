@@ -466,6 +466,55 @@ mod vm_run {
         assert_eq!(run.receipt.commands[0].exit, GuestExit::Interrupted);
     }
 
+    #[test]
+    fn a_private_operation_reports_once_after_teardown() {
+        use ampoule_sandbox::completion::{Cleanup, Operation, Outcome};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        let place = place();
+        with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            for case in ["before", "closing", "network"] {
+                let mut request = world(&place);
+                if case != "network" {
+                    request.rules = EgressRules::default();
+                }
+                let flag = Arc::new(AtomicBool::new(case == "before"));
+                let mut command = GuestCommand::new(["write", "/work/notes.txt", "private"]);
+                command.interrupted = Some(flag.clone());
+                let (operation, view) = Operation::new(17, 4);
+                let resumed = view.clone();
+                let report = operation.run(sandbox, request, command, || {
+                    assert_eq!(case, "closing");
+                    assert!(view.report().is_none());
+                    flag.store(true, Ordering::SeqCst);
+                });
+                assert_eq!((report.id, report.revision), (17, 4));
+                assert_eq!(resumed.report(), Some(report));
+                assert_eq!(view.report(), Some(report));
+                assert_eq!(report.cancelled, case != "network");
+                match case {
+                    "closing" => {
+                        assert_eq!(report.outcome, Outcome::Exited(GuestExit::Code(0)));
+                        assert_eq!(report.cleanup, Cleanup::Removed);
+                        assert!(report.usage.is_some());
+                    }
+                    "before" => assert_eq!(report.outcome, Outcome::Cancelled),
+                    _ => assert_eq!(report.outcome, Outcome::Refused),
+                }
+                if case != "closing" {
+                    assert_eq!(report.cleanup, Cleanup::Unneeded);
+                    assert!(report.usage.is_none());
+                }
+                assert_eq!(entries(&place.copies), 0);
+                assert_eq!(
+                    fs::read(place.project.join("notes.txt")).unwrap(),
+                    b"before"
+                );
+            }
+        });
+    }
+
     /// A machine that records the root it was asked to boot, and boots the fake.
     #[derive(Default)]
     struct Recording {

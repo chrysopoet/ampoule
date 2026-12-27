@@ -12,6 +12,7 @@
 #![warn(missing_docs)]
 
 mod changeset;
+pub mod completion;
 mod disk;
 mod egress;
 mod error;

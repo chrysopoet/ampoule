@@ -1007,6 +1007,70 @@ fn a_fork_answers_its_predicted_call_with_no_network_and_a_missed_fork_gives_not
     assert!(!project.join("fork.txt").exists());
 }
 
+#[test]
+#[ignore = "needs a signed guest and the userland pack"]
+fn cancellation_after_a_private_write_stops_the_world_and_returns_no_grant() {
+    use ampoule_clone::DiskCloner;
+    use ampoule_sandbox::completion::{Cleanup, Operation, Outcome};
+    use ampoule_sandbox::{OutputSink, Request, RootImage, Sandbox};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let place = fs::canonicalize(dir.path()).unwrap();
+    let copies = place.join("copies");
+    let project = place.join("project");
+    fs::create_dir(&copies).unwrap();
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("notes"), "host").unwrap();
+    let cloner = DiskCloner::new(&copies);
+    let machine = Real.machine();
+    let relay = ampoule_testkit::FakeEgress::default();
+    let sandbox = Sandbox::new(&cloner, &*machine, &relay, Real.expected_build());
+    let request = Request {
+        source: project.clone(),
+        grants: vec![],
+        rules: Default::default(),
+        memory_mib: 512,
+        cpus: 2,
+        review: vec![],
+        skip: vec![],
+        skip_ignored: false,
+        toolchains: vec![],
+        ports: vec![],
+        proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+        sockets: vec![],
+        terminal: false,
+        layer: false,
+        seeds: vec![],
+        root_image: RootImage {
+            image: root_image(),
+            image_digest: "0".repeat(64),
+        },
+    };
+    let flag = Arc::new(AtomicBool::new(false));
+    let mut command = shell::sh(
+        "set -e; echo private > notes; sleep 60 & echo ready; wait",
+        &[],
+    );
+    command.timeout = Some(std::time::Duration::from_secs(10));
+    command.interrupted = Some(flag.clone());
+    command.output = Some(OutputSink::new(move |_, data| {
+        if data.starts_with(b"ready") {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }));
+    let (operation, view) = Operation::new(51, 9);
+    let report = operation.run(&sandbox, request, command, || {});
+    assert_eq!(report.outcome, Outcome::Exited(GuestExit::Interrupted));
+    assert!(report.cancelled);
+    assert_eq!(report.cleanup, Cleanup::Removed);
+    assert_eq!(view.report(), Some(report));
+    assert!(report.usage.is_some());
+    assert_eq!(fs::read(project.join("notes")).unwrap(), b"host");
+    assert_eq!(fs::read_dir(copies).unwrap().count(), 0);
+}
+
 /// A clone whose interrupted flag is set is stopped, and its wait says so: how a session discards
 /// a fork. The guest goes on.
 #[test]

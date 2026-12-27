@@ -39,6 +39,16 @@ The core of the sandbox ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoul
 
 ## Rules this crate owns
 
+`completion::Operation` runs one private command and always discards its
+workspace. It rejects extra grants, host links and network rules. The
+caller assigns the operation number and input revision, keeps cancellation
+set once requested and retains the observer for later queries. Only the
+consumed operation can start a command. An observer returns no result until
+cleanup finishes or fails. The report retains the actual exit even when
+cancellation arrives during shutdown. Unconfirmed cleanup needs inspection.
+No output, workspace handle or permission travels in this report. Durable
+deduplication after process loss remains the caller's responsibility.
+
 `prediction::Pending::start` admits only a read. Its host resolver checks
 the exact call and returns the current grant revision and complete input
 revisions for the kept source. Missing authority or incomplete coverage
