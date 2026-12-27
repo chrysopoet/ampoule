@@ -1,5 +1,28 @@
 # ampoule-policy
 
+## Project preflight
+
+Before a build, call `preflight::check` with the project, parsed policy,
+lock path and two read-only lookups. The first checks the clean guest PATH
+for a command in the exact locked pack for this architecture. The second
+reports whether this build needs a particular default registry host. Use
+`None` if inventory or cache evidence is missing or stale. Use `Some(false)`
+for a host only when the build can proceed without it.
+
+An exact project version wins over a different configured version. For
+unpinned projects the configured version takes precedence over the default.
+The report distinguishes absent selections, unlocked packs, unknown images,
+missing commands and denied or unknown registries. A denied entry names
+only the specific required host outside the current rules. Git remotes,
+custom registries and project-specific build tools need separate review.
+This check neither writes locks nor installs packs, reads secret values or
+changes grants. Normal policy validation and image verification still apply.
+
+The signed CLI fixture `a_locked_registry_build_records_an_unlisted_host_refusal`
+checks Rust and linker commands in a clean guest, exercises both registry
+hosts and an unlisted control, then cleans and rebuilds with frozen inputs,
+offline mode and an unusable proxy.
+
 The sandbox policy file, in TOML ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It reads the file, checks it against the sandbox's rules, and says what a run is given. Any product that reads the same file uses this crate, so the rules live in one place.
 
 It depends on the core [`ampoule-sandbox`](../ampoule-sandbox/README.md), [`ampoule-potion`](../ampoule-potion/README.md) (a pack's reference and its lock), potion, and [spile](https://github.com/chrysopoet/spile)'s `spile-toml`, which reads the network section.

@@ -1544,13 +1544,44 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 "#,
         )
         .unwrap();
+        use ampoule_policy::preflight::{check, Gap};
+        let lock_path = real.policy.with_extension("lock");
+        let pins = fs::read(&lock_path).unwrap();
+        let mut offline =
+            ampoule_policy::parse(&fs::read_to_string(&real.policy).unwrap()).unwrap();
+        offline.network = Default::default();
+        let tools = session(
+            &real,
+            &real.policy,
+            &[r#"{"argv":["sh","-ec","command -v cargo && command -v rustc && command -v cc"]}"#],
+        );
+        let inventory = tools.iter().find(|e| e["event"] == "exited").unwrap();
+        assert_eq!(inventory["exit"]["code"], 0, "{tools:?}");
+        let inspect = |cold| {
+            check(
+                project,
+                &offline,
+                &lock_path,
+                |_, _| Some(true),
+                |_| Some(cold),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            inspect(true),
+            [
+                Gap::Denied("index.crates.io"),
+                Gap::Denied("static.crates.io")
+            ]
+        );
+        assert_eq!(fs::read(&lock_path).unwrap(), pins);
         let events = session(
             &real,
             &real.policy,
             &[
                 r#"{"argv":["sh","-ec","export CARGO_HOME=/tmp/registry; test ! -e $CARGO_HOME; cargo fetch --locked; cargo build --frozen; ./target/debug/probe"],"timeout_ms":90000}"#,
                 r#"{"argv":["sh","-c","wget -O - http://denied.test/"],"timeout_ms":10000}"#,
-                r#"{"argv":["sh","-ec","export CARGO_HOME=/tmp/registry; cargo clean; cargo build --frozen; ./target/debug/probe"],"timeout_ms":90000}"#,
+                r#"{"argv":["sh","-ec","export CARGO_HOME=/tmp/registry CARGO_NET_OFFLINE=true CARGO_HTTP_PROXY=http://127.0.0.1:1; cargo clean; cargo build --frozen; ./target/debug/probe"],"timeout_ms":90000}"#,
             ],
         );
         let exits: Vec<_> = events.iter().filter(|e| e["event"] == "exited").collect();
@@ -1562,6 +1593,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
             r#"hosts = ["index.crates.io", "static.crates.io", "denied.test"]"#
         );
         assert_eq!(exits[2]["exit"]["code"], 0, "{events:?}");
+        assert!(inspect(false).is_empty());
         assert_eq!(
             events.last().unwrap()["policy_line"],
             exits[1]["policy_line"]
