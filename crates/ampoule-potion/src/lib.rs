@@ -161,6 +161,11 @@ pub enum PackError {
         /// The pack.
         reference: String,
     },
+    /// Matching images exist but no workspace pin selects one.
+    NotLocked {
+        /// The pack.
+        reference: String,
+    },
     /// The pack built, or the image kept, is not the one pinned.
     Mismatch {
         /// What was checked.
@@ -194,6 +199,7 @@ impl PackError {
         "toolchain_unknown",
         "toolchain_install_failed",
         "toolchain_no_install_world",
+        "toolchain_not_locked",
         "toolchain_mismatch",
         "toolchain_lock_invalid",
         "toolchain_case_unavailable",
@@ -207,6 +213,7 @@ impl PackError {
             PackError::Unknown { .. } => "toolchain_unknown",
             PackError::InstallFailed { .. } => "toolchain_install_failed",
             PackError::NoInstallWorld { .. } => "toolchain_no_install_world",
+            PackError::NotLocked { .. } => "toolchain_not_locked",
             PackError::Mismatch { .. } => "toolchain_mismatch",
             PackError::LockInvalid { .. } => "toolchain_lock_invalid",
             PackError::CaseUnavailable { .. } => "toolchain_case_unavailable",
@@ -247,6 +254,10 @@ impl fmt::Display for PackError {
             PackError::NoInstallWorld { reference } => write!(
                 f,
                 "{reference} is not kept on this machine, and nothing was given to install it"
+            ),
+            PackError::NotLocked { reference } => write!(
+                f,
+                "{reference} is kept but not locked for this workspace. Use a policy file and run ampoule toolchain lock --policy FILE {reference}"
             ),
             PackError::Mismatch {
                 what,

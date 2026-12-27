@@ -276,7 +276,8 @@ impl Packs {
     /// [`Packs::check`] before a command uses it. Otherwise potion's installer builds it in `world`:
     /// a locked pack must come out with its locked digest ([`PackError::Mismatch`] if not), and an
     /// unlocked one is put in the lock with the digest it came out with. Without a world, a pack
-    /// that is not kept is [`PackError::NoInstallWorld`]. Nothing is kept from a failure.
+    /// that is not kept is [`PackError::NoInstallWorld`]. A kept pack without a lock
+    /// path or with ambiguous candidates needs a pin ([`PackError::NotLocked`]).
     pub fn ensure(
         &self,
         reference: &PackRef,
@@ -286,7 +287,16 @@ impl Packs {
         progress: &dyn Fn(&str),
     ) -> Result<ReadyPack, PackError> {
         let arch = std::env::consts::ARCH;
-        let Lookup { locked, kept, .. } = self.lookup(reference, lock, &writer.producer())?;
+        let Lookup {
+            locked,
+            kept,
+            ambiguous,
+        } = self.lookup(reference, lock, &writer.producer())?;
+        if world.is_none() && (ambiguous || (lock.is_none() && kept.is_some())) {
+            return Err(PackError::NotLocked {
+                reference: reference.text(),
+            });
+        }
         let ready = |digest: String, image_digest: String| ReadyPack {
             reference: reference.clone(),
             image: self.image(&digest),

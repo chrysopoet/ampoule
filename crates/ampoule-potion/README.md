@@ -13,7 +13,7 @@ Toolchain packs from potion ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-am
 | `lock_path`, `read_lock`, `add_to_lock` | The lock of a policy file, the same path with the extension `lock`: potion's own lock format (no file is an empty lock), written whole and renamed into place |
 | `bootstrap::write_bootstrap(arch, fetch, image)`, `BootstrapRoot` | potion's bootstrap root, the root of an install world on a machine that keeps no userland pack: the userland's pinned packages, fetched through the caller's `bootstrap::Fetch` and checked against their pins, unpacked as a carboy image, with the image file's SHA-256. Its errors are potion's `BootstrapError`, with their codes |
 | `CaseFolder`, `Hdiutil` | A work folder that tells apart names differing only in case (below) |
-| `PackError` | `toolchain_unknown`, `toolchain_install_failed`, `toolchain_no_install_world`, `toolchain_mismatch`, `toolchain_lock_invalid`, `toolchain_case_unavailable`, `toolchain_store_failed`, `interrupted`, from `code()`; `CODES` lists them |
+| `PackError` | `toolchain_unknown`, `toolchain_install_failed`, `toolchain_no_install_world` (missing pack), `toolchain_not_locked` (kept but needs an explicit workspace pin), `toolchain_mismatch`, `toolchain_lock_invalid`, `toolchain_case_unavailable`, `toolchain_store_failed`, `interrupted`, from `code()`. `CODES` lists them |
 
 ```rust
 let packs = ampoule_potion::Packs::new(toolchains_dir);

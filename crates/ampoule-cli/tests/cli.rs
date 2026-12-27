@@ -290,9 +290,9 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
     // `fork_unknown`, `fork_stale` and `fork_budget_exceeded`, and `workspace_too_large` of a
     // folder a world cannot hold, and the seeds' four: `seed_not_found`, `seed_changed`,
     // `seed_path_shown` and `seed_source_missing`), the locations' two, the receipt's seven (four
-    // of its boundary log), the secret store's two and the toolchains' seven; and `policy_exists`.
+    // of its boundary log), the secret store's two and the toolchains' eight, plus `policy_exists`.
     // The sandbox's and the toolchains' `interrupted` is the command's, listed once.
-    assert_eq!(codes, 56);
+    assert_eq!(codes, 57);
 }
 
 /// `ampoule vm run`. The refusals need no machine; the real run is opt-in below.

@@ -153,6 +153,7 @@ impl CliError {
             Self::Toolchain(
                 ampoule_potion::PackError::Unknown { .. }
                 | ampoule_potion::PackError::LockInvalid { .. }
+                | ampoule_potion::PackError::NotLocked { .. }
                 | ampoule_potion::PackError::NoInstallWorld { .. },
             ) => 2,
             Self::Toolchain(_) => 1,

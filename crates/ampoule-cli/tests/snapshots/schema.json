@@ -111,6 +111,7 @@
                 "toolchain_unknown",
                 "toolchain_install_failed",
                 "toolchain_no_install_world",
+                "toolchain_not_locked",
                 "toolchain_mismatch",
                 "toolchain_lock_invalid",
                 "toolchain_case_unavailable",

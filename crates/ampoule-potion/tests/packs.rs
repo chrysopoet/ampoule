@@ -123,9 +123,13 @@ fn a_missing_pin_never_falls_through_to_another_digest() {
     .unwrap();
     let fresh = dir.path().join("fresh.lock");
     assert!(!packs.cached(&node(), Some(&fresh), &writer).unwrap());
-    assert!(packs
-        .ensure(&node(), Some(&fresh), None, &writer, &|_| {})
-        .is_err());
+    for path in [Some(fresh.as_path()), None] {
+        let error = packs
+            .ensure(&node(), path, None, &writer, &|_| {})
+            .unwrap_err();
+        assert_eq!(error.code(), "toolchain_not_locked");
+        assert!(error.to_string().contains("ampoule toolchain lock"));
+    }
     assert!(!fresh.exists());
     assert_eq!(
         packs
@@ -392,6 +396,7 @@ fn a_pack_that_is_not_kept_without_a_world_is_refused() {
         .ensure(&node(), None, None, &ampoule_carboy::CarboyWriter, &|_| {})
         .unwrap_err();
     assert_eq!(error.code(), "toolchain_no_install_world");
+    assert!(error.to_string().contains("not kept"));
 }
 
 #[test]

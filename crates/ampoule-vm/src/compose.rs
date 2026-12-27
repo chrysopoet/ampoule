@@ -115,8 +115,8 @@ impl Vm {
 
     /// This VM sandbox, with `world` to build a pack this machine does not keep, the userland
     /// pack of the world's root among them: potion's install world, such as `ampoule-install`'s.
-    /// Without one, such a pack is refused with `toolchain_no_install_world`; a pack already kept
-    /// needs none.
+    /// Without one, a missing pack gives `toolchain_no_install_world`. Kept images
+    /// needing an explicit workspace pin give `toolchain_not_locked`.
     pub fn with_install_world(mut self, world: Box<dyn InstallWorld + Send + Sync>) -> Vm {
         self.install_world = Some(world);
         self
@@ -383,7 +383,10 @@ impl Vm {
             &say,
         ) {
             Ok(ready) => return Ok(Root::Pack(ready)),
-            Err(ampoule_potion::PackError::NoInstallWorld { .. }) => {}
+            Err(
+                ampoule_potion::PackError::NoInstallWorld { .. }
+                | ampoule_potion::PackError::NotLocked { .. },
+            ) => {}
             Err(error) => return Err(error.into()),
         }
         let mut made = self
