@@ -43,16 +43,6 @@ Find what the rest of the build's peak is, whether a shorter sampling interval r
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/first-policy-locks-kept-packs"
-horizon = "next"
-title = "A workspace's first policy locks the packs this machine already keeps"
-adr = ["chrysopoet/ampoule/cz6e"]
-category = "experiment"
-design = '''
-When `init_policy` writes a workspace's first policy it writes no lock, and `Packs::ensure` uses a kept pack only when the workspace's `policy.lock` names it. A caller with no install world (it never calls `with_install_world`) then fails every fresh workspace with `toolchain_no_install_world`, although the pack is kept: found when another product's evaluation made a new workspace for each run and `rust@1.100.1` was kept. Lock the toolchains the policy names to a kept pack of the same kind, version and architecture, stamped by the current producer, or look kept packs up by kind and version when there is no lock. Needs a test with a kept pack, no lock and no install world, and a measurement that the first run of a fresh workspace no longer needs an install.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/no-install-world-error-says-unlocked"
 horizon = "next"
 title = "Say when a pack is kept but not locked"
