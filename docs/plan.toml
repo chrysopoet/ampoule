@@ -176,15 +176,6 @@ Test a constrained compute service and a guest port bound to loopback. Verify de
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/idle-world-cost"
-horizon = "later"
-title = "Compare idle reclaim and wake costs in a Belljar session"
-category = "experiment"
-design = '''
-Use current Potion packs. Compare fresh starts with reuse under load. Measure resident memory after idle and latency on wake. Test host edits on wake and separate the former microVM figures from current results.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/effect-grants"
 horizon = "later"
 title = "Translate operation requirements into bounded execution grants"
