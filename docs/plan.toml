@@ -24,6 +24,66 @@ namespace = "chrysopoet/ampoule"
 
 # --------------------------------------------------------------- next
 
+[[item]]
+id = "chrysopoet/ampoule/reviewed-delete-test"
+horizon = "next"
+title = "Explain the intermittent reviewed deletion assertion"
+evidence = "On macOS cargo test --workspace failed at ampoule-clone/src/layer.rs:1592 in a_new_child_after_review_stops_every_mutation during concurrent verification. The isolated test passed.\nConcurrent macOS workspace checks at e3b841f plus adoption changes returned KeptCopyBusy at ampoule-clone/src/layer.rs:1683 after drop(held) in a_kept_layer_is_listed_opened_held_by_one_session_and_deleted. The isolated test passed. This is a separate deletion path and does not prove a common cause."
+acceptance = "Concurrent and isolated tests explain the refusal and confirm both new children survive the attempted deletion."
+occurrences = 2
+observed = 2026-12-27
+design = '''
+Report the actual delete_reviewed outcome and distinguish lock contention from a stale listing in the disposable fixture.
+'''
+
+[[item]]
+id = "chrysopoet/ampoule/install-apply-cost"
+horizon = "next"
+title = "Profile applying a complete installer output tree"
+evidence = "On Apple Silicon, Potion batch 20261227T171924-752b passed all 28 offline CPython 3.13.18 trials. Median workspace time rose from 1096 ms before apply to 1967 ms through apply. The comparison in guest temporary storage without workspace output differed by 8 ms. Batch 20261227T171752-f846 showed a similar 864 ms gap."
+acceptance = "Identify the cost of review, file staging and cleanup separately. Recheck the installed tree digest, stale path refusals, failure recovery and private workspace boundaries before adopting any speedup."
+occurrences = 1
+observed = 2026-12-27
+design = '''
+Use the matched offline release-apply fixture and a disposable case-sensitive work volume. Keep the existing guest and approved network boundary.
+'''
+
+[[item]]
+id = "chrysopoet/ampoule/reflected-secret"
+horizon = "next"
+title = "Clarify the trust placed in a host receiving a secret"
+evidence = "runner::canary::a_reflected_marker_is_detected_in_the_paused_guest finds the synthetic value returned by an allowed host. The fixed-response control passed 100 times in 20261227T022334-b3df."
+acceptance = "The stated guarantee and tests agree for both a fixed response and a deliberately reflected marker, including the limits of literal scans."
+occurrences = 1
+observed = 2026-12-27
+design = '''
+Document the response boundary and decide whether the product needs an explicit rule for a destination returning the value. Preserve the distinction between substitution and an untrusted response.
+'''
+
+[[item]]
+id = "chrysopoet/ampoule/cargo-run-launch"
+horizon = "next"
+title = "Explain guest Cargo launch failure after a successful build"
+evidence = "Replace cargo build --frozen and the separate launch in a_locked_registry_build_records_an_unlisted_host_refusal with cargo run --frozen. On the first fresh fetch Rust 1.100.1 compiled probe then failed to launch it with OS error 11. A separate shell launch passed."
+acceptance = "Explain the observed failure with a controlled reproduction and show when the guest executes both paths successfully."
+occurrences = 1
+observed = 2026-12-27
+design = '''
+Compare direct and Cargo launches with an offline dependency and inspect guest process limits when launch fails.
+'''
+
+[[item]]
+id = "chrysopoet/ampoule/interrupted-pack-mount"
+horizon = "next"
+title = "Diagnose pack mounts left after an interrupted build"
+evidence = "After the overlapping build tests removed their private images, hdiutil info still listed a legacy case.sparseimage in a temporary toolchain store last modified ten days earlier. Its owner and continued use were unknown."
+acceptance = "Interrupt a disposable build and distinguish its retained mount from a parallel live build and a legacy mount with unknown ownership. Leave both unrelated mounts unchanged."
+occurrences = 1
+observed = 2026-12-27
+design = '''
+Record attachment ownership for diagnostics and preview orphan candidates without detaching on age alone.
+'''
+
 # --------------------------------------------------------------- later
 
 [[item]]
@@ -90,75 +150,3 @@ The cold measurement used the Mac's SSD. A slower host disk could show a cost. N
 '''
 
 # ---- inbox
-
-[[item]]
-id = "chrysopoet/ampoule/reviewed-delete-test"
-horizon = "inbox"
-title = "Explain the intermittent reviewed deletion assertion"
-evidence = "On macOS cargo test --workspace failed at ampoule-clone/src/layer.rs:1592 in a_new_child_after_review_stops_every_mutation during concurrent verification. The isolated test passed.\nConcurrent macOS workspace checks at e3b841f plus adoption changes returned KeptCopyBusy at ampoule-clone/src/layer.rs:1683 after drop(held) in a_kept_layer_is_listed_opened_held_by_one_session_and_deleted. The isolated test passed. This is a separate deletion path and does not prove a common cause."
-acceptance = "Concurrent and isolated tests explain the refusal and confirm both new children survive the attempted deletion."
-occurrences = 2
-observed = 2026-12-27
-design = '''
-Report the actual delete_reviewed outcome and distinguish lock contention from a stale listing in the disposable fixture.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/reflected-secret"
-horizon = "inbox"
-title = "Clarify the trust placed in a host receiving a secret"
-evidence = "runner::canary::a_reflected_marker_is_detected_in_the_paused_guest finds the synthetic value returned by an allowed host. The fixed-response control passed 100 times in 20261227T022334-b3df."
-acceptance = "The stated guarantee and tests agree for both a fixed response and a deliberately reflected marker, including the limits of literal scans."
-occurrences = 1
-observed = 2026-12-27
-design = '''
-Document the response boundary and decide whether the product needs an explicit rule for a destination returning the value. Preserve the distinction between substitution and an untrusted response.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/cargo-run-launch"
-horizon = "inbox"
-title = "Explain guest Cargo launch failure after a successful build"
-evidence = "Replace cargo build --frozen and the separate launch in a_locked_registry_build_records_an_unlisted_host_refusal with cargo run --frozen. On the first fresh fetch Rust 1.100.1 compiled probe then failed to launch it with OS error 11. A separate shell launch passed."
-acceptance = "Explain the observed failure with a controlled reproduction and show when the guest executes both paths successfully."
-occurrences = 1
-observed = 2026-12-27
-design = '''
-Compare direct and Cargo launches with an offline dependency and inspect guest process limits when launch fails.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/interrupted-pack-mount"
-horizon = "inbox"
-title = "Diagnose pack mounts left after an interrupted build"
-evidence = "After the overlapping build tests removed their private images, hdiutil info still listed a legacy case.sparseimage in a temporary toolchain store last modified ten days earlier. Its owner and continued use were unknown."
-acceptance = "Interrupt a disposable build and distinguish its retained mount from a parallel live build and a legacy mount with unknown ownership. Leave both unrelated mounts unchanged."
-occurrences = 1
-observed = 2026-12-27
-design = '''
-Record attachment ownership for diagnostics and preview orphan candidates without detaching on age alone.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/relay-scratch-path"
-horizon = "inbox"
-title = "Support long temporary paths when installing a guest toolchain"
-evidence = "On macOS a Go 1.27.4 first install with vm run under a cr8st scratch handle in the default per-user TMPDIR failed at relay startup with socket path too long. The same fixture under a private short scratch root succeeded."
-acceptance = "A disposable long TMPDIR supports a first install with the relay bound only inside a private directory. Success and failure both remove the socket."
-occurrences = 1
-observed = 2026-12-27
-design = '''
-Check the socket path before starting the install world. If needed, use a short private directory for the relay and remove it after the run.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/install-apply-cost"
-horizon = "inbox"
-title = "Profile applying a complete installer output tree"
-evidence = "On Apple Silicon, Potion batch 20261227T171924-752b passed all 28 offline CPython 3.13.18 trials. Median workspace time rose from 1096 ms before apply to 1967 ms through apply. The comparison in guest temporary storage without workspace output differed by 8 ms. Batch 20261227T171752-f846 showed a similar 864 ms gap."
-acceptance = "Identify the cost of review, file staging and cleanup separately. Recheck the installed tree digest, stale path refusals, failure recovery and private workspace boundaries before adopting any speedup."
-occurrences = 1
-observed = 2026-12-27
-design = '''
-Use the matched offline release-apply fixture and a disposable case-sensitive work volume. Keep the existing guest and approved network boundary.
-'''

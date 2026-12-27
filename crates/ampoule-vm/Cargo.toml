@@ -35,6 +35,7 @@ ampoule-belljar = { path = "../ampoule-belljar" }
 ampoule-relay = { path = "../ampoule-relay" }
 ampoule-download = { path = "../ampoule-download" }
 ampoule-carboy = { path = "../ampoule-carboy" }
+tempfile = "3"
 
 [dev-dependencies]
 ampoule-policy = { path = "../ampoule-policy" }
