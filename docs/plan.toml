@@ -53,15 +53,6 @@ These are reviewed as files now. A changeset as a branch is where they may find 
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/section-text-from-spile"
-horizon = "later"
-title = "Write a first policy's network section with a writer of spile's, not by hand"
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-The network section is read by spile's parser (ADR cz6e), but `ampoule policy init` still writes the proposed `hosts` line and `[[secrets]]` blocks by hand (`hosts_lines` and `secrets_lines` in `ampoule-policy`'s `propose.rs`), commented out. A writer in `spile-toml` that renders a section as TOML lines would keep the format in one product; ampoule would comment its lines out. Needs that writer first, an item for spile's plan that does not exist yet. The tests that parse the uncommented text back stay as they are.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/linux-host"
 horizon = "later"
 title = "Linux steps of the plan"
