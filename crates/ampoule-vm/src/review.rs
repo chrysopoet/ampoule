@@ -63,7 +63,7 @@ impl Named {
             || !request.grants.is_empty()
             || !request.ports.is_empty()
             || !request.sockets.is_empty()
-            || !request.seeds.is_empty()
+            || prepared.has_seeds()
             || request.rules != EgressRules::default()
         {
             return Err(Failure::Unsupported);

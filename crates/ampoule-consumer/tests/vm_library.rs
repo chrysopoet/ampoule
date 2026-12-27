@@ -21,6 +21,9 @@ mod compute;
 #[path = "vm_library/boundary.rs"]
 mod boundary;
 
+#[path = "vm_library/effects.rs"]
+mod effects;
+
 #[test]
 #[ignore = "needs the userland pack and signed Belljar runner"]
 fn named_actions_rewind_stale_conflict_and_reviewed_apply() {
