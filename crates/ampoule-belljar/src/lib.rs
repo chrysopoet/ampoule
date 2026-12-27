@@ -41,6 +41,22 @@ use ampoule_sandbox::{Error, TierFeature};
 /// The tier's name, as `tier_unsupported` carries it.
 pub const TIER: &str = "belljar";
 
+/// The same recovery steps for a missing runner at preflight and at spawn.
+pub fn missing_runner(path: &std::path::Path) -> String {
+    let signing = if cfg!(target_os = "macos") {
+        " Sign it with `codesign -s - -f --entitlements \
+         crates/ampoule-belljar/hypervisor.entitlements target/debug/ampoule-belljar-runner`."
+    } else {
+        ""
+    };
+    format!(
+        "the runner {} was not found. In the Ampoule checkout run \
+         `cargo build --locked -p ampoule-belljar --bin ampoule-belljar-runner`.\
+         {signing} Place the built runner at the expected path",
+        path.display()
+    )
+}
+
 /// The build a guest of this tier reports to the start checks.
 pub fn build() -> String {
     format!("ampoule-belljar {}", env!("CARGO_PKG_VERSION"))

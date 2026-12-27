@@ -101,7 +101,11 @@ impl Starter {
         let start = Start::new(&self.runner).args(args).stderr(Stderr::Tail);
         let mut service = self.program.start(&start).map_err(|error| match error {
             sequester::Error::NotStarted { source, .. } => Error::SandboxUnavailable {
-                missing: format!("the runner {}", self.runner.display()),
+                missing: if source.kind() == io::ErrorKind::NotFound {
+                    crate::missing_runner(&self.runner)
+                } else {
+                    format!("the runner {}", self.runner.display())
+                },
                 source,
             },
             other => Error::SandboxUnavailable {

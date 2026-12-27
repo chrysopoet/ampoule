@@ -248,7 +248,7 @@ impl Vm {
         }
         if !self.runner.is_file() {
             return Err(SandboxError::SandboxUnavailable {
-                missing: format!("the runner {}", self.runner.display()),
+                missing: ampoule_belljar::missing_runner(&self.runner),
                 source: io::Error::from(io::ErrorKind::NotFound),
             }
             .into());

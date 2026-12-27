@@ -67,10 +67,10 @@ fn a_missing_runner_is_sandbox_unavailable_naming_it() {
         .err()
         .unwrap();
     assert_eq!(error.code(), "sandbox_unavailable");
-    assert!(
-        error.to_string().contains(&missing.display().to_string()),
-        "{error}"
-    );
+    let text = error.to_string();
+    assert!(text.contains("--bin ampoule-belljar-runner"), "{text}");
+    assert!(text.contains("hypervisor.entitlements"), "{text}");
+    assert!(text.contains(&missing.display().to_string()), "{text}");
 }
 
 /// With no userland pack kept and no install world to build it, there is no root: the run is
