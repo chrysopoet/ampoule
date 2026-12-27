@@ -69,6 +69,13 @@ A discard writes into the copy in place, keeping a file's inode, because a guest
 
 ## Git
 
+When a command commits in the copy, use `ampoule kept branch ID NAME` to
+bring back its files. The new branch includes later uncommitted changes too.
+It preserves the original base and leaves the copy's commits, references
+and index in the copy. A patch follows the same rule for project files.
+Review still lists changed files under `.git`. Applying those individual
+files can change the source repository's Git state.
+
 [`git.rs`](src/git.rs) is the only code in this crate that runs `git`. It serves `ampoule kept patch` and `ampoule kept branch`, which take a kept copy's changes against the commit the copy was made from. That commit is the project's `HEAD` at the copy's creation, kept in its state, so a later commit in the project does not move it.
 
 - **Patch.** Built in a scratch bare repository with a temporary index: the base commit's tree, then the changed paths read from the copy. It lists unapplied changes only, as `kept show` does. Ignored paths are left out, the copy's `.git` is excluded, and a conflicting path carries the copy's version. Applying it with `git apply` on a clean checkout of the base gives the copy's tree.
