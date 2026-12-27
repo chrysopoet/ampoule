@@ -846,7 +846,7 @@ body = """
 
 - **The runner keeps the command** with no layer, through the image's `/bin/sh` with its standard error left with its output, in its scratch folder as `kept-N.state`, with a link `kept-N.img` to the image the command saw, so the image stays when the world is packed again after a host's edit or a write. Both go with the guest's folder when it stops, so clones start while the guest that kept them runs.
 - **A clone is a runner of its own,** started as `--clone STATE --image IMAGE`, which answers a ping, then runs the clone when the host sends its input. Its peak footprint is the clone's memory.
-- **The host asks with two requests of the runner's own,** keep and clone, beside the wire's, each one frame whose first byte is past the wire's tags. The runner's protocol is 2.
+- **Protocol 12** carries the snapshot writer identity in the keep reply. The guest remembers it by state path for this session. A clone request with this identity carries seven words before its input. Unknown paths use the ordinary clone request. Both keep the same input limit. Only the trusted host and runner may write the private scratch directory or send these frames.
 
 ### What a swarm costs
 
@@ -855,7 +855,7 @@ Measured with ledgerbook (`measurements/sandbox-sessions/swarm.rs`, `measurement
 - **The clone time and the memory of 1, 10 and 50 clones are recorded** (claim c5).
 - **A clone holds a small part of a world's memory:** 50 clones each hold a peak at least 80 % below a world run from its start (claim c6), since the kept pages are the file's.
 - **A swarm ends sooner than as many worlds:** 10 clones started at once end at least 50 % sooner than 10 worlds run one after another (claim c7).
-- **The gap:** a lone clone takes longer than a world started fresh, because each clone's runner is a new process whose platform reads the whole kept state for its digest, in proportion to the memory kept.
+- **Startup** is compared in `measurements/sandbox-sessions/clone-start.toml` for full checks, identity reuse and fresh starts. The comparison excludes creating the snapshot. A clone pays for a full read when its file identity changes.
 
 """
 
