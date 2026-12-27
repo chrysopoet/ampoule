@@ -25,6 +25,10 @@ ampoule-testkit = { path = "../ampoule-testkit" }
 carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }
 
 [[example]]
+name = "apply-go"
+path = "measurements/workspace/apply-go.rs"
+
+[[example]]
 name = "changeset"
 path = "measurements/workspace/changeset.rs"
 

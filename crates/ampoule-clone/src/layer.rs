@@ -545,6 +545,32 @@ fn changed_after(source: &Path, path: &Path, reference: Stamp) -> io::Result<boo
     Ok(lstat(&source.join(path))?.is_some_and(|meta| !meta.is_dir() && stamp(&meta) > reference))
 }
 
+/// Stage data only. Do not copy overlay attributes onto the host. Create with
+/// ordinary read/write bits, then restore executable bits and any bits the
+/// umask removed through the open descriptor, before publishing the file.
+#[cfg(unix)]
+fn stage_file(ours: &Path, staged: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let mut input = sys::open_shared(ours)?;
+    let mode = guest_permissions(ours, &input.metadata()?);
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode & 0o666)
+        .open(staged)?;
+    io::copy(&mut input, &mut output)?;
+    if host_permissions(&output.metadata()?) != mode {
+        output.set_permissions(fs::Permissions::from_mode(mode))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn stage_file(ours: &Path, staged: &Path) -> io::Result<()> {
+    sys::copy_shared(ours, staged).map(|_| ())
+}
+
 /// Writes one change from the upper folder to the caller's folder: a file or a link beside its place
 /// and renamed in, a folder made, a deleted path removed.
 fn write_one(upper: &Path, source: &Path, change: &Change, deleted: bool) -> io::Result<()> {
@@ -574,9 +600,7 @@ fn write_one(upper: &Path, source: &Path, change: &Change, deleted: bool) -> io:
         Kind::File => {
             let staged = write::beside(source, &change.path);
             let _ = fs::remove_file(&staged);
-            sys::copy_shared(&ours, &staged)?;
-            let meta = fs::symlink_metadata(&ours)?;
-            set_permissions(&staged, guest_permissions(&ours, &meta))?;
+            stage_file(&ours, &staged)?;
             replace(&staged, &target)
         }
         Kind::Symlink => {
@@ -1427,6 +1451,28 @@ mod tests {
             assert!(!s.source.join(gone).exists(), "{gone}");
         }
         assert!(workspace.list().unwrap().changeset.is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn staging_restores_guest_modes_without_copying_overlay_attributes() {
+        let s = scratch();
+        let mut workspace = LayerCloner::new(&s.base)
+            .clone_workspace(&s.source)
+            .unwrap();
+        for (name, mode) in [("private", 0o600), ("shared", 0o666), ("run", 0o751)] {
+            guest_file(workspace.root(), name, "data", 0o100000 | mode);
+        }
+        let listed = workspace.list().unwrap();
+        let result = workspace.apply(&listed).unwrap();
+        assert!(result.refused.is_empty());
+        assert_eq!(result.written, listed.changeset);
+        for (name, mode) in [("private", 0o600), ("shared", 0o666), ("run", 0o751)] {
+            let path = s.source.join(name);
+            assert_eq!(host_permissions(&fs::metadata(&path).unwrap()), mode);
+            assert_eq!(ampoule_upper::override_mode(&path), None);
+            assert_eq!(fs::read(path).unwrap(), b"data");
+        }
     }
 
     #[test]

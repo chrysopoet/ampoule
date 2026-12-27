@@ -15,12 +15,6 @@ No goal recorded.
 
 ## Plan
 
-### Next
-
-- `chrysopoet/ampoule/toolchain-criteria` Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack · ready
-- `chrysopoet/ampoule/build-peak-and-write-timing` What the rest of the build's peak is, and which step of the write run is slower · ready
-- `chrysopoet/ampoule/apply-speed` Apply a run's changes to the folder faster · ready
-
 ### Later
 
 - `chrysopoet/ampoule/grader-worlds` Prove Apprentice candidate and grader worlds are independent
@@ -63,6 +57,7 @@ No goal recorded.
 ### Inbox
 
 - `chrysopoet/ampoule/reviewed-delete-test` Explain the intermittent reviewed deletion assertion
+- `chrysopoet/ampoule/reflected-secret` Clarify the trust placed in a host receiving a secret
 
 ## Open questions
 

@@ -38,6 +38,9 @@ use crate::protocol::{
 };
 use crate::terminal::{signal_of, Controller, Pty};
 
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+mod canary;
+
 /// Why the runner stopped: the exit code it ends with, and its words for standard error.
 #[derive(Debug)]
 pub struct Failure {
