@@ -299,6 +299,9 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
 mod vm {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    mod idle;
+
     #[cfg(unix)]
     /// A home of the test's own, with a repository `project` that has a `src` folder, a policy, and
     /// a copy of the command with no runner beside it, so a run stops after its workspace is found

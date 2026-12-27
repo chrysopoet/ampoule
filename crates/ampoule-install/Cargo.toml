@@ -38,5 +38,9 @@ name = "packs"
 path = "measurements/installation/packs.rs"
 
 [[example]]
+name = "install-pair"
+path = "measurements/installation/install-pair.rs"
+
+[[example]]
 name = "first-userland"
 path = "measurements/installation/first-userland.rs"

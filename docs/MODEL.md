@@ -19,23 +19,19 @@ No goal recorded.
 
 - `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions
 - `chrysopoet/ampoule/userland-exec-footprint` A program of the userland that holds less in a world
-- `chrysopoet/ampoule/pack-first-use-cost` A pack's first use, faster
 - `chrysopoet/ampoule/git-internal-changes` Changes inside .git, as when a command commits in the copy
 - `chrysopoet/ampoule/section-text-from-spile` Write a first policy's network section with a writer of spile's, not by hand
 - `chrysopoet/ampoule/linux-host` Linux steps of the plan
 - `chrysopoet/ampoule/windows-verification` Run the contract tests and the change-time check on a real Windows machine
-- `chrysopoet/ampoule/concurrent-case-packs` Two runs that build case-sensitive packs at once
 - `chrysopoet/ampoule/swarm-clone-start` A clone that starts sooner than a world booted fresh
 - `chrysopoet/ampoule/swarm-clone-writes-and-threads` Clones that write, and clones of a command with threads
 - `chrysopoet/ampoule/swarm-command` A command of ampoule that starts a swarm
 - `chrysopoet/ampoule/fork-priority-cost` Measure what background priority saves the real call when guesses miss
 - `chrysopoet/ampoule/several-workspace-folders` Several folders in a workspace
 - `chrysopoet/ampoule/slower-disk` Measure the cold cost on a slower host disk
-- `chrysopoet/ampoule/policy-feedback` Offer a scoped grant and preview external actions
 - `chrysopoet/ampoule/world-boundaries` Stop a world when its enforcing service disappears
 - `chrysopoet/ampoule/target-receipts` State and test which outputs agree across hosts
 - `chrysopoet/ampoule/compute-ports` Evaluate explicit compute and guest service grants
-- `chrysopoet/ampoule/idle-world-cost` Compare idle reclaim and wake costs in a Belljar session
 - `chrysopoet/ampoule/effect-grants` Translate operation requirements into bounded execution grants
 
 ### Inbox
@@ -43,6 +39,7 @@ No goal recorded.
 - `chrysopoet/ampoule/reviewed-delete-test` Explain the intermittent reviewed deletion assertion
 - `chrysopoet/ampoule/reflected-secret` Clarify the trust placed in a host receiving a secret
 - `chrysopoet/ampoule/cargo-run-launch` Explain guest Cargo launch failure after a successful build
+- `chrysopoet/ampoule/interrupted-pack-mount` Diagnose pack mounts left after an interrupted build
 
 ## Open questions
 
