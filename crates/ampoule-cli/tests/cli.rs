@@ -1526,12 +1526,8 @@ mod vm {
         assert!(!program.join("x").exists());
     }
 
-    /// Fetch once with the two registry hosts, then rebuild offline after a denial.
     #[cfg(target_os = "macos")]
-    #[test]
-    #[ignore = "needs signed runner, cached criteria packs and explicit crates.io network access"]
-    fn a_locked_registry_build_records_an_unlisted_host_refusal() {
-        let real = real();
+    fn pin_rust_packs(real: &Real) {
         let cache = PathBuf::from(std::env::var_os("AMPOULE_TEST_TOOLCHAINS").unwrap());
         let mut lock = String::from("lock = 1\n");
         for (kind, version, digest) in [
@@ -1562,6 +1558,109 @@ mod vm {
             ));
         }
         fs::write(real.policy.with_extension("lock"), lock).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs signed runner and cached criteria packs"]
+    fn offline_cargo_and_direct_launch_use_the_same_binary() {
+        let real = real();
+        pin_rust_packs(&real);
+        fs::write(
+            &real.policy,
+            r#"memory_mib = 4096
+cpus = 2
+toolchains = ["rust@1.100.1", "userland@2026.12.21"]
+"#,
+        )
+        .unwrap();
+        let project = &real.project;
+        fs::create_dir_all(project.join("dep/src")).unwrap();
+        fs::create_dir(project.join("src")).unwrap();
+        fs::write(
+            project.join("Cargo.toml"),
+            r#"[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+dep = { path = "dep" }
+[[test]]
+name = "child"
+path = "src/child.rs"
+harness = false
+"#,
+        )
+        .unwrap();
+        fs::write(
+            project.join("dep/Cargo.toml"),
+            "[package]\nname='dep'\nversion='0.1.0'\n",
+        )
+        .unwrap();
+        fs::write(project.join("dep/src/lib.rs"), "pub const VALUE:u8 = 42;").unwrap();
+        fs::write(
+            project.join("src/main.rs"),
+            r#"use std::os::unix::process::CommandExt;
+fn main() {
+    assert_eq!(dep::VALUE, 42);
+    if std::env::args().nth(1).as_deref() == Some("exec") {
+        let worker = std::thread::spawn(std::thread::park);
+        let mut next = std::process::Command::new("./target/debug/probe");
+        assert_eq!(next.exec().raw_os_error(), Some(11));
+        worker.thread().unpark();
+        worker.join().unwrap();
+        panic!("{}", next.exec());
+    }
+    println!("ready");
+}"#,
+        )
+        .unwrap();
+        fs::write(
+            project.join("src/child.rs"),
+            r#"fn main() {
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_probe")).status().unwrap();
+    assert!(result.success());
+}"#,
+        )
+        .unwrap();
+        let events = session(
+            &real,
+            &real.policy,
+            &[
+                r#"{"argv":["sh","-ec","cargo generate-lockfile --offline; cargo run --frozen"],"timeout_ms":90000}"#,
+                r#"{"argv":["./target/debug/probe"]}"#,
+                r#"{"argv":["cargo","run","--frozen"],"timeout_ms":90000}"#,
+                r#"{"argv":["cargo","run","--frozen","-j1"],"timeout_ms":90000}"#,
+                r#"{"argv":["./target/debug/probe","exec"]}"#,
+                r#"{"argv":["cargo","test","--frozen","--test","child"],"timeout_ms":90000}"#,
+            ],
+        );
+        let exits: Vec<_> = events.iter().filter(|e| e["event"] == "exited").collect();
+        assert_eq!(exits.len(), 6);
+        for (index, exit) in exits.iter().enumerate() {
+            let output: String = events
+                .iter()
+                .filter(|e| e["command"] == index)
+                .filter_map(|e| e["text"].as_str())
+                .collect();
+            if matches!(index, 0 | 2 | 3) {
+                assert_eq!(exit["exit"]["code"], 101, "{output}");
+                assert!(output.contains("os error 11"), "{output}");
+                assert!(!output.lines().any(|line| line == "ready"));
+            } else {
+                assert_eq!(exit["exit"]["code"], 0, "{output}");
+                assert!(output.lines().any(|line| line == "ready"), "{output}");
+            }
+        }
+    }
+
+    /// Fetch once with the two registry hosts, then rebuild offline after a denial.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs signed runner, cached criteria packs and explicit crates.io network access"]
+    fn a_locked_registry_build_records_an_unlisted_host_refusal() {
+        let real = real();
+        pin_rust_packs(&real);
         fs::write(
             &real.policy,
             r#"memory_mib = 4096

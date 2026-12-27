@@ -45,6 +45,21 @@ checks Rust and linker commands in a clean guest, exercises both registry
 hosts and an unlisted control, then cleans and rebuilds with frozen inputs,
 offline mode and an unusable proxy.
 
+### Launching a compiled program in a guest
+
+With Rust 1.100.1, run `cargo build --frozen` and launch the binary as a
+separate command. In the signed offline test
+`offline_cargo_and_direct_launch_use_the_same_binary`, the guest also runs
+the binary from a child started by `cargo test --frozen --test child`.
+
+On the same two-CPU guest, `cargo run --frozen` compiled the local dependency
+and program but failed to start the program with OS error 11. A cached build
+and `-j1` gave the same result. Belljar refuses `execve` while the calling
+process has more than one thread. The test reproduces this refusal with
+one parked worker and replaces the process successfully after joining it.
+This explains how a launch can fail even with a valid binary. The test
+does not observe Cargo's internal threads directly.
+
 The sandbox policy file, in TOML ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It reads the file, checks it against the sandbox's rules, and says what a run is given. Any product that reads the same file uses this crate, so the rules live in one place.
 
 It depends on the core [`ampoule-sandbox`](../ampoule-sandbox/README.md), [`ampoule-potion`](../ampoule-potion/README.md) (a pack's reference and its lock), potion, and [spile](https://github.com/chrysopoet/spile)'s `spile-toml`, which reads the network section.
