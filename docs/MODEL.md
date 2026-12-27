@@ -17,7 +17,6 @@ No goal recorded.
 
 ### Next
 
-- `chrysopoet/ampoule/relay-scratch-path` Support long temporary paths when installing a guest toolchain · ready
 - `chrysopoet/ampoule/reviewed-delete-test` Explain the intermittent reviewed deletion assertion · ready
 - `chrysopoet/ampoule/install-apply-cost` Profile applying a complete installer output tree · ready
 - `chrysopoet/ampoule/reflected-secret` Clarify the trust placed in a host receiving a secret · ready
