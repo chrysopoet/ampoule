@@ -27,3 +27,47 @@ the preflight recheck. Require exact ordered paths, no refusals and the
 original tree digest after applying. The timed interval excludes preparation,
 the final digest check and cleanup. The fixture has no guest override attributes.
 Separate regression tests cover override modes and concurrent changes.
+
+## Pinned vendored workspace
+
+Export `V` as a new absolute scratch directory on macOS APFS.
+From the Ampoule checkout prepare the input with Cargo 1.100.0.
+
+```sh
+mkdir "$V/fixture"
+git -C ../../carboy/src archive 182da39 Cargo.toml Cargo.lock crates | tar -xf - -C "$V/fixture"
+(cd "$V/fixture" && cargo vendor --locked --offline vendor >/dev/null)
+cargo build --release --locked --offline -p ampoule-clone --example pinned
+target/release/examples/pinned identify
+```
+
+Identify edits an independent temporary copy. Check both digests against
+pinned.toml. Place the reference executable at `$V/before` and the candidate
+at `$V/after`. For an initial control use the same executable twice. Both
+file hashes are recorded. Each trial starts with an APFS copy, validates its
+digest and times workspace creation, listing and application separately.
+It replaces Cargo.toml and adds note.txt. It checks the source stays intact
+before application, the exact paths and kinds, no refusals and the complete
+result digest. Preparation, validation, editing and cleanup are untimed.
+
+```sh
+ledgerbook spec check crates/ampoule-clone/measurements/workspace/pinned.toml
+ledgerbook spec run crates/ampoule-clone/measurements/workspace/pinned.toml
+```
+
+Set BATCH to the returned ID. Require 28 successful trials with seven per
+group, then check every phase. An inconclusive comparison gives no evidence
+of an improvement. Compare changes within each adapter, never by trading a
+slower stage against a faster one.
+
+```sh
+set -e
+ledgerbook summary --measurement ampoule-pinned-workspace --batch "$BATCH" --require-completed
+for adapter in disk layer; do
+  for phase in clone list apply; do
+    ledgerbook compare --measurement ampoule-pinned-workspace --batch "$BATCH" \
+      --observation "$phase" --a "$adapter-before" --b "$adapter-after" \
+      --require-not-worse "$adapter-after"
+  done
+done
+```

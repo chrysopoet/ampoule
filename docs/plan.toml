@@ -54,6 +54,7 @@ Expose a named session to external harnesses. Bind checkpoints to tool receipts 
 id = "chrysopoet/ampoule/workspace-pinned-evaluation"
 horizon = "later"
 title = "A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project"
+category = "experiment"
 design = '''
 The VM sandbox chooses `LayerCloner` for the project and `DiskCloner` for the world's root, and both pass the workspace and kept-copy contracts, but no pinned evaluation judges the choice. Add a ledgerbook spec on a fixed project (the vendored crates, pinned by digest) that records the time to make a copy, to list a fixed set of changes, and to apply them, for each cloner, so a later cloner, or a change to the layer, is accepted only when it is no worse on each. Needs nothing else.
 '''
