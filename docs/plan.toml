@@ -152,14 +152,6 @@ The cold measurement used the Mac's SSD. A slower host disk could show a cost. N
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/policy-feedback"
-horizon = "later"
-title = "Offer a scoped grant and preview external actions"
-design = '''
-For denied files and hosts, identify the rule, offer a session-only grant once and test expiry. Stage pushes and other external effects for explicit review. Prove cancellation sends nothing.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/world-boundaries"
 horizon = "later"
 title = "Stop a world when its enforcing service disappears"

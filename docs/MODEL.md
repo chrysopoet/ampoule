@@ -31,7 +31,6 @@ No goal recorded.
 - `chrysopoet/ampoule/fork-priority-cost` Measure what background priority saves the real call when guesses miss
 - `chrysopoet/ampoule/several-workspace-folders` Several folders in a workspace
 - `chrysopoet/ampoule/slower-disk` Measure the cold cost on a slower host disk
-- `chrysopoet/ampoule/policy-feedback` Offer a scoped grant and preview external actions
 - `chrysopoet/ampoule/world-boundaries` Stop a world when its enforcing service disappears
 - `chrysopoet/ampoule/target-receipts` State and test which outputs agree across hosts
 - `chrysopoet/ampoule/compute-ports` Evaluate explicit compute and guest service grants
