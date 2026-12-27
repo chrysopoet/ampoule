@@ -24,18 +24,6 @@ namespace = "chrysopoet/ampoule"
 
 # --------------------------------------------------------------- next
 
-[[item]]
-id = "chrysopoet/ampoule/install-apply-cost"
-horizon = "next"
-title = "Profile applying a complete installer output tree"
-evidence = "On Apple Silicon, Potion batch 20261227T171924-752b passed all 28 offline CPython 3.13.18 trials. Median workspace time rose from 1096 ms before apply to 1967 ms through apply. The comparison in guest temporary storage without workspace output differed by 8 ms. Batch 20261227T171752-f846 showed a similar 864 ms gap."
-acceptance = "Identify the cost of review, file staging and cleanup separately. Recheck the installed tree digest, stale path refusals, failure recovery and private workspace boundaries before adopting any speedup."
-occurrences = 1
-observed = 2026-12-27
-design = '''
-Use the matched offline release-apply fixture and a disposable case-sensitive work volume. Keep the existing guest and approved network boundary.
-'''
-
 # --------------------------------------------------------------- later
 
 [[item]]
