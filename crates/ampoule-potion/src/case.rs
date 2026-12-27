@@ -68,6 +68,79 @@ struct Mount {
     point: PathBuf,
     image: PathBuf,
     tool: Hdiutil,
+    _owner: Owner,
+}
+
+const OWNER: &str = "attachment-v1";
+
+#[derive(Debug)]
+struct Owner(fs::File);
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        // A concurrent process launch can briefly retain a duplicate handle.
+        let _ = self.0.unlock();
+    }
+}
+
+/// What the build record says about an image and mount point observed together.
+/// A preview never authorizes a detach.
+#[derive(Debug, PartialEq, Eq)]
+pub enum MountStatus {
+    /// A build still holds the attachment's lock.
+    Active,
+    /// The pair matches, but the build no longer holds the lock.
+    Unheld,
+    /// No matching ownership record, including images from earlier versions.
+    Unknown,
+}
+
+fn record_owner(private: &Path, point: &Path) -> io::Result<Owner> {
+    use std::io::Write;
+    let mut file = fs::File::create_new(private.join(OWNER))?;
+    file.lock()?;
+    file.write_all(point.as_os_str().as_encoded_bytes())?;
+    Ok(Owner(file))
+}
+
+/// Inspect a pair from the system's attached image list. Never open the
+/// backing image for writing or change the attachment, even for an old build.
+pub fn preview_mount(image: &Path, point: &Path) -> io::Result<MountStatus> {
+    use std::io::Read;
+    let Some(private) = image.parent() else {
+        return Ok(MountStatus::Unknown);
+    };
+    if image.file_name() != Some("case.sparseimage".as_ref())
+        || !image.symlink_metadata()?.is_file()
+        || !private.symlink_metadata()?.is_dir()
+    {
+        return Ok(MountStatus::Unknown);
+    }
+    let path = private.join(OWNER);
+    match path.symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(MountStatus::Unknown),
+        Err(e) => return Err(e),
+        Ok(meta) if !meta.is_file() => return Ok(MountStatus::Unknown),
+        Ok(_) => {}
+    }
+    let file = fs::File::open(path)?;
+    let point = point.canonicalize()?;
+    let expected = point.as_os_str().as_encoded_bytes();
+    let mut bytes = Vec::new();
+    (&file)
+        .take(expected.len() as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes != expected {
+        return Ok(MountStatus::Unknown);
+    }
+    match file.try_lock_shared() {
+        Ok(()) => {
+            file.unlock()?;
+            Ok(MountStatus::Unheld)
+        }
+        Err(fs::TryLockError::WouldBlock) => Ok(MountStatus::Active),
+        Err(fs::TryLockError::Error(e)) => Err(e),
+    }
 }
 
 /// Whether the folder `dir` tells apart names differing only in case: a file is made, and looked
@@ -115,11 +188,15 @@ impl CaseFolder {
             });
         }
         fs::create_dir_all(images).map_err(PackError::StoreFailed)?;
+        let mount = unique(
+            &work.canonicalize().map_err(PackError::StoreFailed)?,
+            "case",
+        );
         let private = unique(images, "build");
         fs::create_dir(&private).map_err(PackError::StoreFailed)?;
         let image = private.join("case.sparseimage");
-        let mount = unique(work, "case");
-        let attach = || {
+        let attach = || -> Result<Owner, PackError> {
+            let owner = record_owner(&private, &mount).map_err(PackError::StoreFailed)?;
             hdiutil.run(&[
                 "create".as_ref(),
                 "-quiet".as_ref(),
@@ -145,22 +222,24 @@ impl CaseFolder {
                 ])
                 .inspect_err(|_| {
                     let _ = fs::remove_dir(&mount);
-                })
+                })?;
+            Ok(owner)
         };
-        if let Err(error) = attach() {
+        let owner = attach().inspect_err(|_| {
             // A failed attach might still have left a live mount.
             if matches!(mount.try_exists(), Ok(false)) {
                 let _ = fs::remove_file(&image);
+                let _ = fs::remove_file(private.join(OWNER));
                 let _ = fs::remove_dir(&private);
             }
-            return Err(error);
-        }
+        })?;
         let folder = CaseFolder {
             path: mount.join("work"),
             _mount: Some(Mount {
                 point: mount,
                 image,
                 tool: hdiutil.clone(),
+                _owner: owner,
             }),
         };
         fs::create_dir_all(&folder.path).map_err(PackError::StoreFailed)?;
@@ -217,6 +296,7 @@ impl Drop for Mount {
             let _ = fs::remove_dir(&self.point);
             let _ = fs::remove_file(&self.image);
             if let Some(dir) = self.image.parent() {
+                let _ = fs::remove_file(dir.join(OWNER));
                 let _ = fs::remove_dir(dir);
             }
         }
@@ -226,6 +306,75 @@ impl Drop for Mount {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_requires_the_recorded_pair_and_a_released_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let point = dir.path().canonicalize().unwrap();
+        let image = point.join("case.sparseimage");
+        fs::write(&image, "legacy").unwrap();
+        assert_eq!(preview_mount(&image, &point).unwrap(), MountStatus::Unknown);
+        let owner = record_owner(&point, &point).unwrap();
+        let duplicate = owner.0.try_clone().unwrap();
+        assert_eq!(preview_mount(&image, &point).unwrap(), MountStatus::Active);
+        drop(owner);
+        let other = point.parent().unwrap();
+        assert_eq!(preview_mount(&image, other).unwrap(), MountStatus::Unknown);
+        assert_eq!(preview_mount(&image, &point).unwrap(), MountStatus::Unheld);
+        drop(duplicate);
+        assert_eq!(fs::read(&image).unwrap(), b"legacy");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "interrupts a disposable APFS build beside a live one"]
+    fn an_interrupted_build_can_be_previewed_beside_a_live_build() {
+        const CHILD: &str = "AMPOULE_INTERRUPTED_BUILD_FIXTURE";
+        if let Some(base) = std::env::var_os(CHILD) {
+            let base = PathBuf::from(base);
+            let _folder = CaseFolder::make(&base, &base, &Hdiutil::default()).unwrap();
+            // Exit without running destructors, as on interruption.
+            std::process::exit(0);
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        assert!(!tells_case_apart(&root).unwrap());
+        let tool = Hdiutil::default();
+        let live = CaseFolder::make(&root, &root, &tool).unwrap();
+        let active = live._mount.as_ref().unwrap();
+        let child = root.join("child");
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "an_interrupted_build_can_be_previewed_beside_a_live_build",
+            ])
+            .env(CHILD, &child)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let find = |prefix: &str| {
+            child
+                .read_dir()
+                .unwrap()
+                .flatten()
+                .find(|e| e.file_name().to_string_lossy().starts_with(prefix))
+                .unwrap()
+                .path()
+        };
+        let image = find(".build-").join("case.sparseimage");
+        let point = find(".case-");
+        let preview = preview_mount(&image, &point);
+        let retained = point.join("work").is_dir();
+        // Only this test's child created an attachment inside this fresh directory.
+        tool.run(&["detach".as_ref(), point.as_os_str()]).unwrap();
+        assert!(retained);
+        assert_eq!(preview.unwrap(), MountStatus::Unheld);
+        assert_eq!(
+            preview_mount(&active.image, &active.point).unwrap(),
+            MountStatus::Active
+        );
+        assert!(live.path().is_dir());
+    }
 
     #[test]
     fn a_plain_folder_is_made_and_removed() {
@@ -289,6 +438,7 @@ mod tests {
             point: dir.path().join("mount"),
             image: image.clone(),
             tool: Hdiutil::at("/usr/bin/false"),
+            _owner: record_owner(dir.path(), &dir.path().join("mount")).unwrap(),
         });
         assert_eq!(fs::read_to_string(image).unwrap(), "still in use");
     }

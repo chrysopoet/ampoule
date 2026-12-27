@@ -18,7 +18,6 @@ No goal recorded.
 ### Next
 
 - `chrysopoet/ampoule/install-apply-cost` Profile applying a complete installer output tree · ready
-- `chrysopoet/ampoule/interrupted-pack-mount` Diagnose pack mounts left after an interrupted build · ready
 
 ### Later
 
