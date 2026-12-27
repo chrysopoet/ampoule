@@ -75,6 +75,7 @@ id = "chrysopoet/ampoule/swarm-clone-start"
 horizon = "later"
 title = "A clone that starts sooner than a world booted fresh"
 adr = ["chrysopoet/ampoule/nm3g"]
+category = "experiment"
 design = '''
 Each clone of a swarm is a runner of its own whose belljar platform reads the whole kept state for its digest, so a lone clone takes longer than a world booted fresh, in proportion to the memory kept (ADR nm3g; measurement `ampoule-clone-swarm`). Two ways: a check of the kept state that a new process need not repeat, which needs an item for belljar's plan that does not exist yet (its `clone` item checks the digest once per file per platform); or a runner that runs many clones of one kept state, one platform for all of them, which runs them one after another. Measured with ledgerbook (`measurements/sandbox-sessions/swarm.toml`) before and after.
 '''

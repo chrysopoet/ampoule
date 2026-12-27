@@ -18,7 +18,7 @@ use sequester::NotStarted;
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 11;
+pub const PROTOCOL: u32 = 12;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -46,6 +46,10 @@ const ASK_KEEP: u8 = 0x40;
 /// The first byte of the runner's own request to run its clone.
 #[cfg(unix)]
 const ASK_CLONE: u8 = 0x41;
+#[cfg(unix)]
+const ASK_CHECKED_CLONE: u8 = 0x42;
+#[cfg(unix)]
+const CHECKED_LIMIT: usize = INPUT_LIMIT + 1 + std::mem::size_of::<[u64; 7]>();
 
 /// A request a runner reads: one of the wire's, or one of its own.
 #[cfg(unix)]
@@ -59,6 +63,8 @@ pub enum Asked {
     /// Run the clone this runner holds, with these bytes as its standard input. Answered with
     /// [`Answer::Ran`].
     Clone(Vec<u8>),
+    /// As [Asked::Clone], with the identity returned by the snapshot writer.
+    CheckedClone([u64; 7], Vec<u8>),
 }
 
 /// The payload of a wire request's frame.
@@ -87,6 +93,12 @@ pub fn write_asked(
             payload.extend_from_slice(input);
             write_frame(to, &payload, INPUT_LIMIT + 1)
         }
+        Asked::CheckedClone(words, input) => {
+            let mut payload = vec![ASK_CHECKED_CLONE];
+            put_identity(&mut payload, words);
+            payload.extend_from_slice(input);
+            write_frame(to, &payload, CHECKED_LIMIT)
+        }
     }
 }
 
@@ -94,7 +106,7 @@ pub fn write_asked(
 #[cfg(unix)]
 pub fn read_asked(from: &mut impl std::io::Read) -> Result<Option<Asked>, ampoule_wire::WireError> {
     use ampoule_wire::WireError;
-    let Some(payload) = read_frame(from, INPUT_LIMIT + 1)? else {
+    let Some(payload) = read_frame(from, CHECKED_LIMIT)? else {
         return Ok(None);
     };
     // A wire request read back from its own frame, so its limits and its checks are the wire's.
@@ -113,7 +125,21 @@ pub fn read_asked(from: &mut impl std::io::Read) -> Result<Option<Asked>, ampoul
             Request::Run(run) => Ok(Some(Asked::Keep(run))),
             _ => Err(WireError::Malformed),
         },
+        Some(&ASK_CLONE) if payload.len() > INPUT_LIMIT + 1 => Err(WireError::TooLarge {
+            length: payload.len(),
+        }),
         Some(&ASK_CLONE) => Ok(Some(Asked::Clone(payload[1..].to_vec()))),
+        Some(&ASK_CHECKED_CLONE) => {
+            let mut reader = Reader {
+                bytes: &payload,
+                at: 1,
+            };
+            let words = reader.identity().map_err(|_| WireError::Malformed)?;
+            Ok(Some(Asked::CheckedClone(
+                words,
+                payload[reader.at..].to_vec(),
+            )))
+        }
         _ => Ok(Some(Asked::Wire(wire(&payload)?))),
     }
 }
@@ -692,6 +718,8 @@ pub enum Answer {
         number: u32,
         /// The SHA-256 of the state's file.
         digest: [u8; 32],
+        /// The snapshot writer's file identity, for the clone platform to compare.
+        checked: [u64; 7],
         /// The bytes of the world's memory it keeps.
         memory: u64,
         /// What the command wrote before it waited, both streams together, at most
@@ -730,6 +758,12 @@ const END_UNKNOWN_CALL: u8 = 2;
 const END_FAILED: u8 = 4;
 const END_KEEP_REFUSED: u8 = 5;
 const END_OUT_OF_MEMORY: u8 = 6;
+
+fn put_identity(out: &mut Vec<u8>, words: &[u64; 7]) {
+    for word in words {
+        out.extend_from_slice(&word.to_be_bytes());
+    }
+}
 
 fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
@@ -805,12 +839,14 @@ impl Answer {
             Answer::Kept {
                 number,
                 digest,
+                checked,
                 memory,
                 output,
             } => {
                 out.push(KEPT);
                 out.extend_from_slice(&number.to_be_bytes());
                 out.extend_from_slice(digest);
+                put_identity(&mut out, checked);
                 out.extend_from_slice(&memory.to_be_bytes());
                 put_bytes(&mut out, output);
             }
@@ -899,6 +935,7 @@ impl Answer {
             KEPT => {
                 let number = u32::from_be_bytes(reader.array()?);
                 let digest = reader.array()?;
+                let checked = reader.identity()?;
                 let memory = u64::from_be_bytes(reader.array()?);
                 let output = reader.bytes()?.to_vec();
                 if output.len() > OUTPUT_LIMIT {
@@ -907,6 +944,7 @@ impl Answer {
                 Answer::Kept {
                     number,
                     digest,
+                    checked,
                     memory,
                     output,
                 }
@@ -926,6 +964,14 @@ struct Reader<'b> {
 }
 
 impl<'b> Reader<'b> {
+    fn identity(&mut self) -> Result<[u64; 7], AnswerError> {
+        let mut words = [0; 7];
+        for word in &mut words {
+            *word = u64::from_be_bytes(self.array()?);
+        }
+        Ok(words)
+    }
+
     fn take(&mut self, n: usize) -> Result<&'b [u8], AnswerError> {
         let end = self.at.checked_add(n).ok_or(AnswerError::Malformed)?;
         let taken = self.bytes.get(self.at..end).ok_or(AnswerError::Malformed)?;
@@ -1164,6 +1210,7 @@ mod tests {
             Asked::Keep(run),
             Asked::Clone(b"task 1\n".to_vec()),
             Asked::Clone(vec![]),
+            Asked::CheckedClone([0, 1, 2, 3, 4, 5, u64::MAX], vec![0, 255]),
         ] {
             let mut bytes = vec![];
             write_asked(&mut bytes, &asked).unwrap();
@@ -1172,6 +1219,11 @@ mod tests {
         let mut too_much = vec![];
         let big = Asked::Clone(vec![0; INPUT_LIMIT + 1]);
         assert!(write_asked(&mut too_much, &big).is_err());
+        let big = Asked::CheckedClone([0; 7], vec![0; INPUT_LIMIT + 1]);
+        assert!(write_asked(&mut too_much, &big).is_err());
+        let mut short = vec![];
+        write_frame(&mut short, &[ASK_CHECKED_CLONE, 0], CHECKED_LIMIT).unwrap();
+        assert!(read_asked(&mut short.as_slice()).is_err());
     }
 
     #[test]

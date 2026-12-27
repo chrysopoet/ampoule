@@ -48,6 +48,7 @@ fn answer() -> impl Strategy<Value = Answer> {
             |(number, digest, memory, output)| Answer::Kept {
                 number,
                 digest,
+                checked: [memory; 7],
                 memory,
                 output,
             }
