@@ -38,6 +38,7 @@ id = "chrysopoet/ampoule/build-peak-and-write-timing"
 horizon = "next"
 title = "What the rest of the build's peak is, and which step of the write run is slower"
 adr = ["chrysopoet/ampoule/494k"]
+category = "experiment"
 design = '''
 Find what the rest of the build's peak is, whether a shorter sampling interval removes it at an acceptable cost, and which step of the write run is slower, and why. Measured with ledgerbook.
 '''
