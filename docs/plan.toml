@@ -203,3 +203,15 @@ observed = 2026-12-27
 design = '''
 Compare direct and Cargo launches with an offline dependency and inspect guest process limits when launch fails.
 '''
+
+[[item]]
+id = "chrysopoet/ampoule/interrupted-pack-mount"
+horizon = "inbox"
+title = "Diagnose pack mounts left after an interrupted build"
+evidence = "After the overlapping build tests removed their private images, hdiutil info still listed a legacy case.sparseimage in a temporary toolchain store last modified ten days earlier. Its owner and continued use were unknown."
+acceptance = "Interrupt a disposable build and distinguish its retained mount from a parallel live build and a legacy mount with unknown ownership. Leave both unrelated mounts unchanged."
+occurrences = 1
+observed = 2026-12-27
+design = '''
+Record attachment ownership for diagnostics and preview orphan candidates without detaching on age alone.
+'''
