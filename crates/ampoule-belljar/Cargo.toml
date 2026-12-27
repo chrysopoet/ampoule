@@ -52,6 +52,10 @@ tempfile = "3"
 belljar-testkit = { path = "../../../../belljar/src/crates/belljar-testkit" }
 
 [[example]]
+name = "markers"
+path = "measurements/sandbox-sessions/markers.rs"
+
+[[example]]
 name = "fork"
 path = "measurements/sandbox-sessions/fork.rs"
 
