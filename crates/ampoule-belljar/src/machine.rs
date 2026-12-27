@@ -28,7 +28,8 @@ use crate::refused;
 /// proportion to the bytes of the root and the grants.
 const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// How often the runner is asked while it starts.
+/// First retry for a fast local start. Double up to the normal polling interval.
+const FIRST_POLL: Duration = Duration::from_micros(250);
 const POLL: Duration = Duration::from_millis(5);
 
 /// How long one answer to a ping may take while the runner starts.
@@ -185,6 +186,7 @@ fn wait_for_runner(
     timeout: Duration,
 ) -> Result<(), Error> {
     let deadline = Instant::now() + timeout;
+    let mut pause = FIRST_POLL;
     loop {
         if let Ok(ServiceState::Exited(code)) = service.state() {
             return Err(runner_ended(service, code));
@@ -202,8 +204,31 @@ fn wait_for_runner(
                 ),
             )));
         }
-        thread::sleep(POLL);
+        thread::sleep(next_pause(
+            &mut pause,
+            deadline.saturating_duration_since(Instant::now()),
+        ));
     }
+}
+
+fn next_pause(pause: &mut Duration, remaining: Duration) -> Duration {
+    let sleep = (*pause).min(remaining);
+    *pause = (*pause * 2).min(POLL);
+    sleep
+}
+
+#[test]
+fn polling_backs_off_without_sleeping_past_the_remaining_budget() {
+    let mut pause = FIRST_POLL;
+    for micros in [250, 500, 1000, 2000, 4000, 5000, 5000] {
+        assert_eq!(
+            next_pause(&mut pause, Duration::MAX),
+            Duration::from_micros(micros)
+        );
+    }
+    let tail = Duration::from_micros(25);
+    assert_eq!(next_pause(&mut pause, tail), tail);
+    assert_eq!(next_pause(&mut pause, Duration::ZERO), Duration::ZERO);
 }
 
 fn ping(socket: &Path) -> bool {

@@ -34,3 +34,32 @@ execution, session finish, report and signed document creation, and cleanup
 through output. `outside` is the residual including process launch, profile
 output, exit and the parent collecting output. The parts sum to the total
 for an individual command. Their separate medians need not add up.
+
+## Runner polling and first image
+
+`startup-variants.toml` measures wall time through CLI exit. Use a disposable
+checkout at 8089c28 beside the same dependencies. In each clean build apply
+the indicated patches from this folder with `git apply --unidiff-zero` at
+that exact revision. Build with
+`cargo build --offline --locked --release --bin ampoule --bin ampoule-belljar-runner`.
+Copy the two binaries from `target/release` to the corresponding directory
+under a private absolute `BIN_ROOT`. Sign each copy of the runner using
+`codesign -s - -f --entitlements crates/ampoule-belljar/hypervisor.entitlements`.
+
+| Directory | Patches |
+| --- | --- |
+| fixed | none |
+| wait | startup-wait.patch |
+| image | startup-image.patch |
+| both | both |
+
+Use an isolated home at `$BIN_ROOT/home` with the 2026.12.22 aarch64
+userland pack and root lock. Register its `project` folder with workroom,
+including an empty `.git` and `notes.txt` containing `before`. Use a private
+`policy.toml` in the home with 512 MiB, two CPUs and no external grants.
+Before timing, warm each binary with a VM command that checks the contents
+and writes a private change. Require one reported edit and unchanged host
+bytes. Check that exit 9 fails the zero exit gate. Use the same home for
+all arms. Remove the isolated home's receipt key before releasing scratch.
+Compare each single change to fixed with Ledgerbook on `wall_time`. The
+combined arm alone cannot establish the value of either individual change.

@@ -57,6 +57,7 @@ id = "chrysopoet/ampoule/first-image-no-sync"
 horizon = "later"
 title = "Measure again the world's first image written without a sync, and the runner looked for at doubling waits"
 adr = ["chrysopoet/ampoule/9n8d"]
+category = "experiment"
 design = '''
 Tried in the loop of 2026-12-15 and not kept: the two together gave about 4 ms (63.1 to 59.2 ms, 50 runs each), which ledgerbook's compare then called within the noise because the ranges overlap. Its compare now says a median's difference by a rank test, so measure both groups again over 50 or more runs with ledgerbook, on the same machine and input, and keep the change only if the difference is beyond the noise. Judge the two changes apart, since the first-image write without a sync trades durability of a throwaway image and needs its own test. Needs nothing else.
 '''

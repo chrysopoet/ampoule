@@ -1,0 +1,10 @@
+diff --git a/crates/ampoule-belljar/src/machine.rs b/crates/ampoule-belljar/src/machine.rs
+index f462c2f..f0d9708 100644
+--- a/crates/ampoule-belljar/src/machine.rs
++++ b/crates/ampoule-belljar/src/machine.rs
+@@ -187,0 +188 @@ fn wait_for_runner(
++    let mut pause = Duration::from_micros(250);
+@@ -205 +206,2 @@ fn wait_for_runner(
+-        thread::sleep(POLL);
++        thread::sleep(pause.min(deadline.saturating_duration_since(Instant::now())));
++        pause = (pause * 2).min(POLL);
