@@ -105,3 +105,29 @@ Only this caller selects seeds. It holds source, environment and flags
 fixed and changes one key field per rejection test. Those tests change
 metadata, without executing other toolchains or targets. A general caller
 must also bind source and all build inputs and trust the seed producer.
+
+## Linux ARM64 target outputs
+
+Use the same release test setup as for idle sessions. In an empty
+`TARGET_DIR`, verify the following Go 1.27.4 archives against the
+[Go release index](https://go.dev/dl/). Save them as `darwin.tgz` and
+`linux.tgz` and extract into `darwin` and `linux` respectively.
+
+| Archive | SHA-256 |
+| --- | --- |
+| go1.27.4.darwin-arm64.tar.gz | 91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4 |
+| go1.27.4.linux-arm64.tar.gz | 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92 |
+
+Export `TARGET_DIR` as an absolute path. From the repository root run
+`ledgerbook spec run crates/ampoule-vm/measurements/worlds/target.toml`.
+The native compiler cross-compiles on macOS. An ephemeral smolvm Debian
+trixie-slim VM reads only the Linux archive tree. Belljar uses the Go pack
+named in the spec with the locked userland. The Debian image tag can move.
+All three use the release's standard library and cmd/gofmt without cgo or
+module downloads. The Linux environments also run a formatting check.
+
+Compare SHA-256 of the sorted import paths, executable and fixed build ID
+control separately. Require one value across all groups per observation.
+The control must differ from the ordinary build. The import list alone
+cannot establish source or executable equality. Keep failed comparisons
+with their exact platform versions.

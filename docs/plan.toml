@@ -102,6 +102,8 @@ The cold measurement used the Mac's SSD. A slower host disk could show a cost. N
 id = "chrysopoet/ampoule/target-receipts"
 horizon = "later"
 title = "State and test which outputs agree across hosts"
+adr = ["chrysopoet/ampoule/cz6e"]
+category = "experiment"
 design = '''
 Compare locked target outputs across native, VM and compatibility runs. Distinguish matching dependencies from identical bytes. Record toolchain closure and nondeterminism without trusting an arbitrary host installation.
 '''
