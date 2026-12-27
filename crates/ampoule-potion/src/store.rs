@@ -70,6 +70,12 @@ struct Stamp {
     producer: String,
 }
 
+struct Lookup {
+    locked: Option<LockedPack>,
+    kept: Option<(LockedPack, String)>,
+    ambiguous: bool,
+}
+
 /// Checks of packs that run while the caller goes on: [`PackCheck::wait`] gives the first failure.
 #[derive(Debug)]
 pub struct PackCheck {
@@ -182,13 +188,96 @@ impl Packs {
         lines.next().is_none().then_some(found)
     }
 
+    fn image_digest(&self, row: &LockedPack, producer: &str) -> Option<String> {
+        let digest = hex(&row.digest);
+        let image = self.image(&digest);
+        let stamp = self.stamped(&digest)?;
+        (stamp.producer == producer && image.is_file() && sidecar_path(&image).is_file())
+            .then_some(stamp.image)
+    }
+
+    fn lookup(
+        &self,
+        reference: &PackRef,
+        lock: Option<&Path>,
+        producer: &str,
+    ) -> Result<Lookup, PackError> {
+        let arch = std::env::consts::ARCH;
+        if let Some(path) = lock {
+            if let Some(row) = lock::read_lock(path)?
+                .find(reference.kind, arch)
+                .filter(|p| p.version == reference.version)
+            {
+                // A pin always wins, even if its image is missing.
+                return Ok(Lookup {
+                    locked: Some(row.clone()),
+                    kept: self
+                        .image_digest(row, producer)
+                        .map(|image| (row.clone(), image)),
+                    ambiguous: false,
+                });
+            }
+        }
+        let mut result = Lookup {
+            locked: None,
+            kept: None,
+            ambiguous: false,
+        };
+        let entries = match fs::read_dir(&self.root) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(result),
+            Err(e) => return Err(PackError::StoreFailed(e)),
+        };
+        for entry in entries {
+            let entry = entry.map_err(PackError::StoreFailed)?;
+            if !entry.file_type().map_err(PackError::StoreFailed)?.is_dir() {
+                continue;
+            }
+            let Ok(identity) = lock::read_lock(&entry.path().join("pack.lock")) else {
+                continue;
+            };
+            let [row] = identity.packs() else { continue };
+            if row.kind != reference.kind
+                || row.version != reference.version
+                || row.arch != arch
+                || entry.file_name() != std::ffi::OsStr::new(&hex(&row.digest))
+            {
+                continue;
+            }
+            if let Some(image) = self.image_digest(row, producer) {
+                if result.kept.is_some() {
+                    result.kept = None;
+                    result.ambiguous = true;
+                    break;
+                }
+                result.kept = Some((row.clone(), image));
+            }
+        }
+        Ok(result)
+    }
+
+    /// Preview availability without writing a workspace lock or a check record.
+    pub fn cached(
+        &self,
+        reference: &PackRef,
+        lock: Option<&Path>,
+        writer: &dyn DiskWriter,
+    ) -> Result<bool, PackError> {
+        Ok(lock.is_some()
+            && self
+                .lookup(reference, lock, &writer.producer())?
+                .kept
+                .is_some())
+    }
+
     /// The pack `reference`, ready to mount. With its row in the lock at `lock` (same kind,
     /// architecture and version) and its image kept by `writer`'s producer, nothing is installed;
     /// an image another producer wrote is written again. The image is checked by
     /// [`Packs::check`] before a command uses it. Otherwise potion's installer builds it in `world`:
     /// a locked pack must come out with its locked digest ([`PackError::Mismatch`] if not), and an
     /// unlocked one is put in the lock with the digest it came out with. Without a world, a pack
-    /// that is not kept is [`PackError::NoInstallWorld`]. Nothing is kept from a failure.
+    /// that is not kept is [`PackError::NoInstallWorld`]. A kept pack without a lock
+    /// path or with ambiguous candidates needs a pin ([`PackError::NotLocked`]).
     pub fn ensure(
         &self,
         reference: &PackRef,
@@ -198,13 +287,16 @@ impl Packs {
         progress: &dyn Fn(&str),
     ) -> Result<ReadyPack, PackError> {
         let arch = std::env::consts::ARCH;
-        let locked = match lock {
-            Some(path) => lock::read_lock(path)?
-                .find(reference.kind, arch)
-                .filter(|p| p.version == reference.version)
-                .cloned(),
-            None => None,
-        };
+        let Lookup {
+            locked,
+            kept,
+            ambiguous,
+        } = self.lookup(reference, lock, &writer.producer())?;
+        if world.is_none() && (ambiguous || (lock.is_none() && kept.is_some())) {
+            return Err(PackError::NotLocked {
+                reference: reference.text(),
+            });
+        }
         let ready = |digest: String, image_digest: String| ReadyPack {
             reference: reference.clone(),
             image: self.image(&digest),
@@ -212,16 +304,13 @@ impl Packs {
             image_digest,
             bins: bins(reference.kind, &reference.version, arch),
         };
-        if let Some(locked) = &locked {
-            let digest = hex(&locked.digest);
-            let image = self.image(&digest);
-            if image.is_file() && sidecar_path(&image).is_file() {
-                if let Some(stamp) = self.stamped(&digest) {
-                    if stamp.producer == writer.producer() {
-                        return Ok(ready(digest, stamp.image));
-                    }
-                }
+        if let (Some(path), Some((row, image))) = (lock, kept) {
+            let pack = ready(hex(&row.digest), image);
+            if locked.is_none() {
+                self.check(&pack)?;
+                lock::add_to_lock(path, &row)?;
             }
+            return Ok(pack);
         }
         let world = world.ok_or_else(|| PackError::NoInstallWorld {
             reference: reference.text(),
@@ -352,6 +441,15 @@ impl Packs {
                 .and_then(|()| fs::rename(sidecar_path(&part), sidecar_path(&image)))
                 .and_then(|()| fs::rename(&stamp_part, self.stamp(&name)))
                 .map_err(PackError::StoreFailed)?;
+            lock::add_to_lock(
+                &dir.join("pack.lock"),
+                &LockedPack {
+                    kind: reference.kind,
+                    version: reference.version.clone(),
+                    arch: arch.to_string(),
+                    digest,
+                },
+            )?;
             Ok(written.digest)
         })();
         if result.is_err() {

@@ -1,0 +1,25 @@
+# Build the markers example at the fixture commit and the marker implementation.
+# Set MARKERS_BEFORE and MARKERS_AFTER to the corresponding absolute binary paths.
+spec = 1
+measurement = "ampoule-marker-image"
+command = ["zsh", "-ec", 'exec "${{(P)BINARY}}" "$MODE"']
+timeout = "20s"
+repeat = 7
+warmup = 1
+order = "interleaved"
+observe = [
+    { name = "image", pointer = "/bytes", unit = "bytes", better = "lower" },
+    { name = "copy", pointer = "/ms", unit = "ms", better = "lower" },
+]
+
+[conditions]
+item = "chrysopoet/ampoule/hide-regenerable-by-marker"
+fixture = "three untagged folders of 8 MiB each, no ignore file, Carboy snapshot"
+
+[[cell]]
+name = "before"
+env = { BINARY = "MARKERS_BEFORE", MODE = "before" }
+
+[[cell]]
+name = "after"
+env = { BINARY = "MARKERS_AFTER", MODE = "after" }

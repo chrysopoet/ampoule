@@ -19,10 +19,7 @@ No goal recorded.
 
 - `chrysopoet/ampoule/toolchain-criteria` Check the three criteria that need a Rust toolchain in the guest, with the toolchain from potion's Rust pack · ready
 - `chrysopoet/ampoule/build-peak-and-write-timing` What the rest of the build's peak is, and which step of the write run is slower · ready
-- `chrysopoet/ampoule/first-policy-locks-kept-packs` A workspace's first policy locks the packs this machine already keeps · ready
-- `chrysopoet/ampoule/no-install-world-error-says-unlocked` Say when a pack is kept but not locked · after `chrysopoet/ampoule/first-policy-locks-kept-packs`
 - `chrysopoet/ampoule/apply-speed` Apply a run's changes to the folder faster · ready
-- `chrysopoet/ampoule/hide-regenerable-by-marker` Hide the folders a tool's marker file names as regenerable, tagged or not · ready
 
 ### Later
 
@@ -105,7 +102,7 @@ No goal recorded.
 - [`chrysopoet/ampoule/t5dg` A fork budget: past the forks, memory or processors the caller allows, a fork is refused with its own code](adr/2026-12-16-012342-t5dg-a-fork-budget-past-the-forks-memory-or-processors-the-caller.md#decision)
   > - **`Session::set_fork_budget(ForkBudget)`** sets the most a session's forks may hold at once: `forks` (a count), `memory` (bytes) and `processors`. Each is `None` for no limit, and a new session has none. - **A fork past the budget is…
 - [`chrysopoet/ampoule/47ha` The guest is not shown caches or skipped paths of the project folder](adr/2026-12-17-120531-47ha-the-guest-is-not-shown-caches-or-skipped-paths-of-the-projec.md#decision)
-  > - **A folder that a build tool tagged as a cache is not shown.** It carries a valid `CACHEDIR.TAG`, and the project's `.gitignore` or `.git/info/exclude` ignores it, and no `review` pattern names it. A folder with no tag, or a wrong one, is…
+  > - **Hide regenerable folders unless reviewed.** Hide `target/` beside a regular `Cargo.toml`, `__pycache__/` and `.venv/` containing a regular `pyvenv.cfg` even without ignore rules. Marker files cannot be symlinks. Also hide an ignored…
 - [`chrysopoet/ampoule/q7da` A folder a world cannot hold is refused before it starts, naming what to skip](adr/2026-12-17-121516-q7da-a-folder-a-world-cannot-hold-is-refused-before-it-starts-nam.md#decision)
   > - **The size of what the guest would be shown is checked first.** The core's `Unseen` weighs the folder with the same rules that decide what is shown, so a hidden cache or a skipped path adds nothing. The walk stops as soon as the sum…
 - [`chrysopoet/ampoule/6p5q` policy init proposes read-only grants for the Cargo path dependencies a project needs](adr/2026-12-17-122610-6p5q-policy-init-proposes-read-only-grants-for-the-cargo-path-dep.md#decision)

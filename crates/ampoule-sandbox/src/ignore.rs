@@ -153,9 +153,11 @@ impl IgnoreRules {
     /// Whether `path`, of kind `kind`, stays out of the review: the project ignores it, and no
     /// `review` pattern names it or a folder it is in.
     pub fn hides(&self, path: &Path, kind: Kind) -> bool {
-        if !self.ignores(path, kind) {
-            return false;
-        }
+        self.ignores(path, kind) && self.outside_review(path, kind)
+    }
+
+    /// No review rule names this path or a parent folder.
+    pub(crate) fn outside_review(&self, path: &Path, kind: Kind) -> bool {
         let Some(names) = names(path) else {
             return false;
         };

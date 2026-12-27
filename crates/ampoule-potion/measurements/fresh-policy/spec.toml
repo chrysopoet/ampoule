@@ -1,0 +1,13 @@
+spec = 1
+measurement = "ampoule-fresh-policy"
+command = ["target/debug/examples/fresh-policy"]
+repeat = 3
+timeout = "20s"
+observe = [
+    { name = "seed", pointer = "/seed", unit = "installs", equals = 1 },
+    { name = "fresh", pointer = "/fresh", unit = "installs", equals = 0 },
+]
+
+[conditions]
+item = "chrysopoet/ampoule/first-policy-locks-kept-packs"
+fixture = "node@26.14.0, fake install world, real store and carboy writer"

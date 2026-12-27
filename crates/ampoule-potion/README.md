@@ -13,7 +13,7 @@ Toolchain packs from potion ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-am
 | `lock_path`, `read_lock`, `add_to_lock` | The lock of a policy file, the same path with the extension `lock`: potion's own lock format (no file is an empty lock), written whole and renamed into place |
 | `bootstrap::write_bootstrap(arch, fetch, image)`, `BootstrapRoot` | potion's bootstrap root, the root of an install world on a machine that keeps no userland pack: the userland's pinned packages, fetched through the caller's `bootstrap::Fetch` and checked against their pins, unpacked as a carboy image, with the image file's SHA-256. Its errors are potion's `BootstrapError`, with their codes |
 | `CaseFolder`, `Hdiutil` | A work folder that tells apart names differing only in case (below) |
-| `PackError` | `toolchain_unknown`, `toolchain_install_failed`, `toolchain_no_install_world`, `toolchain_mismatch`, `toolchain_lock_invalid`, `toolchain_case_unavailable`, `toolchain_store_failed`, `interrupted`, from `code()`; `CODES` lists them |
+| `PackError` | `toolchain_unknown`, `toolchain_install_failed`, `toolchain_no_install_world` (missing pack), `toolchain_not_locked` (kept but needs an explicit workspace pin), `toolchain_mismatch`, `toolchain_lock_invalid`, `toolchain_case_unavailable`, `toolchain_store_failed`, `interrupted`, from `code()`. `CODES` lists them |
 
 ```rust
 let packs = ampoule_potion::Packs::new(toolchains_dir);
@@ -22,6 +22,14 @@ let ready = packs.ensure(&node, Some(&lock), Some(&world), &ampoule_carboy::Carb
 ```
 
 ## How a pack is made
+
+For file policies a matching pin always takes precedence. Without a pin,
+Ampoule can reuse one exact local match for the kind, version, architecture
+and disk producer. It checks the disk and sidecar before writing the new
+pin. Cache probes leave the policy untouched. Two different matching digests
+require an explicit pin or an install. A new installation stores its identity
+as `pack.lock` beside the disk. Older disks still work with existing pins.
+Their stamps alone cannot establish a toolchain version.
 
 1. The installer's plan runs in the install world, which reaches only the installer's hosts. potion's folder store, in a work folder of its own (in the system's temporary folder, or the folder `with_work_folder` names; never in the products' data folder, since the install world makes it a workspace), keeps the result by its digest and writes its tree back, checked against that digest. A locked pack must come out with its locked digest (`toolchain_mismatch`).
 2. For the userland, ampoule writes its scripts at `.ampoule/bin` (below).

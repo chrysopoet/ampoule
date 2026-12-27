@@ -115,8 +115,8 @@ impl Vm {
 
     /// This VM sandbox, with `world` to build a pack this machine does not keep, the userland
     /// pack of the world's root among them: potion's install world, such as `ampoule-install`'s.
-    /// Without one, such a pack is refused with `toolchain_no_install_world`; a pack already kept
-    /// needs none.
+    /// Without one, a missing pack gives `toolchain_no_install_world`. Kept images
+    /// needing an explicit workspace pin give `toolchain_not_locked`.
     pub fn with_install_world(mut self, world: Box<dyn InstallWorld + Send + Sync>) -> Vm {
         self.install_world = Some(world);
         self
@@ -195,16 +195,10 @@ impl Vm {
         let root = PackRef::parse(&format!("userland@{}", ampoule_potion::USERLAND_VERSION))?;
         let references = self.packs(file)?;
         let lock = policy.map(ampoule_potion::lock_path);
-        let cached = |reference: &PackRef, path: Option<&Path>| match packs.ensure(
-            reference,
-            path,
-            None,
-            &ampoule_carboy::CarboyWriter,
-            &|_| {},
-        ) {
-            Ok(_) => Ok(1usize),
-            Err(ampoule_potion::PackError::NoInstallWorld { .. }) => Ok(0),
-            Err(e) => Err(VmError::from(e)),
+        let cached = |reference: &PackRef, path: Option<&Path>| {
+            packs
+                .cached(reference, path, &ampoule_carboy::CarboyWriter)
+                .map(usize::from)
         };
         let mut present = cached(&root, Some(&folder.join(ROOT_LOCK)))?;
         for reference in &references {
@@ -389,7 +383,10 @@ impl Vm {
             &say,
         ) {
             Ok(ready) => return Ok(Root::Pack(ready)),
-            Err(ampoule_potion::PackError::NoInstallWorld { .. }) => {}
+            Err(
+                ampoule_potion::PackError::NoInstallWorld { .. }
+                | ampoule_potion::PackError::NotLocked { .. },
+            ) => {}
             Err(error) => return Err(error.into()),
         }
         let mut made = self

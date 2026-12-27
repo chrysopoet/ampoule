@@ -54,6 +54,129 @@ fn ensure(
 }
 
 #[test]
+fn fresh_policy_pins_a_single_checked_pack_without_an_install_world() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = packs_in(dir.path());
+    let world = FakeWorld::new(Behaviour::Writes(files()));
+    let first = ensure(&packs, &node(), &dir.path().join("first.lock"), &world).unwrap();
+    let fresh = dir.path().join("other/policy.lock");
+    let writer = ampoule_carboy::CarboyWriter;
+    assert!(packs.cached(&node(), Some(&fresh), &writer).unwrap());
+    assert!(!fresh.exists(), "a cache probe cannot pin a pack");
+    assert!(!packs.cached(&node(), Some(&fresh), &ChangedWriter).unwrap());
+    assert!(!packs
+        .cached(
+            &PackRef::parse("node@26.15.0").unwrap(),
+            Some(&fresh),
+            &writer
+        )
+        .unwrap());
+    let again = packs
+        .ensure(&node(), Some(&fresh), None, &writer, &|_| {
+            panic!("installed")
+        })
+        .unwrap();
+    assert_eq!(first, again);
+    assert_eq!(world.plans().len(), 1);
+    assert_eq!(
+        potion::hex(&read_lock(&fresh).unwrap().packs()[0].digest),
+        first.digest
+    );
+}
+
+#[test]
+fn a_missing_pin_never_falls_through_to_another_digest() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = packs_in(dir.path());
+    let first = ensure(
+        &packs,
+        &node(),
+        &dir.path().join("one.lock"),
+        &FakeWorld::new(Behaviour::Writes(files())),
+    )
+    .unwrap();
+    let lock = dir.path().join("two.lock");
+    let other = Packs::new(dir.path().join("different"));
+    let second = ensure(
+        &other,
+        &node(),
+        &lock,
+        &FakeWorld::new(Behaviour::Writes(vec![(
+            "bin/node".into(),
+            b"different".to_vec(),
+        )])),
+    )
+    .unwrap();
+    let writer = ampoule_carboy::CarboyWriter;
+    assert_ne!(first.digest, second.digest);
+    assert!(packs
+        .ensure(&node(), Some(&lock), None, &writer, &|_| {})
+        .is_err());
+    assert_eq!(
+        potion::hex(&read_lock(&lock).unwrap().packs()[0].digest),
+        second.digest
+    );
+    fs::rename(
+        second.image.parent().unwrap(),
+        packs.image(&second.digest).parent().unwrap(),
+    )
+    .unwrap();
+    let fresh = dir.path().join("fresh.lock");
+    assert!(!packs.cached(&node(), Some(&fresh), &writer).unwrap());
+    for path in [Some(fresh.as_path()), None] {
+        let error = packs
+            .ensure(&node(), path, None, &writer, &|_| {})
+            .unwrap_err();
+        assert_eq!(error.code(), "toolchain_not_locked");
+        assert!(error.to_string().contains("ampoule toolchain lock"));
+    }
+    assert!(!fresh.exists());
+    assert_eq!(
+        packs
+            .ensure(&node(), Some(&lock), None, &writer, &|_| {})
+            .unwrap()
+            .digest,
+        second.digest
+    );
+}
+
+#[test]
+fn a_fresh_lock_requires_matching_metadata_and_intact_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = packs_in(dir.path());
+    let lock = dir.path().join("old.lock");
+    let pack = ensure(
+        &packs,
+        &node(),
+        &lock,
+        &FakeWorld::new(Behaviour::Writes(files())),
+    )
+    .unwrap();
+    let identity = pack.image.with_file_name("pack.lock");
+    let record = fs::read_to_string(&identity).unwrap();
+    let writer = ampoule_carboy::CarboyWriter;
+    let fresh = dir.path().join("new.lock");
+    for bad in [
+        record.replace(std::env::consts::ARCH, "other"),
+        record.replace(&pack.digest, &"a".repeat(64)),
+        record.replace("node", "go"),
+    ] {
+        fs::write(&identity, bad).unwrap();
+        assert!(!packs.cached(&node(), Some(&fresh), &writer).unwrap());
+    }
+    fs::remove_file(&identity).unwrap();
+    assert!(!packs.cached(&node(), Some(&fresh), &writer).unwrap());
+    assert!(packs.cached(&node(), Some(&lock), &writer).unwrap());
+    fs::write(&identity, record).unwrap();
+    fs::write(&pack.image, b"damaged").unwrap();
+    let error = packs
+        .ensure(&node(), Some(&fresh), None, &writer, &|_| {})
+        .unwrap_err();
+    assert_eq!(error.code(), "toolchain_mismatch");
+    assert!(!fresh.exists());
+}
+
+#[test]
 fn an_unlocked_pack_is_installed_kept_as_an_image_and_locked() {
     let dir = tempfile::tempdir().unwrap();
     let packs = packs_in(dir.path());
@@ -72,14 +195,19 @@ fn an_unlocked_pack_is_installed_kept_as_an_image_and_locked() {
     assert_eq!(potion::hex(&row.digest), ready.digest);
     let mount = ready.mount();
     assert_eq!(mount.guest_path(), "/toolchains/node");
-    // Only the image, its stamp and the record of its passing check are kept: no work folder, no
+    // Only the disk, stamp, identity and passing check are kept: no work folder, no
     // tree, no store.
     assert_eq!(
         left(&dir.path().join("toolchains")),
         std::slice::from_ref(&ready.digest)
     );
     // The record of a passing check needs an inode and a change time, which only Unix gives.
-    let mut kept = vec!["pack.img", "pack.img.sha256", "pack.img.sidecar"];
+    let mut kept = vec![
+        "pack.img",
+        "pack.img.sha256",
+        "pack.img.sidecar",
+        "pack.lock",
+    ];
     if cfg!(unix) {
         kept.insert(1, "pack.img.checked");
     }
@@ -268,6 +396,7 @@ fn a_pack_that_is_not_kept_without_a_world_is_refused() {
         .ensure(&node(), None, None, &ampoule_carboy::CarboyWriter, &|_| {})
         .unwrap_err();
     assert_eq!(error.code(), "toolchain_no_install_world");
+    assert!(error.to_string().contains("not kept"));
 }
 
 #[test]

@@ -43,38 +43,11 @@ Find what the rest of the build's peak is, whether a shorter sampling interval r
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/first-policy-locks-kept-packs"
-horizon = "next"
-title = "A workspace's first policy locks the packs this machine already keeps"
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-When `init_policy` writes a workspace's first policy it writes no lock, and `Packs::ensure` uses a kept pack only when the workspace's `policy.lock` names it. A caller with no install world (it never calls `with_install_world`) then fails every fresh workspace with `toolchain_no_install_world`, although the pack is kept: found when another product's evaluation made a new workspace for each run and `rust@1.100.1` was kept. Lock the toolchains the policy names to a kept pack of the same kind, version and architecture, stamped by the current producer, or look kept packs up by kind and version when there is no lock. Needs a test with a kept pack, no lock and no install world, and a measurement that the first run of a fresh workspace no longer needs an install.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/no-install-world-error-says-unlocked"
-horizon = "next"
-title = "Say when a pack is kept but not locked"
-after = ["chrysopoet/ampoule/first-policy-locks-kept-packs"]
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-`PackError::NoInstallWorld` says the pack "is not kept on this machine" even when it is kept and only the workspace's lock does not name it, which sent the search the wrong way. Give the two cases their own error codes (not kept; kept but not locked for this workspace), the second naming what to do. Needs a test for each case.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/apply-speed"
 horizon = "next"
 title = "Apply a run's changes to the folder faster"
 design = '''
 Applying the changes of a VM run to the host folder takes 7.3 s of a 14.3 s Go install (about half; potion's measurement install-vm-phases, 2026-12-16): the same script that fails, so is not applied, takes 6.9 s. Find where the apply spends it (per path syscalls, hashing, copies, one file at a time), and make it faster without changing what it refuses or the order it applies in. Claim to measure before and after: the apply of a Go archive's tree. potion's plan item install-without-vm waits for this.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/hide-regenerable-by-marker"
-horizon = "next"
-title = "Hide the folders a tool's marker file names as regenerable, tagged or not"
-design = '''
-A Rust `target/` is hidden today only when it carries `CACHEDIR.TAG` (ADR 47ha). Also hide, by a fixed rule and with no setting, `target/` beside a `Cargo.toml`, `__pycache__/`, and a `.venv/` with a `pyvenv.cfg`, so an untagged one does not weigh into the image (the limit is 16 GiB). Risk: none added, the guest is shown less; the only failure is a wrong guess that hides a folder a command needs, which fails loudly, and the rule names only folders by marker, so nothing in a project can widen what is shown. A test per marker, a test that a folder beside no marker is still shown, and a measurement of the image size and the copy time before and after with ledgerbook.
 '''
 
 # --------------------------------------------------------------- later

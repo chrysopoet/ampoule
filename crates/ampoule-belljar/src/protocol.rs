@@ -153,8 +153,8 @@ pub fn help() -> String {
          keep is kept in DIR. With --overlay the world sees at TARGET the grant at LOWER under the\n\
          folder UPPER, a guest path under a read-write grant, and its changes there are written to\n\
          UPPER in overlayfs's form; the grants that hold LOWER and UPPER are not shown. Of LOWER\n\
-         it does not show a skipped path, nor a cache folder (one with a CACHEDIR.TAG) that a\n\
-         .gitignore ignores, unless a review pattern names it. With --seed it sees the contents of\n\
+         it hides skipped paths. Unless reviewed it also hides ignored tagged caches, __pycache__,\n\
+         target beside Cargo.toml and .venv with pyvenv.cfg. With --seed it sees the contents of\n\
          the carboy image IMAGE, read-only, at PATH under TARGET, a relative path, its changes there\n\
          written to UPPER at PATH in overlayfs's form. A world uses at most MIB MiB of memory, and is told of at most N\n\
          processors. With --clone it runs one clone of the command kept in STATE, over the\n\
