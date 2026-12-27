@@ -1466,6 +1466,108 @@ mod vm {
         assert!(!program.join("x").exists());
     }
 
+    /// Fetch once with the two registry hosts, then rebuild offline after a denial.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs signed runner, cached criteria packs and explicit crates.io network access"]
+    fn a_locked_registry_build_records_an_unlisted_host_refusal() {
+        let real = real();
+        let cache = PathBuf::from(std::env::var_os("AMPOULE_TEST_TOOLCHAINS").unwrap());
+        let mut lock = String::from("lock = 1\n");
+        for (kind, version, digest) in [
+            (
+                "rust",
+                "1.100.1",
+                "b1bc621bec9bfb86becde15dfa89cfff400c33f6cca7e552c7f3fe84c1bf27d7",
+            ),
+            (
+                "userland",
+                "2026.12.21",
+                "0bd6b0e4bf50427a964cb0019b3defb5bbc01333a80315bd2915426e2c7a2b03",
+            ),
+        ] {
+            let into = real
+                .home
+                .join(".chrysopoet/ampoule/toolchains")
+                .join(digest);
+            assert!(Command::new("cp")
+                .args(["-c", "-R", "-p"])
+                .arg(cache.join(digest))
+                .arg(into)
+                .status()
+                .unwrap()
+                .success());
+            lock.push_str(&format!(
+                "[[pack]]\nkind = \"{kind}\"\nversion = \"{version}\"\narch = \"aarch64\"\ndigest = \"{digest}\"\n"
+            ));
+        }
+        fs::write(real.policy.with_extension("lock"), lock).unwrap();
+        fs::write(
+            &real.policy,
+            r#"memory_mib = 4096
+cpus = 2
+toolchains = ["rust@1.100.1", "userland@2026.12.21"]
+hosts = ["index.crates.io", "static.crates.io"]
+"#,
+        )
+        .unwrap();
+        let project = &real.project;
+        fs::create_dir(project.join("src")).unwrap();
+        fs::write(
+            project.join("src/main.rs"),
+            r#"fn main() { assert_eq!(itoa::Buffer::new().format(42), "42"); }"#,
+        )
+        .unwrap();
+        fs::write(
+            project.join("Cargo.toml"),
+            r#"[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+itoa = "=1.0.19"
+"#,
+        )
+        .unwrap();
+        fs::write(
+            project.join("Cargo.lock"),
+            r#"version = 4
+[[package]]
+name = "probe"
+version = "0.1.0"
+dependencies = ["itoa"]
+[[package]]
+name = "itoa"
+version = "1.0.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+"#,
+        )
+        .unwrap();
+        let events = session(
+            &real,
+            &real.policy,
+            &[
+                r#"{"argv":["sh","-ec","export CARGO_HOME=/tmp/registry; test ! -e $CARGO_HOME; cargo fetch --locked; cargo build --frozen; ./target/debug/probe"],"timeout_ms":90000}"#,
+                r#"{"argv":["sh","-c","wget -O - http://denied.test/"],"timeout_ms":10000}"#,
+                r#"{"argv":["sh","-ec","export CARGO_HOME=/tmp/registry; cargo clean; cargo build --frozen; ./target/debug/probe"],"timeout_ms":90000}"#,
+            ],
+        );
+        let exits: Vec<_> = events.iter().filter(|e| e["event"] == "exited").collect();
+        assert_eq!(exits.len(), 3, "{events:?}");
+        assert_eq!(exits[0]["exit"]["code"], 0, "{events:?}");
+        assert!(exits[1]["exit"]["code"].as_i64().unwrap() > 0);
+        assert_eq!(
+            exits[1]["policy_line"],
+            r#"hosts = ["index.crates.io", "static.crates.io", "denied.test"]"#
+        );
+        assert_eq!(exits[2]["exit"]["code"], 0, "{events:?}");
+        assert_eq!(
+            events.last().unwrap()["policy_line"],
+            exits[1]["policy_line"]
+        );
+    }
+
     /// A sandbox session of `lines` with `policy`, and its events.
     #[cfg(target_os = "macos")]
     fn session(real: &Real, policy: &Path, lines: &[&str]) -> Vec<Json> {

@@ -766,6 +766,42 @@ fn root_image() -> PathBuf {
         .into()
 }
 
+/// Slim objects carry intermediate code only. Disabling the linker plugin must fail.
+#[test]
+#[ignore = "needs macOS on Apple silicon and the GCC userland pack"]
+fn the_guest_links_slim_lto_objects_across_translation_units() {
+    let mut world = Real.world(vec![]);
+    world.memory_mib = 2048;
+    let (mut guest, _) = boot_checked(&*Real.machine(), &world, &Real.expected_build()).unwrap();
+    let mut build = shell::sh(
+        r#"set -eu
+cd /tmp
+echo 'int twice(int x) { return x * 2; }' > twice.c
+echo 'int twice(int); int main(void) { return twice(21) != 42; }' > main.c
+for driver in cc c++; do
+    "$driver" -O2 -flto=1 -fno-fat-lto-objects -c twice.c main.c
+    if "$driver" -fno-lto -fno-use-linker-plugin twice.o main.o -o bad 2>log; then
+        exit 1
+    fi
+    grep -qi 'plugin needed' log || { cat log >&2; exit 2; }
+    "$driver" -O2 -flto=1 twice.o main.o -o check
+    ./check
+    echo "$driver passed"
+done"#,
+        &[],
+    );
+    build.timeout = Some(std::time::Duration::from_secs(60));
+    let result = guest.exec(&build).unwrap();
+    guest.stop().unwrap();
+    assert_eq!(
+        result.exit,
+        GuestExit::Code(0),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"cc passed\nc++ passed\n");
+}
+
 /// Gate A run 23876 lost the world when file probed for Landlock.
 #[test]
 #[ignore = "needs macOS on Apple silicon and a userland pack with file and bash"]
@@ -886,11 +922,7 @@ fn a_fork_answers_its_predicted_call_with_no_network_and_a_missed_fork_gives_not
     let (address, received) = stand_in("hello ");
     let dir = tempfile::tempdir().unwrap();
     let place = fs::canonicalize(dir.path()).unwrap();
-    let (project, copies, relays) = (
-        place.join("project"),
-        place.join("copies"),
-        place.join("relays"),
-    );
+    let (project, copies, relays) = (place.join("project"), place.join("copies"), place.join("r"));
     for folder in [&project, &copies, &relays] {
         fs::create_dir(folder).unwrap();
     }
@@ -950,13 +982,31 @@ fn a_fork_answers_its_predicted_call_with_no_network_and_a_missed_fork_gives_not
     );
     assert_eq!(reached.stdout, b"hello none");
     let tool = shell::sh(
-        r#"read seen < /work/task.txt; echo ready; read call; if wget -q -t 1 -O -"http://stand-in.test/$call" >/dev/null 2>&1; then n=reached; else n=refused; fi; if { printf x > /work/fork.txt; } 2>/dev/null; then w=wrote; else w=refused; fi; echo "$call $seen $n $w""#,
+        r#"read seen < /work/task.txt; echo ready; read call; if wget -q -t 1 -O - "http://stand-in.test/$call" >/dev/null 2>&1; then n=reached; else n=refused; fi; if { printf x > /work/fork.txt; } 2>/dev/null; then w=wrote; else w=refused; fi; echo "$call $seen $n $w""#,
         &[],
     );
     let KeepOutcome::Kept(source) = session.keep(tool).unwrap() else {
         panic!("the command was not kept");
     };
     let hit = session.fork(&source, ForkRequest::new("fetch\n")).unwrap();
+    use ampoule_sandbox::prediction::{Effect, Evidence, Pending};
+    let read = Evidence {
+        grant: 1,
+        inputs: [("task.txt".into(), 1)].into(),
+    };
+    let pending = Pending::start(
+        &mut session,
+        &source,
+        ForkRequest::new("fetch\n"),
+        Effect::Read,
+        |_| Some(read.clone()),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(pending
+        .adopt(b"fetch\n", Effect::Read, |_| None)
+        .unwrap()
+        .is_none());
     let miss = session.fork(&source, ForkRequest::new("other\n")).unwrap();
     assert_eq!(session.forks(), [hit, miss]);
     assert_eq!(
@@ -991,6 +1041,70 @@ fn a_fork_answers_its_predicted_call_with_no_network_and_a_missed_fork_gives_not
     let run = session.finish().unwrap();
     assert!(run.receipt.changeset.is_empty(), "a fork wrote to the copy");
     assert!(!project.join("fork.txt").exists());
+}
+
+#[test]
+#[ignore = "needs a signed guest and the userland pack"]
+fn cancellation_after_a_private_write_stops_the_world_and_returns_no_grant() {
+    use ampoule_clone::DiskCloner;
+    use ampoule_sandbox::completion::{Cleanup, Operation, Outcome};
+    use ampoule_sandbox::{OutputSink, Request, RootImage, Sandbox};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let place = fs::canonicalize(dir.path()).unwrap();
+    let copies = place.join("copies");
+    let project = place.join("project");
+    fs::create_dir(&copies).unwrap();
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("notes"), "host").unwrap();
+    let cloner = DiskCloner::new(&copies);
+    let machine = Real.machine();
+    let relay = ampoule_testkit::FakeEgress::default();
+    let sandbox = Sandbox::new(&cloner, &*machine, &relay, Real.expected_build());
+    let request = Request {
+        source: project.clone(),
+        grants: vec![],
+        rules: Default::default(),
+        memory_mib: 512,
+        cpus: 2,
+        review: vec![],
+        skip: vec![],
+        skip_ignored: false,
+        toolchains: vec![],
+        ports: vec![],
+        proxy_port: ampoule_sandbox::DEFAULT_PROXY_PORT,
+        sockets: vec![],
+        terminal: false,
+        layer: false,
+        seeds: vec![],
+        root_image: RootImage {
+            image: root_image(),
+            image_digest: "0".repeat(64),
+        },
+    };
+    let flag = Arc::new(AtomicBool::new(false));
+    let mut command = shell::sh(
+        "set -e; echo private > notes; sleep 60 & echo ready; wait",
+        &[],
+    );
+    command.timeout = Some(std::time::Duration::from_secs(10));
+    command.interrupted = Some(flag.clone());
+    command.output = Some(OutputSink::new(move |_, data| {
+        if data.starts_with(b"ready") {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }));
+    let (operation, view) = Operation::new(51, 9);
+    let report = operation.run(&sandbox, request, command, || {});
+    assert_eq!(report.outcome, Outcome::Exited(GuestExit::Interrupted));
+    assert!(report.cancelled);
+    assert_eq!(report.cleanup, Cleanup::Removed);
+    assert_eq!(view.report(), Some(report));
+    assert!(report.usage.is_some());
+    assert_eq!(fs::read(project.join("notes")).unwrap(), b"host");
+    assert_eq!(fs::read_dir(copies).unwrap().count(), 0);
 }
 
 /// A clone whose interrupted flag is set is stopped, and its wait says so: how a session discards

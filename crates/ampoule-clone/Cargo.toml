@@ -35,3 +35,7 @@ path = "measurements/workspace/changeset.rs"
 [[example]]
 name = "workspace"
 path = "measurements/workspace/workspace.rs"
+
+[[example]]
+name = "pinned"
+path = "measurements/workspace/pinned.rs"

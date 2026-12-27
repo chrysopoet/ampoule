@@ -12,6 +12,7 @@
 #![warn(missing_docs)]
 
 mod changeset;
+pub mod completion;
 mod disk;
 mod egress;
 mod error;
@@ -20,6 +21,7 @@ mod guest;
 mod ignore;
 mod links;
 mod native;
+pub mod prediction;
 mod receipt;
 mod run;
 mod view;

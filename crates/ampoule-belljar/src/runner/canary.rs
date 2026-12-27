@@ -9,6 +9,8 @@ use std::path::Path;
 
 const MARKER: &str = "synthetic-ampoule-credential-71f03c228e";
 
+mod wake;
+
 fn contains(bytes: &[u8]) -> bool {
     bytes.windows(MARKER.len()).any(|s| s == MARKER.as_bytes())
 }

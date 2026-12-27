@@ -4,6 +4,13 @@ The VM sandbox's machine: an adapter of the machine port of [`ampoule-sandbox`](
 
 ## What it does
 
+For a kept client that requires one named credential, `wake::dispatch`
+resolves current host rules and a monotonic expiry before calling the
+adapter. It passes only that host and binding to the adapter. The caller
+supplies fresh authority, serializes policy changes through dispatch and
+stops active relays on revocation. A snapshot provides no authority. This
+helper is opt-in and does not change ordinary command dispatch.
+
 `BelljarMachine::new(program, runner)` is a `Machine`. `boot` starts the runner with the caller's `Program`, as a service, and waits until it answers a ping. Use `boot_checked` of the core to get a guest that may run a command.
 
 | Item | Is |

@@ -27,22 +27,6 @@ namespace = "chrysopoet/ampoule"
 # --------------------------------------------------------------- later
 
 [[item]]
-id = "chrysopoet/ampoule/charge-boundary"
-horizon = "later"
-title = "Reconcile a cancelled composed request with actual world effects"
-design = '''
-Cancel before launch, after a private write and during teardown. Expose one authoritative outcome, revision and cleanup status to the caller. A resumed observer must not rerun an operation. Verify a cancelled command cannot leak a host write, a live child or a reusable grant.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/branch-commit"
-horizon = "later"
-title = "Prove a speculative result can be adopted under current authority"
-design = '''
-Classify operations by effect. Replay an allowed read, conflicting private edit, revoked grant and external effect. Recheck the accepted call and read set at adoption. A wrong prediction must expose no write, network effect or reusable privilege.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/project-preflight"
 horizon = "later"
 title = "Explain missing tools and registry access before a guest build"
@@ -64,14 +48,6 @@ horizon = "later"
 title = "Review changes by action and undo one command"
 design = '''
 Expose a named session to external harnesses. Bind checkpoints to tool receipts and stale reads. Exercise rewind, merge conflict, discard and reviewed apply including shell writes. Preserve the host on failure.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/workspace-pinned-evaluation"
-horizon = "later"
-title = "A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project"
-design = '''
-The VM sandbox chooses `LayerCloner` for the project and `DiskCloner` for the world's root, and both pass the workspace and kept-copy contracts, but no pinned evaluation judges the choice. Add a ledgerbook spec on a fixed project (the vendored crates, pinned by digest) that records the time to make a copy, to list a fixed set of changes, and to apply them, for each cloner, so a later cloner, or a change to the layer, is accepted only when it is no worse on each. Needs nothing else.
 '''
 
 [[item]]
@@ -117,14 +93,6 @@ title = "Changes inside .git, as when a command commits in the copy"
 adr = ["chrysopoet/ampoule/cz6e"]
 design = '''
 These are reviewed as files now. A changeset as a branch is where they may find their form.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/guest-registry-hosts"
-horizon = "later"
-title = "Test an explicitly granted Cargo registry fetch and a refused host"
-design = '''
-Use a fresh guest with an empty registry cache and a test policy restricted to index.crates.io and static.crates.io. With explicit network approval, fetch and build one pinned dependency through the relay. Verify the same guest refuses an unlisted host and records the refusal. Keep default worlds offline. Require an owner decision before changing network policy.
 '''
 
 [[item]]
@@ -218,23 +186,6 @@ The cold measurement used the Mac's SSD. A slower host disk could show a cost. N
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/lto"
-horizon = "later"
-title = "Test LTO"
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-cgo and C++ builds are tested; LTO is not tried. The criteria say so.
-'''
-
-[[item]]
-id = "chrysopoet/ampoule/restore-grants"
-horizon = "later"
-title = "Revalidate authority when a kept world wakes"
-design = '''
-Keep a synthetic credential placeholder, then expire or narrow the host grant before cloning. Refuse stale access before execution. Inspect child state and receipts for a dummy secret. Record wake to first authorized response at p95 separately from clone time.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/policy-feedback"
 horizon = "later"
 title = "Offer a scoped grant and preview external actions"
@@ -290,10 +241,10 @@ Helios priority 2 of 6. Intersect compounder/plan-effects with the caller policy
 id = "chrysopoet/ampoule/reviewed-delete-test"
 horizon = "inbox"
 title = "Explain the intermittent reviewed deletion assertion"
-evidence = "On macOS cargo test --workspace failed at ampoule-clone/src/layer.rs:1592 in a_new_child_after_review_stops_every_mutation during concurrent verification. The isolated test passed."
+evidence = "On macOS cargo test --workspace failed at ampoule-clone/src/layer.rs:1592 in a_new_child_after_review_stops_every_mutation during concurrent verification. The isolated test passed.\nConcurrent macOS workspace checks at e3b841f plus adoption changes returned KeptCopyBusy at ampoule-clone/src/layer.rs:1683 after drop(held) in a_kept_layer_is_listed_opened_held_by_one_session_and_deleted. The isolated test passed. This is a separate deletion path and does not prove a common cause."
 acceptance = "Concurrent and isolated tests explain the refusal and confirm both new children survive the attempted deletion."
-occurrences = 1
-observed = 2026-12-26
+occurrences = 2
+observed = 2026-12-27
 design = '''
 Report the actual delete_reviewed outcome and distinguish lock contention from a stale listing in the disposable fixture.
 '''
@@ -308,4 +259,16 @@ occurrences = 1
 observed = 2026-12-27
 design = '''
 Document the response boundary and decide whether the product needs an explicit rule for a destination returning the value. Preserve the distinction between substitution and an untrusted response.
+'''
+
+[[item]]
+id = "chrysopoet/ampoule/cargo-run-launch"
+horizon = "inbox"
+title = "Explain guest Cargo launch failure after a successful build"
+evidence = "Replace cargo build --frozen and the separate launch in a_locked_registry_build_records_an_unlisted_host_refusal with cargo run --frozen. On the first fresh fetch Rust 1.100.1 compiled probe then failed to launch it with OS error 11. A separate shell launch passed."
+acceptance = "Explain the observed failure with a controlled reproduction and show when the guest executes both paths successfully."
+occurrences = 1
+observed = 2026-12-27
+design = '''
+Compare direct and Cargo launches with an offline dependency and inspect guest process limits when launch fails.
 '''

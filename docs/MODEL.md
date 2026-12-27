@@ -17,18 +17,14 @@ No goal recorded.
 
 ### Later
 
-- `chrysopoet/ampoule/charge-boundary` Reconcile a cancelled composed request with actual world effects
-- `chrysopoet/ampoule/branch-commit` Prove a speculative result can be adopted under current authority
 - `chrysopoet/ampoule/project-preflight` Explain missing tools and registry access before a guest build
 - `chrysopoet/ampoule/build-seeds` Compare isolated package and build caches across sessions
 - `chrysopoet/ampoule/session-review` Review changes by action and undo one command
-- `chrysopoet/ampoule/workspace-pinned-evaluation` A pinned evaluation of the workspace port: the layer and the disk copy on one fixed project
 - `chrysopoet/ampoule/userland-exec-footprint` A program of the userland that holds less in a world
 - `chrysopoet/ampoule/start-path` What the other 35 ms of a world run's start is
 - `chrysopoet/ampoule/pack-first-use-cost` A pack's first use, faster
 - `chrysopoet/ampoule/first-image-no-sync` Measure again the world's first image written without a sync, and the runner looked for at doubling waits
 - `chrysopoet/ampoule/git-internal-changes` Changes inside .git, as when a command commits in the copy
-- `chrysopoet/ampoule/guest-registry-hosts` Test an explicitly granted Cargo registry fetch and a refused host
 - `chrysopoet/ampoule/section-text-from-spile` Write a first policy's network section with a writer of spile's, not by hand
 - `chrysopoet/ampoule/linux-host` Linux steps of the plan
 - `chrysopoet/ampoule/windows-verification` Run the contract tests and the change-time check on a real Windows machine
@@ -39,8 +35,6 @@ No goal recorded.
 - `chrysopoet/ampoule/fork-priority-cost` Measure what background priority saves the real call when guesses miss
 - `chrysopoet/ampoule/several-workspace-folders` Several folders in a workspace
 - `chrysopoet/ampoule/slower-disk` Measure the cold cost on a slower host disk
-- `chrysopoet/ampoule/lto` Test LTO
-- `chrysopoet/ampoule/restore-grants` Revalidate authority when a kept world wakes
 - `chrysopoet/ampoule/policy-feedback` Offer a scoped grant and preview external actions
 - `chrysopoet/ampoule/world-boundaries` Stop a world when its enforcing service disappears
 - `chrysopoet/ampoule/target-receipts` State and test which outputs agree across hosts
@@ -52,6 +46,7 @@ No goal recorded.
 
 - `chrysopoet/ampoule/reviewed-delete-test` Explain the intermittent reviewed deletion assertion
 - `chrysopoet/ampoule/reflected-secret` Clarify the trust placed in a host receiving a secret
+- `chrysopoet/ampoule/cargo-run-launch` Explain guest Cargo launch failure after a successful build
 
 ## Open questions
 

@@ -466,6 +466,55 @@ mod vm_run {
         assert_eq!(run.receipt.commands[0].exit, GuestExit::Interrupted);
     }
 
+    #[test]
+    fn a_private_operation_reports_once_after_teardown() {
+        use ampoule_sandbox::completion::{Cleanup, Operation, Outcome};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        let place = place();
+        with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            for case in ["before", "closing", "network"] {
+                let mut request = world(&place);
+                if case != "network" {
+                    request.rules = EgressRules::default();
+                }
+                let flag = Arc::new(AtomicBool::new(case == "before"));
+                let mut command = GuestCommand::new(["write", "/work/notes.txt", "private"]);
+                command.interrupted = Some(flag.clone());
+                let (operation, view) = Operation::new(17, 4);
+                let resumed = view.clone();
+                let report = operation.run(sandbox, request, command, || {
+                    assert_eq!(case, "closing");
+                    assert!(view.report().is_none());
+                    flag.store(true, Ordering::SeqCst);
+                });
+                assert_eq!((report.id, report.revision), (17, 4));
+                assert_eq!(resumed.report(), Some(report));
+                assert_eq!(view.report(), Some(report));
+                assert_eq!(report.cancelled, case != "network");
+                match case {
+                    "closing" => {
+                        assert_eq!(report.outcome, Outcome::Exited(GuestExit::Code(0)));
+                        assert_eq!(report.cleanup, Cleanup::Removed);
+                        assert!(report.usage.is_some());
+                    }
+                    "before" => assert_eq!(report.outcome, Outcome::Cancelled),
+                    _ => assert_eq!(report.outcome, Outcome::Refused),
+                }
+                if case != "closing" {
+                    assert_eq!(report.cleanup, Cleanup::Unneeded);
+                    assert!(report.usage.is_none());
+                }
+                assert_eq!(entries(&place.copies), 0);
+                assert_eq!(
+                    fs::read(place.project.join("notes.txt")).unwrap(),
+                    b"before"
+                );
+            }
+        });
+    }
+
     /// A machine that records the root it was asked to boot, and boots the fake.
     #[derive(Default)]
     struct Recording {
@@ -662,6 +711,89 @@ mod vm_run {
             ampoule_sandbox::KeepOutcome::Kept(source) => source,
             other => panic!("the command was not kept: {other:?}"),
         }
+    }
+
+    #[test]
+    fn speculative_reads_require_the_same_call_grant_and_input_revisions() {
+        use ampoule_sandbox::prediction::{Effect, Evidence, Pending};
+        use ampoule_sandbox::ForkRequest;
+        use std::sync::atomic::Ordering;
+
+        let place = place();
+        let machine = FakeMachine::default();
+        let clones = machine.clones.clone();
+        let run = with_sandbox(&place, machine, |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let source = kept(&mut session);
+            let evidence = Evidence {
+                grant: 5,
+                inputs: [("a".into(), 1)].into(),
+            };
+            let current = |call: &[u8]| (call == b"read a").then(|| evidence.clone());
+            let request = || ForkRequest::new("read a");
+            for effect in [Effect::PrivateEdit, Effect::External] {
+                assert!(
+                    Pending::start(&mut session, &source, request(), effect, current)
+                        .unwrap()
+                        .is_none()
+                );
+            }
+            assert!(
+                Pending::start(&mut session, &source, request(), Effect::Read, |_| None)
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(clones.load(Ordering::SeqCst), 0);
+            for case in [
+                "edit", "grant", "revoke", "wrong", "external", "drop", "hit",
+            ] {
+                let pending =
+                    Pending::start(&mut session, &source, request(), Effect::Read, current)
+                        .unwrap()
+                        .unwrap();
+                if case == "drop" {
+                    drop(pending);
+                } else {
+                    let mut reviews = 0;
+                    let call: &[u8] = if case == "wrong" {
+                        b"read b"
+                    } else {
+                        b"read a"
+                    };
+                    let effect = if case == "external" {
+                        Effect::External
+                    } else {
+                        Effect::Read
+                    };
+                    let answer = pending
+                        .adopt(call, effect, |accepted| {
+                            assert_eq!(accepted, b"read a");
+                            reviews += 1;
+                            let mut now = evidence.clone();
+                            match case {
+                                "edit" => now.inputs = [("a".into(), 2)].into(),
+                                "grant" => now.grant += 1,
+                                "revoke" if reviews == 2 => return None,
+                                _ => {}
+                            }
+                            Some(now)
+                        })
+                        .unwrap();
+                    if case == "hit" {
+                        assert_eq!(reviews, 2);
+                        assert_eq!(answer.unwrap().outcome.stdout, b"got:read a");
+                    } else {
+                        assert!(answer.is_none());
+                    }
+                }
+                assert!(session.forks().is_empty());
+                assert_eq!(clones.load(Ordering::SeqCst), 0);
+            }
+            session.finish().unwrap()
+        });
+        assert!(run.receipt.changeset.is_empty());
+        assert!(run.receipt.decisions.is_empty());
+        run.workspace.delete().unwrap();
     }
 
     /// A session tree: a fork's result is given only for the real call it predicted, byte for
