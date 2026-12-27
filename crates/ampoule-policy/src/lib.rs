@@ -400,7 +400,10 @@ fn hosts_lines(proposal: &Proposal) -> String {
         ));
     }
     if proposal.hosts.is_empty() {
-        text.push_str("# hosts = [\"crates.io\", \"*.github.com\"]   # the hosts the relay allows; none by default\n");
+        let line = spile_toml::hosts_line(["crates.io", "*.github.com"]);
+        text.push_str(&format!(
+            "# {line}   # the hosts the relay allows; none by default\n"
+        ));
         return text;
     }
     text.push_str(
@@ -431,12 +434,8 @@ fn hosts_lines(proposal: &Proposal) -> String {
             )),
         }
     }
-    let list: Vec<String> = proposal
-        .hosts
-        .iter()
-        .map(|h| format!("\"{}\"", h.host.as_str()))
-        .collect();
-    text.push_str(&format!("# hosts = [{}]\n", list.join(", ")));
+    let line = spile_toml::hosts_line(proposal.hosts.iter().map(|h| h.host.as_str()));
+    text.push_str(&format!("# {line}\n"));
     text
 }
 
@@ -473,19 +472,18 @@ fn grants_lines(proposal: &Proposal) -> String {
 /// proposed secret as a commented block. Its value is never here.
 fn secrets_lines(secrets: &[ProposedSecret]) -> String {
     if secrets.is_empty() {
-        return "# [[secrets]]\n# name = \"TOKEN\"         # its value is in the system's keychain: ampoule secret set TOKEN\n# hosts = [\"crates.io\"]\n".to_string();
+        let [header, name, hosts] = spile_toml::binding_lines("TOKEN", ["crates.io"]);
+        return format!(
+            "# {header}\n# {name}         # its value is in the system's keychain: ampoule secret set TOKEN\n# {hosts}\n"
+        );
     }
     let mut text = String::new();
     for s in secrets {
-        let hosts: Vec<String> = s
-            .hosts
-            .iter()
-            .map(|h| format!("\"{}\"", h.as_str()))
-            .collect();
+        let [header, name, hosts] =
+            spile_toml::binding_lines(&s.name, s.hosts.iter().map(|h| h.as_str()));
         text.push_str(&format!(
-            "# [[secrets]]            # proposed: a token for the git host; its value: ampoule secret set {name}\n# name = \"{name}\"\n# hosts = [{hosts}]   # each must be allowed in `hosts` too\n",
-            name = s.name,
-            hosts = hosts.join(", ")
+            "# {header}            # proposed: a token for the git host; its value: ampoule secret set {}\n# {name}\n# {hosts}   # each must be allowed in `hosts` too\n",
+            s.name.escape_default()
         ));
     }
     text
