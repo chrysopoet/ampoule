@@ -194,15 +194,6 @@ The cold measurement used the Mac's SSD. A slower host disk could show a cost. N
 '''
 
 [[item]]
-id = "chrysopoet/ampoule/lto"
-horizon = "later"
-title = "Test LTO"
-adr = ["chrysopoet/ampoule/cz6e"]
-design = '''
-cgo and C++ builds are tested; LTO is not tried. The criteria say so.
-'''
-
-[[item]]
 id = "chrysopoet/ampoule/policy-feedback"
 horizon = "later"
 title = "Offer a scoped grant and preview external actions"
