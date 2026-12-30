@@ -1,6 +1,6 @@
 # ampoule
 
-ampoule runs a command in a sandbox, so it reaches only the files, hosts and secrets its caller grants: in a world with no guest kernel over a copy of a project, or under the system's own sandbox. A VM run returns the command's writes as changes to review, with a signed receipt of what the run was allowed to reach and did.
+Local hardware-isolated sandbox for AI coding agents on Apple silicon. Runs untrusted commands in a no-guest-kernel Linux process VM over a copy-on-write snapshot of a project (or under the host OS sandbox), keeping every write for review as a diff, enforcing default-deny egress with Keychain secret substitution, and sealing each run with a signed receipt.
 
 Part of the [chrysopoet](https://github.com/chrysopoet) family.
 
@@ -37,7 +37,7 @@ brew install chrysopoet/tap/ampoule
 Download `ampoule-<version>-aarch64-apple-darwin.tar.gz` and `SHA256SUMS` from GitHub Releases, verify the checksum, extract to a prefix, and add its `bin/` directory to `PATH` (its helpers live in `libexec/` with the `com.apple.security.hypervisor` entitlement already signed):
 
 ```sh
-tar -xzf ampoule-0.1.0-aarch64-apple-darwin.tar.gz -C ~/.local --strip-components=1
+tar -xzf ampoule-0.1.1-aarch64-apple-darwin.tar.gz -C ~/.local --strip-components=1
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -57,33 +57,34 @@ export PATH="$HOME/.local/bin:$PATH"  # ampoule and its helpers, side by side
 
 `ampoule` locates its sandbox helpers beside the `ampoule` binary or in a sibling `../libexec` folder (following symlinks, never searching `PATH`). The first VM run builds and caches the userland pack, the root of every world. If `sandbox_unavailable` names the `com.apple.security.hypervisor` entitlement on Apple silicon, re-sign `ampoule-belljar-runner` with `crates/ampoule-belljar/hypervisor.entitlements` (or `share/ampoule/hypervisor.entitlements` in release archives).
 
-### Use
+### 30-second demo
 
-Time limits take a positive whole number with `ms`, `s`, `m` or `h` (refused if exceeding the system clock's range). Run a program under the native sandbox over a granted file:
-
-```sh
-mkdir tools && cd tools
-printf 'hello, sandbox\n' > data.txt
-printf '#!/bin/sh\necho "read $(wc -c < "$1") bytes" >&2\n' > read.sh && chmod +x read.sh
-ampoule native run --folder . --file data.txt=./data.txt -- read.sh '{files}/data.txt'
-```
-
-```text
-read       15 bytes
-ampoule: the program ended: exit code 0, peak memory 1.4 MiB
-ampoule: the program could use the GPU without --gpu: this system's sandbox cannot withhold it
-ampoule: the program could make a socket in its own folder without --socket: this system's sandbox cannot withhold it
-```
-
-In any Git repository on Apple silicon, run a command offline in a zero-config CoW VM world, review writes, checkpoint/rewind sessions (`ampoule session`), fan out parallel forks (`ampoule swarm`, `ampoule fork`), or verify receipts (`ampoule receipt verify`):
+In any Git repository on Apple silicon, run a command offline in a zero-config copy-on-write VM world, review writes, checkpoint/rewind bash mutations, or fan out parallel forks:
 
 ```sh
 ampoule run -- sh -c 'echo hello > greeting.txt'
 ampoule diff
 ampoule apply    # or: ampoule discard
+
+# Copy-on-write checkpoint/rewind (~20 ms) and parallel VM clones:
+ampoule session run -- sh -c 'echo v1 > app.txt' && ampoule session checkpoint clean
+ampoule session run -- sh -c 'rm -f app.txt' && ampoule session rewind clean
+ampoule swarm --input 'echo branch-a' --input 'echo branch-b' -- /bin/sh
+```
+
+### Use
+
+Run a macOS-native program under the host App Sandbox (time limits take `ms`, `s`, `m` or `h`):
+
+```sh
+mkdir tools && cd tools && printf 'hello, sandbox\n' > data.txt
+printf '#!/bin/sh\necho "read $(wc -c < "$1") bytes" >&2\n' > read.sh && chmod +x read.sh
+ampoule native run --folder . --file data.txt=./data.txt -- read.sh '{files}/data.txt'
 ```
 
 ## Explore further
+
+- **Runnable blueprints:** [`chrysopoet-examples`](https://github.com/chrysopoet/chrysopoet-examples) includes end-to-end Sandboxed Agent Runner and Parallel Isolated Eval Runner demos.
 
 - **Commands and formats:** `ampoule --help` lists commands, `ampoule ready native` / `ampoule ready vm --dir .` check prerequisites, and `ampoule schema` prints every `--json` output, input and error code.
 - **Run and review guide:** [docs/runs.md](docs/runs.md) covers policies, inline `--allow-host`/`--secret`, session checkpoints, swarms, `--expect` previews and partial applies.
