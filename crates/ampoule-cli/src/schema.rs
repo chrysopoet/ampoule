@@ -45,6 +45,7 @@ pub fn document() -> Json {
         },
         "outputs": {
             "run": run_output(),
+            "exec": ampoule_hook::schema()["outputs"]["run"].clone(),
             "diff": diff_output(),
             "session_checkpoint": session_checkpoint_output(),
             "session_checkpoints": session_checkpoints_output(),

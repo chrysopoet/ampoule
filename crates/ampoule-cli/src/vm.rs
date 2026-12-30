@@ -1012,6 +1012,10 @@ pub struct SessionArgs {
     pub init: bool,
     /// The policy file, or `None` for the default policy.
     pub policy: Option<PathBuf>,
+    /// Additional allowed outbound hosts (`--allow-host`).
+    pub allow_hosts: Vec<String>,
+    /// Auto-detect project toolchains when no policy file is present.
+    pub auto_detect: bool,
     /// Whether to apply the changes at the end.
     pub apply: bool,
     /// Whether to keep the copy at the end.
@@ -1053,7 +1057,33 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
         })?),
         None => None,
     };
-    let (source, file) = session_policy(&vm, &args.policy, &args.workspace)?;
+    let (source, mut file) = if args.policy.is_none()
+        && args.auto_detect
+        && vm
+            .workspace_policy(&args.workspace)
+            .filter(|p| p.is_file())
+            .is_none()
+    {
+        let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let (file, detected) = ampoule_policy::zero_config_file(processors, &args.workspace, true);
+        if !detected.is_empty() {
+            let list: Vec<String> = detected
+                .iter()
+                .map(ampoule_policy::Detected::reference)
+                .collect();
+            let _ = writeln!(
+                io::stderr(),
+                "ampoule: auto-detected toolchains: {}",
+                list.join(", ")
+            );
+        }
+        (Source::Default, file)
+    } else {
+        session_policy(&vm, &args.policy, &args.workspace)?
+    };
+    if !args.allow_hosts.is_empty() {
+        file.apply_inline_grants(&args.allow_hosts, &[])?;
+    }
     let mut prepared = prepare(&vm, &args.workspace, args.init, file, &source, seeds)?;
     if args.keep {
         prepared.keep_copy();

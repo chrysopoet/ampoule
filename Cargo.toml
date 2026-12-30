@@ -23,6 +23,7 @@ members = [
     "crates/ampoule-carboy",
     "crates/ampoule-secrets",
     "crates/ampoule-keychain",
+    "crates/ampoule-hook",
 ]
 
 [workspace.package]

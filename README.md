@@ -34,7 +34,7 @@ git clone https://github.com/chrysopoet/ampoule
 cd ampoule
 
 rustup target add aarch64-unknown-none-softfloat   # macOS: belljar's sentry, for the VM sandbox
-for c in ampoule-cli ampoule-belljar ampoule-appsandbox ampoule-landlock; do
+for c in ampoule-cli ampoule-hook ampoule-belljar ampoule-appsandbox ampoule-landlock; do
   CARGO_TARGET_DIR=target cargo install --locked --path crates/$c --root ~/.local
 done
 codesign -s - -f --entitlements crates/ampoule-belljar/hypervisor.entitlements ~/.local/bin/ampoule-belljar-runner   # macOS only
@@ -76,6 +76,16 @@ ampoule apply    # or: ampoule discard
 ```
 
 Checkpoint and rewind bash writes inside a session (`ampoule session run`, `ampoule session checkpoint`, `ampoule session rewind`), or fan out parallel warm-world clones and speculative forks (`ampoule swarm`, `ampoule fork`). Grant temporary hosts or host-bound secrets inline with `--allow-host HOST` and `--secret NAME=HOST`, and verify any run's signature with `ampoule --json run -- <cmd> | ampoule receipt verify`. Use `ampoule ready native` or `ampoule ready vm --dir .` to check prerequisites. The [run and review guide](docs/runs.md) covers policies, checkpoints, swarms, `--expect` previews and partial applies.
+
+## Coding-agent integration
+
+For coding agents, [ampoule-hook](crates/ampoule-hook/README.md) provides a `PreToolUse` Bash hook (`ampoule-hook hook`), one-command hook installer (`ampoule-hook install`), generic compound shell runner (`ampoule exec` / `ampoule-hook run`) with automatic read-only build seeds for Rust, Go, Node and Python, and a JSON-RPC 2.0 MCP stdio server (`ampoule-hook mcp`):
+
+```sh
+ampoule-hook install --settings .agent/settings.json --dry-run
+ampoule exec -- "cd crates/foo && cargo test | tail -n 20"
+ampoule-hook mcp
+```
 
 ## Explore further
 
