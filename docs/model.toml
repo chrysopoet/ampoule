@@ -1,5 +1,6 @@
 version = 1
 project = "ampoule"
+product_type = "workspace"
 github = "chrysopoet/ampoule"
 managed_pages = true
 
