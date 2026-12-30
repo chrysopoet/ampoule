@@ -25,12 +25,22 @@ members = [
     "crates/ampoule-keychain",
     "crates/ampoule-hook",
 ]
+exclude = [
+    "measurements/ampoule/adr-0036/erofs-walk",
+    "measurements/ampoule/former-adr-0006/crate",
+    "measurements/local-swarms/fork-cost",
+    "measurements/potion/compare-install/vmprof",
+    "measurements/potion/step-4/prog",
+    "measurements/potion/step-4b/prog",
+]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
-publish = false
+publish = true
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/chrysopoet/ampoule"
 
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }

@@ -1,0 +1,105 @@
+# ampoule ADR 0056, open question "Is the read speed acceptable?": how long a guest takes to read every
+# file of a generated workspace of 100,000 files of 64 bytes (`ws-100000`, made by make-trees.sh), through
+# the layer's overlay (`layer`), with the baseline's clone (`clone`), with more guest memory (`layer-8g`),
+# with the permission semantics that keep attributes cacheable (`layer-semfixed`), and with a DAX window
+# (`layer-dax-control` without a dax mount, `layer-dax` with one). The time is read inside the guest from
+# /proc/uptime (10 ms), so the start of the VM is not in it. The guest prints its read time, the bytes it
+# read and whether its read path is mounted with dax. The host reads the same tree, for reference.
+# The spike cells use the branch spike/read-speed (a runner that passes AMPOULE_SPIKE_SHM and
+# AMPOULE_SPIKE_SEMANTICS to krun_add_virtiofs4, read-only shares only). Run from the chrysopoet root:
+#   ledgerbook spec run measurements/ampoule/adr-0056/read-spec.toml
+spec = 1
+measurement = "layer-read"
+setup = ["measurements/ampoule/adr-0056/make-trees.sh"]
+command = ["sh", "-c", "\"$BIN\" vm run --init --policy \"$POLICY\" --workspace \"$WS\" -- sh -c \"$GUEST\" </dev/null"]
+timeout = "10m"
+repeat = 3
+warmup = 1
+order = "interleaved"
+observe = [
+  { name = "read_ms", pointer = "/read_ms", unit = "ms", better = "lower" },
+  { name = "bytes", pointer = "/bytes", unit = "bytes", better = "none" },
+  { name = "dax", pointer = "/dax", kind = "flag" },
+]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "ADR 0056 read speed: every file of ws-100000 read in the guest (find | xargs cat), start of the VM not timed"
+tree = "ws-100000: 100,000 files of 64 bytes in 1,000 folders (make-trees.sh)"
+image = "6bb1708c8814 (the layer's guest image), 2048 MiB and 4 vCPU unless the cell says otherwise"
+
+[[cell]]
+name = "layer"
+[cell.env]
+BIN = "target/release/ampoule"
+POLICY = "measurements/ampoule/adr-0056/policy-layer.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+GUEST = 'p=/work; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule main 0861211, Homebrew libkrun 1.19.8-ampoule.1"
+read = "the overlay over the lower share, as the layer gives a world"
+
+[[cell]]
+name = "clone"
+[cell.env]
+BIN = "${AMPOULE_BASELINE_BIN:-target/release/ampoule}"
+POLICY = "measurements/ampoule/adr-0056/policy-clone.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+GUEST = 'p=/work; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule c1941ab (the clone), image 3d009f5996fb, Homebrew libkrun 1.19.8"
+read = "a clone of the workspace, shared read-write at /work with no overlay"
+
+[[cell]]
+name = "layer-8g"
+[cell.env]
+BIN = "target/release/ampoule"
+POLICY = "measurements/ampoule/adr-0056/policy-layer-8g.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+GUEST = 'p=/work; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule main 0861211, Homebrew libkrun 1.19.8-ampoule.1"
+read = "the overlay over the lower share, guest memory 8192 MiB"
+
+[[cell]]
+name = "layer-semfixed"
+[cell.env]
+BIN = "${AMPOULE_SPIKE_BIN:-target/release/ampoule}"
+POLICY = "measurements/ampoule/adr-0056/policy-layer.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+AMPOULE_SPIKE_SEMANTICS = "2"
+GUEST = 'p=/work; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule spike/read-speed (main plus a measurement-only runner switch), Homebrew libkrun 1.19.8-ampoule.1"
+read = "the overlay over the lower share, with krun_add_virtiofs4 semantics 2 (LinuxSimplifiedFixedOwner) on the read-only share"
+
+[[cell]]
+name = "layer-dax-control"
+[cell.env]
+BIN = "${AMPOULE_SPIKE_BIN:-target/release/ampoule}"
+POLICY = "measurements/ampoule/adr-0056/policy-layer.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+AMPOULE_SPIKE_SHM = "1073741824"
+GUEST = 'p=/.ampoule/lower; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule spike/read-speed, Homebrew libkrun 1.19.8-ampoule.1"
+read = "the lower share through the agent's mount (no dax), with a 1 GiB DAX window on the device"
+
+[[cell]]
+name = "layer-dax"
+[cell.env]
+BIN = "${AMPOULE_SPIKE_BIN:-target/release/ampoule}"
+POLICY = "measurements/ampoule/adr-0056/policy-layer.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+AMPOULE_SPIKE_SHM = "1073741824"
+GUEST = 'p=/tmp/dax; mkdir -p $p; s=$(grep " /.ampoule/lower " /proc/mounts | cut -d" " -f1); mount -t virtiofs -o dax=always $s $p; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule spike/read-speed, Homebrew libkrun 1.19.8-ampoule.1"
+read = "the lower share mounted a second time with dax=always, with a 1 GiB DAX window on the device"
+
+[[cell]]
+name = "host"
+command = ["perl", "-MTime::HiRes=time", "-e", 'my $t = time; my $n = `find /tmp/ampoule-0056/ws-100000 -type f | xargs cat | wc -c`; $n =~ s/\s//g; my $ms = int((time - $t) * 1000); print "{{\"read_ms\": $ms, \"bytes\": $n, \"dax\": false}}\n";']
+[cell.conditions]
+build = "the host's own files, no virtual machine"
+read = "the same tree on the host; dax is false by definition"

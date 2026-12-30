@@ -1,0 +1,54 @@
+# fork-cost-baseline, the belljar clone row (org ADR gbuq): belljar's own clone measurement (its
+# example `clone swarm`, ADR pn7j there) at 1, 8, 32 and 64 clones of a running world of 64 MiB,
+# each in its own process, each writing 1 MiB and sleeping while their footprints are summed.
+#
+# Run from the repository's root:
+#   ledgerbook spec run measurements/local-swarms/fork-cost-belljar.toml
+spec = 1
+measurement = "fork-cost-belljar"
+setup = ["sh", "-c", "cd ${BELLJAR_ROOT:-../belljar} && cargo build --release -q -p belljar-hvf --example clone && codesign -s - -f --entitlements .cargo/hypervisor.entitlements target/release/examples/clone 2>/dev/null"]
+group = "{count}"
+timeout = "3m"
+repeat = 5
+warmup = 1
+order = "shuffled"
+seed = 20261216
+command = ["sh", "-c", "cd ${BELLJAR_ROOT:-../belljar} && exec target/release/examples/clone swarm --mib 64 --write 1 --count $0", "{count}"]
+conditions_from = { chrysopoet = ["git", "rev-parse", "--short", "HEAD"], belljar = ["git", "-C", "${BELLJAR_ROOT:-../belljar}", "rev-parse", "--short", "HEAD"] }
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2"
+world = "belljar's test program pause 64 (64 MiB filled), each clone writing 1 MiB"
+
+[grid]
+count = [1, 8, 32, 64]
+
+[[observe]]
+name = "total_mib"
+pointer = "/total_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "per_clone_mib"
+pointer = "/per_clone_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "snapshot_mib"
+pointer = "/snapshot_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "load_1m"
+pointer = "/load_1m"
+unit = "load"
+better = "none"
+
+[[observe]]
+name = "checked"
+pointer = "/passed"
+kind = "flag"
+equals = true

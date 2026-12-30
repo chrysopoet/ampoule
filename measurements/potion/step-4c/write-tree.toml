@@ -1,0 +1,59 @@
+# potion ADR n5rb, claims c13 and c14: the userland pack's tree (set 2026.12.15) written out of the
+# store into a new folder by FolderStore::write_tree (potion-store's example write_tree). On step 4b's
+# case-sensitive volume the tree is written and has the pack's digest; on macOS's default volume,
+# which ignores case, it is refused as FolderIgnoresCase. Run after ../step-4b/install.toml, which
+# leaves the pack in /tmp/potion-step-4b/store. The folder is removed after every run.
+spec = 1
+measurement = "potion-write-tree"
+setup = ["sh", "-c", "sh measurements/potion/step-4b/setup.sh && mkdir -p /tmp/potion-write-tree && cargo build --release --quiet --example write_tree -p potion-store --manifest-path Cargo.toml --target-dir /tmp/potion-write-tree/target"]
+command = ["sh", "-c", "exec /tmp/potion-write-tree/target/release/examples/write_tree /tmp/potion-step-4b/store b5c1afc2273f734a1e0b0d67114d502242608203ff561dd6fcc0772f1e10d6fb \"$INTO\" \"$EXPECT\""]
+cleanup = ["sh", "-c", "rm -rf \"$INTO\""]
+repeat = 5
+warmup = 0
+timeout = "120s"
+order = "cells"
+
+[[cell]]
+name = "case-sensitive"
+env = { INTO = "/tmp/potion-cs-mnt/write-tree", EXPECT = "written" }
+
+[[cell]]
+name = "default-volume"
+env = { INTO = "/tmp/potion-write-tree/into", EXPECT = "folder_ignores_case" }
+
+[[observe]]
+name = "wall_ms"
+pointer = "/wall_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "digest_ms"
+pointer = "/digest_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "outcome"
+pointer = "/outcome"
+kind = "text"
+
+[[observe]]
+name = "digest"
+pointer = "/digest"
+kind = "text"
+
+[[observe]]
+name = "as_expected"
+pointer = "/passed"
+kind = "flag"
+equals = true
+
+[conditions]
+machine = "Apple M5 Pro, macOS 27.2"
+userland = "2026.12.15"
+arch = "aarch64"
+pack = "b5c1afc2273f734a1e0b0d67114d502242608203ff561dd6fcc0772f1e10d6fb"
+
+[conditions_from]
+potion_commit = ["git", "-C", ".", "describe", "--always", "--dirty"]

@@ -1,0 +1,48 @@
+# ampoule ADR 0056, open question "Is the read speed acceptable?": how long a real cargo build takes in
+# the guest, over the layer (`layer`) and over the baseline's clone (`clone`). The project is a generated
+# crate with the 350 registry dependencies of ampoule's lock, built with `cargo build --offline --locked`
+# from cold (a fresh target in the guest's tmpfs). The vendored sources are a read-only grant at /vendor
+# in both cells, so only the workspace differs. Inputs, made once outside the repository:
+#   /tmp/ampoule-0056/build/ws      the project (Cargo.toml, Cargo.lock, src, .cargo/config.toml)
+#   /tmp/ampoule-0056/build/vendor  `cargo vendor` of that lock (366 MB, 19,291 files)
+# The time is read inside the guest from /proc/uptime (10 ms). Run from the chrysopoet root:
+#   ledgerbook spec run measurements/ampoule/adr-0056/build-spec.toml
+spec = 1
+measurement = "layer-build"
+command = ["sh", "-c", "\"$BIN\" vm run --init --policy \"$POLICY\" --workspace \"$WS\" --timeout 15m -- sh -c \"$GUEST\" </dev/null"]
+timeout = "20m"
+repeat = 3
+warmup = 1
+order = "interleaved"
+observe = [
+  { name = "build_ms", pointer = "/build_ms", unit = "ms", better = "lower" },
+  { name = "built", pointer = "/built", kind = "flag" },
+]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "ADR 0056: cargo build --offline --locked of a generated crate with 350 registry dependencies, cold, in the guest"
+project = "generated crate; 350 packages in Cargo.lock; vendored sources read-only at /vendor"
+guest = "8192 MiB, 14 vCPU"
+
+[[cell]]
+name = "layer"
+[cell.env]
+BIN = "target/release/ampoule"
+POLICY = "measurements/ampoule/adr-0056/policy-build-layer.toml"
+WS = "/tmp/ampoule-0056/build/ws"
+GUEST = 'cd /work; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); CARGO_TARGET_DIR=/tmp/target CARGO_HOME=/tmp/cargo cargo build --offline --locked -q >/tmp/log 2>&1; s=$?; t1=$(cut -d" " -f1 /proc/uptime | tr -d .); if [ $s -eq 0 ]; then ok=true; else ok=false; fi; echo "{{\"build_ms\": $(( (t1 - t0) * 10 )), \"built\": $ok}}"'
+[cell.conditions]
+build = "ampoule main 0861211, Homebrew libkrun 1.19.8-ampoule.1"
+workspace = "the layer: overlay over the read-only share"
+
+[[cell]]
+name = "clone"
+[cell.env]
+BIN = "${AMPOULE_BASELINE_BIN:-target/release/ampoule}"
+POLICY = "measurements/ampoule/adr-0056/policy-build-clone.toml"
+WS = "/tmp/ampoule-0056/build/ws"
+GUEST = 'cd /work; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); CARGO_TARGET_DIR=/tmp/target CARGO_HOME=/tmp/cargo cargo build --offline --locked -q >/tmp/log 2>&1; s=$?; t1=$(cut -d" " -f1 /proc/uptime | tr -d .); if [ $s -eq 0 ]; then ok=true; else ok=false; fi; echo "{{\"build_ms\": $(( (t1 - t0) * 10 )), \"built\": $ok}}"'
+[cell.conditions]
+build = "ampoule c1941ab (the clone), image 3d009f5996fb, Homebrew libkrun 1.19.8"
+workspace = "a clone of the workspace, shared read-write at /work"

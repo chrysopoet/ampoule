@@ -28,4 +28,4 @@ load = "0 or 12 host threads doing integer arithmetic, stop after the trial, fai
 control = "direct launches no forks so priority is only a group label"
 [conditions_from]
 ampoule = ["git", "describe", "--always", "--dirty"]
-belljar = ["git", "-C", "../../belljar/src", "rev-parse", "--short", "HEAD"]
+belljar = ["sh", "-ec", 'awk '\''/^name = "belljar"$/{f=1;next} f && /^version =/{v=$3} f && /^source =/{print v, $3; exit}'\'' Cargo.lock']

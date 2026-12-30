@@ -1,0 +1,8 @@
+image_digest = "6bb1708c881430a96b72c28e83e2186b0bdfaa80a77feea3477d816b7ef44b1e"
+memory_mib = 2048
+cpus = 4
+
+[[grants]]
+host = "/tmp/lk-readdir/full"
+guest = "/data"
+access = "rw"

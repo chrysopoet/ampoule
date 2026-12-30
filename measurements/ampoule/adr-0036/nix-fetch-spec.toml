@@ -1,0 +1,16 @@
+# ampoule ADR 0037: what it costs, on a Mac, to fetch a Linux Rust toolchain with Nix, cold each run.
+# nixpkgs 0239e8531fa8 (2026-12-01): rustc 1.99.1, cargo 1.99.1 and gcc 16.2.0 for aarch64-linux, substituted
+# from cache.nixos.org. Compare with toolchain-resolve (the Rust pack, which ampoule resolves, and the Zig pack).
+# Run from the root of ampoule's checkout: ledgerbook spec run $CHRYSOPOET/measurements/ampoule/adr-0036/nix-fetch-spec.toml
+spec = 1
+measurement = "toolchain-fetch-nix"
+command = ["measurements/ampoule/adr-0036/nix/fetch.sh"]
+repeat = 5
+group = "nix"
+timeout = "10m"
+
+[conditions]
+machine = "Apple M5 Pro 24GB, 15 cores"
+nix = "Nix 2.36.0, substituter cache.nixos.org, system aarch64-darwin, packages for aarch64-linux"
+what = "ADR 0037: fetch rustc, cargo and gcc for aarch64-linux with Nix, from a store emptied by nix store gc, nixpkgs source included"
+network = "this Mac's connection, uncontrolled: the spread includes it"

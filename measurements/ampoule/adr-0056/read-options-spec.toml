@@ -1,0 +1,60 @@
+# ampoule ADR 0056, read speed, options 2 and 3 of the owner's list. Every file of ws-100000 (100,000
+# files of 64 bytes), read in the guest with `find | xargs cat`, timed inside the guest (10 ms):
+#   layer  the layer's overlay over the share, the main build (baseline, as in read-spec.toml)
+#   disk   the same tree as a read-only grant at /ws: by the grant rule (ADR 0038) an erofs disk
+#   sem1   the layer with permission semantics 1 (LinuxSimplified) on the read-only share: no per-stat
+#          extended attribute on the host, but attributes are not cached (spike runner, measurement only)
+# The disk cell's time does not include writing the image. Run from the chrysopoet root:
+#   ledgerbook spec run measurements/ampoule/adr-0056/read-options-spec.toml
+spec = 1
+measurement = "layer-read-options"
+setup = ["measurements/ampoule/adr-0056/make-trees.sh"]
+command = ["sh", "-c", "\"$BIN\" vm run --init --policy \"$POLICY\" --workspace \"$WS\" -- sh -c \"$GUEST\" </dev/null"]
+timeout = "10m"
+repeat = 3
+warmup = 1
+order = "interleaved"
+observe = [
+  { name = "read_ms", pointer = "/read_ms", unit = "ms", better = "lower" },
+  { name = "bytes", pointer = "/bytes", unit = "bytes", better = "none" },
+  { name = "dax", pointer = "/dax", kind = "flag" },
+]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "ADR 0056 read speed, options 2 and 3: every file of ws-100000 read in the guest (find | xargs cat), start of the VM not timed"
+tree = "ws-100000: 100,000 files of 64 bytes in 1,000 folders (make-trees.sh)"
+
+[[cell]]
+name = "layer"
+[cell.env]
+BIN = "target/release/ampoule"
+POLICY = "measurements/ampoule/adr-0056/policy-layer.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+GUEST = 'p=/work; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule main, Homebrew libkrun 1.19.8-ampoule.1"
+read = "the overlay over the lower share"
+
+[[cell]]
+name = "disk"
+[cell.env]
+BIN = "target/release/ampoule"
+POLICY = "measurements/ampoule/adr-0056/policy-read-disk.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+GUEST = 'p=/ws; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule main, Homebrew libkrun 1.19.8-ampoule.1"
+read = "the same tree as a read-only erofs disk at /ws (grant rule, ADR 0038)"
+
+[[cell]]
+name = "sem1"
+[cell.env]
+BIN = "${AMPOULE_SPIKE_BIN:-target/release/ampoule}"
+POLICY = "measurements/ampoule/adr-0056/policy-layer.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+AMPOULE_SPIKE_SEMANTICS = "1"
+GUEST = 'p=/work; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule spike/read-speed (measurement only), Homebrew libkrun 1.19.8-ampoule.1"
+read = "the overlay over the lower share with krun_add_virtiofs4 semantics 1 (LinuxSimplified)"

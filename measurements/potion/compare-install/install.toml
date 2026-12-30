@@ -1,0 +1,109 @@
+# potion ADR p2vx, the plan's item comparison-with-alternatives: the first install and the install
+# with the tool's own cache kept, of one toolchain per kind, with potion, mise and Nix, on the Mac.
+# Each cell's program prints one JSON run: `install_ms`, `passed` and `store_bytes` (the disk the
+# toolchain uses). The programs and what each measures are in README.md.
+spec = 1
+measurement = "install-compare"
+setup = ["true"]
+prepare = ["true"]
+command = ["sh", "-c", "exec sh measurements/potion/compare-install/time-$TOOL.sh $ARGS"]
+repeat = 5
+warmup = 1
+timeout = "900s"
+order = "cells"
+
+[[cell]]
+name = "potion-node-first"
+env = { TOOL = "potion", ARGS = "node 26.14.0 first" }
+
+[[cell]]
+name = "potion-node-kept"
+env = { TOOL = "potion", ARGS = "node 26.14.0 cached" }
+
+[[cell]]
+name = "potion-python-first"
+env = { TOOL = "potion", ARGS = "python 3.13.18 first" }
+
+[[cell]]
+name = "potion-python-kept"
+env = { TOOL = "potion", ARGS = "python 3.13.18 cached" }
+
+[[cell]]
+name = "potion-go-first"
+env = { TOOL = "potion", ARGS = "go 1.27.4 first" }
+
+[[cell]]
+name = "potion-go-kept"
+env = { TOOL = "potion", ARGS = "go 1.27.4 cached" }
+
+[[cell]]
+name = "mise-node-first"
+env = { TOOL = "mise", ARGS = "node 26.14.0 first" }
+
+[[cell]]
+name = "mise-node-kept"
+env = { TOOL = "mise", ARGS = "node 26.14.0 kept" }
+
+[[cell]]
+name = "mise-python-first"
+env = { TOOL = "mise", ARGS = "python 3.13.18 first" }
+
+[[cell]]
+name = "mise-python-kept"
+env = { TOOL = "mise", ARGS = "python 3.13.18 kept" }
+
+[[cell]]
+name = "mise-go-first"
+env = { TOOL = "mise", ARGS = "go 1.27.4 first" }
+
+[[cell]]
+name = "mise-go-kept"
+env = { TOOL = "mise", ARGS = "go 1.27.4 kept" }
+
+# Nix gives the nixpkgs version: Python and Go are the versions above, Node is 24.22.3 (nixpkgs has
+# no 26.14.0), and its first install is not measured, because the nixpkgs Node is not in the binary
+# cache and a first install builds it from source.
+[[cell]]
+name = "nix-node-kept"
+env = { TOOL = "nix", ARGS = "nodejs kept" }
+
+[[cell]]
+name = "nix-python-first"
+env = { TOOL = "nix", ARGS = "python313 first" }
+
+[[cell]]
+name = "nix-python-kept"
+env = { TOOL = "nix", ARGS = "python313 kept" }
+
+[[cell]]
+name = "nix-go-first"
+env = { TOOL = "nix", ARGS = "go first" }
+
+[[cell]]
+name = "nix-go-kept"
+env = { TOOL = "nix", ARGS = "go kept" }
+
+[[observe]]
+name = "install_ms"
+pointer = "/install_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "store_bytes"
+pointer = "/store_bytes"
+unit = "bytes"
+better = "lower"
+
+[[observe]]
+name = "installed"
+pointer = "/passed"
+kind = "flag"
+
+[conditions]
+machine = "Apple M5 Pro, macOS 27.2"
+arch = "aarch64"
+world = "host; potion through ampoule's install world (a VM), mise 2026.11.12 and Nix 2.36.0 on the host, each with its own cache; Nix's first run removes only the toolchain's own store path"
+
+[conditions_from]
+potion_commit = ["git", "-C", ".", "describe", "--always", "--dirty"]

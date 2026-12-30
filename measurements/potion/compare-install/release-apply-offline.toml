@@ -1,0 +1,23 @@
+spec = 1
+measurement = "potion-python-release-apply-offline"
+command = ["vmprof/target/release/release_walk", "{mode}", "offline"]
+order = "interleaved"
+group = "{mode}"
+repeat = 7
+warmup = 0
+timeout = "120s"
+observe = [
+  { name = "world_ms", pointer = "/world", unit = "ms", better = "lower" },
+  { name = "install_ms", pointer = "/lookup", unit = "ms", better = "lower" },
+  { name = "passed", pointer = "/passed", kind = "flag", equals = true },
+]
+[grid]
+mode = ["temp-stop", "work-stop", "temp-success", "pinned"]
+[conditions]
+sha256 = "578d9da1983463ffb0c8c98ab0da2f18177f44069328eb0af847860c1eb05c3e"
+item = "chrysopoet/potion/python-first-install"
+fixture = "CPython 3.13.18 aarch64 Linux release 20261026, case-sensitive APFS"
+[conditions_from]
+potion = ["git", "-C", ".", "rev-parse", "HEAD"]
+ampoule = ["git", "-C", ".", "rev-parse", "HEAD"]
+belljar = ["git", "-C", "${BELLJAR_ROOT:-../belljar}", "rev-parse", "HEAD"]

@@ -1,0 +1,40 @@
+# ampoule ADR 0068: a typed channel between the host and a program in a real guest, over a granted
+# host socket. The harness (main.rs) boots one sandbox session through ampoule-vm, runs the
+# channel's echo example in the guest, and prints the medians of 200 round trips of one 16-byte
+# message, of 50 exchanges of two small messages in a row, and of 200 round trips over a Unix socket
+# pair on the host alone, in µs.
+# Cells: "channel" is the echo example as built; "nagle-on" is the same example built with the line
+# that turns Nagle's algorithm off changed to leave it on, the bug the channel removes.
+# Build, from ampoule's checkout:
+#   cargo build --release -p ampoule-krun --bin ampoule-krun-runner, copied to /tmp/channel-round-trip/runner
+#     and signed: codesign -s - -f --entitlements crates/ampoule-krun/hypervisor.entitlements
+#   the guest: cargo build --release --example echo -p ampoule-channel --target aarch64-unknown-linux-musl
+#     --target-dir /tmp/channel-guest (rustup's toolchain, linker rust-lld); the nagle-on build into
+#     /tmp/channel-guest-nagle
+#   the harness: main.rs in a cargo project at /tmp/channel-round-trip with path dependencies on
+#     ampoule-vm, ampoule-data, ampoule-policy, ampoule-sandbox, ampoule-testkit, and tempfile
+# Run: ledgerbook spec run <this file>
+spec = 1
+measurement = "channel-round-trip"
+timeout = "60s"
+repeat = 10
+warmup = 1
+observe = [
+  { name = "round_trip_us", pointer = "/round_trip_us", unit = "us", better = "lower" },
+  { name = "round_trip_p90_us", pointer = "/round_trip_p90_us", unit = "us", better = "lower" },
+  { name = "two_messages_us", pointer = "/two_messages_us", unit = "us", better = "lower" },
+  { name = "pair_round_trip_us", pointer = "/pair_round_trip_us", unit = "us", better = "lower" },
+]
+
+[[cell]]
+name = "channel"
+command = ["/tmp/channel-round-trip/target/release/channel-round-trip", "/tmp/channel-round-trip/runner", "$HOME/.chrysopoet/ampoule/images/e781b385f2999cb063687aaf7b3ecf9243f95ff14a92aa1e73773146da89b0d7/rootfs", "/tmp/channel-guest/aarch64-unknown-linux-musl/release/examples/echo"]
+
+[[cell]]
+name = "nagle-on"
+command = ["/tmp/channel-round-trip/target/release/channel-round-trip", "/tmp/channel-round-trip/runner", "$HOME/.chrysopoet/ampoule/images/e781b385f2999cb063687aaf7b3ecf9243f95ff14a92aa1e73773146da89b0d7/rootfs", "/tmp/channel-guest-nagle/aarch64-unknown-linux-musl/release/examples/echo"]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "ADR 0068: typed channel round trip host to guest over a granted host socket"
+build = "ampoule branch typed-host-channel on e70bc6c, release; image e781b385f299; libkrun 1.19.8-ampoule.7"

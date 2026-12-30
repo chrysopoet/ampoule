@@ -1,0 +1,20 @@
+spec = 1
+measurement = "ampoule-remap-sweep"
+timeout = "4m"
+repeat = 2
+observe = [
+  { name = "before_mib", pointer = "/before_mib", unit = "MiB", better = "lower" },
+  { name = "after_mib", pointer = "/after_mib", unit = "MiB", better = "lower" },
+  { name = "delta_mib", pointer = "/delta_mib", unit = "MiB", better = "lower" },
+  { name = "sweeps", pointer = "/sweeps", unit = "count" },
+]
+
+[[cell]]
+name = "sweep-bracket"
+command = ["sh", "-ec", 'export AMPOULE_LIBKRUN="$REPLAY/lib/replay-probe/libkrun.dylib"; export HOME="$REPLAY/home" REPLAY_PEAK=1 REPLAY_PROBE_ENABLED=1; exec "$REPLAY/target/release/vm-memory" "$REPLAY/runner" "$(readlink "$REPLAY/build-image")/rootfs" build "$REPLAY/sequester/src"']
+
+[conditions]
+item = "chrysopoet/ampoule/build-peak-and-write-timing"
+sample = "One pair at the largest pre-sweep charge observed in each build, two-second sweep"
+project = "sequester 4bd6dce vendored, Rust 1.100.1, gcc 16.2.0"
+image = "dc0bc331e573833d05223fc473489d54326dcb84b1d77bce6d977c451471c1c1"

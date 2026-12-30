@@ -35,7 +35,7 @@ From the Ampoule checkout prepare the input with Cargo 1.100.0.
 
 ```sh
 mkdir "$V/fixture"
-git -C ../../carboy/src archive 182da39 Cargo.toml Cargo.lock crates | tar -xf - -C "$V/fixture"
+git -C "${BELLJAR_ARCHIVE_REPO:?set BELLJAR_ARCHIVE_REPO to the pinned archive checkout}" archive 182da39 Cargo.toml Cargo.lock crates | tar -xf - -C "$V/fixture"
 (cd "$V/fixture" && cargo vendor --locked --offline vendor >/dev/null)
 cargo build --release --locked --offline -p ampoule-clone --example pinned
 target/release/examples/pinned identify

@@ -1,0 +1,69 @@
+# potion ADR p2vx: where the time of a first install goes, with the steps run on the host with no VM,
+# on the same archives (for macOS) that potion's scripts fetch (for Linux). See README.md.
+spec = 1
+measurement = "install-steps"
+setup = ["true"]
+prepare = ["true"]
+command = ["sh", "-c", "exec sh measurements/potion/compare-install/time-steps.sh $ARGS"]
+repeat = 5
+warmup = 1
+timeout = "900s"
+order = "cells"
+
+[[cell]]
+name = "node"
+env = { ARGS = "node 26.14.0" }
+
+[[cell]]
+name = "python"
+env = { ARGS = "python 3.13.18" }
+
+[[cell]]
+name = "go"
+env = { ARGS = "go 1.27.4" }
+
+[[observe]]
+name = "discover_ms"
+pointer = "/discover_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "download_ms"
+pointer = "/download_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "sha_ms"
+pointer = "/sha_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "untar_ms"
+pointer = "/untar_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "total_ms"
+pointer = "/total_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "archive_bytes"
+pointer = "/archive_bytes"
+unit = "bytes"
+better = "lower"
+
+[[observe]]
+name = "installed"
+pointer = "/passed"
+kind = "flag"
+
+[conditions]
+machine = "Apple M5 Pro, macOS 27.2"
+arch = "aarch64"
+world = "host, no VM; the macOS archives of Node, Python and Go"

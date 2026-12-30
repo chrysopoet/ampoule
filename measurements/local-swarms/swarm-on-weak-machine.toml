@@ -1,0 +1,179 @@
+# swarm-on-weak-machine (org ADR gbuq): the goal's gates, end to end. A belljar guest over potion's
+# userland pack keeps `sh` at a small git repository; 1 or 64 clones of it each run one read-only
+# tool call (`git status`, `ls`) at background priority while the model server beside it generates
+# 128 tokens, then as
+# many clones are held in a `sleep` and discarded at once. Two configurations: the 8B model held
+# to 8 GiB and the 4B model held to 5 GiB (an 8 GB Mac), the model, the guest and every clone
+# summed. Kept state lies on a fixed-size sparse disk image of 10% of the free disk.
+#
+# Run from the repository's root after `measurements/local-swarms/prepare.sh`:
+#   ledgerbook spec run measurements/local-swarms/swarm-on-weak-machine.toml
+spec = 1
+measurement = "swarm-on-weak-machine"
+setup = ["measurements/local-swarms/prepare.sh"]
+group = "{cell}-{count}"
+timeout = "5m"
+repeat = 5
+warmup = 1
+order = "cells"
+conditions_from = { chrysopoet = ["git", "rev-parse", "--short", "HEAD"], ampoule = ["git", "-C", ".", "rev-parse", "--short", "HEAD"], belljar = ["git", "-C", "${BELLJAR_ROOT:-../belljar}", "rev-parse", "--short", "HEAD"], carboy = ["git", "-C", "${BELLJAR_ROOT:-../belljar}", "rev-parse", "--short", "HEAD"], damper = ["git", "-C", "${DAMPER_ROOT:-../damper}", "rev-parse", "--short", "HEAD"] }
+
+[[cell]]
+name = "8b"
+command = [
+  "measurements/local-swarms/fork-cost/target/release/fork-cost", "session",
+  "--pack", "/tmp/local-swarms-run/pack.img",
+  "--runner", "/tmp/local-swarms-run/ampoule-belljar-runner",
+  "--scratch", "/tmp/local-swarms-run/disk/scratch",
+  "--count", "{count}", "--ceiling-mib", "8192", "--beside-port", "18181",
+  "--fork-estimate-mib", "24", "--generate", "128", "--tool-repeat", "1", "--priority", "background",
+]
+
+[[cell]]
+name = "4b"
+command = [
+  "measurements/local-swarms/fork-cost/target/release/fork-cost", "session",
+  "--pack", "/tmp/local-swarms-run/pack.img",
+  "--runner", "/tmp/local-swarms-run/ampoule-belljar-runner",
+  "--scratch", "/tmp/local-swarms-run/disk/scratch",
+  "--count", "{count}", "--ceiling-mib", "5120", "--beside-port", "18181",
+  "--fork-estimate-mib", "24", "--generate", "128", "--tool-repeat", "1", "--priority", "background",
+]
+
+[grid]
+count = [1, 64]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2"
+pack = "potion userland 2026.12.15 aarch64, 027b303f64152f3bcee159eb1e686c45c8e484bab6612ebdfcc4863543195165"
+engine = "llama.cpp build 12681 (d141011c2), -ngl 99, --load-mode none (weights in memory, not mapped), -c 4096, --parallel 1"
+models = "qwen3-4b-q4_k_m (SHA-256 7485fe6f...fdf5) and qwen3-8b-q4_k_m (SHA-256 d98cdcbd...5785)"
+disk = "a 53 GiB sparse APFS image (10% of the free disk) holding the kept state"
+tool_call = "git --no-optional-locks status --short; ls -la, at /work (64 files, one commit, one change), once per clone"
+generation = "128 tokens, ignore_eos, alone first (after an 8-token warm-up), then again while the clones run; tps_slowdown is 1 - beside/alone"
+memory = "beside_mib is the model server's footprint at the start; guest_mib and each fork's are the runners' lifetime peak footprints"
+admission = "damper: budget of the cell's ceiling in memory and 100% of the image's volume in disk, reserves 0, a fresh file ledger per run; the model server and the session admitted as real work, each clone as speculative work (24 MiB, 1 MiB disk); admit_ms is the swarm's admission time, inside fork_ms"
+
+[service]
+command = [
+  "/tmp/local-swarms-run/llama-server", "-m", "/tmp/local-swarms-run/models/qwen3-{cell}-q4_k_m.gguf",
+  "-c", "4096", "-ngl", "99", "--load-mode", "none", "--parallel", "1",
+  "--host", "127.0.0.1", "--port", "18181",
+]
+ready = "http://127.0.0.1:18181/health"
+ready_timeout = "3m"
+lifetime = "cell"
+
+[[observe]]
+name = "within_ceiling"
+pointer = "/within_ceiling"
+kind = "flag"
+equals = true
+
+[[observe]]
+name = "ok"
+pointer = "/ok"
+kind = "flag"
+equals = true
+
+[[observe]]
+name = "admitted"
+pointer = "/admitted"
+kind = "flag"
+equals = true
+
+[[observe]]
+name = "admit_ms"
+pointer = "/admit_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "fork_ms"
+pointer = "/fork_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "fork_max_ms"
+pointer = "/fork_max_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "first_result_ms"
+pointer = "/first_result_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "swarm_ms"
+pointer = "/swarm_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "per_fork_mib"
+pointer = "/per_fork_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "guest_mib"
+pointer = "/guest_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "beside_mib"
+pointer = "/beside_mib"
+unit = "MiB"
+better = "none"
+
+[[observe]]
+name = "total_mib"
+pointer = "/total_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "disk_keep_mib"
+pointer = "/disk_keep_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "disk_per_fork_mib"
+pointer = "/disk_per_fork_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "discard_ms"
+pointer = "/discard_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "alone_tps"
+pointer = "/alone_tps"
+unit = "tokens/s"
+better = "higher"
+
+[[observe]]
+name = "swarm_tps"
+pointer = "/swarm_tps"
+unit = "tokens/s"
+better = "higher"
+
+[[observe]]
+name = "tps_slowdown"
+pointer = "/tps_slowdown"
+unit = "share"
+better = "lower"
+
+[[observe]]
+name = "load_1m"
+pointer = "/load_1m"
+unit = "load"
+better = "none"

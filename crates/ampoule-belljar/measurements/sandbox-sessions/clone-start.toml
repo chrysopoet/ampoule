@@ -30,7 +30,7 @@ fixture = "pause 64, write 1 MiB, first completion excludes keep"
 image = ["sh", "-ec", 'basename "$(dirname "$SWARM_IMAGE")"']
 old = ["sh", "-ec", 'shasum -a 256 "$SWARM_SCRATCH/runner-old" | cut -d" " -f1']
 new = ["sh", "-ec", 'shasum -a 256 "$SWARM_SCRATCH/runner-new" | cut -d" " -f1']
-belljar = ["git", "-C", "../../belljar/src", "rev-parse", "HEAD"]
+belljar = ["sh", "-ec", 'awk '\''/^name = "belljar"$/{f=1;next} f && /^version =/{v=$3} f && /^source =/{print v, $3; exit}'\'' Cargo.lock']
 
 [grid]
 count = [1, 10, 50]

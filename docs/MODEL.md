@@ -7,7 +7,7 @@ Inspect a solution with `cr8ctl model show adr:ID`. Revise its Decision section 
 
 [Full plan](plan.toml) · Gate ticks show historical evidence.
 
-**incubating** · ADR records converted to the area layout; the first nine decisions built with evidence
+**public** · Public v0.1.0 release under MIT OR Apache-2.0.
 
 ## Goals
 

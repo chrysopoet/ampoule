@@ -1,0 +1,41 @@
+# former ampoule ADR 0006: N concurrent builds in the VM sandbox. Each copy is one `ampoule vm run`
+# of a release build of measurements/ampoule/former-adr-0006/crate, over its own copy of the crate, under
+# policy.toml. Run from the root of ampoule's checkout:
+#   ledgerbook spec run $CHRYSOPOET/measurements/ampoule/former-adr-0006/spec.toml
+spec = 1
+measurement = "many-worlds-build"
+command = [
+  "target/release/ampoule",
+  "vm", "run", "--init", "--json",
+  "--policy", "measurements/ampoule/former-adr-0006/policy.toml",
+  "--workspace", "measurements/ampoule/former-adr-0006/crate",
+  "--timeout", "5m",
+  "--", "sh", "-c", "cargo build --release -q --offline --target-dir /tmp/target && /tmp/target/release/workload",
+]
+timeout = "6m"
+repeat = 10
+warmup = 1
+group = "{copies}"
+
+[conditions]
+machine = "Apple M5 Pro 24GB, 15 cores"
+build = "release, ampoule branch measure-build-world"
+image = "base 3aeb9e5a (glibc, Wolfi)"
+packs = "rust 1.100.1, zig 0.17.1"
+guest = "2 GiB, 2 cpus, no hosts, no grants"
+workspace = "a 400-function crate, no dependencies"
+what = "former ampoule ADR 0006: N concurrent release builds, end to end through the command"
+
+[grid]
+copies = [1, 2, 4]
+
+[[observe]]
+name = "world_peak_footprint"
+pointer = "/usage/peak_footprint_bytes"
+unit = "bytes"
+better = "lower"
+
+[[observe]]
+name = "guest_exit"
+pointer = "/outcome/exit/code"
+unit = "code"

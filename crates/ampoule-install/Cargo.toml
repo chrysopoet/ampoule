@@ -5,23 +5,25 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [lints]
 workspace = true
 
 # The VM sandbox is Unix only, so the adapter that uses it is too.
 [target.'cfg(unix)'.dependencies]
-ampoule-packs = { path = "../ampoule-packs" }
-ampoule-data = { path = "../ampoule-data" }
-ampoule-policy = { path = "../ampoule-policy" }
-ampoule-sandbox = { path = "../ampoule-sandbox" }
-ampoule-vm = { path = "../ampoule-vm" }
+ampoule-packs = { version = "0.1.0", path = "../ampoule-packs" }
+ampoule-data = { version = "0.1.0", path = "../ampoule-data" }
+ampoule-policy = { version = "0.1.0", path = "../ampoule-policy" }
+ampoule-sandbox = { version = "0.1.0", path = "../ampoule-sandbox" }
+ampoule-vm = { version = "0.1.0", path = "../ampoule-vm" }
 
 [dev-dependencies]
-ampoule-data = { path = "../ampoule-data" }
-ampoule-carboy = { path = "../ampoule-carboy" }
-ampoule-testkit = { path = "../ampoule-testkit" }
-ampoule-packs = { path = "../ampoule-packs" }
+ampoule-data = { version = "0.1.0", path = "../ampoule-data" }
+ampoule-carboy = { version = "0.1.0", path = "../ampoule-carboy" }
+ampoule-testkit = { version = "0.1.0", path = "../ampoule-testkit" }
+ampoule-packs = { version = "0.1.0", path = "../ampoule-packs" }
 tempfile = "3"
 
 [[example]]

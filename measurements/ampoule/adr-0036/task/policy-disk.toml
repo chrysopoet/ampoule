@@ -1,0 +1,8 @@
+image_digest = "c5441fb9071153127f3cc240d00cc9c4106c6370c9cdd69bab16f535f7a8538d"
+memory_mib = 8192
+cpus = 14
+
+[[grants]]
+host = "/tmp/ampoule-bench/task/vendor"
+guest = "/vendor"
+access = "ro"

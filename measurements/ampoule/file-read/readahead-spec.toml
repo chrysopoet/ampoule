@@ -1,0 +1,40 @@
+# Does the guest's read-ahead on the share change the read time of ONE large file? The guest sets
+# read_ahead_kb of the share's backing device (default 128), drops its caches, and reads the file once with dd (1 MiB blocks).
+#   ra<KB>   one reader, read-ahead KB
+#   par4     four dd readers, each a quarter of the file, read-ahead as given
+# Time is /proc/uptime in the guest (10 ms). Run from ampoule's checkout:
+#   ledgerbook spec run $CHRYSOPOET/measurements/ampoule/file-read/readahead-spec.toml
+spec = 1
+measurement = "file-read-readahead"
+setup = ["measurements/ampoule/file-read/make-files.sh"]
+command = ["sh", "-c", "\"$BIN\" vm run --init --policy \"$POLICY\" --workspace /tmp/ampoule-fileread/single -- sh -c \"$GUEST\" </dev/null"]
+timeout = "10m"
+repeat = 3
+warmup = 1
+order = "interleaved"
+observe = [
+  { name = "cold_ms", pointer = "/cold_ms", unit = "ms", better = "lower" },
+  { name = "bytes", pointer = "/bytes", unit = "bytes", better = "none" },
+]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "the 1 GiB file read cold through the share, with the guest's read-ahead set"
+guest = "image 6bb1708c8814, 4096 MiB, 4 vCPU, libkrun 1.19.8-ampoule.1, ampoule at ef727e2"
+
+[env]
+BIN = "target/release/ampoule"
+POLICY = "measurements/ampoule/file-read/policy.toml"
+
+[grid]
+ra = [128, 1024, 8192, 65536]
+
+[[cell]]
+name = "one"
+[cell.env]
+GUEST = 'f=/.ampoule/lower/1g; b=$(grep " /.ampoule/lower " /proc/self/mountinfo | cut -d" " -f3); echo {ra} > /sys/class/bdi/$b/read_ahead_kb; now() {{ cut -d" " -f1 /proc/uptime | tr -d . | sed "s/^0*//"; }}; sync; echo 3 > /proc/sys/vm/drop_caches; t0=$(now); dd if=$f of=/dev/null bs=1M 2>/dev/null; t1=$(now); n=$(stat -c %s $f); echo "{{\"cold_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n}}"'
+
+[[cell]]
+name = "par4"
+[cell.env]
+GUEST = 'f=/.ampoule/lower/1g; b=$(grep " /.ampoule/lower " /proc/self/mountinfo | cut -d" " -f3); echo {ra} > /sys/class/bdi/$b/read_ahead_kb; now() {{ cut -d" " -f1 /proc/uptime | tr -d . | sed "s/^0*//"; }}; sync; echo 3 > /proc/sys/vm/drop_caches; t0=$(now); for i in 0 1 2 3; do dd if=$f bs=1M skip=$((i*256)) count=256 of=/dev/null 2>/dev/null & done; wait; t1=$(now); echo "{{\"cold_ms\": $(( (t1 - t0) * 10 )), \"bytes\": 1073741824}}"'

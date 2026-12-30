@@ -5,38 +5,40 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [lints]
 workspace = true
 
 [dependencies]
-ampoule-sandbox = { path = "../ampoule-sandbox" }
-ampoule-policy = { path = "../ampoule-policy" }
-ampoule-data = { path = "../ampoule-data" }
-ampoule-receipt = { path = "../ampoule-receipt" }
-ampoule-secrets = { path = "../ampoule-secrets" }
-ampoule-packs = { path = "../ampoule-packs" }
-ampoule-channel = { path = "../ampoule-channel" }
+ampoule-sandbox = { version = "0.1.0", path = "../ampoule-sandbox" }
+ampoule-policy = { version = "0.1.0", path = "../ampoule-policy" }
+ampoule-data = { version = "0.1.0", path = "../ampoule-data" }
+ampoule-receipt = { version = "0.1.0", path = "../ampoule-receipt" }
+ampoule-secrets = { version = "0.1.0", path = "../ampoule-secrets" }
+ampoule-packs = { version = "0.1.0", path = "../ampoule-packs" }
+ampoule-channel = { version = "0.1.0", path = "../ampoule-channel" }
 serde_json.workspace = true
 # The file beside each seed's image: its label, path and time (ADR zkbg). The same version as
 # ampoule-policy's, so the build holds one.
 toml = "0.8"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-ampoule-keychain = { path = "../ampoule-keychain" }
+ampoule-keychain = { version = "0.1.0", path = "../ampoule-keychain" }
 
 # The VM sandbox's platform adapters (Unix, ADR cz6e).
 [target.'cfg(unix)'.dependencies]
 sequester-process.workspace = true
-ampoule-clone = { path = "../ampoule-clone" }
+ampoule-clone = { version = "0.1.0", path = "../ampoule-clone" }
 # The machine: belljar's process VM (ADRs nbn5, kk9u).
-ampoule-belljar = { path = "../ampoule-belljar" }
-ampoule-relay = { path = "../ampoule-relay" }
-ampoule-download = { path = "../ampoule-download" }
-ampoule-carboy = { path = "../ampoule-carboy" }
+ampoule-belljar = { version = "0.1.0", path = "../ampoule-belljar" }
+ampoule-relay = { version = "0.1.0", path = "../ampoule-relay" }
+ampoule-download = { version = "0.1.0", path = "../ampoule-download" }
+ampoule-carboy = { version = "0.1.0", path = "../ampoule-carboy" }
 tempfile = "3"
 
 [dev-dependencies]
-ampoule-policy = { path = "../ampoule-policy" }
-ampoule-testkit = { path = "../ampoule-testkit" }
+ampoule-policy = { version = "0.1.0", path = "../ampoule-policy" }
+ampoule-testkit = { version = "0.1.0", path = "../ampoule-testkit" }
 tempfile = "3"

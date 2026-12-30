@@ -1,0 +1,22 @@
+# ampoule ADR 0036: the vendored build task on the host and with packs, run the same day, to find whether packs as read-only disks close the gap, as ext4 and as erofs.
+spec = 1
+measurement = "sandbox-task-erofs"
+command = ["measurements/ampoule/adr-0036/task/run.sh", "{how}"]
+repeat = 5
+warmup = 1
+timeout = "10m"
+group = "{how}"
+
+[grid]
+how = ["host", "disk-8g", "erofs-8g"]
+
+[conditions]
+tool = "ampoule"
+project = "ampoule/src f5d6102, a copy without target or .git, vendored crates (314 MB) read-only at /vendor in the guest"
+task = "clone the copy; append a line to lib.rs and add spike.rs (in the guest for sandbox); cargo test --workspace --offline --locked; the changeset must be exactly those two changes"
+target = "cold for each run: a new target folder on the host; /tmp (tmpfs) in the guest"
+guest = "ampoule vm run, base c5441fb9 (Wolfi, glibc), packs rust 1.100.1 and zig 0.17.1 (ADR 0030), 4096 MiB, 14 vCPU"
+host = "Rust 1.100 (Homebrew), all processors"
+build = "target/release/ampoule built 2026-12-06 before the ADR 0036 branch, same machine and day for both groups"
+day = "2026-12-06"
+what = "host; disk-8g = packs as read-only ext4 disks (spike); erofs-8g = packs as read-only uncompressed erofs disks. Guests 8 GiB, 14 vCPU"

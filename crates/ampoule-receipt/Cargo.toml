@@ -5,18 +5,20 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [lints]
 workspace = true
 
 [dependencies]
 sequester.workspace = true
-ampoule-sandbox = { path = "../ampoule-sandbox" }
-ampoule-secrets = { path = "../ampoule-secrets" }
+ampoule-sandbox = { version = "0.1.0", path = "../ampoule-sandbox" }
+ampoule-secrets = { version = "0.1.0", path = "../ampoule-secrets" }
 serde_json.workspace = true
 # Canonical JSON and the Ed25519 and ML-DSA-65 signature.
 touchmark.workspace = true
 touchmark-aws-lc.workspace = true
 
 [dev-dependencies]
-ampoule-testkit = { path = "../ampoule-testkit" }
+ampoule-testkit = { version = "0.1.0", path = "../ampoule-testkit" }

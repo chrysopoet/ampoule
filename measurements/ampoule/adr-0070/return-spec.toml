@@ -1,0 +1,49 @@
+# ampoule ADR 0070: what a world still holds of the memory its guest touched. The harness (main.rs)
+# boots one sandbox session through ampoule-vm with the default policy (2048 MiB) and reads the
+# runner's phys_footprint, what macOS charges the world (Activity Monitor's Memory, top's MEM).
+# Cells: "before" is main at 821b1d8 (libkrun's default free page mode, image e781b385f299);
+# "runner-only" is the runner of this change with the old image (replace mode, the old agent);
+# "after" is the runner and the image of this change (replace mode, the agent that drops the file
+# cache and compacts, image cf51e94d86ba).
+# Build, from ampoule's checkout: cargo build --release -p ampoule-krun --bin ampoule-krun-runner, on main
+#   and on this branch, copied to /tmp/vm-memory/runner-default and runner-replace and signed:
+#   codesign -s - -f --entitlements crates/ampoule-krun/hypervisor.entitlements; the images with image/build;
+#   the harness: main.rs in a cargo project at /tmp/vm-memory/harness with path dependencies on
+#   ampoule-vm, ampoule-data, ampoule-policy, ampoule-sandbox, ampoule-testkit, and tempfile and libc.
+# Run from ampoule's checkout: ledgerbook spec run <this file>
+# This spec: 1 GiB allocated, touched and freed by one command (dd bs=1024M); then a 1 GiB file of
+# the project read once (the guest's page cache). After each, how long until the world is back within
+# 32 MiB of idle (45 s at most) and what it holds then; and the time of a second read of the file.
+spec = 1
+measurement = "vm-memory-return"
+timeout = "3m"
+repeat = 5
+warmup = 1
+observe = [
+  { name = "idle_mib", pointer = "/idle_mib", unit = "MiB", better = "lower" },
+  { name = "alloc_now_mib", pointer = "/alloc_now_mib", unit = "MiB", better = "lower" },
+  { name = "alloc_after_mib", pointer = "/alloc_after_mib", unit = "MiB", better = "lower" },
+  { name = "alloc_return_s", pointer = "/alloc_return_s", unit = "s", better = "lower" },
+  { name = "cache_now_mib", pointer = "/cache_now_mib", unit = "MiB", better = "lower" },
+  { name = "cache_after_mib", pointer = "/cache_after_mib", unit = "MiB", better = "lower" },
+  { name = "cache_return_s", pointer = "/cache_return_s", unit = "s", better = "lower" },
+  { name = "read_ms", pointer = "/read_ms", unit = "ms", better = "lower" },
+  { name = "read_again_ms", pointer = "/read_again_ms", unit = "ms", better = "lower" },
+]
+
+[[cell]]
+name = "before"
+command = ["/tmp/vm-memory/harness/target/release/vm-memory", "/tmp/vm-memory/runner-default", "$HOME/.chrysopoet/ampoule/images/e781b385f2999cb063687aaf7b3ecf9243f95ff14a92aa1e73773146da89b0d7/rootfs"]
+
+[[cell]]
+name = "runner-only"
+command = ["/tmp/vm-memory/harness/target/release/vm-memory", "/tmp/vm-memory/runner-replace", "$HOME/.chrysopoet/ampoule/images/e781b385f2999cb063687aaf7b3ecf9243f95ff14a92aa1e73773146da89b0d7/rootfs"]
+
+[[cell]]
+name = "after"
+command = ["/tmp/vm-memory/harness/target/release/vm-memory", "/tmp/vm-memory/runner-replace", "$HOME/.chrysopoet/ampoule/images/cf51e94d86ba2331c272f8574c5b744b2e8bc29528e562dd00221575d74404d7/rootfs"]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2"
+what = "ADR 0070: the memory a world holds after its guest freed it"
+build = "ampoule branch vm-memory-returned on 821b1d8, release; libkrun 1.19.8-ampoule.7; libkrunfw 5.6.4"

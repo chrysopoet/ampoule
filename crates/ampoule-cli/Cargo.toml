@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [lints]
 workspace = true
@@ -19,34 +21,34 @@ start-profile = ["ampoule-sandbox/start-profile"]
 [dependencies]
 sequester.workspace = true
 sequester-process.workspace = true
-ampoule-sandbox = { path = "../ampoule-sandbox" }
-ampoule-policy = { path = "../ampoule-policy" }
-ampoule-data = { path = "../ampoule-data" }
-ampoule-appsandbox = { path = "../ampoule-appsandbox" }
-ampoule-landlock = { path = "../ampoule-landlock" }
-ampoule-receipt = { path = "../ampoule-receipt" }
-ampoule-secrets = { path = "../ampoule-secrets" }
-ampoule-packs = { path = "../ampoule-packs" }
-ampoule-hook = { path = "../ampoule-hook" }
+ampoule-sandbox = { version = "0.1.0", path = "../ampoule-sandbox" }
+ampoule-policy = { version = "0.1.0", path = "../ampoule-policy" }
+ampoule-data = { version = "0.1.0", path = "../ampoule-data" }
+ampoule-appsandbox = { version = "0.1.0", path = "../ampoule-appsandbox" }
+ampoule-landlock = { version = "0.1.0", path = "../ampoule-landlock" }
+ampoule-receipt = { version = "0.1.0", path = "../ampoule-receipt" }
+ampoule-secrets = { version = "0.1.0", path = "../ampoule-secrets" }
+ampoule-packs = { version = "0.1.0", path = "../ampoule-packs" }
+ampoule-hook = { version = "0.1.0", path = "../ampoule-hook" }
 clap.workspace = true
 ctrlc = { version = "3", features = ["termination"] }
 serde_json.workspace = true
 
-ampoule-vm = { path = "../ampoule-vm" }
+ampoule-vm = { version = "0.1.0", path = "../ampoule-vm" }
 
 # The command runs the VM sandbox only where it exists (Unix, ADR cz6e); its composition is
 # `ampoule-vm`'s, with `ampoule-install`'s install world for the packs.
 [target.'cfg(unix)'.dependencies]
-ampoule-install = { path = "../ampoule-install" }
+ampoule-install = { version = "0.1.0", path = "../ampoule-install" }
 rustix = { version = "1", features = ["termios", "std"] }
 
 [dev-dependencies]
 toml = "0.8"
 # A test makes a kept copy the way a sandbox session leaves one.
-ampoule-clone = { path = "../ampoule-clone" }
-ampoule-upper = { path = "../ampoule-upper" }
-ampoule-receipt = { path = "../ampoule-receipt" }
-ampoule-testkit = { path = "../ampoule-testkit" }
+ampoule-clone = { version = "0.1.0", path = "../ampoule-clone" }
+ampoule-upper = { version = "0.1.0", path = "../ampoule-upper" }
+ampoule-receipt = { version = "0.1.0", path = "../ampoule-receipt" }
+ampoule-testkit = { version = "0.1.0", path = "../ampoule-testkit" }
 jsonschema = "0.64"
 tempfile = "3"
 workroom.workspace = true

@@ -1,0 +1,23 @@
+# ampoule ADR 0066: what a run pays to read the receipt key from the Keychain, once per process,
+# against the same 128 bytes read from a private file, as the key was kept before. The harness
+# (main.rs, built as a cargo project with path dependencies on ampoule-keychain and ampoule-secrets)
+# writes an item under a service of its own, times the first read in a fresh store and a file read,
+# then removes both, and prints its JSON.
+# Build: copy main.rs into a cargo project at /tmp/keychain-read and `cargo build --release`.
+# Run, from ampoule's checkout: ledgerbook spec run <this file>
+spec = 1
+measurement = "keychain-read"
+group = "first-read"
+command = ["/tmp/keychain-read/target/release/keychain-read"]
+timeout = "30s"
+repeat = 30
+warmup = 2
+observe = [
+  { name = "keychain_read_us", pointer = "/keychain_read_us", unit = "us", better = "lower" },
+  { name = "file_read_us", pointer = "/file_read_us", unit = "us", better = "lower" },
+]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "ADR 0066: first Keychain read of a 128-byte item in a process, and a file read of the same bytes"
+build = "ampoule branch secrets-in-the-keychain on 33e360e, release"

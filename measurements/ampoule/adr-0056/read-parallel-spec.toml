@@ -1,0 +1,66 @@
+# ampoule ADR 0056, read speed, option 4: the same read as read-options-spec.toml, through the layer's
+# overlay, with P parallel readers (`find | xargs -P P -n 500 cat`). Timed inside the guest (10 ms).
+# Run from the chrysopoet root:
+#   ledgerbook spec run measurements/ampoule/adr-0056/read-parallel-spec.toml
+spec = 1
+measurement = "layer-read-parallel"
+setup = ["measurements/ampoule/adr-0056/make-trees.sh"]
+command = ["sh", "-c", "\"$BIN\" vm run --init --policy \"$POLICY\" --workspace \"$WS\" -- sh -c \"$GUEST\" </dev/null"]
+timeout = "10m"
+repeat = 3
+warmup = 1
+order = "interleaved"
+observe = [
+  { name = "read_ms", pointer = "/read_ms", unit = "ms", better = "lower" },
+  { name = "bytes", pointer = "/bytes", unit = "bytes", better = "none" },
+  { name = "dax", pointer = "/dax", kind = "flag" },
+]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "ADR 0056 read speed, option 4: every file of ws-100000 read in the guest with P parallel readers, start of the VM not timed"
+read = "the overlay over the lower share"
+
+[[cell]]
+name = "P1"
+[cell.env]
+BIN = "target/release/ampoule"
+POLICY = "measurements/ampoule/adr-0056/policy-layer.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+GUEST = 'p=/work; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs -P 1 -n 500 cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule main, Homebrew libkrun 1.19.8-ampoule.1"
+parallel = "1 readers"
+
+[[cell]]
+name = "P4"
+[cell.env]
+BIN = "target/release/ampoule"
+POLICY = "measurements/ampoule/adr-0056/policy-layer.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+GUEST = 'p=/work; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs -P 4 -n 500 cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule main, Homebrew libkrun 1.19.8-ampoule.1"
+parallel = "4 readers"
+
+[[cell]]
+name = "P16"
+[cell.env]
+BIN = "target/release/ampoule"
+POLICY = "measurements/ampoule/adr-0056/policy-layer.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+GUEST = 'p=/work; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs -P 16 -n 500 cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule main, Homebrew libkrun 1.19.8-ampoule.1"
+parallel = "16 readers"
+
+[[cell]]
+name = "P64"
+[cell.env]
+BIN = "target/release/ampoule"
+POLICY = "measurements/ampoule/adr-0056/policy-layer.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+GUEST = 'p=/work; t0=$(cut -d" " -f1 /proc/uptime | tr -d .); n=$(find $p -type f | xargs -P 64 -n 500 cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d .); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule main, Homebrew libkrun 1.19.8-ampoule.1"
+parallel = "64 readers"

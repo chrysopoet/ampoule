@@ -1,0 +1,22 @@
+# ampoule ADR 0036 to 0039 together: the vendored build task through the product, against the host.
+spec = 1
+measurement = "sandbox-task-product"
+command = ["measurements/ampoule/adr-0036/task/run-product.sh", "{how}"]
+repeat = 5
+warmup = 1
+timeout = "10m"
+group = "{how}"
+
+[grid]
+how = ["host", "product"]
+
+[conditions]
+tool = "ampoule"
+project = "ampoule/src f5d6102, a copy without target or .git, vendored crates (314 MB) read-only at /vendor in the guest"
+task = "clone the copy; append a line to lib.rs and add spike.rs (in the guest for sandbox); cargo test --workspace --offline --locked; the changeset must be exactly those two changes"
+target = "cold for each run: a new target folder on the host; /tmp (tmpfs) in the guest"
+guest = "ampoule vm run, base c5441fb9 (Wolfi, glibc), packs rust 1.100.1 and zig 0.17.1 (ADR 0030), 4096 MiB, 14 vCPU"
+host = "Rust 1.100 (Homebrew), all processors"
+build = "target/release/ampoule built 2026-12-06 before the ADR 0036 branch, same machine and day for both groups"
+day = "2026-12-06"
+what = "host; product = ampoule vm run as built by ADRs 0036 to 0039: the Rust and gcc packs as disks from the store, the vendored crates as a read-only grant given as a disk by the rule of ADR 0038, 14 vCPU, 8 GiB, default release build"
