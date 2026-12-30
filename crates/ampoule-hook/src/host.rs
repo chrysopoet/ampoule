@@ -106,7 +106,15 @@ impl Host for System {
             .output()
             .ok()?;
         let text = String::from_utf8(out.stdout).ok()?;
-        (out.status.success() && !text.trim().is_empty()).then(|| PathBuf::from(text.trim()))
+        (out.status.success() && !text.trim().is_empty()).then(|| {
+            let raw = PathBuf::from(text.trim());
+            std::fs::canonicalize(&raw).unwrap_or(raw)
+        })
+    }
+
+    fn canonical_dir(&self, dir: &Path) -> Option<PathBuf> {
+        let path = std::fs::canonicalize(dir).ok()?;
+        path.is_dir().then_some(path)
     }
 
     fn policy(&self, root: &Path) -> Result<PolicyState, Error> {
