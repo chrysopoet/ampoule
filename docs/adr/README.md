@@ -4,6 +4,6 @@ Decisions about ampoule.
 
 **Start here:** [ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md) says what ampoule is.
 
-[Current solutions and plan](../MODEL.md) · `cr8ctl model show adr:ID` · `cr8ctl model history adr:ID`
+[Current state and plan](../STATE.md) · `cr8work adr show ID` · `cr8work graph show`
 
-Use `docs/pages.toml` for solution sections and the adjacent TOML records for claims. Refresh the views with `cr8ctl model sync`.
+Each living ADR is self-contained in `docs/adr/<topic>.md` with `+++` TOML frontmatter. Refresh `docs/STATE.md` with `cr8work state --write`.

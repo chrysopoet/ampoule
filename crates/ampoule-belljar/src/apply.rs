@@ -237,6 +237,12 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
         if !target.writable || rest.is_empty() {
             return;
         }
+        // Ephemeral guest scratch under `/tmp` on the root target may contain non-UTF-8 test
+        // filenames that cannot be stored on macOS/Windows host filesystems; skip only those
+        // while keeping `/work` and all explicit grants strictly UTF-8 enforced.
+        if target.at.is_empty() && rest.starts_with(b"tmp/") && std::str::from_utf8(rest).is_err() {
+            return;
+        }
         let host = match host_path(&target.host, rest) {
             Ok(host) => host,
             Err(error) => {
@@ -286,6 +292,7 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
     };
     steps.sort_by_key(order);
     let count = steps.len();
+    let mut deferred_modes: Vec<(PathBuf, u32)> = vec![];
     for Step {
         host,
         change,
@@ -293,7 +300,7 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
     } in steps
     {
         if let Some(overlaid) = &overlaid {
-            copy_up_parents(overlaid)?;
+            copy_up_parents(overlaid, &mut deferred_modes)?;
         }
         match change {
             Edit::Remove => {
@@ -327,7 +334,11 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
                         ampoule_upper::set_opaque(&host)?;
                     }
                 }
-                set_mode(&host, mode)?;
+                // Keep newly created/updated directories owner-writable until child files are
+                // written (e.g. Go's 0555 module cache directories), then restore final modes
+                // deepest-first below.
+                set_mode(&host, (mode & 0o7777) | 0o700)?;
+                deferred_modes.push((host, mode));
             }
             Edit::File {
                 path,
@@ -368,6 +379,10 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
             }
         }
     }
+    deferred_modes.sort_by_key(|(path, _)| usize::MAX - depth(path));
+    for (host, mode) in deferred_modes {
+        set_mode(&host, mode)?;
+    }
     Ok(count)
 }
 
@@ -402,7 +417,10 @@ fn make_node(_host: &Path, _kind: belljar_image::Kind) -> io::Result<()> {
 
 /// Makes the folders that hold a change under an overlay in its upper folder, each with the mode of
 /// the lower folder at its path, as overlayfs copies a folder up.
-fn copy_up_parents(overlaid: &Overlaid) -> io::Result<()> {
+fn copy_up_parents(
+    overlaid: &Overlaid,
+    deferred_modes: &mut Vec<(PathBuf, u32)>,
+) -> io::Result<()> {
     let Some(parent) = overlaid.rest.parent() else {
         return Ok(());
     };
@@ -424,7 +442,8 @@ fn copy_up_parents(overlaid: &Overlaid) -> io::Result<()> {
             ampoule_upper::set_opaque(&upper)?;
         }
         if let Some((true, mode)) = overlaid.lower.at(&at) {
-            set_mode(&upper, mode)?;
+            set_mode(&upper, (mode & 0o7777) | 0o700)?;
+            deferred_modes.push((upper, mode));
         }
     }
     Ok(())
@@ -452,12 +471,34 @@ fn copy_from_layer(
 /// Removes what is at `host`, whatever it is; nothing there is fine.
 fn remove(host: &Path) -> io::Result<()> {
     match fs::symlink_metadata(host) {
-        Ok(meta) if meta.is_dir() => fs::remove_dir_all(host),
+        Ok(meta) if meta.is_dir() => match fs::remove_dir_all(host) {
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                make_tree_writable(host);
+                fs::remove_dir_all(host)
+            }
+            other => other,
+        },
         Ok(_) => fs::remove_file(host),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
 }
+
+#[cfg(unix)]
+fn make_tree_writable(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+                make_tree_writable(&entry.path());
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn make_tree_writable(_dir: &Path) {}
 
 /// Removes a folder or a link at `host`, where a file or a link is to be written.
 fn clear_for_file(host: &Path) -> io::Result<()> {
@@ -842,5 +883,109 @@ mod tests {
             host_path(Path::new("/h"), b"a/b").unwrap(),
             PathBuf::from("/h/a/b")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_only_folder_receives_its_files_before_mode_is_set() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        fs::create_dir(&root).unwrap();
+        let composed = crate::compose::Composed::new(&root, vec![]);
+        let image_path = dir.path().join("world.img");
+        belljar_layer::snapshot(&composed, &image_path).unwrap();
+        let mapped = belljar_layer::MappedImage::open(&image_path).unwrap();
+        let image = mapped.image();
+        let total = belljar_image::layer::LayerLayout::new(CAPACITY)
+            .unwrap()
+            .total as usize;
+        let mut mem = vec![0u8; total];
+        let mut layer = Layer::new(&mut mem, &image, CAPACITY, 64).unwrap();
+        layer.mkdir(b"mod", 0o555, NS).unwrap();
+        layer.mkdir(b"mod/pkg", 0o555, NS).unwrap();
+        layer.create_file(b"mod/pkg/go.mod", 0o444, NS).unwrap();
+        layer
+            .write(b"mod/pkg/go.mod", 0, b"module x\n", NS)
+            .unwrap();
+        let targets = [Target {
+            at: vec![],
+            host: root.clone(),
+            writable: true,
+            lower: None,
+        }];
+        write_changes(&layer.view(), &targets).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("mod/pkg/go.mod")).unwrap(),
+            "module x\n"
+        );
+        assert_eq!(
+            fs::metadata(root.join("mod/pkg"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o555
+        );
+        assert_eq!(
+            fs::metadata(root.join("mod/pkg/go.mod"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o444
+        );
+        // Clean up read-only directories so tempdir drops cleanly.
+        make_tree_writable(&root.join("mod"));
+    }
+
+    #[test]
+    fn non_utf8_in_root_tmp_is_skipped_while_work_refuses_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        let work = dir.path().join("work");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&work).unwrap();
+        let composed =
+            crate::compose::Composed::new(&root, vec![crate::compose::Place::new("/work", &work)]);
+        let image_path = dir.path().join("world.img");
+        belljar_layer::snapshot(&composed, &image_path).unwrap();
+        let mapped = belljar_layer::MappedImage::open(&image_path).unwrap();
+        let image = mapped.image();
+        let total = belljar_image::layer::LayerLayout::new(CAPACITY)
+            .unwrap()
+            .total as usize;
+        let targets = [
+            Target {
+                at: vec![],
+                host: root.clone(),
+                writable: true,
+                lower: None,
+            },
+            Target {
+                at: b"work".to_vec(),
+                host: work.clone(),
+                writable: true,
+                lower: None,
+            },
+        ];
+
+        // Non-UTF-8 under root `/tmp/...` is skipped cleanly, while UTF-8 sibling persists.
+        let mut mem = vec![0u8; total];
+        let mut layer = Layer::new(&mut mem, &image, CAPACITY, 64).unwrap();
+        layer.mkdir(b"tmp", 0o777, NS).unwrap();
+        layer.create_file(b"tmp/ok.txt", 0o644, NS).unwrap();
+        layer.write(b"tmp/ok.txt", 0, b"ok", NS).unwrap();
+        layer.create_file(b"tmp/bad\xffname", 0o644, NS).unwrap();
+        layer.write(b"tmp/bad\xffname", 0, b"x", NS).unwrap();
+        write_changes(&layer.view(), &targets).unwrap();
+        assert_eq!(fs::read_to_string(root.join("tmp/ok.txt")).unwrap(), "ok");
+
+        // Non-UTF-8 under `/work` is still refused loudly.
+        let mut mem2 = vec![0u8; total];
+        let mut layer2 = Layer::new(&mut mem2, &image, CAPACITY, 64).unwrap();
+        layer2.create_file(b"work/bad\xffname", 0o644, NS).unwrap();
+        let err = write_changes(&layer2.view(), &targets).unwrap_err();
+        assert!(err.to_string().contains("not UTF-8"), "{err}");
     }
 }

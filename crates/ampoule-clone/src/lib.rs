@@ -585,7 +585,7 @@ impl Workspace for DiskWorkspace {
         if let Err(error) = fs::rename(&from, &target) {
             // Put it back where it was, so dropping the workspace still removes it.
             *dir = TempDir::with_prefix_in("gone-", from.parent().unwrap_or(&from)).ok();
-            let _ = fs::remove_dir_all(&from);
+            let _ = remove_dir_all(&from);
             return Err(failed(error));
         }
         state.made = now_seconds();
@@ -601,8 +601,74 @@ impl Workspace for DiskWorkspace {
 
     fn delete(self: Box<Self>) -> Result<(), Error> {
         match self.place {
-            Place::Temp { dir: Some(dir), .. } => dir.close().map_err(Error::WorkspaceFailed),
+            Place::Temp { dir: Some(dir), .. } => {
+                close_temp_dir(dir).map_err(Error::WorkspaceFailed)
+            }
             Place::Temp { dir: None, .. } | Place::Kept { .. } => Ok(()),
+        }
+    }
+}
+
+/// Removes `path` recursively, relaxing read-only directory modes (such as Go's `0555` module
+/// cache folders) when the first pass hits `PermissionDenied`.
+pub(crate) fn remove_dir_all(path: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            make_tree_writable(path);
+            fs::remove_dir_all(path)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Removes a `TempDir` via [`remove_dir_all`] so read-only folders written by a guest do not block
+/// workspace cleanup.
+pub(crate) fn close_temp_dir(dir: TempDir) -> io::Result<()> {
+    let path = dir.keep();
+    remove_dir_all(&path)
+}
+
+#[cfg(unix)]
+fn make_tree_writable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    if meta.is_dir() {
+        let mode = meta.permissions().mode();
+        if mode & 0o700 != 0o700 {
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode | 0o700));
+        }
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                make_tree_writable(&entry.path());
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn make_tree_writable(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    let mut perms = meta.permissions();
+    if perms.readonly() {
+        perms.set_readonly(false);
+        let _ = fs::set_permissions(path, perms);
+    }
+    if meta.is_dir() {
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                make_tree_writable(&entry.path());
+            }
         }
     }
 }
@@ -740,7 +806,7 @@ impl KeptCopies for DiskKept {
         // in it, so the lock is released before the folder is removed. Nothing else can
         // reach the copy by its id once it is renamed.
         drop(lock);
-        fs::remove_dir_all(&gone).map_err(Error::WorkspaceFailed)
+        remove_dir_all(&gone).map_err(Error::WorkspaceFailed)
     }
 }
 
@@ -816,5 +882,23 @@ mod tests {
                     .ends_with(".ampoule-tmp")
             });
         assert!(!staged_left);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_a_workspace_with_read_only_directories_succeeds() {
+        use std::os::unix::fs::PermissionsExt;
+        let scratch = tempfile::tempdir().unwrap();
+        let source = scratch.path().join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("go.mod"), "module example\n").unwrap();
+        let cloner = DiskCloner::new(scratch.path().join("copies"));
+        let workspace = cloner.clone_workspace(&source).unwrap();
+        let ro_dir = workspace.root().join("pkg/mod/example@v1");
+        fs::create_dir_all(&ro_dir).unwrap();
+        fs::write(ro_dir.join("file.go"), "package example\n").unwrap();
+        fs::set_permissions(&ro_dir, fs::Permissions::from_mode(0o555)).unwrap();
+        fs::set_permissions(ro_dir.parent().unwrap(), fs::Permissions::from_mode(0o555)).unwrap();
+        workspace.delete().unwrap();
     }
 }
