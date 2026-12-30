@@ -84,7 +84,7 @@ ampoule native run --folder . --file data.txt=./data.txt -- read.sh '{files}/dat
 
 ## Explore further
 
-- **Runnable blueprints:** [`chrysopoet-examples`](https://github.com/chrysopoet/chrysopoet-examples) includes end-to-end Sandboxed Agent Runner and Parallel Isolated Eval Runner demos.
+- **Runnable blueprints:** [`chrysopoet/examples`](https://github.com/chrysopoet/examples) includes end-to-end Sandboxed Agent Runner and Parallel Isolated Eval Runner demos.
 
 - **Commands and formats:** `ampoule --help` lists commands, `ampoule ready native` / `ampoule ready vm --dir .` check prerequisites, and `ampoule schema` prints every `--json` output, input and error code.
 - **Run and review guide:** [docs/runs.md](docs/runs.md) covers policies, inline `--allow-host`/`--secret`, session checkpoints, swarms, `--expect` previews and partial applies.
