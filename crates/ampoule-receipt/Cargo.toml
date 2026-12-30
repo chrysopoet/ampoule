@@ -10,13 +10,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-sequester = { path = "../../../../sequester/src/crates/sequester" }
+sequester.workspace = true
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-secrets = { path = "../ampoule-secrets" }
 serde_json.workspace = true
 # Canonical JSON and the Ed25519 and ML-DSA-65 signature.
-touchmark = { path = "../../../../touchmark/src/crates/touchmark" }
-touchmark-aws-lc = { path = "../../../../touchmark/src/crates/touchmark-aws-lc" }
+touchmark.workspace = true
+touchmark-aws-lc.workspace = true
 
 [dev-dependencies]
 ampoule-testkit = { path = "../ampoule-testkit" }

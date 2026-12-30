@@ -13,9 +13,9 @@ workspace = true
 start-profile = []
 
 [dependencies]
-sequester = { path = "../../../../sequester/src/crates/sequester" }
+sequester.workspace = true
 # The network rules.
-spile = { path = "../../../../spile/src/crates/spile" }
+spile.workspace = true
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

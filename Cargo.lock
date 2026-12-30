@@ -2256,10 +2256,12 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 [[package]]
 name = "sequester"
 version = "0.1.0"
+source = "git+https://github.com/chrysopoet/sequester?tag=v0.1.0#91f6f657627726c45c62d59577597400aa1a8ec8"
 
 [[package]]
 name = "sequester-process"
 version = "0.1.0"
+source = "git+https://github.com/chrysopoet/sequester?tag=v0.1.0#91f6f657627726c45c62d59577597400aa1a8ec8"
 dependencies = [
  "libc",
  "sequester",
@@ -2270,6 +2272,7 @@ dependencies = [
 [[package]]
 name = "sequester-testkit"
 version = "0.1.0"
+source = "git+https://github.com/chrysopoet/sequester?tag=v0.1.0#91f6f657627726c45c62d59577597400aa1a8ec8"
 dependencies = [
  "sequester",
 ]
@@ -2401,10 +2404,12 @@ dependencies = [
 [[package]]
 name = "spile"
 version = "0.1.0"
+source = "git+https://github.com/chrysopoet/spile?tag=v0.1.0#d4e032a13c719635be474e903bfbba8c640c7751"
 
 [[package]]
 name = "spile-relay"
 version = "0.1.0"
+source = "git+https://github.com/chrysopoet/spile?tag=v0.1.0#d4e032a13c719635be474e903bfbba8c640c7751"
 dependencies = [
  "aws-lc-rs",
  "base64",
@@ -2422,6 +2427,7 @@ dependencies = [
 [[package]]
 name = "spile-toml"
 version = "0.1.0"
+source = "git+https://github.com/chrysopoet/spile?tag=v0.1.0#d4e032a13c719635be474e903bfbba8c640c7751"
 dependencies = [
  "serde",
  "serde_json",
@@ -2688,6 +2694,7 @@ checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
 [[package]]
 name = "touchmark"
 version = "0.1.0"
+source = "git+https://github.com/chrysopoet/touchmark?tag=v0.1.0#24d2909c45e926071715ca263941cb26e48e8288"
 dependencies = [
  "serde_json",
 ]
@@ -2695,6 +2702,7 @@ dependencies = [
 [[package]]
 name = "touchmark-aws-lc"
 version = "0.1.0"
+source = "git+https://github.com/chrysopoet/touchmark?tag=v0.1.0#24d2909c45e926071715ca263941cb26e48e8288"
 dependencies = [
  "aws-lc-rs",
  "touchmark",
@@ -3127,10 +3135,12 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 [[package]]
 name = "workroom"
 version = "0.1.0"
+source = "git+https://github.com/chrysopoet/workroom?tag=v0.1.0#917606409dc699557592444742d0c225c6cf0f66"
 
 [[package]]
 name = "workroom-fs"
 version = "0.1.0"
+source = "git+https://github.com/chrysopoet/workroom?tag=v0.1.0#917606409dc699557592444742d0c225c6cf0f66"
 dependencies = [
  "sha2 0.10.9",
  "workroom",
@@ -3139,6 +3149,7 @@ dependencies = [
 [[package]]
 name = "workroom-prompt"
 version = "0.1.0"
+source = "git+https://github.com/chrysopoet/workroom?tag=v0.1.0#917606409dc699557592444742d0c225c6cf0f66"
 dependencies = [
  "workroom",
 ]

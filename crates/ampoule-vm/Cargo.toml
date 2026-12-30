@@ -28,7 +28,7 @@ ampoule-keychain = { path = "../ampoule-keychain" }
 
 # The VM sandbox's platform adapters (Unix, ADR cz6e).
 [target.'cfg(unix)'.dependencies]
-sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
+sequester-process.workspace = true
 ampoule-clone = { path = "../ampoule-clone" }
 # The machine: belljar's process VM (ADRs nbn5, kk9u).
 ampoule-belljar = { path = "../ampoule-belljar" }

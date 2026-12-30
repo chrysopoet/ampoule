@@ -10,7 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-sequester = { path = "../../../../sequester/src/crates/sequester" }
+sequester.workspace = true
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-upper = { path = "../ampoule-upper" }
 # The world's image, packed from the root and the grants, and the layer each run writes.
@@ -43,7 +43,7 @@ ampoule-clone = { path = "../ampoule-clone" }
 ampoule-relay = { path = "../ampoule-relay", features = ["test-stand-ins"] }
 # The tests of the image and the writes pack images on every system.
 carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }
-sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
+sequester-process.workspace = true
 proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"
 

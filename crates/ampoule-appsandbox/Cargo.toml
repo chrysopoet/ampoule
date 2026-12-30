@@ -11,7 +11,7 @@ build = "build.rs"
 workspace = true
 
 [dependencies]
-sequester = { path = "../../../../sequester/src/crates/sequester" }
+sequester.workspace = true
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 sha2 = { version = "0.11", default-features = false }
 
@@ -19,7 +19,7 @@ sha2 = { version = "0.11", default-features = false }
 rustix = { version = "1", default-features = false, features = ["process"] }
 
 [dev-dependencies]
-sequester-testkit = { path = "../../../../sequester/src/crates/sequester-testkit" }
-sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
+sequester-testkit.workspace = true
+sequester-process.workspace = true
 ampoule-testkit = { path = "../ampoule-testkit" }
 tempfile = "3"
