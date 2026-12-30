@@ -179,6 +179,80 @@ fn hook_claims_compound_commands_and_falls_back_to_then() {
 }
 
 #[test]
+fn camel_case_hook_claims_with_default_config_and_allows_unclaimed_with_empty_json() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    let sub = repo.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    init_git_repo(&repo);
+    let fake_ampoule = write_fake_ampoule(tmp.path(), 0);
+    let default_cfg = tmp.path().join("default-hook.toml");
+    fs::write(&default_cfg, "commands = [\"cargo test\"]\n").unwrap();
+
+    let payload = json!({
+        "hookEventName": "PreToolUse",
+        "cwd": sub.canonicalize().unwrap().display().to_string(),
+        "toolCall": {
+            "id": "call_1",
+            "name": "run_command",
+            "args": {"CommandLine": "cargo test --quiet"}
+        }
+    })
+    .to_string();
+    let mut child = Command::new(bin())
+        .args(["hook", "--default-config", default_cfg.to_str().unwrap()])
+        .env("AMPOULE_HOOK_AMPOULE", &fake_ampoule)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(payload.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let schema = load_schema();
+    jsonschema::validate(&schema["outputs"]["hook"], &answer).unwrap();
+    assert_eq!(answer["decision"], "allow");
+    assert!(answer["overwrite"]["CommandLine"]
+        .as_str()
+        .unwrap()
+        .contains("cargo test --quiet"));
+
+    // Unclaimed command returns `{}` so strict protojson parsers accept it cleanly.
+    let unclaimed = json!({
+        "hookEventName": "PreToolUse",
+        "cwd": sub.canonicalize().unwrap().display().to_string(),
+        "toolCall": {
+            "id": "call_2",
+            "name": "run_command",
+            "args": {"CommandLine": "git status"}
+        }
+    })
+    .to_string();
+    let mut child = Command::new(bin())
+        .args(["hook", "--default-config", default_cfg.to_str().unwrap()])
+        .env("AMPOULE_HOOK_AMPOULE", &fake_ampoule)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(unclaimed.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "{}");
+}
+
+#[test]
 fn run_json_produces_schema_valid_report_and_patch() {
     let tmp = tempfile::tempdir().unwrap();
     let repo = tmp.path().join("repo");

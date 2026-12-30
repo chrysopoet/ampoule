@@ -22,11 +22,12 @@ with automatic read-only build seeds (Rust, Go, Node, Python) and reviewable pat
 Usage: ampoule-hook <COMMAND>
 
 Commands:
-  hook [--config FILE] [--then PROGRAM ARGS...]
-      Coding-agent PreToolUse hook for Bash. Reads hook JSON on stdin. Claims matching simple or
-      compound shell commands (&&, |, ;, redirects, cd) inside Git repositories and rewrites them
-      to `ampoule-hook run` with allow. Unclaimed commands pass to `--then` or stdout untouched.
-      [config: --config, AMPOULE_HOOK_CONFIG, SANDBOXED_CONFIG, .ampoule/hook.toml]
+  hook [--config FILE] [--default-config FILE] [--then PROGRAM ARGS...]
+      Coding-agent PreToolUse hook for Bash and camelCase `run_command` tools. Reads hook JSON on
+      stdin. Claims matching simple or compound shell commands (&&, |, ;, redirects, cd) inside
+      Git repositories and rewrites them to `ampoule-hook run` with allow. Unclaimed commands pass
+      to `--then` or untouched (`{}` for camelCase payloads).
+      [config: --config, AMPOULE_HOOK_CONFIG, SANDBOXED_CONFIG, .ampoule/hook.toml, --default-config]
   run [--dir DIR] [--allow-host HOST]... [--no-seed] [--no-condense] [--require-policy] [--json] -- COMMAND...
       Runs a simple or compound shell command via `sh -c` in an isolated ampoule VM session over
       the Git repository of DIR (default: current directory). Automatically mounts read-only build
@@ -131,22 +132,37 @@ fn data_dir() -> Result<PathBuf, Error> {
     default_data_dir()
 }
 
-fn default_config_in(project_dir: &Path) -> PathBuf {
-    let primary = project_dir.join(CONFIG_FILE);
-    if primary.is_file() {
-        return primary;
+fn find_repo_config(start: &Path) -> Option<PathBuf> {
+    let mut dir = Some(start);
+    while let Some(current) = dir {
+        let primary = current.join(CONFIG_FILE);
+        if primary.is_file() {
+            return Some(primary);
+        }
+        let legacy = current.join(LEGACY_CONFIG_FILE);
+        if legacy.is_file() {
+            return Some(legacy);
+        }
+        if current.join(".git").exists() {
+            break;
+        }
+        dir = current.parent();
     }
-    let legacy = project_dir.join(LEGACY_CONFIG_FILE);
-    if legacy.is_file() {
-        return legacy;
-    }
-    primary
+    None
+}
+
+fn is_camel_case_input(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|v| v.as_object().map(|o| o.contains_key("toolCall")))
+        .unwrap_or(false)
 }
 
 fn hook_command(args: &[String]) -> ExitCode {
     let mut config_path = std::env::var_os("AMPOULE_HOOK_CONFIG")
         .or_else(|| std::env::var_os("SANDBOXED_CONFIG"))
         .map(PathBuf::from);
+    let mut default_config_path: Option<PathBuf> = None;
     let mut then: Vec<String> = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -157,6 +173,13 @@ fn hook_command(args: &[String]) -> ExitCode {
                     i += 1;
                 }
                 None => return usage("--config needs a file"),
+            },
+            "--default-config" => match args.get(i + 1) {
+                Some(v) => {
+                    default_config_path = Some(PathBuf::from(v));
+                    i += 1;
+                }
+                None => return usage("--default-config needs a file"),
             },
             "--then" => {
                 then = args[i + 1..].to_vec();
@@ -181,12 +204,14 @@ fn hook_command(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let config_path = config_path.or_else(|| {
-        std::env::var_os("AMPOULE_PROJECT_DIR")
-            .or_else(|| std::env::var_os("CLAUDE_PROJECT_DIR"))
-            .map(|d| default_config_in(Path::new(&d)))
-            .or_else(|| call.as_ref().map(|c| default_config_in(&c.cwd)))
-    });
+    let config_path = config_path
+        .or_else(|| {
+            std::env::var_os("AMPOULE_PROJECT_DIR")
+                .or_else(|| std::env::var_os("CLAUDE_PROJECT_DIR"))
+                .and_then(|d| find_repo_config(Path::new(&d)))
+        })
+        .or_else(|| call.as_ref().and_then(|c| find_repo_config(&c.cwd)))
+        .or(default_config_path);
     let config = match config_path.as_deref().map(read_config).transpose() {
         Ok(c) => c.flatten().unwrap_or_default(),
         Err(e) => {
@@ -202,6 +227,9 @@ fn hook_command(args: &[String]) -> ExitCode {
         }
     }
     if then.is_empty() {
+        if is_camel_case_input(&input) {
+            println!("{{}}");
+        }
         return ExitCode::SUCCESS;
     }
     next_hook(&then, &input)
