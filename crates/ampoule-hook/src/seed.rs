@@ -60,9 +60,24 @@ impl Language {
     pub fn recipe(self) -> &'static str {
         match self {
             Language::Rust => "rust-seed-2",
-            Language::Go => "go-seed-1",
+            Language::Go => "go-seed-2",
             Language::Node => "node-seed-1",
             Language::Python => "python-seed-1",
+        }
+    }
+
+    /// Official read-only package registry hosts granted ONLY during isolated manifest-only
+    /// zero-config seed fill sessions (never granted to the user's command session).
+    pub fn registry_hosts(self) -> &'static [&'static str] {
+        match self {
+            Language::Rust => &["index.crates.io", "static.crates.io"],
+            Language::Go => &[
+                "proxy.golang.org",
+                "sum.golang.org",
+                "storage.googleapis.com",
+            ],
+            Language::Node => &["registry.npmjs.org"],
+            Language::Python => &["pypi.org", "files.pythonhosted.org"],
         }
     }
 }
@@ -145,8 +160,8 @@ exit 0
 /// The guest fill script for Go (`go.mod` + `go.sum`).
 ///
 /// Copies only `go.mod`, `go.sum`, `go.work` and `go.work.sum` into a skeleton outside `/work`
-/// (never copying `.go` sources) and runs `go mod download -mod=readonly` into
-/// `/work/.ampoule-seed/go/pkg/mod`.
+/// (never copying `.go` sources), downloads locked modules into `/work/.ampoule-seed/go/pkg/mod`,
+/// and verifies checksums with `go mod verify`.
 pub const GO_FILL_SCRIPT: &str = r#"set -u
 skel=/tmp/ampoule-seed-go
 rm -rf "$skel" && mkdir -p "$skel" || exit 1
@@ -162,7 +177,8 @@ mkdir -p /work/.ampoule-seed/go/pkg/mod /work/.ampoule-seed/go/cache || exit 1
 export GOPATH=/work/.ampoule-seed/go
 export GOMODCACHE=/work/.ampoule-seed/go/pkg/mod
 export GOCACHE=/work/.ampoule-seed/go/cache
-go mod download -mod=readonly || exit 1
+go mod download || exit 1
+go mod verify || exit 1
 exit 0
 "#;
 
@@ -560,6 +576,7 @@ fn plan_go<E>(
             ("GOMODCACHE".into(), format!("/work/{GO_SEED_PATH}/pkg/mod")),
             ("GOCACHE".into(), format!("/work/{GO_SEED_PATH}/cache")),
             ("GOPROXY".into(), "off".into()),
+            ("GOSUMDB".into(), "off".into()),
         ],
         prepend_paths: Vec::new(),
     }))

@@ -92,7 +92,8 @@ fn go_skeleton_copies_only_module_files_and_zero_go_sources() {
     assert!(skel.join("go.sum").is_file());
     assert!(!skel.join("cmd/app/main.go").exists());
     assert!(!skel.join("vendor").exists());
-    assert!(GO_FILL_SCRIPT.contains("go mod download -mod=readonly"));
+    assert!(GO_FILL_SCRIPT.contains("go mod download"));
+    assert!(GO_FILL_SCRIPT.contains("go mod verify"));
 }
 
 #[test]

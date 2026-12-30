@@ -15,7 +15,7 @@ check = "test crates/ampoule-hook/tests/rules.rs::rust_go_node_python_compound_c
 
 [[claim]]
 id = "c3"
-text = "Every language seed fill script builds from an isolated manifest-only skeleton with zero project source files or build scripts executed, enforcing --locked, -mod=readonly, --ignore-scripts and --only-binary=:all:."
+text = "Every language seed fill script builds from an isolated manifest-only skeleton with zero project source files or build scripts executed, enforcing --locked, go mod verify, --ignore-scripts and --only-binary=:all:."
 check = "test crates/ampoule-hook/tests/seed_scripts.rs::rust_skeleton_stubs_every_rs_and_build_rs_and_keeps_manifests"
 
 [[claim]]
@@ -50,8 +50,8 @@ Absorb `tools/sandboxed` into a new workspace crate **`crates/ampoule-hook`** in
    - Add `--allow-host` and `--auto-detect` to `ampoule vm session` so zero-config sessions automatically detect Rust, Go, Node and Python toolchains just like `ampoule run`.
 2. **Multi-language automatic read-only build seeds (`seed.rs`)**:
    - Detect every seedable language invoked in simple or compound commands and plan deterministic 128-bit FNV-1a keyed seeds for **Rust** (`Cargo.lock`), **Go** (`go.mod` + `go.sum`), **Node** (`package.json` + `package-lock.json` / `npm-shrinkwrap.json` / `pnpm-lock.yaml` / `yarn.lock`), and **Python** (`uv.lock` / `requirements.txt` / `requirements-dev.txt` / `pyproject.toml`).
-   - Fill every seed from an isolated manifest-only skeleton outside `/work` with zero project code executed (`.rs` and `build.rs` stubbed; zero `.go`, `.js`/`.ts`, `.py`, or `setup.py` files copied; `--locked`, `-mod=readonly`, `--ignore-scripts`, and `--only-binary=:all:` enforced).
-   - Mount seeds read-only under a per-run CoW overlay (which `ampoule` automatically excludes from the reviewed patch) and export offline defaults (`CARGO_NET_OFFLINE=true`, `GOPROXY=off`, `npm_config_offline=true`, `PIP_NO_INDEX=1`, `UV_OFFLINE=1`, `VIRTUAL_ENV`, `PATH`) with `${VAR:-default}` so explicit caller overrides still work.
+   - Fill every seed from an isolated manifest-only skeleton outside `/work` with zero project code executed (`.rs` and `build.rs` stubbed; zero `.go`, `.js`/`.ts`, `.py`, or `setup.py` files copied; `--locked`, `go mod verify`, `--ignore-scripts`, and `--only-binary=:all:` enforced). In zero-config mode (`policy` absent), only the isolated manifest-only fill session grants the language's official read-only package registry hosts while the user command session stays strictly offline.
+   - Mount seeds read-only under a per-run CoW overlay (which `ampoule` automatically excludes from the reviewed patch) and export offline defaults (`CARGO_NET_OFFLINE=true`, `GOPROXY=off`, `GOSUMDB=off`, `npm_config_offline=true`, `PIP_NO_INDEX=1`, `UV_OFFLINE=1`, `VIRTUAL_ENV`, `PATH`) with `${VAR:-default}` so explicit caller overrides still work.
    - Prune superseded seeds when lockfiles change and record fill failure marks so broken fills do not repeat until the lockfile changes.
 3. **Hook installer, generic `ampoule exec` and MCP stdio server (`install.rs`, `exec.rs`, `mcp.rs`)**:
    - `ampoule-hook install` / `uninstall` idempotently merges the `PreToolUse` Bash hook into an agent's JSON settings file (preserving all unrelated settings and hooks) and initializes `.ampoule/hook.toml`, with `--dry-run` and `--json`.
