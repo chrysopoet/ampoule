@@ -311,7 +311,7 @@ fn hook_input_parsing_and_rewrite_preserve_extra_tool_input_fields() {
 
 #[test]
 fn rust_go_node_python_compound_command_creates_and_reuses_read_only_seeds() {
-    let host = FakeHost::repo("/repo")
+    let mut host = FakeHost::repo("/repo")
         .with_repo_files(&[
             "Cargo.toml",
             "Cargo.lock",
@@ -333,6 +333,7 @@ fn rust_go_node_python_compound_command_creates_and_reuses_read_only_seeds() {
         .with_file("/repo/package-lock.json", "{\"lockfileVersion\":3}\n")
         .with_file("/repo/uv.lock", "version = 1\n")
         .with_file("/repo/pyproject.toml", "[project]\nname = \"demo\"\n");
+    host.policy = Some(PolicyState::NoWorkspace);
 
     let req = RunRequest {
         dir: PathBuf::from("/repo"),
@@ -353,12 +354,37 @@ fn rust_go_node_python_compound_command_creates_and_reuses_read_only_seeds() {
     assert_eq!(host.seed_requests.borrow().len(), 6);
     assert_eq!(host.deleted_kept.borrow().len(), 5); // 4 fill copies + 1 run copy (no changes)
 
+    // Verify zero-config fill sessions grant only that language's registry hosts while the
+    // final command session stays strictly offline (empty allow_hosts).
+    let sessions = host.sessions.borrow();
+    assert_eq!(sessions.len(), 5);
+    assert_eq!(
+        sessions[0].allow_hosts,
+        vec!["index.crates.io", "static.crates.io"]
+    );
+    assert_eq!(
+        sessions[1].allow_hosts,
+        vec![
+            "proxy.golang.org",
+            "sum.golang.org",
+            "storage.googleapis.com"
+        ]
+    );
+    assert_eq!(sessions[2].allow_hosts, vec!["registry.npmjs.org"]);
+    assert_eq!(
+        sessions[3].allow_hosts,
+        vec!["pypi.org", "files.pythonhosted.org"]
+    );
+    assert!(sessions[4].allow_hosts.is_empty());
+
     // Verify final session mounted all 6 seeds and exported offline defaults for every language.
-    let last_session = host.sessions.borrow().last().unwrap().clone();
+    let last_session = sessions.last().unwrap().clone();
+    drop(sessions);
     assert_eq!(last_session.seeds.len(), 6);
     let script = &last_session.argv[2];
     assert!(script.contains("CARGO_NET_OFFLINE=\"${CARGO_NET_OFFLINE:-true}\""));
     assert!(script.contains("GOPROXY=\"${GOPROXY:-off}\""));
+    assert!(script.contains("GOSUMDB=\"${GOSUMDB:-off}\""));
     assert!(script.contains("npm_config_offline=\"${npm_config_offline:-true}\""));
     assert!(script.contains("PIP_NO_INDEX=\"${PIP_NO_INDEX:-1}\""));
     assert!(script.contains("UV_OFFLINE=\"${UV_OFFLINE:-1}\""));
@@ -478,4 +504,30 @@ fn writes_patch_receipt_condenser_output_and_structured_report() {
         host.sessions.borrow()[0].allow_hosts,
         vec!["crates.io".to_string()]
     );
+}
+
+#[test]
+fn explicit_policy_is_respected_during_seed_fill_without_extra_registry_hosts() {
+    let mut host = FakeHost::repo("/repo")
+        .with_repo_files(&["go.mod", "go.sum"])
+        .with_file("/repo/go.mod", "module example.com/demo\ngo 1.24\n")
+        .with_file("/repo/go.sum", "example.com/dep v1.0.0 h1:abc=\n");
+    host.policy = Some(PolicyState::Present(PathBuf::from("/ws/policy.toml")));
+
+    let req = RunRequest {
+        dir: PathBuf::from("/repo"),
+        command: "go test ./...".into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: true,
+        allow_hosts: vec![],
+        zero_config: false,
+    };
+    let report = run(&host, &req, &mut |_, _| {}).unwrap();
+    assert_eq!(report.seeds.len(), 1);
+    assert!(matches!(report.seeds[0].status, SeedStatus::Made { .. }));
+    let sessions = host.sessions.borrow();
+    assert_eq!(sessions.len(), 2);
+    assert!(sessions[0].allow_hosts.is_empty());
+    assert!(sessions[1].allow_hosts.is_empty());
 }

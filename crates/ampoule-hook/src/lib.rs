@@ -1005,11 +1005,19 @@ fn fill_plan(
     request: &RunRequest,
     plan: &seed::SeedPlan,
 ) -> Result<Vec<Seed>, Error> {
+    let mut allow_hosts = request.allow_hosts.clone();
+    if policy.is_none() {
+        for reg in plan.language.registry_hosts() {
+            if !allow_hosts.iter().any(|h| h == reg) {
+                allow_hosts.push((*reg).to_string());
+            }
+        }
+    }
     let session = SessionRequest {
         root: root.to_path_buf(),
         policy: policy.map(Path::to_path_buf),
         init: request.zero_config,
-        allow_hosts: request.allow_hosts.clone(),
+        allow_hosts,
         argv: vec!["sh".into(), "-c".into(), plan.fill_script.clone()],
         dir: None,
         seeds: Vec::new(),

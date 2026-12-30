@@ -46,8 +46,12 @@ pub fn run(args: Args, as_json: bool) -> Result<Answer, CliError> {
         Some(path) => path,
         None => default_data_dir()?,
     };
-    let ampoule = find_program(&["AMPOULE_HOOK_AMPOULE", "SANDBOXED_AMPOULE"], "ampoule")
+    let ampoule = std::env::var_os("AMPOULE_HOOK_AMPOULE")
+        .or_else(|| std::env::var_os("SANDBOXED_AMPOULE"))
+        .filter(|v| !v.is_empty() && v != "off")
+        .map(PathBuf::from)
         .or_else(|| std::env::current_exe().ok())
+        .or_else(|| find_program(&[], "ampoule"))
         .unwrap_or_else(|| PathBuf::from("ampoule"));
     let condenser = find_program(
         &["AMPOULE_HOOK_CONDENSER", "SANDBOXED_CONDENSER"],
