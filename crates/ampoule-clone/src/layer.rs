@@ -1324,7 +1324,9 @@ impl Workspace for LayerWorkspace {
 
     fn delete(self: Box<Self>) -> Result<(), Error> {
         match self.place {
-            Place::Temp { dir: Some(dir), .. } => dir.close().map_err(Error::WorkspaceFailed),
+            Place::Temp { dir: Some(dir), .. } => {
+                crate::close_temp_dir(dir).map_err(Error::WorkspaceFailed)
+            }
             Place::Temp { dir: None, .. } | Place::Kept { .. } => Ok(()),
         }
     }
@@ -1415,7 +1417,7 @@ impl LayerKept {
         drop(lease);
         let gone = self.base.join(format!(".deleting-{id}"));
         fs::rename(&home, &gone).map_err(Error::WorkspaceFailed)?;
-        fs::remove_dir_all(&gone).map_err(Error::WorkspaceFailed)
+        crate::remove_dir_all(&gone).map_err(Error::WorkspaceFailed)
     }
 
     /// The store in `base`, which is made when a layer is first kept.

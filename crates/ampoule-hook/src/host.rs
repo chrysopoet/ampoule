@@ -36,25 +36,50 @@ impl System {
             .ampoule()
             .args(args)
             .stdin(Stdio::null())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::piped())
             .output()
             .map_err(|e| Error::AmpouleUnavailable(format!("{}: {e}", self.ampoule.display())))?;
-        let value: Value =
-            serde_json::from_slice(&out.stdout).map_err(|e| Error::SandboxFailed {
-                code: None,
-                detail: format!("ampoule {} printed no JSON: {e}", args.join(" ")),
-            })?;
-        if let Some(error) = value.get("error") {
-            return Err(ampoule_error(error));
+        if let Ok(value) = serde_json::from_slice::<Value>(&out.stdout) {
+            if let Some(error) = value.get("error") {
+                return Err(ampoule_error(error));
+            }
+            if !out.status.success() {
+                return Err(Error::SandboxFailed {
+                    code: None,
+                    detail: format!("ampoule {} ended with {}", args.join(" "), out.status),
+                });
+            }
+            return Ok(value);
         }
-        if !out.status.success() {
-            return Err(Error::SandboxFailed {
-                code: None,
-                detail: format!("ampoule {} ended with {}", args.join(" "), out.status),
-            });
+        if let Some(err) = parse_stderr_error(&out.stderr) {
+            return Err(err);
         }
-        Ok(value)
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let detail = if !stderr.trim().is_empty() {
+            format!("ampoule {} failed: {}", args.join(" "), stderr.trim())
+        } else if !out.status.success() {
+            format!("ampoule {} ended with {}", args.join(" "), out.status)
+        } else {
+            format!("ampoule {} printed no JSON", args.join(" "))
+        };
+        Err(Error::SandboxFailed { code: None, detail })
     }
+}
+
+fn parse_stderr_error(stderr: &[u8]) -> Option<Error> {
+    let text = std::str::from_utf8(stderr).ok()?;
+    for line in text.lines().rev() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+            if let Some(error) = value.get("error") {
+                return Some(ampoule_error(error));
+            }
+        }
+    }
+    None
 }
 
 fn ampoule_error(error: &Value) -> Error {
@@ -121,7 +146,7 @@ impl Host for System {
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| Error::AmpouleUnavailable(format!("{}: {e}", self.ampoule.display())))?;
         let mut line = json!({"argv": request.argv});
@@ -135,6 +160,12 @@ impl Host for System {
                 detail: format!("the command could not be given to ampoule: {e}"),
             })?;
         }
+        let stderr = child.stderr.take().expect("stderr is piped");
+        let stderr_reader = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut BufReader::new(stderr), &mut bytes);
+            bytes
+        });
         let stdout = child.stdout.take().expect("stdout is piped");
         let mut failure = None;
         for line in BufReader::new(stdout).lines() {
@@ -152,12 +183,21 @@ impl Host for System {
             code: None,
             detail: format!("ampoule could not be waited for: {e}"),
         })?;
+        let stderr_bytes = stderr_reader.join().unwrap_or_default();
         match failure {
             Some(e) => Err(e),
-            None if !status.success() => Err(Error::SandboxFailed {
-                code: None,
-                detail: format!("ampoule vm session ended with {status}"),
-            }),
+            None if !status.success() => {
+                if let Some(e) = parse_stderr_error(&stderr_bytes) {
+                    return Err(e);
+                }
+                let stderr_text = String::from_utf8_lossy(&stderr_bytes);
+                let detail = if stderr_text.trim().is_empty() {
+                    format!("ampoule vm session ended with {status}")
+                } else {
+                    format!("ampoule vm session failed: {}", stderr_text.trim())
+                };
+                Err(Error::SandboxFailed { code: None, detail })
+            }
             None => Ok(()),
         }
     }
@@ -549,5 +589,46 @@ mod tests {
             PolicyState::Absent("/p.toml".into())
         );
         assert!(parse_policy_path(&json!({"path": "/p.toml"})).is_err());
+    }
+
+    #[test]
+    fn decodes_ampoule_json_errors_from_stderr() {
+        let stderr = br#"ampoule: note
+{"error":{"code":"no_workspace","message":"not inside a workspace"}}
+"#;
+        assert_eq!(
+            parse_stderr_error(stderr),
+            Some(Error::SandboxFailed {
+                code: Some("no_workspace".into()),
+                detail: "not inside a workspace".into(),
+            })
+        );
+        assert_eq!(parse_stderr_error(b"plain text error\n"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn system_policy_and_seeds_treat_stderr_no_workspace_as_absent() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("ampoule-hook-stderr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("fake-ampoule");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\nprintf '{\"error\":{\"code\":\"no_workspace\",\"message\":\"no ws\"}}\\n' >&2\nexit 2\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let sys = System {
+            ampoule: fake,
+            condenser: None,
+        };
+        assert_eq!(sys.policy(&dir).unwrap(), PolicyState::NoWorkspace);
+        assert_eq!(sys.seeds(&dir).unwrap(), Vec::new());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
