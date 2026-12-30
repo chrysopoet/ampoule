@@ -13,7 +13,7 @@ use ampoule_belljar::compose::{Composed, OverlaySource};
 use ampoule_clone::LayerCloner;
 use ampoule_sandbox::{Cloner, Kind, LAYER_UPPER};
 use ampoule_upper::{classify, Upper};
-use carboy::layer::{Capacity, Layer, LayerLayout};
+use belljar_image::layer::{Capacity, Layer, LayerLayout};
 
 const NS: i64 = 1_700_000_000_000_000_000;
 
@@ -21,7 +21,7 @@ fn kind(path: &Path) -> Option<Upper> {
     classify(path).unwrap().map(|(kind, _)| kind)
 }
 
-fn read(image: &carboy::Image<'_>, path: &[u8]) -> Option<Vec<u8>> {
+fn read(image: &belljar_image::Image<'_>, path: &[u8]) -> Option<Vec<u8>> {
     let entry = image.find(path).unwrap()?;
     Some(image.content(&entry).unwrap().to_vec())
 }
@@ -64,8 +64,8 @@ fn a_runs_changes_under_a_layer_reach_its_upper_folder_and_the_layer_workspace_a
 
     // The world as the run began, and the run's writes under /work.
     let image_path = dir.path().join("world.img");
-    carboy_fs::snapshot(&overlay(), &image_path).unwrap();
-    let mapped = carboy_fs::MappedImage::open(&image_path).unwrap();
+    belljar_layer::snapshot(&overlay(), &image_path).unwrap();
+    let mapped = belljar_layer::MappedImage::open(&image_path).unwrap();
     let image = mapped.image();
     let capacity = Capacity {
         entries: 64,
@@ -141,8 +141,8 @@ fn a_runs_changes_under_a_layer_reach_its_upper_folder_and_the_layer_workspace_a
 
     // The next world sees the lower folder under the upper one.
     let next_path = dir.path().join("next.img");
-    carboy_fs::snapshot(&overlay(), &next_path).unwrap();
-    let next = carboy_fs::MappedImage::open(&next_path).unwrap();
+    belljar_layer::snapshot(&overlay(), &next_path).unwrap();
+    let next = belljar_layer::MappedImage::open(&next_path).unwrap();
     let next = next.image();
     assert_eq!(read(&next, b"work/old.txt").as_deref(), Some(&b"OLD"[..]));
     assert_eq!(read(&next, b"work/keep/b.txt").as_deref(), Some(&b"b"[..]));

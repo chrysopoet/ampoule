@@ -7,8 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
-use carboy::build::{Source, SourceEntry, SourceError, SourceErrorKind, SourceFile};
-use carboy::Kind;
+use belljar_image::build::{Source, SourceEntry, SourceError, SourceErrorKind, SourceFile};
+use belljar_image::Kind;
 
 use ampoule_sandbox::{is_seed_path, Error, PolicyProblem};
 
@@ -60,7 +60,7 @@ pub fn write_seed(
         inner: view,
         kept: (!only.is_empty()).then_some(kept),
     };
-    let made = carboy_fs::snapshot(&source, image)
+    let made = belljar_layer::snapshot(&source, image)
         .map_err(|error| Error::WorkspaceFailed(std::io::Error::other(error.to_string())))?;
     Ok(WrittenSeed {
         bytes: made.len,
@@ -222,7 +222,7 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     /// Every path of `image` under its root, with its kind, in path order.
-    fn paths(image: &carboy::Image<'_>) -> Vec<(String, Kind)> {
+    fn paths(image: &belljar_image::Image<'_>) -> Vec<(String, Kind)> {
         let mut found = vec![];
         let mut folders = vec![image.root().unwrap()];
         while let Some(folder) = folders.pop() {
@@ -274,7 +274,7 @@ mod tests {
         let written = write_seed(&upper, "cache", &only, &out).unwrap();
         assert_eq!(written.missing, ["linkdir/secret", "nope"]);
         assert_eq!(written.bytes, fs::metadata(&out).unwrap().len());
-        let mapped = carboy_fs::MappedImage::open(&out).unwrap();
+        let mapped = belljar_layer::MappedImage::open(&out).unwrap();
         let image = mapped.image();
         assert_eq!(
             paths(&image),
@@ -303,7 +303,7 @@ mod tests {
         let out = dir.path().join("seed.img");
         let written = write_seed(&upper, "cache", &[], &out).unwrap();
         assert!(written.missing.is_empty());
-        let mapped = carboy_fs::MappedImage::open(&out).unwrap();
+        let mapped = belljar_layer::MappedImage::open(&out).unwrap();
         let found = paths(&mapped.image());
         assert!(found.contains(&("linkdir".to_string(), Kind::Symlink)));
         assert!(found.contains(&("drop.txt".to_string(), Kind::File)));

@@ -97,7 +97,7 @@ fn check_before_clone() {
     let image = dir.path().join("disk");
     let state = dir.path().join("paused");
     let client = std::env::var_os("AMPOULE_TEST_CLIENT").expect("client");
-    let disk = carboy_fs::snapshot(&carboy_walk::DirSource::new(Path::new(&client)), &image)
+    let disk = belljar_layer::snapshot(&belljar_layer::DirSource::new(Path::new(&client)), &image)
         .expect("disk");
     let parent = World::at(b"/probe".to_vec())
         .args(vec![b"probe".to_vec(), b"wake".to_vec()])

@@ -18,7 +18,7 @@ members = [
     "crates/ampoule-appsandbox",
     "crates/ampoule-landlock",
     "crates/ampoule-receipt",
-    "crates/ampoule-potion",
+    "crates/ampoule-packs",
     "crates/ampoule-download",
     "crates/ampoule-carboy",
     "crates/ampoule-secrets",
@@ -45,6 +45,12 @@ touchmark-aws-lc = { git = "https://github.com/chrysopoet/touchmark", tag = "v0.
 spile = { git = "https://github.com/chrysopoet/spile", tag = "v0.1.0" }
 spile-relay = { git = "https://github.com/chrysopoet/spile", tag = "v0.1.0" }
 spile-toml = { git = "https://github.com/chrysopoet/spile", tag = "v0.1.0" }
+belljar = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.0" }
+belljar-hvf = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.0" }
+belljar-image = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.0" }
+belljar-layer = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.0" }
+belljar-erofs = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.0" }
+belljar-testkit = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.0" }
 
 [workspace.lints.rust]
 unused_must_use = "warn"

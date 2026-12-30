@@ -11,9 +11,7 @@ workspace = true
 
 [dependencies]
 ampoule-sandbox = { path = "../ampoule-sandbox" }
-ampoule-potion = { path = "../ampoule-potion" }
-potion = { path = "../../../../potion/src/crates/potion" }
-potion-fs = { path = "../../../../potion/src/crates/potion-fs" }
+ampoule-packs = { path = "../ampoule-packs" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The network section (`hosts`, `secrets`) is read by spile's parser, from the table this crate
@@ -22,7 +20,6 @@ spile-toml.workspace = true
 toml = "0.8"
 
 [dev-dependencies]
-potion-apk = { path = "../../../../potion/src/crates/potion-apk" }
 # The tests compare the policy's section with the one spile's parser reads alone.
 jsonschema = "0.64"
 proptest = { version = "1", default-features = false, features = ["std"] }

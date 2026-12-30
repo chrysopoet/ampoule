@@ -34,8 +34,8 @@ fn main() {
     let total = ms(start);
     assert!(applied.refused.is_empty());
     assert_eq!(applied.written, receipt);
-    let source = carboy_walk::DirSource::new(target.path());
-    let digest = carboy::build::digest(&source).expect("read installed tree");
+    let source = belljar_layer::DirSource::new(target.path());
+    let digest = belljar_image::build::digest(&source).expect("read installed tree");
     let hex = digest
         .iter()
         .map(|b| format!("{b:02x}"))

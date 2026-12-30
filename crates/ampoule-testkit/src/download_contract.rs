@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use potion_apk::bootstrap::Fetch;
+use ampoule_packs::apk::bootstrap::Fetch;
 
 use crate::download::{serve_files, ServedFiles};
 

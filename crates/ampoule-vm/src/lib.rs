@@ -52,7 +52,7 @@ pub enum VmError {
     Data(ampoule_data::DataError),
     /// A toolchain pack could not be named, installed, kept or checked. Its code is
     /// `ampoule-potion`'s.
-    Toolchain(ampoule_potion::PackError),
+    Toolchain(ampoule_packs::PackError),
     /// The receipt key could not be used. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
     /// The secret store refused, or this system has none yet. Its code is the store's.
@@ -102,8 +102,8 @@ impl From<ampoule_data::DataError> for VmError {
     }
 }
 
-impl From<ampoule_potion::PackError> for VmError {
-    fn from(error: ampoule_potion::PackError) -> VmError {
+impl From<ampoule_packs::PackError> for VmError {
+    fn from(error: ampoule_packs::PackError) -> VmError {
         VmError::Toolchain(error)
     }
 }

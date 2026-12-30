@@ -38,7 +38,7 @@ pub enum CliError {
     /// A receipt or its key. Its code is the receipt crate's.
     Receipt(ampoule_receipt::Error),
     /// A toolchain pack. Its code is `ampoule-potion`'s.
-    Toolchain(ampoule_potion::PackError),
+    Toolchain(ampoule_packs::PackError),
     /// The secret store. Its code is the store's.
     Secrets(ampoule_secrets::SecretError),
     /// `policy init` found the workspace's policy there already. `policy init` is Unix
@@ -70,7 +70,7 @@ pub fn all_codes() -> Vec<&'static str> {
     codes.extend(["no_workspace", "data"]);
     codes.extend(ampoule_receipt::Error::CODES);
     codes.extend(ampoule_secrets::SecretError::CODES);
-    codes.extend(ampoule_potion::PackError::CODES);
+    codes.extend(ampoule_packs::PackError::CODES);
     // The sandbox's `interrupted` is the same outcome as the command's, so it is listed once.
     let mut unique: Vec<&'static str> = Vec::with_capacity(codes.len());
     for code in codes {
@@ -103,7 +103,7 @@ impl CliError {
             // disk image is being written.
             Self::Supervisor(Error::Interrupted)
             | Self::Sandbox(SandboxError::Interrupted)
-            | Self::Toolchain(ampoule_potion::PackError::Interrupted) => 130,
+            | Self::Toolchain(ampoule_packs::PackError::Interrupted) => 130,
             Self::Sandbox(error) => match error {
                 SandboxError::PolicyInvalid(_)
                 | SandboxError::SecretMissing { .. }
@@ -151,10 +151,10 @@ impl CliError {
             // for want of an install world are requests that cannot be met; the others are failures
             // of the install world, the disk or a pack.
             Self::Toolchain(
-                ampoule_potion::PackError::Unknown { .. }
-                | ampoule_potion::PackError::LockInvalid { .. }
-                | ampoule_potion::PackError::NotLocked { .. }
-                | ampoule_potion::PackError::NoInstallWorld { .. },
+                ampoule_packs::PackError::Unknown { .. }
+                | ampoule_packs::PackError::LockInvalid { .. }
+                | ampoule_packs::PackError::NotLocked { .. }
+                | ampoule_packs::PackError::NoInstallWorld { .. },
             ) => 2,
             Self::Toolchain(_) => 1,
         }
@@ -218,15 +218,15 @@ impl fmt::Display for CliError {
                 "the workspace has a policy already, {}; edit it, or remove it first",
                 path.display()
             ),
-            Self::Toolchain(error @ ampoule_potion::PackError::Unknown { .. }) => write!(
+            Self::Toolchain(error @ ampoule_packs::PackError::Unknown { .. }) => write!(
                 f,
                 "{error}; name it KIND@VERSION, with rust, node, go or python at an exact version, or the userland at its dated version"
             ),
-            Self::Toolchain(error @ ampoule_potion::PackError::LockInvalid { .. }) => write!(
+            Self::Toolchain(error @ ampoule_packs::PackError::LockInvalid { .. }) => write!(
                 f,
                 "{error}; remove the file, and the next run locks each pack again"
             ),
-            Self::Toolchain(error @ ampoule_potion::PackError::Mismatch { .. }) => write!(
+            Self::Toolchain(error @ ampoule_packs::PackError::Mismatch { .. }) => write!(
                 f,
                 "{error}; remove the folder named, or the pack's row in the lock, to build the pack again"
             ),
@@ -247,8 +247,8 @@ impl From<SandboxError> for CliError {
     }
 }
 
-impl From<ampoule_potion::PackError> for CliError {
-    fn from(error: ampoule_potion::PackError) -> Self {
+impl From<ampoule_packs::PackError> for CliError {
+    fn from(error: ampoule_packs::PackError) -> Self {
         Self::Toolchain(error)
     }
 }
@@ -300,7 +300,7 @@ mod tests {
             130
         );
         assert_eq!(
-            CliError::Toolchain(ampoule_potion::PackError::Interrupted).exit_code(),
+            CliError::Toolchain(ampoule_packs::PackError::Interrupted).exit_code(),
             130
         );
         assert_eq!(

@@ -11,7 +11,7 @@ workspace = true
 
 # The VM sandbox is Unix only, so the adapter that uses it is too.
 [target.'cfg(unix)'.dependencies]
-potion = { path = "../../../../potion/src/crates/potion" }
+ampoule-packs = { path = "../ampoule-packs" }
 ampoule-data = { path = "../ampoule-data" }
 ampoule-policy = { path = "../ampoule-policy" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
@@ -21,12 +21,7 @@ ampoule-vm = { path = "../ampoule-vm" }
 ampoule-data = { path = "../ampoule-data" }
 ampoule-carboy = { path = "../ampoule-carboy" }
 ampoule-testkit = { path = "../ampoule-testkit" }
-potion-apk = { path = "../../../../potion/src/crates/potion-apk" }
-potion-go = { path = "../../../../potion/src/crates/potion-go" }
-potion-node = { path = "../../../../potion/src/crates/potion-node" }
-potion-python = { path = "../../../../potion/src/crates/potion-python" }
-potion-rust = { path = "../../../../potion/src/crates/potion-rust" }
-potion-store = { path = "../../../../potion/src/crates/potion-store" }
+ampoule-packs = { path = "../ampoule-packs" }
 tempfile = "3"
 
 [[example]]

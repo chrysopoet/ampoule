@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::Path;
 
-use potion::Kind;
+use ampoule_packs::Kind;
 
 /// The version a policy names for a kind when the project pins none: an exact version potion's
 /// installer builds. They are the versions this build's tests and measurements ran.
@@ -17,7 +17,7 @@ pub const DEFAULT_VERSIONS: &[(Kind, &str)] = &[
     (Kind::Node, "26.14.0"),
     (Kind::Go, "1.27.4"),
     (Kind::Python, "3.13.18"),
-    (Kind::Userland, ampoule_potion::USERLAND_VERSION),
+    (Kind::Userland, ampoule_packs::USERLAND_VERSION),
 ];
 
 /// The default version of `kind`.
@@ -54,7 +54,7 @@ impl Detected {
 /// no pin.
 pub fn detect(folder: &Path) -> Vec<Detected> {
     let mut found = Vec::new();
-    for need in potion::needs(&potion_fs::Folder::new(folder)) {
+    for need in ampoule_packs::needs(&ampoule_packs::fs::Folder::new(folder)) {
         let (version, pinned) = match need.pin.exact() {
             Some(pin) => (pin.to_string(), true),
             None => (default_version(need.kind).to_string(), false),
@@ -94,7 +94,7 @@ mod tests {
     }
 
     fn userland() -> String {
-        format!("userland@{}", ampoule_potion::USERLAND_VERSION)
+        format!("userland@{}", ampoule_packs::USERLAND_VERSION)
     }
 
     #[test]
@@ -178,7 +178,7 @@ mod tests {
     fn every_default_is_a_reference_ampoule_takes() {
         for (kind, version) in DEFAULT_VERSIONS {
             let text = format!("{}@{version}", kind.name());
-            ampoule_potion::PackRef::parse(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
+            ampoule_packs::PackRef::parse(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
         }
     }
 }

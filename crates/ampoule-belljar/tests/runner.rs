@@ -304,8 +304,8 @@ impl belljar::Platform for FakePlatform {
             }
             b"cat" => {
                 let mapped = match &world.base {
-                    Some(base) => carboy_fs::MappedImage::open_on(image, base).unwrap(),
-                    None => carboy_fs::MappedImage::open(image).unwrap(),
+                    Some(base) => belljar_layer::MappedImage::open_on(image, base).unwrap(),
+                    None => belljar_layer::MappedImage::open(image).unwrap(),
                 };
                 let image = mapped.image();
                 let path = words[1].strip_prefix(b"/").unwrap_or(&words[1]);

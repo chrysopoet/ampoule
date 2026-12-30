@@ -62,7 +62,7 @@ does not observe Cargo's internal threads directly.
 
 The sandbox policy file, in TOML ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It reads the file, checks it against the sandbox's rules, and says what a run is given. Any product that reads the same file uses this crate, so the rules live in one place.
 
-It depends on the core [`ampoule-sandbox`](../ampoule-sandbox/README.md), [`ampoule-potion`](../ampoule-potion/README.md) (a pack's reference and its lock), potion, and [spile](https://github.com/chrysopoet/spile)'s `spile-toml`, which reads the network section.
+It depends on the core [`ampoule-sandbox`](../ampoule-sandbox/README.md), [`ampoule-packs`](../ampoule-packs/README.md) (toolchain packs, references, and locks), and [spile](https://github.com/chrysopoet/spile)'s `spile-toml`, which reads the network section.
 
 ## The file
 

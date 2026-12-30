@@ -23,8 +23,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use ampoule_sandbox::{sidecar_path, DiskImage, DiskWriter, Error};
-use carboy::build::{Source, SourceEntry, SourceError, SourceErrorKind, SourceFile};
-use carboy_walk::DirSource;
+use belljar_image::build::{Source, SourceEntry, SourceError, SourceErrorKind, SourceFile};
+use belljar_layer::DirSource;
 use sha2::{Digest, Sha256};
 
 /// The [`DiskWriter`] port on carboy: a carboy image of the folder and its EROFS sidecar.
@@ -188,7 +188,7 @@ impl CarboyWriter {
     fn write_in(&self, source: &GrantSource, folder: &Path) -> Result<(PathBuf, PathBuf), Error> {
         let image = folder.join("image");
         let sidecar = folder.join("sidecar");
-        if let Err(error) = carboy_fs::snapshot(source, &image) {
+        if let Err(error) = belljar_layer::snapshot(source, &image) {
             if self::cancelled(source.cancel) {
                 return Err(Error::Interrupted);
             }
@@ -206,8 +206,8 @@ impl CarboyWriter {
         }
         // The image was written a moment ago in a folder only its owner reads: its tables are
         // checked, and its data is not hashed again.
-        let mapped = carboy_fs::MappedImage::open_unchecked(&image).map_err(failed)?;
-        carboy_erofs::write_sidecar(&mapped.image(), &sidecar).map_err(failed)?;
+        let mapped = belljar_layer::MappedImage::open_unchecked(&image).map_err(failed)?;
+        belljar_erofs::write_sidecar(&mapped.image(), &sidecar).map_err(failed)?;
         Ok((image, sidecar))
     }
 }
@@ -264,7 +264,7 @@ impl DiskWriter for CarboyWriter {
     fn producer(&self) -> String {
         format!(
             "ampoule-carboy layout {LAYOUT}, carboy image format {}",
-            carboy::VERSION
+            belljar_image::VERSION
         )
     }
 }

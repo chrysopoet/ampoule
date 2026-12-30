@@ -31,9 +31,9 @@ mod mac {
     use std::time::{Duration, Instant};
 
     use ampoule_install::VmInstallWorld;
+    use ampoule_packs::core::{hex, install_pack, Installer, Store};
+    use ampoule_packs::store::FolderStore;
     use ampoule_sandbox::DiskWriter;
-    use potion::{hex, install_pack, Installer, Store};
-    use potion_store::FolderStore;
 
     struct Out {
         wall_ms: f64,
@@ -72,11 +72,11 @@ mod mac {
 
     fn installer(kind: &str) -> Result<Box<dyn Installer>, String> {
         Ok(match kind {
-            "rust" => Box::new(potion_rust::RustInstaller),
-            "node" => Box::new(potion_node::NodeInstaller),
-            "go" => Box::new(potion_go::GoInstaller),
-            "python" => Box::new(potion_python::PythonInstaller),
-            "userland" => Box::new(potion_apk::ApkInstaller),
+            "rust" => Box::new(ampoule_packs::rust::RustInstaller),
+            "node" => Box::new(ampoule_packs::node::NodeInstaller),
+            "go" => Box::new(ampoule_packs::go::GoInstaller),
+            "python" => Box::new(ampoule_packs::python::PythonInstaller),
+            "userland" => Box::new(ampoule_packs::apk::ApkInstaller),
             other => return Err(format!("no installer of {other}")),
         })
     }

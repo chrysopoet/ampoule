@@ -24,9 +24,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ampoule_sandbox::{ClonePriority, Stream, Unseen, OUTPUT_LIMIT};
 use ampoule_wire::{read_request, write_frame, Request, RunRequest};
 use belljar::{Cancel, Platform, Signaller, Streams, TerminalSignal};
-use carboy::build::{Previous, Refresh};
-use carboy::layer::LayerView;
-use carboy::Kind;
+use belljar_image::build::{Previous, Refresh};
+use belljar_image::layer::LayerView;
+use belljar_image::Kind;
 use sequester::NotStarted;
 
 use crate::apply::{check_seed_folder, seed_folder, write_changes, Lower, Target};
@@ -125,7 +125,7 @@ struct WorldState {
     /// writes the line's next image whole again.
     base_path: Option<PathBuf>,
     packs: u64,
-    mapped: Option<carboy_fs::MappedImage>,
+    mapped: Option<belljar_layer::MappedImage>,
     /// When the image was last known to hold the folders: the start of the pack that made it, or
     /// of a later refresh that found nothing changed. carboy reads a file modified just before it
     /// again, since its time may not show the change.
@@ -490,8 +490,8 @@ impl WorldState {
     /// lie in a host folder (the root folder, the grants, a layer's folders), since an image never
     /// changes, so a turn lists the root image's folders only where the root folder has one too.
     /// With no root image, nothing: the walk lists every folder, as before.
-    fn hint(&self) -> carboy::journal::Hint {
-        use carboy::journal::{Dirty, Hint, WalkReason};
+    fn hint(&self) -> belljar_image::journal::Hint {
+        use belljar_image::journal::{Dirty, Hint, WalkReason};
         if self.root_image.is_none() {
             return Hint::Everything(WalkReason::NoToken);
         }
@@ -559,12 +559,14 @@ impl WorldState {
     }
 
     /// The shared images, opened over their mapped bytes, in their order.
-    fn shared_images(&self) -> Vec<carboy::Image<'_>> {
+    fn shared_images(&self) -> Vec<belljar_image::Image<'_>> {
         self.root_image
             .iter()
             .chain(self.disks.iter().map(|(_, bytes)| bytes))
             .chain(self.seeds.iter().map(|seed| &seed.bytes))
-            .map(|bytes| carboy::Image::open((**bytes).as_ref()).expect("checked when mapped"))
+            .map(|bytes| {
+                belljar_image::Image::open((**bytes).as_ref()).expect("checked when mapped")
+            })
             .collect()
     }
 
@@ -584,17 +586,17 @@ impl WorldState {
         let shared_paths = if shared { self.shared_paths() } else { vec![] };
         {
             let images = if shared { self.shared_images() } else { vec![] };
-            carboy_fs::snapshot_shared(
+            belljar_layer::snapshot_shared(
                 &self.composed(),
                 &images,
                 &path,
-                carboy::build::default_threads(),
+                belljar_image::build::default_threads(),
             )
             .map_err(|e| failed("packing the world", e))?;
         }
         // This process wrote the image, so only its header is checked; every read stays bounded.
         let shared_refs: Vec<&Path> = shared_paths.iter().map(PathBuf::as_path).collect();
-        let mapped = carboy_fs::MappedImage::open_with_unchecked(&path, None, &shared_refs)
+        let mapped = belljar_layer::MappedImage::open_with_unchecked(&path, None, &shared_refs)
             .map_err(|e| failed("mapping the world", e))?;
         self.image_shares = shared;
         self.mapped = Some(mapped);
@@ -627,13 +629,13 @@ impl WorldState {
                 image: &image,
                 written: self.checked,
             };
-            carboy::build::refresh_shared(
+            belljar_image::build::refresh_shared(
                 previous,
                 &self.hint(),
                 &self.shared_images(),
                 &composed,
-                &carboy_fs::FileSink::new(file),
-                carboy::build::default_threads(),
+                &belljar_layer::FileSink::new(file),
+                belljar_image::build::default_threads(),
             )
         };
         match made {
@@ -671,8 +673,9 @@ impl WorldState {
         // This process wrote the image from its base, so only their headers are checked.
         let shared = self.shared_paths();
         let shared: Vec<&Path> = shared.iter().map(PathBuf::as_path).collect();
-        let mapped = carboy_fs::MappedImage::open_with_unchecked(&path, base.as_deref(), &shared)
-            .map_err(|e| failed("mapping the world", e))?;
+        let mapped =
+            belljar_layer::MappedImage::open_with_unchecked(&path, base.as_deref(), &shared)
+                .map_err(|e| failed("mapping the world", e))?;
         self.image_shares = true;
         self.mapped = Some(mapped);
         if base.as_ref() != Some(&self.image_path) {
@@ -689,7 +692,7 @@ impl WorldState {
         Ok(())
     }
 
-    fn mapped(&self) -> &carboy_fs::MappedImage {
+    fn mapped(&self) -> &belljar_layer::MappedImage {
         self.mapped
             .as_ref()
             .expect("packed before the first answer")

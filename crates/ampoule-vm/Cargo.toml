@@ -15,8 +15,7 @@ ampoule-policy = { path = "../ampoule-policy" }
 ampoule-data = { path = "../ampoule-data" }
 ampoule-receipt = { path = "../ampoule-receipt" }
 ampoule-secrets = { path = "../ampoule-secrets" }
-ampoule-potion = { path = "../ampoule-potion" }
-potion = { path = "../../../../potion/src/crates/potion" }
+ampoule-packs = { path = "../ampoule-packs" }
 ampoule-channel = { path = "../ampoule-channel" }
 serde_json.workspace = true
 # The file beside each seed's image: its label, path and time (ADR zkbg). The same version as

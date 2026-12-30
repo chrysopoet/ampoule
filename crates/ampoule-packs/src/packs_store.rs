@@ -13,13 +13,15 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::core::{
+    hex, Digest, EnsureError, InstallWorld, Kind, LockedPack, NoHost, Store, StoreError,
+};
+use crate::store::FolderStore;
 use ampoule_sandbox::{sidecar_path, DiskWriter, PackMount};
-use potion::{hex, Digest, EnsureError, InstallWorld, Kind, LockedPack, NoHost, Store, StoreError};
-use potion_store::FolderStore;
 use sha2::{Digest as _, Sha256};
 
 use crate::case::Hdiutil;
-use crate::{bins, installer, lock, scripts, work_folder, PackError, PackRef};
+use crate::{bins, installer, lock_file as lock, scripts, work_folder, PackError, PackRef};
 
 /// The packs on this machine, under one folder (`~/.chrysopoet/ampoule/toolchains`, which
 /// `ampoule-data` gives).
@@ -357,8 +359,8 @@ impl Packs {
         let started = Instant::now();
         let digest = match locked {
             Some(locked) => {
-                potion::ensure(locked, &NoHost, &store, &*installer, world, &scratch).map_err(
-                    |error| match error {
+                crate::core::ensure(locked, &NoHost, &store, &*installer, world, &scratch)
+                    .map_err(|error| match error {
                         EnsureError::Plan(plan) => PackError::Unknown {
                             reference: reference.text(),
                             reason: format!("its installer gives no plan: {plan:?}"),
@@ -377,12 +379,11 @@ impl Packs {
                             expected: hex(&locked.digest),
                             found: hex(&got),
                         },
-                    },
-                )?;
+                    })?;
                 locked.digest
             }
             None => {
-                potion::install_pack(
+                crate::core::install_pack(
                     &*installer,
                     world,
                     &store,
@@ -391,15 +392,15 @@ impl Packs {
                     &scratch,
                 )
                 .map_err(|error| match error {
-                    potion::PackError::Plan(plan) => PackError::Unknown {
+                    crate::core::PackError::Plan(plan) => PackError::Unknown {
                         reference: reference.text(),
                         reason: format!("its installer gives no plan: {plan:?}"),
                     },
-                    potion::PackError::Install(cause) => PackError::InstallFailed {
+                    crate::core::PackError::Install(cause) => PackError::InstallFailed {
                         reference: reference.text(),
                         cause,
                     },
-                    potion::PackError::Store(error) => store_error(error),
+                    crate::core::PackError::Store(error) => store_error(error),
                 })?
                 .digest
             }

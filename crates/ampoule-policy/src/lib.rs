@@ -23,7 +23,7 @@ pub use propose::{
 };
 use std::path::{Path, PathBuf};
 
-use ampoule_potion::PackRef;
+use ampoule_packs::PackRef;
 use ampoule_sandbox::GUEST_PATH_PATTERN as GUEST_PATH;
 use ampoule_sandbox::{
     Access, EgressRules, Error, Grant, NetworkSection, PolicyProblem, Secret, DEFAULT_PROXY_PORT,
@@ -330,7 +330,7 @@ impl Source {
     /// a policy that is a file.
     pub fn lock(&self) -> Option<PathBuf> {
         match self {
-            Source::File(path) | Source::Workspace(path) => Some(ampoule_potion::lock_path(path)),
+            Source::File(path) | Source::Workspace(path) => Some(ampoule_packs::lock_path(path)),
             Source::StandardInput | Source::Default => None,
         }
     }
@@ -613,7 +613,7 @@ pub fn schema() -> serde_json::Value {
                 "type": "array",
                 "default": [],
                 "description": "Toolchain packs the guest mounts read-only at /toolchains/<kind>, with their bin folders on PATH, each KIND@VERSION: rust, node, go or python at an exact version, or the userland (a C compiler and linker) at its dated version, and one for each kind. potion's installer builds a pack the first time, in a VM that reaches only the installer's hosts, and the lock beside the policy pins it by its digest.",
-                "items": {"type": "string", "pattern": ampoule_potion::REFERENCE_PATTERN}
+                "items": {"type": "string", "pattern": ampoule_packs::REFERENCE_PATTERN}
             },
             "review": {
                 "type": "array",

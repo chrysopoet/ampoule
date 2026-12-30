@@ -1,8 +1,8 @@
 //! Read-only project diagnostics. Neither edits policy nor resolves credentials.
 use crate::{detect, propose::REGISTRIES, PolicyFile};
-use ampoule_potion::{read_lock, PackError, PackRef};
+use ampoule_packs::core::{Kind, LockedPack};
+use ampoule_packs::{read_lock, PackError, PackRef};
 use ampoule_sandbox::Host;
-use potion::{Kind, LockedPack};
 use std::path::Path;
 
 /// A gap to review before a build. No result grants authority to execute.

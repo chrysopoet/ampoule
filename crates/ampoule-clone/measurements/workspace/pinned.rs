@@ -7,8 +7,8 @@ use std::time::Instant;
 fn digest(path: &Path) -> String {
     use std::fmt::Write as _;
     let mut text = String::new();
-    let source = carboy_walk::DirSource::new(path);
-    for byte in carboy::build::digest(&source).expect("fixture digest") {
+    let source = belljar_layer::DirSource::new(path);
+    for byte in belljar_image::build::digest(&source).expect("fixture digest") {
         write!(text, "{byte:02x}").expect("digest text");
     }
     text

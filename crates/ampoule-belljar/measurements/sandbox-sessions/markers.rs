@@ -32,9 +32,9 @@ fn main() {
     let view = Arc::new(Unseen::new(&lower, &Hide::default()));
     let source = OverlaySource::new(&lower, &upper).hiding(view);
     let composed = Composed::new(&root, vec![]).with_overlay("/work", &lower, source);
-    carboy_fs::snapshot(&composed, &out).expect("snapshot");
+    belljar_layer::snapshot(&composed, &out).expect("snapshot");
     let ms = start.elapsed().as_secs_f64() * 1000.0;
-    let mapped = carboy_fs::MappedImage::open(&out).expect("mapped disk");
+    let mapped = belljar_layer::MappedImage::open(&out).expect("mapped disk");
     let image = mapped.image();
     assert!(image.find(b"work/source").expect("source lookup").is_some());
     for name in folders {

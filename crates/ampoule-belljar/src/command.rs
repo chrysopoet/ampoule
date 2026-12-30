@@ -2,7 +2,7 @@
 //! environment it starts with (ADR nbn5). belljar starts the program at its path with that
 //! environment, in the command's folder, with the runner's pipes as its standard streams.
 
-use carboy::{Entry, Image, Kind};
+use belljar_image::{Entry, Image, Kind};
 use sequester::NotStarted;
 
 /// The `PATH` a command gets unless it sets one.
@@ -152,14 +152,16 @@ mod tests {
     use std::fs;
 
     #[cfg(unix)]
-    fn image(build: impl FnOnce(&std::path::Path)) -> (tempfile::TempDir, carboy_fs::MappedImage) {
+    fn image(
+        build: impl FnOnce(&std::path::Path),
+    ) -> (tempfile::TempDir, belljar_layer::MappedImage) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("root");
         fs::create_dir(&root).unwrap();
         build(&root);
         let path = dir.path().join("world.img");
-        carboy_fs::snapshot(&carboy_walk::DirSource::new(&root), &path).unwrap();
-        let mapped = carboy_fs::MappedImage::open(&path).unwrap();
+        belljar_layer::snapshot(&belljar_layer::DirSource::new(&root), &path).unwrap();
+        let mapped = belljar_layer::MappedImage::open(&path).unwrap();
         (dir, mapped)
     }
 

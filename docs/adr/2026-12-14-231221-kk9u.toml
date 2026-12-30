@@ -94,7 +94,7 @@ bound = { min_gain_percent = 50 }
 [[claim]]
 id = "c22"
 text = "A pack that passed its check is read again only once its files change, and an image changed in place fails its next check"
-check = "test crates/ampoule-potion/tests/packs.rs::a_checked_pack_is_read_again_only_once_changed"
+check = "test crates/ampoule-packs/tests/packs.rs::a_checked_pack_is_read_again_only_once_changed"
 
 [[claim]]
 id = "c23"

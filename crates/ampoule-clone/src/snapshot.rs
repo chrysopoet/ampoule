@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ampoule_sandbox::{Entry, Kind, Snapshot, Stamp};
-use carboy::build::{Source, SourceError, SourceErrorKind};
+use belljar_image::build::{Source, SourceError, SourceErrorKind};
 
 /// Every file, link and directory under `root`, by path relative to it; `root` itself is not an
 /// entry. Anything else (a socket, a pipe) is left out. Each folder is listed by carboy's walk,
@@ -25,7 +25,7 @@ pub(crate) fn ignore_entries(root: &Path) -> io::Result<Snapshot> {
 }
 
 fn collect(root: &Path, only_ignore: bool) -> io::Result<Snapshot> {
-    let source = carboy_walk::DirSource::new(root);
+    let source = belljar_layer::DirSource::new(root);
     let mut snapshot = Snapshot::new();
     let mut folders = vec![Vec::<u8>::new()];
     while let Some(folder) = folders.pop() {
@@ -35,10 +35,10 @@ fn collect(root: &Path, only_ignore: bool) -> io::Result<Snapshot> {
         };
         for entry in entries {
             let kind = match entry.kind {
-                Some(carboy::Kind::File) => Kind::File,
-                Some(carboy::Kind::Symlink) => Kind::Symlink,
-                Some(carboy::Kind::Folder) => Kind::Directory,
-                Some(carboy::Kind::Fifo | carboy::Kind::Socket) | None => continue,
+                Some(belljar_image::Kind::File) => Kind::File,
+                Some(belljar_image::Kind::Symlink) => Kind::Symlink,
+                Some(belljar_image::Kind::Folder) => Kind::Directory,
+                Some(belljar_image::Kind::Fifo | belljar_image::Kind::Socket) | None => continue,
             };
             if only_ignore
                 && kind != Kind::Directory

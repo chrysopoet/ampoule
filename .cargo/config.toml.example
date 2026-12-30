@@ -19,3 +19,11 @@ touchmark-aws-lc = { path = "../../touchmark/src/crates/touchmark-aws-lc" }
 spile = { path = "../../spile/src/crates/spile" }
 spile-relay = { path = "../../spile/src/crates/spile-relay" }
 spile-toml = { path = "../../spile/src/crates/spile-toml" }
+
+[patch."https://github.com/chrysopoet/belljar"]
+belljar = { path = "../../belljar/src/crates/belljar" }
+belljar-hvf = { path = "../../belljar/src/crates/belljar-hvf" }
+belljar-image = { path = "../../belljar/src/crates/belljar-image" }
+belljar-layer = { path = "../../belljar/src/crates/belljar-layer" }
+belljar-erofs = { path = "../../belljar/src/crates/belljar-erofs" }
+belljar-testkit = { path = "../../belljar/src/crates/belljar-testkit" }

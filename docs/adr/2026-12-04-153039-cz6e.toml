@@ -48,22 +48,22 @@ check = "test crates/ampoule-policy/tests/served.rs::the_userland_holds_the_cata
 [[claim]]
 id = "c10"
 text = "An unlocked pack is built once, kept as a disk image with its stamp, and locked by potion's digest"
-check = "test crates/ampoule-potion/tests/packs.rs::an_unlocked_pack_is_installed_kept_as_an_image_and_locked"
+check = "test crates/ampoule-packs/tests/packs.rs::an_unlocked_pack_is_installed_kept_as_an_image_and_locked"
 
 [[claim]]
 id = "c11"
 text = "A locked pack that builds with another digest is refused and nothing of it is kept"
-check = "test crates/ampoule-potion/tests/packs.rs::a_locked_pack_that_installs_with_another_digest_is_a_mismatch_and_nothing_is_kept"
+check = "test crates/ampoule-packs/tests/packs.rs::a_locked_pack_that_installs_with_another_digest_is_a_mismatch_and_nothing_is_kept"
 
 [[claim]]
 id = "c12"
 text = "A pack is installed in a work folder outside the packs' folder, which the install world can make a workspace"
-check = "test crates/ampoule-potion/tests/packs.rs::a_pack_is_installed_outside_the_folder_of_the_packs"
+check = "test crates/ampoule-packs/tests/packs.rs::a_pack_is_installed_outside_the_folder_of_the_packs"
 
 [[claim]]
 id = "c13"
 text = "An image changed on this machine fails its check"
-check = "test crates/ampoule-potion/tests/packs.rs::a_changed_image_fails_its_check_and_is_left_to_look_at"
+check = "test crates/ampoule-packs/tests/packs.rs::a_changed_image_fails_its_check_and_is_left_to_look_at"
 
 [[claim]]
 id = "c14"

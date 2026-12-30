@@ -8,7 +8,7 @@
 //! |---|---|
 //! | `copy` | a copy (`DiskCloner`): its `list`, the snapshot of the copy against its start |
 //! | `layer` | a layer (`LayerCloner`), as the VM sandbox uses it: its `list`, from the upper folder |
-//! | `line-diff` | carboy: the line of the folder refreshed by walk, then `carboy::diff` with the image before (rejected, ADR 494k) |
+//! | `line-diff` | carboy: the line of the folder refreshed by walk, then `belljar_image::diff` with the image before (rejected, ADR 494k) |
 //!
 //! ```sh
 //! cargo build --release -p ampoule-clone --example changeset
@@ -78,8 +78,8 @@ fn main() -> ExitCode {
         "line-diff" => {
             let copy = scratch.join("copy");
             clone_tree(&tree, &copy);
-            let line = carboy_fs::Line::new(scratch.join("line"));
-            let source = carboy_walk::DirSource::new(&copy);
+            let line = belljar_layer::Line::new(scratch.join("line"));
+            let source = belljar_layer::DirSource::new(&copy);
             let started = Instant::now();
             line.refresh(&source)
                 .expect("sandbox measurement requires a valid workspace");
@@ -97,7 +97,7 @@ fn main() -> ExitCode {
                 .expect("a refreshed workspace has a current image")
                 .expect("sandbox measurement requires a valid workspace");
             let mut n = 0;
-            carboy::diff(&before.image(), &after.image(), &mut |_, _| n += 1)
+            belljar_image::diff(&before.image(), &after.image(), &mut |_, _| n += 1)
                 .expect("sandbox measurement requires a valid workspace");
             (start, ms(started), n)
         }
