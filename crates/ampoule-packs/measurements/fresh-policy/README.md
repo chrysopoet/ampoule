@@ -3,9 +3,9 @@
 Run from the Ampoule checkout.
 
 ```sh
-cargo build --locked --offline -p ampoule-potion --example fresh-policy
-ledgerbook spec check crates/ampoule-potion/measurements/fresh-policy/spec.toml
-ledgerbook spec run crates/ampoule-potion/measurements/fresh-policy/spec.toml
+cargo build --locked --offline -p ampoule-packs --example fresh-policy
+ledgerbook spec check crates/ampoule-packs/measurements/fresh-policy/spec.toml
+ledgerbook spec run crates/ampoule-packs/measurements/fresh-policy/spec.toml
 ledgerbook summary --measurement ampoule-fresh-policy --batch last --require-completed
 ```
 

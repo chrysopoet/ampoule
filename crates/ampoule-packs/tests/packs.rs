@@ -4,7 +4,9 @@
 use std::fs;
 use std::path::Path;
 
-use ampoule_potion::{lock_path, read_lock, PackRef, Packs};
+use ampoule_packs::core as potion;
+use ampoule_packs::testkit as potion_testkit;
+use ampoule_packs::{lock_path, read_lock, PackRef, Packs};
 use potion::{InstallError, Kind};
 use potion_testkit::{Behaviour, FakeWorld};
 
@@ -43,7 +45,7 @@ fn ensure(
     reference: &PackRef,
     lock: &Path,
     world: &FakeWorld,
-) -> Result<ampoule_potion::ReadyPack, ampoule_potion::PackError> {
+) -> Result<ampoule_packs::ReadyPack, ampoule_packs::PackError> {
     packs.ensure(
         reference,
         Some(lock),
@@ -373,7 +375,7 @@ fn a_failed_install_keeps_its_cause_and_leaves_nothing() {
         )
         .unwrap_err();
         assert_eq!(error.code(), "toolchain_install_failed", "{cause}");
-        let ampoule_potion::PackError::InstallFailed { cause: got, .. } = &error else {
+        let ampoule_packs::PackError::InstallFailed { cause: got, .. } = &error else {
             panic!("{error:?}");
         };
         let name = match got {

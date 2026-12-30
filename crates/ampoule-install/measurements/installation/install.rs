@@ -18,9 +18,9 @@ mod measure {
     use std::time::{Duration, Instant};
 
     use ampoule_install::VmInstallWorld;
-    use potion::{hex, install_pack, Digest, InstallError, PackError, Store};
-    use potion_rust::RustInstaller;
-    use potion_store::FolderStore;
+    use ampoule_packs::core::{hex, install_pack, Digest, InstallError, PackError, Store};
+    use ampoule_packs::rust::RustInstaller;
+    use ampoule_packs::store::FolderStore;
 
     fn parse_digest(text: &str) -> Option<Digest> {
         if text.len() != 64 {

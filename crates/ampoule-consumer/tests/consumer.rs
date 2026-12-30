@@ -1392,9 +1392,9 @@ mod native {
 mod toolchains {
     use std::fs;
 
-    use ampoule_potion::{lock_path, read_lock, PackRef, Packs};
+    use ampoule_packs::testkit::{Behaviour, FakeWorld};
+    use ampoule_packs::{lock_path, read_lock, PackRef, Packs};
     use ampoule_testkit::FakeDiskWriter;
-    use potion_testkit::{Behaviour, FakeWorld};
 
     fn node_files() -> Vec<(String, Vec<u8>)> {
         vec![("bin/node".to_string(), b"#!/bin/sh\necho v26\n".to_vec())]
@@ -1443,7 +1443,7 @@ mod toolchains {
         assert_eq!(world.plans().len(), 1, "installed once");
         assert!(read_lock(&lock)
             .unwrap()
-            .find(potion::Kind::Node, std::env::consts::ARCH)
+            .find(ampoule_packs::Kind::Node, std::env::consts::ARCH)
             .is_some());
         packs
             .check_in_background(std::slice::from_ref(&ready))

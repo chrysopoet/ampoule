@@ -18,10 +18,8 @@ sequester-process.workspace = true
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-relay = { path = "../ampoule-relay" }
-ampoule-potion = { path = "../ampoule-potion" }
+ampoule-packs = { path = "../ampoule-packs", features = ["testkit"] }
 ampoule-carboy = { path = "../ampoule-carboy" }
-potion = { path = "../../../../potion/src/crates/potion" }
-potion-testkit = { path = "../../../../potion/src/crates/potion-testkit" }
 ampoule-vm = { path = "../ampoule-vm" }
 ampoule-policy = { path = "../ampoule-policy" }
 ampoule-data = { path = "../ampoule-data" }

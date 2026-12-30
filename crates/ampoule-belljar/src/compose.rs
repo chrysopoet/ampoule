@@ -5,9 +5,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use carboy::build::{SharedRef, Source, SourceEntry, SourceError, SourceErrorKind, SourceFile};
-use carboy::Kind;
-use carboy_walk::DirSource;
+use belljar_image::build::{
+    SharedRef, Source, SourceEntry, SourceError, SourceErrorKind, SourceFile,
+};
+use belljar_image::Kind;
+use belljar_layer::DirSource;
 
 use ampoule_sandbox::Unseen;
 
@@ -111,7 +113,7 @@ impl OverlaySource {
         let host = self.upper_path(path)?;
         ampoule_upper::classify(&host)
             .map(|found| found.map(|(kind, _)| kind))
-            .map_err(carboy_walk::source_error)
+            .map_err(belljar_layer::source_error)
     }
 }
 
@@ -131,7 +133,7 @@ impl Source for OverlaySource {
                 let mut entries = vec![];
                 for mut entry in self.upper.list(path)? {
                     let host = self.upper_path(&joined(path, &entry.name))?;
-                    match ampoule_upper::classify(&host).map_err(carboy_walk::source_error)? {
+                    match ampoule_upper::classify(&host).map_err(belljar_layer::source_error)? {
                         // A whiteout is no entry, and hides the lower one below.
                         Some((Upper::Whiteout, _)) => entry.kind = None,
                         Some((_, meta)) => {
@@ -240,7 +242,7 @@ fn not_found() -> SourceError {
 impl ImageSource {
     /// The image whose bytes are `bytes`. It is opened at each read, which checks only its header.
     pub fn new(bytes: ImageBytes) -> Result<ImageSource, SourceError> {
-        carboy::Image::open((*bytes).as_ref()).map_err(image_error)?;
+        belljar_image::Image::open((*bytes).as_ref()).map_err(image_error)?;
         Ok(ImageSource { bytes, index: None })
     }
 
@@ -250,11 +252,14 @@ impl ImageSource {
         self
     }
 
-    fn image(&self) -> carboy::Image<'_> {
-        carboy::Image::open((*self.bytes).as_ref()).expect("checked when made")
+    fn image(&self) -> belljar_image::Image<'_> {
+        belljar_image::Image::open((*self.bytes).as_ref()).expect("checked when made")
     }
 
-    fn entry<'i>(image: &carboy::Image<'i>, path: &[u8]) -> Result<carboy::Entry<'i>, SourceError> {
+    fn entry<'i>(
+        image: &belljar_image::Image<'i>,
+        path: &[u8],
+    ) -> Result<belljar_image::Entry<'i>, SourceError> {
         let found = if path.is_empty() {
             image.root().map(Some)
         } else {
@@ -524,7 +529,7 @@ pub fn seed_trust_bundle(root: &Path, root_image: &Path) -> std::io::Result<()> 
     if bundle.symlink_metadata().is_ok() {
         return Ok(());
     }
-    let mapped = carboy_fs::MappedImage::open(root_image)
+    let mapped = belljar_layer::MappedImage::open(root_image)
         .map_err(|e| std::io::Error::other(format!("the root image: {e}")))?;
     let image = mapped.image();
     let path = format!("/{}", ampoule_sandbox::TRUST_BUNDLE);
@@ -562,7 +567,7 @@ mod tests {
         )
         .unwrap();
         let image = dir.path().join("root.img");
-        carboy_fs::snapshot(&DirSource::new(&tree), &image).unwrap();
+        belljar_layer::snapshot(&DirSource::new(&tree), &image).unwrap();
 
         let root = dir.path().join("root");
         fs::create_dir(&root).unwrap();
@@ -579,7 +584,7 @@ mod tests {
         let bare = dir.path().join("bare");
         fs::create_dir_all(bare.join("bin")).unwrap();
         let bare_image = dir.path().join("bare.img");
-        carboy_fs::snapshot(&DirSource::new(&bare), &bare_image).unwrap();
+        belljar_layer::snapshot(&DirSource::new(&bare), &bare_image).unwrap();
         let empty = dir.path().join("empty");
         fs::create_dir(&empty).unwrap();
         seed_trust_bundle(&empty, &bare_image).unwrap();
@@ -589,13 +594,13 @@ mod tests {
         );
     }
 
-    fn image_of(composed: &Composed, dir: &Path) -> carboy_fs::MappedImage {
+    fn image_of(composed: &Composed, dir: &Path) -> belljar_layer::MappedImage {
         let path = dir.join("world.img");
-        carboy_fs::snapshot(composed, &path).unwrap();
-        carboy_fs::MappedImage::open(&path).unwrap()
+        belljar_layer::snapshot(composed, &path).unwrap();
+        belljar_layer::MappedImage::open(&path).unwrap()
     }
 
-    fn read(image: &carboy::Image<'_>, path: &[u8]) -> Option<Vec<u8>> {
+    fn read(image: &belljar_image::Image<'_>, path: &[u8]) -> Option<Vec<u8>> {
         let entry = image.find(path).unwrap()?;
         Some(image.content(&entry).unwrap().to_vec())
     }
@@ -658,7 +663,7 @@ mod tests {
         fs::set_permissions(pack.join("bin/cargo"), fs::Permissions::from_mode(0o755)).unwrap();
         std::os::unix::fs::symlink("bin/cargo", pack.join("cargo")).unwrap();
         let pack_image = dir.path().join("pack.img");
-        carboy_fs::snapshot(&DirSource::new(&pack), &pack_image).unwrap();
+        belljar_layer::snapshot(&DirSource::new(&pack), &pack_image).unwrap();
         let bytes: ImageBytes = Arc::new(fs::read(&pack_image).unwrap());
         let composed = Composed::new(&root, vec![])
             .with_image("/toolchains/rust", ImageSource::new(bytes).unwrap());
@@ -787,7 +792,7 @@ mod tests {
     /// unchanged, and so is the project.
     #[test]
     fn a_seed_shows_under_a_hidden_path_and_takes_no_write() {
-        use carboy::layer::{Capacity, Layer, LayerLayout};
+        use belljar_image::layer::{Capacity, Layer, LayerLayout};
         let dir = tempfile::tempdir().unwrap();
         let (root, lower, upper, tree) = (
             dir.path().join("root"),
@@ -812,7 +817,7 @@ mod tests {
             fs::create_dir(folder).unwrap();
         }
         let seed_image = dir.path().join("seed.img");
-        carboy_fs::snapshot(&DirSource::new(&tree), &seed_image).unwrap();
+        belljar_layer::snapshot(&DirSource::new(&tree), &seed_image).unwrap();
         let seed_bytes = fs::read(&seed_image).unwrap();
         let bytes: ImageBytes = Arc::new(seed_bytes.clone());
 
@@ -907,7 +912,7 @@ mod tests {
             read(&image, b"etc/hostname").as_deref(),
             Some(&b"world"[..])
         );
-        let digest = carboy::build::digest(&DirSource::new(&root)).unwrap();
+        let digest = belljar_image::build::digest(&DirSource::new(&root)).unwrap();
         assert_eq!(
             image.digest(),
             digest,

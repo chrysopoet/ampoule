@@ -68,7 +68,7 @@ number accompanies the receipt locally, outside its signed content.
 
 The VM sandbox composed for a caller ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): the command calls it, and so does another product, so both run the same composition. It decides nothing the core decides; it puts the adapters together and orders the work. Unix only, as the VM sandbox is; elsewhere it has only `VmError`, `Secrets` and `system_store`.
 
-It depends on the core ([`ampoule-sandbox`](../ampoule-sandbox/README.md)), the policy, the locations, the receipt, the toolchain packs ([`ampoule-potion`](../ampoule-potion/README.md)) and potion's `InstallWorld` port, the secret store's port and its macOS adapter, the typed channel ([`ampoule-channel`](../ampoule-channel/README.md)) ([`ampoule-keychain`](../ampoule-keychain/README.md)), and the VM sandbox's adapters. Nothing in ampoule depends on it but the command.
+It depends on the core ([`ampoule-sandbox`](../ampoule-sandbox/README.md)), the policy, the locations, the receipt, the toolchain packs ([`ampoule-packs`](../ampoule-packs/README.md)), the secret store's port and its macOS adapter, the typed channel ([`ampoule-channel`](../ampoule-channel/README.md)) ([`ampoule-keychain`](../ampoule-keychain/README.md)), and the VM sandbox's adapters. Nothing in ampoule depends on it but the command.
 
 ## Interface
 

@@ -1,0 +1,36 @@
+[package]
+name = "ampoule-packs"
+description = "Toolchain and userland packs for ampoule: project need detection, installer plans, digest locks, content-addressed pack store, and read-only disk images mounted in guests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Test fakes and contract helpers (`ampoule_packs::testkit`) for downstream tests.
+testkit = []
+
+[dependencies]
+ampoule-sandbox = { path = "../ampoule-sandbox" }
+belljar-image.workspace = true
+belljar-layer.workspace = true
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+serde_json.workspace = true
+sha2 = { version = "0.11", default-features = false }
+tar = { version = "0.4", default-features = false }
+toml = { version = "0.8", default-features = false, features = ["parse"] }
+
+[dev-dependencies]
+ampoule-carboy = { path = "../ampoule-carboy" }
+ampoule-packs = { path = ".", features = ["testkit"] }
+ampoule-testkit = { path = "../ampoule-testkit" }
+belljar-testkit.workspace = true
+proptest = { version = "1", default-features = false, features = ["std"] }
+tempfile = "3"
+
+[[example]]
+name = "fresh-policy"
+path = "measurements/fresh-policy/main.rs"

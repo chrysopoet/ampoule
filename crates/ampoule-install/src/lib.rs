@@ -11,10 +11,10 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ampoule_packs::core::{InstallError, InstallWorld, Plan};
 use ampoule_policy::PolicyFile;
 use ampoule_sandbox::{Error as SandboxError, GuestCommand, GuestExit, HostRule, NetworkSection};
 use ampoule_vm::{Vm, VmError};
-use potion::{InstallError, InstallWorld, Plan};
 
 /// The install world on this machine: ampoule's VM sandbox, with a time limit for each plan.
 pub struct VmInstallWorld {

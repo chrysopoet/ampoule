@@ -64,10 +64,9 @@ dependencies = [
  "ampoule-wire",
  "belljar",
  "belljar-hvf",
+ "belljar-image",
+ "belljar-layer",
  "belljar-testkit",
- "carboy",
- "carboy-fs",
- "carboy-walk",
  "core-foundation",
  "libc",
  "memmap2",
@@ -84,10 +83,9 @@ version = "0.1.0"
 dependencies = [
  "ampoule-sandbox",
  "ampoule-testkit",
- "carboy",
- "carboy-erofs",
- "carboy-fs",
- "carboy-walk",
+ "belljar-erofs",
+ "belljar-image",
+ "belljar-layer",
  "sha2 0.11.3",
  "tempfile",
 ]
@@ -110,8 +108,8 @@ dependencies = [
  "ampoule-data",
  "ampoule-install",
  "ampoule-landlock",
+ "ampoule-packs",
  "ampoule-policy",
- "ampoule-potion",
  "ampoule-receipt",
  "ampoule-sandbox",
  "ampoule-secrets",
@@ -120,7 +118,6 @@ dependencies = [
  "clap",
  "ctrlc",
  "jsonschema",
- "potion",
  "rustix",
  "sequester",
  "sequester-process",
@@ -138,9 +135,8 @@ dependencies = [
  "ampoule-sandbox",
  "ampoule-testkit",
  "ampoule-upper",
- "carboy",
- "carboy-fs",
- "carboy-walk",
+ "belljar-image",
+ "belljar-layer",
  "libc",
  "serde_json",
  "tempfile",
@@ -154,16 +150,14 @@ dependencies = [
  "ampoule-carboy",
  "ampoule-clone",
  "ampoule-data",
+ "ampoule-packs",
  "ampoule-policy",
- "ampoule-potion",
  "ampoule-receipt",
  "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-testkit",
  "ampoule-vm",
  "flate2",
- "potion",
- "potion-testkit",
  "sequester",
  "sequester-process",
  "serde_json",
@@ -186,8 +180,8 @@ dependencies = [
 name = "ampoule-download"
 version = "0.1.0"
 dependencies = [
+ "ampoule-packs",
  "ampoule-testkit",
- "potion-apk",
  "rcgen",
  "rustls",
  "tempfile",
@@ -200,17 +194,11 @@ version = "0.1.0"
 dependencies = [
  "ampoule-carboy",
  "ampoule-data",
+ "ampoule-packs",
  "ampoule-policy",
  "ampoule-sandbox",
  "ampoule-testkit",
  "ampoule-vm",
- "potion",
- "potion-apk",
- "potion-go",
- "potion-node",
- "potion-python",
- "potion-rust",
- "potion-store",
  "tempfile",
 ]
 
@@ -242,40 +230,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "ampoule-packs"
+version = "0.1.0"
+dependencies = [
+ "ampoule-carboy",
+ "ampoule-packs",
+ "ampoule-sandbox",
+ "ampoule-testkit",
+ "belljar-image",
+ "belljar-layer",
+ "belljar-testkit",
+ "flate2",
+ "proptest",
+ "serde_json",
+ "sha2 0.11.3",
+ "tar",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "ampoule-policy"
 version = "0.1.0"
 dependencies = [
- "ampoule-potion",
+ "ampoule-packs",
  "ampoule-sandbox",
  "jsonschema",
- "potion",
- "potion-apk",
- "potion-fs",
  "proptest",
  "serde",
  "serde_json",
  "spile-toml",
  "tempfile",
  "toml",
-]
-
-[[package]]
-name = "ampoule-potion"
-version = "0.1.0"
-dependencies = [
- "ampoule-carboy",
- "ampoule-sandbox",
- "ampoule-testkit",
- "potion",
- "potion-apk",
- "potion-go",
- "potion-node",
- "potion-python",
- "potion-rust",
- "potion-store",
- "potion-testkit",
- "sha2 0.11.3",
- "tempfile",
 ]
 
 [[package]]
@@ -320,9 +306,9 @@ version = "0.1.0"
 name = "ampoule-testkit"
 version = "0.1.0"
 dependencies = [
+ "ampoule-packs",
  "ampoule-sandbox",
  "ampoule-secrets",
- "potion-apk",
  "sequester",
  "sequester-testkit",
  "sha2 0.11.3",
@@ -348,14 +334,13 @@ dependencies = [
  "ampoule-data",
  "ampoule-download",
  "ampoule-keychain",
+ "ampoule-packs",
  "ampoule-policy",
- "ampoule-potion",
  "ampoule-receipt",
  "ampoule-relay",
  "ampoule-sandbox",
  "ampoule-secrets",
  "ampoule-testkit",
- "potion",
  "sequester-process",
  "serde_json",
  "tempfile",
@@ -501,36 +486,68 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "belljar"
-version = "0.0.0"
+version = "0.1.0"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
+
+[[package]]
+name = "belljar-erofs"
+version = "0.1.0"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
+dependencies = [
+ "belljar-image",
+]
 
 [[package]]
 name = "belljar-hvf"
-version = "0.0.0"
+version = "0.1.0"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
 dependencies = [
  "belljar",
+ "belljar-image",
+ "belljar-layer",
  "belljar-linux",
  "belljar-ring",
- "carboy",
- "carboy-fs",
  "sha2 0.10.9",
 ]
 
 [[package]]
-name = "belljar-linux"
-version = "0.0.0"
+name = "belljar-image"
+version = "0.1.0"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
 dependencies = [
- "carboy",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "belljar-layer"
+version = "0.1.0"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
+dependencies = [
+ "belljar-image",
+ "libc",
+ "memmap2",
+]
+
+[[package]]
+name = "belljar-linux"
+version = "0.1.0"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
+dependencies = [
+ "belljar-image",
 ]
 
 [[package]]
 name = "belljar-ring"
-version = "0.0.0"
+version = "0.1.0"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
 
 [[package]]
 name = "belljar-testkit"
-version = "0.0.0"
+version = "0.1.0"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
 dependencies = [
  "belljar",
+ "belljar-image",
 ]
 
 [[package]]
@@ -613,36 +630,6 @@ name = "bytes"
 version = "1.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
-
-[[package]]
-name = "carboy"
-version = "0.1.0"
-dependencies = [
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "carboy-erofs"
-version = "0.1.0"
-dependencies = [
- "carboy",
-]
-
-[[package]]
-name = "carboy-fs"
-version = "0.1.0"
-dependencies = [
- "carboy",
- "libc",
- "memmap2",
-]
-
-[[package]]
-name = "carboy-walk"
-version = "0.1.0"
-dependencies = [
- "carboy",
-]
 
 [[package]]
 name = "cc"
@@ -1786,78 +1773,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d83eb9bc6d8e5cf568e7a1101d60ee05e81ed50ea106026f3d18deeb046d7661"
 dependencies = [
  "zerovec",
-]
-
-[[package]]
-name = "potion"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "toml",
-]
-
-[[package]]
-name = "potion-apk"
-version = "0.1.0"
-dependencies = [
- "carboy",
- "carboy-fs",
- "flate2",
- "potion",
- "sha2 0.10.9",
- "tar",
-]
-
-[[package]]
-name = "potion-fs"
-version = "0.1.0"
-dependencies = [
- "potion",
-]
-
-[[package]]
-name = "potion-go"
-version = "0.1.0"
-dependencies = [
- "potion",
-]
-
-[[package]]
-name = "potion-node"
-version = "0.1.0"
-dependencies = [
- "potion",
-]
-
-[[package]]
-name = "potion-python"
-version = "0.1.0"
-dependencies = [
- "potion",
-]
-
-[[package]]
-name = "potion-rust"
-version = "0.1.0"
-dependencies = [
- "potion",
-]
-
-[[package]]
-name = "potion-store"
-version = "0.1.0"
-dependencies = [
- "carboy",
- "carboy-fs",
- "carboy-walk",
- "potion",
-]
-
-[[package]]
-name = "potion-testkit"
-version = "0.1.0"
-dependencies = [
- "potion",
 ]
 
 [[package]]

@@ -466,10 +466,10 @@ fn exit_of(end: End, lost: impl FnOnce(String) -> Error) -> Result<GuestExit, Er
 /// is opened on the host. A clone's private folder goes away after this read.
 fn clone_changes(image: &Path, layer: &Path) -> io::Result<ampoule_sandbox::Changeset> {
     use ampoule_sandbox::{Change, Changeset, Kind};
-    use carboy::layer::{Change as Edit, LayerView};
+    use belljar_image::layer::{Change as Edit, LayerView};
 
     let invalid = |e: &dyn std::fmt::Display| io::Error::other(e.to_string());
-    let mapped = carboy_fs::MappedImage::open(image).map_err(|e| invalid(&e))?;
+    let mapped = belljar_layer::MappedImage::open(image).map_err(|e| invalid(&e))?;
     let image = mapped.image();
     let file = std::fs::File::open(layer)?;
     // SAFETY: this file belongs to this clone's private scratch directory.
@@ -490,15 +490,15 @@ fn clone_changes(image: &Path, layer: &Path) -> io::Result<ampoule_sandbox::Chan
         let kind = match edit {
             Edit::Removed => {
                 let old = match before {
-                    Some(carboy::Kind::File) => Kind::File,
-                    Some(carboy::Kind::Symlink) => Kind::Symlink,
-                    Some(carboy::Kind::Folder) => Kind::Directory,
+                    Some(belljar_image::Kind::File) => Kind::File,
+                    Some(belljar_image::Kind::Symlink) => Kind::Symlink,
+                    Some(belljar_image::Kind::Folder) => Kind::Directory,
                     _ => return Err(io::Error::other("unknown removed clone entry")),
                 };
                 changes.deleted.push(Change::new(relative, old));
                 return Ok(());
             }
-            Edit::Folder { .. } if before == Some(carboy::Kind::Folder) => return Ok(()),
+            Edit::Folder { .. } if before == Some(belljar_image::Kind::Folder) => return Ok(()),
             Edit::Folder { .. } => Kind::Directory,
             Edit::File { .. } => Kind::File,
             Edit::Symlink { .. } => Kind::Symlink,

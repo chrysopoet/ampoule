@@ -7,8 +7,8 @@ fn main() {
 #[cfg(unix)]
 fn main() {
     use ampoule_install::VmInstallWorld;
-    use potion::{InstallError, InstallWorld, Plan};
-    use potion_apk::bootstrap::{root_packages, Fetch, FetchFailed};
+    use ampoule_packs::apk::bootstrap::{root_packages, Fetch, FetchFailed};
+    use ampoule_packs::core::{InstallError, InstallWorld, Plan};
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
@@ -55,12 +55,12 @@ fn main() {
         .with_bootstrap_fetch(Box::new(Cache(cache, files.clone())));
     let world = Offline(VmInstallWorld::new(vm, std::time::Duration::from_secs(180)));
     // Keep the output store outside the tree being packed.
-    let store = potion_store::FolderStore::new(user.path().join("store"));
-    let pack = potion::install_pack(
-        &potion_apk::ApkInstaller,
+    let store = ampoule_packs::store::FolderStore::new(user.path().join("store"));
+    let pack = ampoule_packs::core::install_pack(
+        &ampoule_packs::apk::ApkInstaller,
         &world,
         &store,
-        potion_apk::VERSION,
+        ampoule_packs::apk::VERSION,
         std::env::consts::ARCH,
         home,
     );
@@ -76,7 +76,7 @@ fn main() {
         }
         panic!("bootstrap coverage mismatch: {:?}", pack.err());
     }
-    let digest = potion::hex(&pack.expect("offline install").digest);
+    let digest = ampoule_packs::core::hex(&pack.expect("offline install").digest);
     assert_eq!(digest, std::env::var("APK_DIGEST").expect("APK_DIGEST"));
     println!(
         r#"{{"files":{},"host_bytes":{},"digest":"{digest}"}}"#,

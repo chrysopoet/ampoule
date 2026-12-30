@@ -9,7 +9,7 @@ check = "command cargo test -p ampoule-carboy --test carboy"
 [[claim]]
 id = "c4"
 text = "A kept pack whose sidecar changed fails its check, and one whose sidecar is gone is built again"
-check = "test crates/ampoule-potion/tests/packs.rs::a_changed_sidecar_fails_its_check_and_a_missing_one_is_built_again"
+check = "test crates/ampoule-packs/tests/packs.rs::a_changed_sidecar_fails_its_check_and_a_missing_one_is_built_again"
 
 [[claim]]
 id = "c6"
@@ -48,7 +48,7 @@ check = "test crates/ampoule-cli/tests/architecture.rs::no_erofs_writer_is_left"
 [[claim]]
 id = "c12"
 text = "A kept pack that another producer wrote is built again, and is then kept for the writer that built it"
-check = "test crates/ampoule-potion/tests/packs.rs::a_kept_pack_another_producer_wrote_is_built_again"
+check = "test crates/ampoule-packs/tests/packs.rs::a_kept_pack_another_producer_wrote_is_built_again"
 
 [[claim]]
 id = "c13"

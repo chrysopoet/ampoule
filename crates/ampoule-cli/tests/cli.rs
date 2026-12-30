@@ -1380,7 +1380,7 @@ mod vm {
             .collect();
         assert_eq!(tools, ["node", "go", "rust"]);
         // Each was locked beside the policy the first time.
-        let lock = fs::read_to_string(ampoule_potion::lock_path(&policy)).unwrap();
+        let lock = fs::read_to_string(ampoule_packs::lock_path(&policy)).unwrap();
         for kind in ["node", "go", "rust"] {
             assert!(lock.contains(&format!("\"{kind}\"")), "{lock}");
         }
@@ -1427,7 +1427,7 @@ mod vm {
             &policy,
             format!(
                 "toolchains = [\"userland@{}\", \"rust@1.100.1\", \"go@1.27.4\"]\n{}",
-                ampoule_potion::USERLAND_VERSION,
+                ampoule_packs::USERLAND_VERSION,
                 text.replace("memory_mib = 512", "memory_mib = 4096")
             ),
         )
@@ -3595,7 +3595,7 @@ mod workspace_policy {
         let path = std::path::PathBuf::from(made["path"].as_str().unwrap());
         let policy = ampoule_policy::parse(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(policy.toolchains, named);
-        assert!(!ampoule_potion::lock_path(&path).exists());
+        assert!(!ampoule_packs::lock_path(&path).exists());
     }
 
     /// The registry hosts and the remote's host are proposed and printed, with the HTTPS form of an

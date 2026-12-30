@@ -11,10 +11,9 @@ workspace = true
 
 [dependencies]
 ampoule-sandbox = { path = "../ampoule-sandbox" }
-carboy = { path = "../../../../carboy/src/crates/carboy" }
-carboy-walk = { path = "../../../../carboy/src/crates/carboy-walk" }
-carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }
-carboy-erofs = { path = "../../../../carboy/src/crates/carboy-erofs" }
+belljar-image.workspace = true
+belljar-layer.workspace = true
+belljar-erofs.workspace = true
 sha2 = { version = "0.11", default-features = false }
 
 [dev-dependencies]

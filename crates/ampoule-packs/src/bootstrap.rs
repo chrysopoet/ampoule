@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-pub use potion_apk::bootstrap::{BootstrapError, Fetch, FetchFailed};
+pub use crate::apk::bootstrap::{BootstrapError, Fetch, FetchFailed};
 
 /// The bootstrap root written by [`write_bootstrap`]: its image and the SHA-256 of the image file,
 /// as a [`crate::ReadyPack`] gives them for a kept pack.
@@ -27,8 +27,8 @@ pub fn write_bootstrap(
 ) -> Result<BootstrapRoot, BootstrapError> {
     // Include the installer's own boot files so the guest can install offline.
     let packages = bootstrap_packages();
-    potion_apk::bootstrap::write_image(&packages, arch, fetch, image)?;
-    let image_digest = crate::store::sha256_of(image).map_err(|e| {
+    crate::apk::bootstrap::write_image(&packages, arch, fetch, image)?;
+    let image_digest = crate::packs_store::sha256_of(image).map_err(|e| {
         let _ = std::fs::remove_file(image);
         BootstrapError::Io {
             detail: e.to_string(),
@@ -40,8 +40,8 @@ pub fn write_bootstrap(
     })
 }
 
-fn bootstrap_packages() -> Vec<potion_apk::Package> {
-    potion_apk::bootstrap::root_packages()
+fn bootstrap_packages() -> Vec<crate::apk::Package> {
+    crate::apk::bootstrap::root_packages()
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn each_install_and_boot_archive_is_fetched_once() {
         .map(|p| (p.name, p.version))
         .collect::<BTreeSet<_>>();
     assert_eq!(names.len(), archives.len());
-    for package in potion_apk::BOOT.iter().chain(potion_apk::PACKAGES) {
+    for package in crate::apk::BOOT.iter().chain(crate::apk::PACKAGES) {
         assert!(archives.contains(package), "missing {}", package.name);
     }
 }

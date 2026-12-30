@@ -40,15 +40,14 @@ fn potion_serves_every_project_file_the_catalog_served() {
         let wanted: Vec<String> = expected
             .iter()
             .map(|r| match *r {
-                "userland" => format!("userland@{}", ampoule_potion::USERLAND_VERSION),
+                "userland" => format!("userland@{}", ampoule_packs::USERLAND_VERSION),
                 other => other.to_string(),
             })
             .collect();
         assert_eq!(named, wanted, "{file}: {text}");
         for reference in &named {
-            let pack =
-                ampoule_potion::PackRef::parse(reference).expect("a reference ampoule takes");
-            let plan = ampoule_potion::installer(pack.kind)
+            let pack = ampoule_packs::PackRef::parse(reference).expect("a reference ampoule takes");
+            let plan = ampoule_packs::installer(pack.kind)
                 .plan(&pack.version, "aarch64")
                 .unwrap_or_else(|e| panic!("{file}: potion plans no {reference}: {e:?}"));
             assert_eq!(plan.version, pack.version);
@@ -63,7 +62,7 @@ fn potion_serves_every_project_file_the_catalog_served() {
 /// The userland's compiler is the catalog's gcc 16.2.
 #[test]
 fn the_userland_holds_the_catalogs_gcc() {
-    let gcc = potion_apk::PACKAGES
+    let gcc = ampoule_packs::apk::PACKAGES
         .iter()
         .find(|p| p.name == "gcc")
         .expect("the userland pins gcc");

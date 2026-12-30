@@ -10,7 +10,7 @@ use std::sync::atomic::AtomicBool;
 use ampoule_carboy::CarboyWriter;
 use ampoule_sandbox::{sidecar_path, DiskWriter};
 use ampoule_testkit::disk_contract::Subject;
-use carboy::Kind;
+use belljar_image::Kind;
 
 struct Carboy;
 
@@ -30,7 +30,7 @@ fn write(source: &Path, out: &Path) -> std::path::PathBuf {
     image
 }
 
-fn read(image: &carboy::Image<'_>, path: &str) -> Vec<u8> {
+fn read(image: &belljar_image::Image<'_>, path: &str) -> Vec<u8> {
     let entry = image
         .find(path.as_bytes())
         .expect("a lookup")
@@ -92,7 +92,7 @@ fn the_image_holds_the_folder_with_its_modes_and_links() {
     std::os::unix::fs::symlink("bin/tool", source.join("link")).unwrap();
     let image = write(&source, dir.path());
 
-    let mapped = carboy_fs::MappedImage::open(&image).expect("a carboy image");
+    let mapped = belljar_layer::MappedImage::open(&image).expect("a carboy image");
     let image = mapped.image();
     assert_eq!(read(&image, "bin/tool"), b"#!/bin/sh\n");
     assert_eq!(read(&image, "big"), big);
@@ -115,8 +115,8 @@ fn the_sidecar_is_the_one_carboy_makes_from_the_image() {
         fs::write(source.join(format!("a/b/f{n}")), vec![b'x'; n * 700]).unwrap();
     }
     let image = write(&source, dir.path());
-    let mapped = carboy_fs::MappedImage::open(&image).unwrap();
-    let made = carboy_erofs::sidecar(&mapped.image()).expect("a sidecar");
+    let mapped = belljar_layer::MappedImage::open(&image).unwrap();
+    let made = belljar_erofs::sidecar(&mapped.image()).expect("a sidecar");
     assert_eq!(fs::read(sidecar_path(&image)).unwrap(), made.bytes);
 }
 
@@ -129,7 +129,7 @@ fn a_hard_linked_file_is_a_file_under_each_name() {
     fs::write(source.join("one"), "shared").unwrap();
     fs::hard_link(source.join("one"), source.join("two")).unwrap();
     let image = write(&source, dir.path());
-    let mapped = carboy_fs::MappedImage::open(&image).unwrap();
+    let mapped = belljar_layer::MappedImage::open(&image).unwrap();
     assert_eq!(read(&mapped.image(), "one"), b"shared");
     assert_eq!(read(&mapped.image(), "two"), b"shared");
 }

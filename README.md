@@ -16,7 +16,7 @@ Stage: incubating.
 
 ### How it works
 
-A VM run starts a Linux program in a world of [belljar](https://github.com/chrysopoet/belljar), a process VM with no guest kernel, rooted in potion's userland pack. The command sees the project through a copy, so its writes stay apart from the folder, and it reaches only the folders, hosts and secrets its [policy file](crates/ampoule-policy/README.md) grants. Network traffic goes through a host-side relay that allows the policy's hosts and no others. The [VM sandbox](crates/ampoule-vm/README.md) puts the parts together.
+A VM run starts a Linux program in a world of [belljar](https://github.com/chrysopoet/belljar), a process VM with no guest kernel, rooted in ampoule's userland pack. The command sees the project through a copy, so its writes stay apart from the folder, and it reaches only the folders, hosts and secrets its [policy file](crates/ampoule-policy/README.md) grants. Network traffic goes through a host-side relay that allows the policy's hosts and no others. The [VM sandbox](crates/ampoule-vm/README.md) puts the parts together.
 
 The native sandbox runs one program under the system's own sandbox. Both sandboxes start, watch and stop their programs through [sequester](https://github.com/chrysopoet/sequester), the supervisor, another product. Another product uses ampoule's libraries rather than its command, as its [consumer tests](crates/ampoule-consumer/README.md) show.
 
@@ -30,9 +30,8 @@ The guest can read any secret a permitted host sends back in its response.
 You need the Rust toolchain (1.89 or later). The VM sandbox runs on macOS on Apple silicon, where it is verified in behaviour; Linux and Windows do not offer it yet. Linux is built and checked, and its native sandbox needs Linux 6.12 or later.
 
 ```sh
-mkdir chrysopoet && cd chrysopoet
-for p in ampoule workroom sequester spile touchmark potion carboy belljar; do git clone https://github.com/chrysopoet/$p $p/src; done
-cd ampoule/src
+git clone https://github.com/chrysopoet/ampoule
+cd ampoule
 
 rustup target add aarch64-unknown-none-softfloat   # macOS: belljar's sentry, for the VM sandbox
 for c in ampoule-cli ampoule-belljar ampoule-appsandbox ampoule-landlock; do
@@ -42,7 +41,7 @@ codesign -s - -f --entitlements crates/ampoule-belljar/hypervisor.entitlements ~
 export PATH="$HOME/.local/bin:$PATH"  # ampoule and its helpers, side by side
 ```
 
-The helpers must stay beside `ampoule`: a run looks for them in the same folder, so one `--root` takes all four crates, and one target folder builds them once. The first VM run builds potion's userland pack, the root of every world, and keeps it.
+The helpers must stay beside `ampoule`: a run looks for them in the same folder, so one `--root` takes all four crates, and one target folder builds them once. The first VM run builds the userland pack, the root of every world, and keeps it.
 
 On Apple silicon, if `sandbox_unavailable` names the `com.apple.security.hypervisor` entitlement, repeat the signing step above on the installed runner. Replacing the binary also replaces its signature.
 

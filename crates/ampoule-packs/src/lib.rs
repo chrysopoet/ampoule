@@ -1,11 +1,11 @@
-//! Toolchain packs from potion, for the VM sandbox (ADR cz6e): a policy names a pack as
-//! `KIND@VERSION`, potion's installer for that kind builds it in an install world the caller gives,
-//! the lock beside the policy pins it by potion's digest, and [`Packs`] keeps it on this machine as
-//! a read-only disk image that a guest mounts at `/toolchains/<kind>`.
+//! Toolchain and userland packs for the ampoule VM sandbox (ADRs cz6e, ku5f): detects project
+//! toolchain needs, plans pinned installations for Rust, Node, Go, Python and the Linux userland,
+//! locks packs by digest beside the policy, and keeps them on this machine as read-only disk
+//! images that a guest mounts at `/toolchains/<kind>`.
 //!
 //! ```no_run
-//! use ampoule_potion::{PackRef, Packs};
-//! # fn world() -> Box<dyn potion::InstallWorld> { unimplemented!() }
+//! use ampoule_packs::{PackRef, Packs};
+//! # fn world() -> Box<dyn ampoule_packs::InstallWorld> { unimplemented!() }
 //! let packs = Packs::new("/home/me/.chrysopoet/ampoule/toolchains");
 //! let reference = PackRef::parse("node@26.14.0")?;
 //! let lock = std::path::Path::new("/home/me/project/ampoule.lock");
@@ -17,7 +17,7 @@
 //!     &|line| eprintln!("{line}"),
 //! )?;
 //! println!("{} at {}", ready.image.display(), ready.mount().guest_path());
-//! # Ok::<(), ampoule_potion::PackError>(())
+//! # Ok::<(), ampoule_packs::PackError>(())
 //! ```
 #![warn(missing_docs)]
 
@@ -25,27 +25,44 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use potion::{Installer, Kind, LockError};
-
+pub mod apk;
 pub mod bootstrap;
 mod case;
-mod lock;
+pub mod core;
+pub mod fs;
+pub mod go;
+pub mod host;
+mod lock_file;
+pub mod node;
+mod packs_store;
+pub mod python;
+pub mod rust;
 mod scripts;
-mod store;
+pub mod store;
+#[cfg(any(test, feature = "testkit"))]
+pub mod testkit;
 
 pub use case::{preview_mount, CaseFolder, Hdiutil, MountStatus};
-pub use lock::{add_to_lock, lock_path, read_lock};
-pub use store::{PackCheck, Packs, ReadyPack};
+pub use core::{
+    check, check_named, default_hosts, ensure, ensure_with_progress, exact_version, explain,
+    from_hex, goproxy_hosts, hex, install_pack, needs, pin_of, registry_files, registry_hosts,
+    review_unused, unused, Digest, EnsureError, Ensured, Field, Host, HostFolder, InstallError,
+    InstallWorld, Installer, Kept, Kind, Lock, LockError, LockedPack, Marker, Need, NoHost, Pack,
+    Pin, Plan, PlanError, ProjectFiles, Read, Recovery, RegistryError, Selection, Stage, Store,
+    StoreError, UnusedReview, FORMAT, MAX_LOCK_BYTES, MAX_STDERR_BYTES, SHARED_MARKERS,
+};
+pub use lock_file::{add_to_lock, lock_path, read_lock};
+pub use packs_store::{PackCheck, Packs, ReadyPack};
 
-/// The version of the userland potion's installer pins: the day its set of packages was pinned.
-pub use potion_apk::VERSION as USERLAND_VERSION;
+/// The version of the userland installer pins: the day its set of packages was pinned.
+pub use apk::VERSION as USERLAND_VERSION;
 
-/// The pattern of a pack's reference, `KIND@VERSION`, for a schema: a kind potion serves and an
-/// exact version, or the userland's dated version.
+/// The pattern of a pack's reference, `KIND@VERSION`, for a schema: a served kind and an exact
+/// version, or the userland's dated version.
 pub const REFERENCE_PATTERN: &str =
     r"^(rust|node|go|python)@[0-9]+\.[0-9]+\.[0-9]+$|^userland@[0-9]{4}\.[0-9]{2}\.[0-9]{2}$";
 
-/// The kinds a policy may name, in the order potion lists them.
+/// The kinds a policy may name, in order.
 pub const KINDS: &[Kind] = &[
     Kind::Rust,
     Kind::Node,
@@ -64,7 +81,7 @@ pub struct PackRef {
 }
 
 impl PackRef {
-    /// Reads `KIND@VERSION`. A kind potion does not serve, or a version that is not exact, is
+    /// Reads `KIND@VERSION`. An unknown kind, or a version that is not exact, is
     /// [`PackError::Unknown`].
     pub fn parse(text: &str) -> Result<PackRef, PackError> {
         let unknown = |reason: &str| PackError::Unknown {
@@ -84,7 +101,7 @@ impl PackRef {
                         .zip(&parts)
                         .all(|(n, p)| p.len() == *n && p.bytes().all(|b| b.is_ascii_digit()))
             }
-            _ => potion::exact_version(version).as_deref() == Some(version),
+            _ => core::exact_version(version).as_deref() == Some(version),
         };
         if !exact {
             return Err(unknown("the version is not exact"));
@@ -107,19 +124,19 @@ impl fmt::Display for PackRef {
     }
 }
 
-/// The kind named `name`, if potion serves it.
+/// The kind named `name`, if served.
 pub fn kind_of(name: &str) -> Option<Kind> {
     KINDS.iter().copied().find(|kind| kind.name() == name)
 }
 
-/// potion's installer of `kind`.
+/// The installer of `kind`.
 pub fn installer(kind: Kind) -> Box<dyn Installer> {
     match kind {
-        Kind::Rust => Box::new(potion_rust::RustInstaller),
-        Kind::Node => Box::new(potion_node::NodeInstaller),
-        Kind::Go => Box::new(potion_go::GoInstaller),
-        Kind::Python => Box::new(potion_python::PythonInstaller),
-        Kind::Userland => Box::new(potion_apk::ApkInstaller),
+        Kind::Rust => Box::new(rust::RustInstaller),
+        Kind::Node => Box::new(node::NodeInstaller),
+        Kind::Go => Box::new(go::GoInstaller),
+        Kind::Python => Box::new(python::PythonInstaller),
+        Kind::Userland => Box::new(apk::ApkInstaller),
     }
 }
 
@@ -141,20 +158,20 @@ pub fn bins(kind: Kind, version: &str, arch: &str) -> Vec<String> {
 /// Why a pack is not ready. Each case is a constant identity, from [`PackError::code`].
 #[derive(Debug)]
 pub enum PackError {
-    /// The reference is no pack potion serves: not `KIND@VERSION`, a kind it has no installer of,
-    /// or a version its installer refuses.
+    /// The reference is not a served pack: not `KIND@VERSION`, an unknown kind, or a version its
+    /// installer refuses.
     Unknown {
         /// The reference as given.
         reference: String,
         /// Why, for a person.
         reason: String,
     },
-    /// The install world did not install it. `cause` is potion's identity of the failure.
+    /// The install world did not install it. `cause` is the identity of the failure.
     InstallFailed {
         /// The pack.
         reference: String,
         /// What the world said: refused, timed out, failed with its standard error, or unavailable.
-        cause: potion::InstallError,
+        cause: InstallError,
     },
     /// The pack is not kept and no install world was given to build it.
     NoInstallWorld {
@@ -175,11 +192,11 @@ pub enum PackError {
         /// The digest found.
         found: String,
     },
-    /// The lock beside the policy cannot be read as potion's lock.
+    /// The lock beside the policy cannot be read as a valid pack lock.
     LockInvalid {
         /// The lock file.
         path: PathBuf,
-        /// potion's identity of the fault.
+        /// The identity of the fault.
         cause: LockError,
     },
     /// No folder that tells apart names differing only in case could be made, which the pack needs.
@@ -187,7 +204,7 @@ pub enum PackError {
         /// Why, for a person.
         detail: String,
     },
-    /// The machine's disk or potion's store failed.
+    /// The machine's disk or pack store failed.
     StoreFailed(io::Error),
     /// The interruption flag was set while a pack's image was written.
     Interrupted,
@@ -223,20 +240,18 @@ impl PackError {
     }
 }
 
-fn install_cause(cause: &potion::InstallError) -> String {
+fn install_cause(cause: &InstallError) -> String {
     match cause {
-        potion::InstallError::Refused => {
-            "the installer reached a host its plan does not allow".to_string()
-        }
-        potion::InstallError::TimedOut => "the installer did not finish in time".to_string(),
-        potion::InstallError::Failed { exit, stderr } if stderr.trim().is_empty() => {
+        InstallError::Refused => "the installer reached a host its plan does not allow".to_string(),
+        InstallError::TimedOut => "the installer did not finish in time".to_string(),
+        InstallError::Failed { exit, stderr } if stderr.trim().is_empty() => {
             format!("the installer exited with {exit}")
         }
-        potion::InstallError::Failed { exit, stderr } => format!(
+        InstallError::Failed { exit, stderr } => format!(
             "the installer exited with {exit}: {}",
             stderr.trim().lines().last().unwrap_or_default()
         ),
-        potion::InstallError::Unavailable { detail } => {
+        InstallError::Unavailable { detail } => {
             format!("the install world could not run: {detail}")
         }
     }
@@ -393,7 +408,7 @@ mod tests {
         assert_eq!(codes.len(), PackError::CODES.len());
         let error = PackError::InstallFailed {
             reference: "node@26.14.0".into(),
-            cause: potion::InstallError::failed(3, b"downloading\nchecksum differs\n"),
+            cause: InstallError::failed(3, b"downloading\nchecksum differs\n"),
         };
         assert_eq!(error.code(), "toolchain_install_failed");
         assert!(error

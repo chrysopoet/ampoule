@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use ampoule_potion::{lock_path, read_lock, PackRef, ReadyPack};
+use ampoule_packs::{lock_path, read_lock, PackRef, ReadyPack};
 use ampoule_vm::Event;
 use serde_json::{json, Value as Json};
 
@@ -72,7 +72,7 @@ pub fn lock(args: LockArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliE
         let was = before
             .find(reference.kind, arch)
             .filter(|p| p.version == reference.version)
-            .map(|p| potion::hex(&p.digest));
+            .map(|p| ampoule_packs::hex(&p.digest));
         let ready = vm
             .ensure_packs(std::slice::from_ref(reference), &source, &say)?
             .remove(0);

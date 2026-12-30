@@ -10,8 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-# The port it implements: potion's fetch of a bootstrap root's packages.
-potion-apk = { path = "../../../../potion/src/crates/potion-apk" }
+# The port it implements: ampoule-packs' fetch of a bootstrap root's packages.
+ampoule-packs = { path = "../ampoule-packs" }
 # 3.6 or later: its rustls feature uses the aws-lc-rs provider, whose key exchange offers the
 # post-quantum hybrid X25519MLKEM768 first.
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }

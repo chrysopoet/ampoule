@@ -1,6 +1,6 @@
 //! Count install requests when a second workspace first asks for a kept pack.
-use ampoule_potion::{read_lock, PackRef, Packs};
-use potion_testkit::{Behaviour, FakeWorld};
+use ampoule_packs::testkit::{Behaviour, FakeWorld};
+use ampoule_packs::{read_lock, PackRef, Packs};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;

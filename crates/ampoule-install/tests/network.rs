@@ -7,19 +7,22 @@
 use std::path::Path;
 
 use ampoule_install::policy_for;
+use ampoule_packs::core::{InstallError, Installer, Plan};
 use ampoule_policy::{Context, Policy};
 use ampoule_sandbox::Host;
-use potion::{InstallError, Installer, Plan};
 
 /// A plan of each of potion's installers for this machine.
 fn potion_plans() -> Vec<Plan> {
     let arch = std::env::consts::ARCH;
     let installers: [(&dyn Installer, &str); 5] = [
-        (&potion_apk::ApkInstaller, potion_apk::VERSION),
-        (&potion_rust::RustInstaller, "1.100.1"),
-        (&potion_node::NodeInstaller, "26.14.0"),
-        (&potion_go::GoInstaller, "1.27.4"),
-        (&potion_python::PythonInstaller, "3.13.18"),
+        (
+            &ampoule_packs::apk::ApkInstaller,
+            ampoule_packs::apk::VERSION,
+        ),
+        (&ampoule_packs::rust::RustInstaller, "1.100.1"),
+        (&ampoule_packs::node::NodeInstaller, "26.14.0"),
+        (&ampoule_packs::go::GoInstaller, "1.27.4"),
+        (&ampoule_packs::python::PythonInstaller, "3.13.18"),
     ];
     installers
         .iter()

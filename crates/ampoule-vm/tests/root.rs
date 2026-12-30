@@ -83,10 +83,14 @@ fn no_userland_pack_is_no_root_and_an_install_root_writes_the_bootstrap() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Counting(Arc<AtomicUsize>);
-    impl potion::InstallWorld for Counting {
-        fn install(&self, _: &potion::Plan, _: &Path) -> Result<(), potion::InstallError> {
+    impl ampoule_packs::core::InstallWorld for Counting {
+        fn install(
+            &self,
+            _: &ampoule_packs::core::Plan,
+            _: &Path,
+        ) -> Result<(), ampoule_packs::core::InstallError> {
             self.0.fetch_add(1, Ordering::SeqCst);
-            Err(potion::InstallError::Unavailable {
+            Err(ampoule_packs::core::InstallError::Unavailable {
                 detail: "a test's world".into(),
             })
         }
@@ -112,10 +116,10 @@ fn no_userland_pack_is_no_root_and_an_install_root_writes_the_bootstrap() {
     // fails stops it as `sandbox_unavailable` with potion's code, and its install world is never
     // asked, so an install never starts another.
     struct Refusing(Arc<AtomicUsize>);
-    impl ampoule_potion::bootstrap::Fetch for Refusing {
-        fn fetch(&self, _: &str) -> Result<Vec<u8>, ampoule_potion::bootstrap::FetchFailed> {
+    impl ampoule_packs::bootstrap::Fetch for Refusing {
+        fn fetch(&self, _: &str) -> Result<Vec<u8>, ampoule_packs::bootstrap::FetchFailed> {
             self.0.fetch_add(1, Ordering::SeqCst);
-            Err(ampoule_potion::bootstrap::FetchFailed {
+            Err(ampoule_packs::bootstrap::FetchFailed {
                 detail: "a test's fetch".into(),
             })
         }

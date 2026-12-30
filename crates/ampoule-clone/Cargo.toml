@@ -12,8 +12,8 @@ workspace = true
 [dependencies]
 ampoule-upper = { path = "../ampoule-upper" }
 ampoule-sandbox = { path = "../ampoule-sandbox" }
-carboy = { path = "../../../../carboy/src/crates/carboy" }
-carboy-walk = { path = "../../../../carboy/src/crates/carboy-walk" }
+belljar-image.workspace = true
+belljar-layer.workspace = true
 serde_json.workspace = true
 tempfile = "3"
 
@@ -22,7 +22,6 @@ libc = "0.2"
 
 [dev-dependencies]
 ampoule-testkit = { path = "../ampoule-testkit" }
-carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }
 
 [[example]]
 name = "apply-go"

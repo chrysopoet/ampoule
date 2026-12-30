@@ -8,14 +8,14 @@ use std::sync::Arc;
 
 use ampoule_clone::{DiskCloner, LayerCloner, LayerKept};
 use ampoule_data::{Hold, Locations, Workspace};
+use ampoule_packs::core::InstallWorld;
+use ampoule_packs::{PackCheck, PackRef, Packs, ReadyPack};
 use ampoule_policy::{Context, Policy, PolicyFile, Source};
-use ampoule_potion::{PackCheck, PackRef, Packs, ReadyPack};
 use ampoule_relay::RelayEgress;
 use ampoule_sandbox::{
     Access, Changes, Error as SandboxError, Grant, HostSocket, KeptCopies, KeptId, PolicyProblem,
     Request, RootImage, Run, Sandbox, Seed, Session,
 };
-use potion::InstallWorld;
 use sequester_process::System;
 use serde_json::Value as Json;
 
@@ -52,7 +52,7 @@ pub struct Vm {
     /// The bootstrap root, once made, for as long as this sandbox lives.
     bootstrap: std::sync::Mutex<Option<Bootstrap>>,
     /// How the bootstrap root's packages are fetched: ampoule's download adapter, or a test's.
-    bootstrap_fetch: Box<dyn ampoule_potion::bootstrap::Fetch + Send>,
+    bootstrap_fetch: Box<dyn ampoule_packs::bootstrap::Fetch + Send>,
 }
 
 /// potion's bootstrap root, written in a folder of its own in the system's temporary folder and
@@ -159,7 +159,7 @@ impl Vm {
     /// ampoule's download adapter. Each file is still checked against its pin.
     pub fn with_bootstrap_fetch(
         mut self,
-        fetch: Box<dyn ampoule_potion::bootstrap::Fetch + Send>,
+        fetch: Box<dyn ampoule_packs::bootstrap::Fetch + Send>,
     ) -> Vm {
         self.bootstrap_fetch = fetch;
         self
@@ -215,9 +215,9 @@ impl Vm {
     ) -> Result<(usize, usize), VmError> {
         let folder = self.locations().toolchains_dir();
         let packs = Packs::new(&folder);
-        let root = PackRef::parse(&format!("userland@{}", ampoule_potion::USERLAND_VERSION))?;
+        let root = PackRef::parse(&format!("userland@{}", ampoule_packs::USERLAND_VERSION))?;
         let references = self.packs(file)?;
-        let lock = policy.map(ampoule_potion::lock_path);
+        let lock = policy.map(ampoule_packs::lock_path);
         let cached = |reference: &PackRef, path: Option<&Path>| {
             packs
                 .cached(reference, path, &ampoule_carboy::CarboyWriter)
@@ -372,7 +372,7 @@ impl Vm {
     /// It is locked in ampoule's own lock, [`ROOT_LOCK`] in the packs' folder, not beside the
     /// policy, which names only the toolchains it asks for.
     fn root_pack(&self, progress: &dyn Fn(Event<'_>)) -> Result<ReadyPack, VmError> {
-        let reference = PackRef::parse(&format!("userland@{}", ampoule_potion::USERLAND_VERSION))?;
+        let reference = PackRef::parse(&format!("userland@{}", ampoule_packs::USERLAND_VERSION))?;
         let folder = self.locations().toolchains_dir();
         let lock = folder.join(ROOT_LOCK);
         let packs = Packs::new(folder).with_interrupt(self.interrupted.clone());
@@ -394,7 +394,7 @@ impl Vm {
     /// bootstrap root, written once for this sandbox. A bootstrap that cannot be written, as with
     /// no network, is `sandbox_unavailable`, with potion's code as its cause.
     fn install_root_of(&self, progress: &dyn Fn(Event<'_>)) -> Result<Root, VmError> {
-        let reference = PackRef::parse(&format!("userland@{}", ampoule_potion::USERLAND_VERSION))?;
+        let reference = PackRef::parse(&format!("userland@{}", ampoule_packs::USERLAND_VERSION))?;
         let folder = self.locations().toolchains_dir();
         let lock = folder.join(ROOT_LOCK);
         let packs = Packs::new(folder).with_interrupt(self.interrupted.clone());
@@ -408,8 +408,8 @@ impl Vm {
         ) {
             Ok(ready) => return Ok(Root::Pack(ready)),
             Err(
-                ampoule_potion::PackError::NoInstallWorld { .. }
-                | ampoule_potion::PackError::NotLocked { .. },
+                ampoule_packs::PackError::NoInstallWorld { .. }
+                | ampoule_packs::PackError::NotLocked { .. },
             ) => {}
             Err(error) => return Err(error.into()),
         }
@@ -655,7 +655,7 @@ impl VmSession {
 
 /// Writes potion's bootstrap root in a new folder of the system's temporary folder, removed on a
 /// failure and when the [`Bootstrap`] is dropped.
-fn write_bootstrap(fetch: &dyn ampoule_potion::bootstrap::Fetch) -> Result<Bootstrap, VmError> {
+fn write_bootstrap(fetch: &dyn ampoule_packs::bootstrap::Fetch) -> Result<Bootstrap, VmError> {
     let unavailable = |detail: String, code: &'static str| {
         VmError::Sandbox(SandboxError::SandboxUnavailable {
             missing: format!("potion's bootstrap root, the first root of an install: {detail}"),
@@ -676,7 +676,7 @@ fn write_bootstrap(fetch: &dyn ampoule_potion::bootstrap::Fetch) -> Result<Boots
             image_digest: String::new(),
         },
     };
-    let written = ampoule_potion::bootstrap::write_bootstrap(
+    let written = ampoule_packs::bootstrap::write_bootstrap(
         std::env::consts::ARCH,
         fetch,
         &bootstrap.folder.join("root.img"),

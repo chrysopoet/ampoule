@@ -14,8 +14,8 @@ sequester.workspace = true
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-upper = { path = "../ampoule-upper" }
 # The world's image, packed from the root and the grants, and the layer each run writes.
-carboy = { path = "../../../../carboy/src/crates/carboy" }
-carboy-walk = { path = "../../../../carboy/src/crates/carboy-walk" }
+belljar-image.workspace = true
+belljar-layer.workspace = true
 tempfile = "3"
 
 # The host's side of a runner, and the runner itself, need a Unix socket; elsewhere the machine
@@ -23,11 +23,8 @@ tempfile = "3"
 [target.'cfg(unix)'.dependencies]
 ampoule-wire = { path = "../ampoule-wire" }
 # The process VM: its core, and its platform (a stub that runs no world off macOS on Apple silicon).
-belljar = { path = "../../../../belljar/src/crates/belljar" }
-belljar-hvf = { path = "../../../../belljar/src/crates/belljar-hvf" }
-# Packs and maps the world's image, and maps a run's layer file to read its changes; carboy-fs takes
-# the same memmap2.
-carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }
+belljar.workspace = true
+belljar-hvf.workspace = true
 memmap2 = "0.9.12"
 # Makes a FIFO a run left in the world, in the folder it belongs to; memmap2 takes it already.
 libc = "0.2"
@@ -41,15 +38,13 @@ ampoule-testkit = { path = "../ampoule-testkit" }
 ampoule-clone = { path = "../ampoule-clone" }
 # The relay and the host ports a real guest reaches.
 ampoule-relay = { path = "../ampoule-relay", features = ["test-stand-ins"] }
-# The tests of the image and the writes pack images on every system.
-carboy-fs = { path = "../../../../carboy/src/crates/carboy-fs" }
 sequester-process.workspace = true
 proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"
 
 # The test program that makes a system call belljar does not answer, built for aarch64 Linux.
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dev-dependencies]
-belljar-testkit = { path = "../../../../belljar/src/crates/belljar-testkit" }
+belljar-testkit.workspace = true
 ampoule-receipt = { path = "../ampoule-receipt" }
 serde_json.workspace = true
 

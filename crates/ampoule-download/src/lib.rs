@@ -7,7 +7,7 @@
 
 use std::io::Read;
 
-pub use potion_apk::bootstrap::{Fetch, FetchFailed};
+pub use ampoule_packs::apk::bootstrap::{Fetch, FetchFailed};
 
 /// A [`Fetch`] over HTTP and HTTPS.
 #[derive(Debug, Clone)]

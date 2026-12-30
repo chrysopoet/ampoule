@@ -6,8 +6,8 @@ fn main() {
 
 #[cfg(unix)]
 fn main() {
+    use ampoule_packs::core::{Kind, Plan, Store};
     use ampoule_sandbox::{GuestCommand, GuestExit};
-    use potion::{Kind, Plan, Store};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -33,7 +33,7 @@ fn main() {
         Arc::default(),
     )
     .with_install_root();
-    let store = potion_store::FolderStore::new(run.path().join("store"));
+    let store = ampoule_packs::store::FolderStore::new(run.path().join("store"));
     let first = "set -e; mkdir a; head -c 8388608 /dev/zero > a/data; printf first > a/id";
     let second = "set -e; if test -f a/id; then cat a/id; fi; mkdir b; head -c 8388608 /dev/zero > b/data; printf second > b/id";
     let policy = || {
@@ -119,7 +119,7 @@ fn main() {
         let digest = store.keep(&path).expect("keep pack");
         image += now.elapsed();
         store.verified_image(&digest).expect("check image");
-        packs.push(potion::hex(&digest));
+        packs.push(ampoule_packs::core::hex(&digest));
     }
     assert_ne!(packs[0], packs[1]);
     let total = start + exec + apply + image;

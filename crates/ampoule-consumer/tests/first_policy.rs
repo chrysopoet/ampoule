@@ -26,7 +26,7 @@ fn a_first_policy_is_proposed_written_without_a_lock_and_never_replaced() {
     assert_eq!(policy.toolchains, named);
     assert!(policy.network.hosts().is_empty(), "proposed, never allowed");
     assert!(
-        !ampoule_potion::lock_path(&path).exists(),
+        !ampoule_packs::lock_path(&path).exists(),
         "nothing is installed or locked before a run needs it"
     );
 

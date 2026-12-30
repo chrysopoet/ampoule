@@ -65,7 +65,7 @@ fn scan(reflect: bool) {
 
     let client = std::env::var_os("AMPOULE_TEST_CLIENT").expect("compiled client folder");
     let image = folder.join("disk");
-    carboy_fs::snapshot(&carboy_walk::DirSource::new(Path::new(&client)), &image)
+    belljar_layer::snapshot(&belljar_layer::DirSource::new(Path::new(&client)), &image)
         .expect("test image");
     let world = World::at(b"/probe".to_vec())
         .args(vec![b"probe".to_vec()])

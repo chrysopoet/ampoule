@@ -26,7 +26,7 @@ ampoule-appsandbox = { path = "../ampoule-appsandbox" }
 ampoule-landlock = { path = "../ampoule-landlock" }
 ampoule-receipt = { path = "../ampoule-receipt" }
 ampoule-secrets = { path = "../ampoule-secrets" }
-ampoule-potion = { path = "../ampoule-potion" }
+ampoule-packs = { path = "../ampoule-packs" }
 clap.workspace = true
 ctrlc = { version = "3", features = ["termination"] }
 serde_json.workspace = true
@@ -37,7 +37,6 @@ ampoule-vm = { path = "../ampoule-vm" }
 # `ampoule-vm`'s, with `ampoule-install`'s install world for the packs.
 [target.'cfg(unix)'.dependencies]
 ampoule-install = { path = "../ampoule-install" }
-potion = { path = "../../../../potion/src/crates/potion" }
 rustix = { version = "1", features = ["termios", "std"] }
 
 [dev-dependencies]

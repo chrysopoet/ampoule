@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use potion::{Lock, LockedPack, Pack, Plan};
+use crate::core::{Lock, LockedPack, Pack, Plan};
 
 use crate::PackError;
 
@@ -69,7 +69,7 @@ pub fn add_to_lock(path: &Path, pack: &LockedPack) -> Result<(), PackError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use potion::Kind;
+    use crate::core::Kind;
 
     fn locked(kind: Kind, version: &str, byte: u8) -> LockedPack {
         LockedPack {
@@ -106,7 +106,7 @@ mod tests {
         assert!(matches!(
             error,
             PackError::LockInvalid {
-                cause: potion::LockError::NotToml,
+                cause: crate::core::LockError::NotToml,
                 ..
             }
         ));

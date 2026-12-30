@@ -43,10 +43,16 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "sequester-testkit",
             "ampoule-sandbox",
             "ampoule-secrets",
+            "ampoule-packs",
         ],
         // The core of the sandbox knows no adapter, and an adapter knows only the core.
         "ampoule-sandbox" => &["sequester", "spile"],
-        "ampoule-clone" => &["ampoule-sandbox", "ampoule-upper", "carboy", "carboy-walk"],
+        "ampoule-clone" => &[
+            "ampoule-sandbox",
+            "ampoule-upper",
+            "belljar-image",
+            "belljar-layer",
+        ],
         "ampoule-upper" => &[],
         "ampoule-wire" => &[],
         // ADR 34ff: the typed channel frames as the wire does, and knows nothing else, so a program
@@ -60,9 +66,8 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-wire",
             "belljar",
             "belljar-hvf",
-            "carboy",
-            "carboy-fs",
-            "carboy-walk",
+            "belljar-image",
+            "belljar-layer",
         ],
         // The adapter of the core's `Egress` port, over spile's relay.
         "ampoule-relay" => &["ampoule-sandbox", "spile-relay"],
@@ -86,18 +91,17 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
         // The command composes the adapters and the libraries; it holds no rule of its own.
         "ampoule-data" => &[],
         // The policy file; its network section is read by spile's parser.
-        "ampoule-policy" => &["ampoule-sandbox", "ampoule-potion", "spile-toml"],
-        // Toolchain packs from potion's installers, kept as disk images (ADR cz6e).
-        "ampoule-potion" => &["ampoule-sandbox"],
-        // potion's bootstrap fetch over HTTPS; potion is not one of the crates this rule reads.
-        "ampoule-download" => &[],
-        // The adapter of the core's `DiskWriter` port: a carboy image and its EROFS sidecar.
+        "ampoule-policy" => &["ampoule-sandbox", "ampoule-packs", "spile-toml"],
+        // Toolchain packs consolidated into ampoule-packs, kept as disk images (ADRs cz6e, ku5f).
+        "ampoule-packs" => &["ampoule-sandbox", "belljar-image", "belljar-layer"],
+        // Bootstrap fetch over HTTPS, implementing ampoule-packs' Fetch port.
+        "ampoule-download" => &["ampoule-packs"],
+        // The adapter of the core's `DiskWriter` port: a belljar image and its EROFS sidecar.
         "ampoule-carboy" => &[
             "ampoule-sandbox",
-            "carboy",
-            "carboy-walk",
-            "carboy-fs",
-            "carboy-erofs",
+            "belljar-image",
+            "belljar-layer",
+            "belljar-erofs",
         ],
         // The VM sandbox's composition is a library, and the command calls it; the command
         // uses no adapter of the VM sandbox itself.
@@ -108,7 +112,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-receipt",
             "ampoule-secrets",
             "ampoule-keychain",
-            "ampoule-potion",
+            "ampoule-packs",
             "sequester-process",
             "ampoule-clone",
             "ampoule-belljar",
@@ -117,13 +121,14 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-carboy",
             "ampoule-channel",
         ],
-        // ADR 34ff: potion's install world on the VM sandbox; an adapter of the composition, and no
+        // ADR 34ff: the pack install world on the VM sandbox; an adapter of the composition, and no
         // command.
         "ampoule-install" => &[
             "ampoule-sandbox",
             "ampoule-policy",
             "ampoule-data",
             "ampoule-vm",
+            "ampoule-packs",
         ],
         "ampoule-cli" => &[
             "sequester",
@@ -136,7 +141,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-landlock",
             "ampoule-receipt",
             "ampoule-secrets",
-            "ampoule-potion",
+            "ampoule-packs",
             "ampoule-install",
         ],
         other => panic!("crate '{other}' has no dependency rule; add one with its ADR"),
@@ -164,6 +169,7 @@ fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
                 || name.starts_with("spile")
                 || name.starts_with("carboy")
                 || name.starts_with("belljar")
+                || name.starts_with("potion")
             {
                 found.insert(name.to_string());
             }
@@ -326,4 +332,91 @@ fn no_erofs_writer_is_left() {
     }
     let lock = fs::read_to_string(root.join("Cargo.lock")).expect("read the lock");
     assert!(!lock.contains("name = \"rust-fs-erofs\""));
+}
+
+/// ADR ku5f: toolchain packs live inside `crates/ampoule-packs`, external `potion` and `carboy`
+/// dependencies are retired, and no manifest uses `../../` relative sibling path dependencies.
+#[test]
+fn no_potion_or_carboy_or_sibling_path_dependencies_are_left() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(!root.join("crates/ampoule-potion").exists());
+    assert!(root.join("crates/ampoule-packs/Cargo.toml").is_file());
+
+    let mut manifests = vec![root.join("Cargo.toml")];
+    for entry in fs::read_dir(root.join("crates")).expect("read crates/") {
+        let manifest = entry.expect("crate directory").path().join("Cargo.toml");
+        if manifest.is_file() {
+            manifests.push(manifest);
+        }
+    }
+
+    for manifest_path in manifests {
+        let text = fs::read_to_string(&manifest_path).expect("read manifest");
+        assert!(
+            !text.contains("ampoule-potion"),
+            "{} still names ampoule-potion",
+            manifest_path.display()
+        );
+        assert!(
+            !text.contains("../../"),
+            "{} still has a sibling path dependency",
+            manifest_path.display()
+        );
+        let parsed: toml::Table = toml::from_str(&text).expect("parse manifest");
+        let check_deps = |table: &toml::Table, section: &str| {
+            for (dep, spec) in table {
+                assert!(
+                    dep != "potion"
+                        && !dep.starts_with("potion-")
+                        && dep != "carboy"
+                        && !dep.starts_with("carboy-"),
+                    "{} [{section}] depends on retired crate {dep}",
+                    manifest_path.display()
+                );
+                if let Some(path) = spec.get("path").and_then(toml::Value::as_str) {
+                    assert!(
+                        !path.contains("../../"),
+                        "{} [{section}] {dep} uses sibling path {path}",
+                        manifest_path.display()
+                    );
+                }
+            }
+        };
+        for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+            if let Some(table) = parsed.get(section).and_then(toml::Value::as_table) {
+                check_deps(table, section);
+            }
+        }
+        if let Some(workspace) = parsed.get("workspace").and_then(toml::Value::as_table) {
+            if let Some(table) = workspace
+                .get("dependencies")
+                .and_then(toml::Value::as_table)
+            {
+                check_deps(table, "workspace.dependencies");
+            }
+        }
+        if let Some(targets) = parsed.get("target").and_then(toml::Value::as_table) {
+            for (target, cfg) in targets {
+                let Some(cfg) = cfg.as_table() else {
+                    continue;
+                };
+                for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+                    if let Some(table) = cfg.get(section).and_then(toml::Value::as_table) {
+                        check_deps(table, &format!("target.{target}.{section}"));
+                    }
+                }
+            }
+        }
+    }
+
+    let lock = fs::read_to_string(root.join("Cargo.lock")).expect("read the lock");
+    for retired in [
+        "name = \"ampoule-potion\"",
+        "name = \"potion\"",
+        "name = \"potion-",
+        "name = \"carboy\"",
+        "name = \"carboy-",
+    ] {
+        assert!(!lock.contains(retired), "Cargo.lock still holds {retired}");
+    }
 }

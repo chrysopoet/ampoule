@@ -454,7 +454,7 @@ fn a_disk_is_seen_at_its_guest_path_and_takes_no_write() {
     fs::write(&hello, "#!/bin/sh\necho hi from the pack\n").unwrap();
     fs::set_permissions(&hello, fs::Permissions::from_mode(0o755)).unwrap();
     let image = dir.path().join("pack.img");
-    carboy_fs::snapshot(&carboy_walk::DirSource::new(&pack), &image).unwrap();
+    belljar_layer::snapshot(&belljar_layer::DirSource::new(&pack), &image).unwrap();
     let before = fs::read(&image).unwrap();
     // A disk has its EROFS sidecar beside it, which this machine never reads.
     fs::write(ampoule_sandbox::sidecar_path(&image), b"").unwrap();
@@ -931,7 +931,7 @@ fn a_world_rooted_in_an_image_keeps_its_changes_in_its_root_folder() {
     fs::write(&hello, "#!/bin/sh\necho hi from the pack\n").unwrap();
     fs::set_permissions(&hello, fs::Permissions::from_mode(0o755)).unwrap();
     let pack_image = dir.path().join("pack.img");
-    carboy_fs::snapshot(&carboy_walk::DirSource::new(&pack), &pack_image).unwrap();
+    belljar_layer::snapshot(&belljar_layer::DirSource::new(&pack), &pack_image).unwrap();
     // A disk has its EROFS sidecar beside it, which this machine never reads.
     fs::write(ampoule_sandbox::sidecar_path(&pack_image), b"").unwrap();
     let root = dir.path().join("root");

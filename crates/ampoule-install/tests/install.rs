@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ampoule_install::VmInstallWorld;
-use potion::{InstallError, InstallWorld, Plan};
+use ampoule_packs::core::{InstallError, InstallWorld, Plan};
 
 /// Whether `dir` is in a workspace of this user's, as workroom finds it.
 fn in_a_workspace(dir: &std::path::Path) -> bool {
@@ -65,7 +65,7 @@ fn world(timeout: Duration) -> VmInstallWorld {
 
 fn plan(program: &[&str], hosts: &[&str]) -> Plan {
     Plan {
-        kind: potion::Kind::Rust,
+        kind: ampoule_packs::core::Kind::Rust,
         version: "1.100.1".to_string(),
         arch: std::env::consts::ARCH.to_string(),
         program: program.iter().map(|s| s.to_string()).collect(),
@@ -350,14 +350,14 @@ fn a_folder_whose_neighbour_ignores_case_while_it_does_not_is_unavailable() {
 #[ignore = "needs the release runner, the hypervisor entitlement, and the network"]
 #[cfg(target_os = "macos")]
 fn potions_userland_and_python_packs_install_in_the_vm_with_every_name() {
-    use potion::{install_pack, Installer};
+    use ampoule_packs::core::{install_pack, Installer};
     let volume = CaseSensitiveVolume::new();
-    let store = potion_store::FolderStore::new(volume.mount.join("store"));
+    let store = ampoule_packs::store::FolderStore::new(volume.mount.join("store"));
     let world = world(Duration::from_secs(900));
     let packs: [(&dyn Installer, &str, &str, [&str; 2]); 2] = [
         (
-            &potion_apk::ApkInstaller,
-            potion_apk::VERSION,
+            &ampoule_packs::apk::ApkInstaller,
+            ampoule_packs::apk::VERSION,
             "userland",
             [
                 "usr/include/linux/netfilter/xt_MARK.h",
@@ -365,7 +365,7 @@ fn potions_userland_and_python_packs_install_in_the_vm_with_every_name() {
             ],
         ),
         (
-            &potion_python::PythonInstaller,
+            &ampoule_packs::python::PythonInstaller,
             "3.13.18",
             "python",
             [
@@ -390,7 +390,7 @@ fn potions_userland_and_python_packs_install_in_the_vm_with_every_name() {
             assert!(scratch.join(path).exists(), "{name}: {path} is missing");
         }
         assert!(!in_a_workspace(&scratch), "{name}: a workspace was left");
-        potion::Store::check(&store, &pack.digest).expect("the pack is kept whole");
+        ampoule_packs::core::Store::check(&store, &pack.digest).expect("the pack is kept whole");
     }
 }
 
@@ -401,19 +401,24 @@ fn potions_userland_and_python_packs_install_in_the_vm_with_every_name() {
 #[ignore = "needs the release runner, the hypervisor entitlement, and the network"]
 #[cfg(target_os = "macos")]
 fn rusts_nodes_and_gos_packs_install_on_the_belljar_tier() {
-    use potion::{install_pack, Installer};
+    use ampoule_packs::core::{install_pack, Installer};
     let dir = folder();
-    let store = potion_store::FolderStore::new(dir.path().join("store"));
+    let store = ampoule_packs::store::FolderStore::new(dir.path().join("store"));
     let world = world(Duration::from_secs(1800));
     let packs: [(&dyn Installer, &str, &str, &str); 3] = [
         (
-            &potion_rust::RustInstaller,
+            &ampoule_packs::rust::RustInstaller,
             "1.100.1",
             "rust",
             "rustup/toolchains",
         ),
-        (&potion_node::NodeInstaller, "26.14.0", "node", "bin/node"),
-        (&potion_go::GoInstaller, "1.27.4", "go", "go/bin/go"),
+        (
+            &ampoule_packs::node::NodeInstaller,
+            "26.14.0",
+            "node",
+            "bin/node",
+        ),
+        (&ampoule_packs::go::GoInstaller, "1.27.4", "go", "go/bin/go"),
     ];
     for (installer, version, name, path) in packs {
         let scratch = dir.path().join(name);
@@ -429,6 +434,6 @@ fn rusts_nodes_and_gos_packs_install_on_the_belljar_tier() {
         .unwrap_or_else(|e| panic!("{name}: {e:?}"));
         assert!(scratch.join(path).exists(), "{name}: {path} is missing");
         assert!(!in_a_workspace(&scratch), "{name}: a workspace was left");
-        potion::Store::check(&store, &pack.digest).expect("the pack is kept whole");
+        ampoule_packs::core::Store::check(&store, &pack.digest).expect("the pack is kept whole");
     }
 }

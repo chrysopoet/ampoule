@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use carboy::layer::{Change, LayerView};
+use belljar_image::layer::{Change, LayerView};
 
 /// A folder of the host that a part of the world is written to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +64,7 @@ impl Lower {
                 .ok()
                 .map(|meta| (meta.is_dir(), ampoule_upper::host_permissions(&meta))),
             Lower::Image(bytes) => {
-                let image = carboy::Image::open((**bytes).as_ref()).ok()?;
+                let image = belljar_image::Image::open((**bytes).as_ref()).ok()?;
                 let mut path = vec![];
                 for part in rest.components() {
                     if !path.is_empty() {
@@ -77,7 +77,10 @@ impl Lower {
                 } else {
                     image.find(&path).ok()??
                 };
-                Some((entry.kind() == carboy::Kind::Folder, entry.mode() & 0o7777))
+                Some((
+                    entry.kind() == belljar_image::Kind::Folder,
+                    entry.mode() & 0o7777,
+                ))
             }
         }
     }
@@ -101,7 +104,7 @@ enum Edit {
     },
     Symlink(Vec<u8>),
     /// A FIFO or a socket node, with its mode.
-    Node(carboy::Kind, u32),
+    Node(belljar_image::Kind, u32),
 }
 
 /// A change and where it goes.
@@ -371,10 +374,10 @@ pub fn write_changes(view: &LayerView<'_, '_, '_>, targets: &[Target]) -> io::Re
 /// Makes a FIFO or a socket node at `host`, as overlayfs keeps one in an upper folder: a FIFO with
 /// `mkfifo`, a socket node by binding a socket there, which leaves the node when it closes.
 #[cfg(unix)]
-fn make_node(host: &Path, kind: carboy::Kind) -> io::Result<()> {
+fn make_node(host: &Path, kind: belljar_image::Kind) -> io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     match kind {
-        carboy::Kind::Socket => std::os::unix::net::UnixListener::bind(host).map(drop),
+        belljar_image::Kind::Socket => std::os::unix::net::UnixListener::bind(host).map(drop),
         _ => {
             let path = std::ffi::CString::new(host.as_os_str().as_bytes())
                 .map_err(|_| io::Error::other("a path with a NUL byte"))?;
@@ -390,7 +393,7 @@ fn make_node(host: &Path, kind: carboy::Kind) -> io::Result<()> {
 
 /// No system without a belljar platform runs this tier, and it has no FIFO to make.
 #[cfg(not(unix))]
-fn make_node(_host: &Path, _kind: carboy::Kind) -> io::Result<()> {
+fn make_node(_host: &Path, _kind: belljar_image::Kind) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "a FIFO or a socket node on this system",
@@ -478,7 +481,7 @@ fn set_mode(_host: &Path, _mode: u32) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use carboy::layer::{Capacity, Layer};
+    use belljar_image::layer::{Capacity, Layer};
 
     const NS: i64 = 1_700_000_000_000_000_000;
 
@@ -508,8 +511,8 @@ mod tests {
             ],
         );
         let image_path = dir.path().join("world.img");
-        carboy_fs::snapshot(&composed, &image_path).unwrap();
-        let mapped = carboy_fs::MappedImage::open(&image_path).unwrap();
+        belljar_layer::snapshot(&composed, &image_path).unwrap();
+        let mapped = belljar_layer::MappedImage::open(&image_path).unwrap();
         let image = mapped.image();
         let capacity = Capacity {
             entries: 64,
@@ -517,7 +520,9 @@ mod tests {
             extents: 64,
             data_pages: 64,
         };
-        let total = carboy::layer::LayerLayout::new(capacity).unwrap().total as usize;
+        let total = belljar_image::layer::LayerLayout::new(capacity)
+            .unwrap()
+            .total as usize;
         let mut mem = vec![0u8; total];
         let mut layer = Layer::new(&mut mem, &image, capacity, 64).unwrap();
         layer.create_file(b"work/new.txt", 0o640, NS).unwrap();
@@ -607,8 +612,8 @@ mod tests {
             vec![crate::compose::Place::new("/project", &lower)],
         );
         let image_path = dir.path().join("world.img");
-        carboy_fs::snapshot(&composed, &image_path).unwrap();
-        let mapped = carboy_fs::MappedImage::open(&image_path).unwrap();
+        belljar_layer::snapshot(&composed, &image_path).unwrap();
+        let mapped = belljar_layer::MappedImage::open(&image_path).unwrap();
         let image = mapped.image();
         let capacity = Capacity {
             entries: 64,
@@ -616,7 +621,9 @@ mod tests {
             extents: 64,
             data_pages: 64,
         };
-        let total = carboy::layer::LayerLayout::new(capacity).unwrap().total as usize;
+        let total = belljar_image::layer::LayerLayout::new(capacity)
+            .unwrap()
+            .total as usize;
         let mut mem = vec![0u8; total];
         let mut layer = Layer::new(&mut mem, &image, capacity, 64).unwrap();
         layer.make_fifo(b"run/pipe", 0o640, NS).unwrap();
@@ -685,7 +692,7 @@ mod tests {
             fs::write(tree.join(path), text).unwrap();
         }
         let seed_image = dir.path().join("seed.img");
-        carboy_fs::snapshot(&carboy_walk::DirSource::new(&tree), &seed_image).unwrap();
+        belljar_layer::snapshot(&belljar_layer::DirSource::new(&tree), &seed_image).unwrap();
         let bytes: crate::compose::ImageBytes = std::sync::Arc::new(fs::read(&seed_image).unwrap());
         let folder = seed_folder(&upper, &lower, "a/b").unwrap();
         let composed = Composed::new(&root, vec![])
@@ -696,7 +703,7 @@ mod tests {
                 OverlaySource::over(Box::new(ImageSource::new(bytes.clone()).unwrap()), &folder),
             );
         let world = dir.path().join("world.img");
-        carboy_fs::snapshot(&composed, &world).unwrap();
+        belljar_layer::snapshot(&composed, &world).unwrap();
         let targets = vec![
             Target {
                 at: vec![],
@@ -742,9 +749,11 @@ mod tests {
     fn a_guest_write_and_delete_under_a_seed_go_to_the_upper_folder() {
         let world = seeded(&[("x.txt", "seeded"), ("gone.txt", "seeded")]);
         let before = fs::read(&world.seed_image).unwrap();
-        let mapped = carboy_fs::MappedImage::open(&world.world).unwrap();
+        let mapped = belljar_layer::MappedImage::open(&world.world).unwrap();
         let image = mapped.image();
-        let total = carboy::layer::LayerLayout::new(CAPACITY).unwrap().total as usize;
+        let total = belljar_image::layer::LayerLayout::new(CAPACITY)
+            .unwrap()
+            .total as usize;
         let mut mem = vec![0u8; total];
         let mut layer = Layer::new(&mut mem, &image, CAPACITY, 64).unwrap();
         layer.write(b"project/a/b/x.txt", 0, b"GUEST", NS).unwrap();
@@ -773,9 +782,11 @@ mod tests {
         let before = fs::read(&world.seed_image).unwrap();
         let outside = world.dir.path().join("outside");
         fs::create_dir(&outside).unwrap();
-        let mapped = carboy_fs::MappedImage::open(&world.world).unwrap();
+        let mapped = belljar_layer::MappedImage::open(&world.world).unwrap();
         let image = mapped.image();
-        let total = carboy::layer::LayerLayout::new(CAPACITY).unwrap().total as usize;
+        let total = belljar_image::layer::LayerLayout::new(CAPACITY)
+            .unwrap()
+            .total as usize;
         let mut mem = vec![0u8; total];
         let mut layer = Layer::new(&mut mem, &image, CAPACITY, 64).unwrap();
         layer.remove(b"project/a/b").unwrap();
