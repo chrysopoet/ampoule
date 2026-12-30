@@ -13,6 +13,30 @@ ampoule apply --expect "$HOME/ampoule-review.json"
 
 Pass `--allow-host HOST` (repeatable) and `--secret NAME=HOST[,HOST...]` (repeatable; secret values stay in the Keychain) for one-off grants without editing a policy file. Use `ampoule diff --stat` for a path summary, `ampoule discard` to drop pending changes, or `--apply` on `ampoule run` to apply directly. When all pending changes are applied or discarded, the kept copy is cleaned up automatically. All full `vm`, `kept`, `policy`, `seed`, `secret`, `toolchain` and `receipt` subcommands remain available for multi-project workflows.
 
+## Session checkpoints, bash-level rewind, swarm and fork
+
+To undo destructive bash writes inside a kept session without touching the project, save named copy-on-write checkpoints and rewind before applying:
+
+```sh
+ampoule session run -- sh -c 'echo v1 > app.txt; echo ok > added.txt'
+ampoule session checkpoint before-break
+ampoule session run -- sh -c 'echo broken > app.txt; echo junk > bad.tmp; rm keep.txt'
+ampoule session rewind before-break
+ampoule diff
+ampoule apply --yes
+```
+
+`ampoule session checkpoints` lists saved checkpoints on the current project's latest kept copy (or an explicit `--id`). Inside a live `ampoule vm session`, send `{"op":"checkpoint","name":"..."}`, `{"op":"checkpoints"}` and `{"op":"rewind","name":"..."}` on standard input; rewinding restores the upper layer, invalidates warm-world sources and forks, and refreshes the running guest before the next command.
+
+To fan out parallel isolated clones or speculate on a next call from a single warm Belljar snapshot, pass one `--input` per clone to `ampoule swarm` (add `--writable` for per-clone changesets) or `--call` (and optional `--actual`) to `ampoule fork`:
+
+```sh
+ampoule --json swarm --input alpha --input beta --input gamma --input delta -- sh -c 'read line; echo "clone:$line"'
+ampoule --json fork --call alpha -- sh -c 'read line; echo "fork:$line"'
+```
+
+Every clone and matched fork carries a signed receipt verifiable with `ampoule receipt verify`. Validate all outputs and session protocol lines against `ampoule schema` (`outputs.session_checkpoint`, `outputs.session_checkpoints`, `outputs.session_rewind`, `outputs.swarm`, `outputs.fork`, `input.vm_session_command`, `outputs.vm_session_event`).
+
 ## Check a run before launching
 
 Run `ampoule ready native --dir .` or `ampoule ready vm --dir . --policy policy.toml --json`. Inspection returns 0 even when prerequisites are missing. Check `ready` and `next`. The report checks platform, helper, directory, VM registration and cached pack metadata. A missing pack may be installed on first use. Inspection skips installation, guest execution, key access, runtime permission checks and image verification. Without an explicit VM policy it checks the workspace policy or defaults. For piped automation pass the same file to both commands.

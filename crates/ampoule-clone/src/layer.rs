@@ -15,18 +15,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use ampoule_sandbox::{
-    Applied, Change, Changeset, Cloner, Conflicts, Discarded, Entry, Error, IgnoreFile, KeptCopies,
-    KeptId, KeptInfo, Kind, Layer, Pending, Refusal, Stamp, Workspace, LAYER_UPPER, LAYER_WORK,
+    is_checkpoint_name, Applied, Change, Changeset, CheckpointInfo, Cloner, Conflicts, Discarded,
+    Entry, Error, IgnoreFile, KeptCopies, KeptId, KeptInfo, Kind, Layer, Pending, Refusal, Stamp,
+    Workspace, LAYER_UPPER, LAYER_WORK,
 };
 use serde_json::{json, Map, Value as Json};
 use tempfile::TempDir;
 
-use ampoule_upper::{classify, guest_permissions, host_permissions, Upper};
+use ampoule_upper::{
+    classify, guest_permissions, host_permissions, override_mode, set_opaque, set_override,
+    write_whiteout, Upper,
+};
 
 use crate::{git, sys, write};
 
 /// The layer's folder, under a workspace's own folder.
 const LAYER: &str = "layer";
+/// Saved checkpoints of a layer's upper folder, under a workspace's own folder.
+const CHECKPOINTS: &str = "checkpoints";
+/// Metadata file stored alongside each checkpoint's `upper` snapshot.
+const CHECKPOINT_META: &str = "meta.json";
 /// The state file of a layer.
 const STATE: &str = "state.json";
 /// The lock every operation that writes the state takes.
@@ -666,6 +674,103 @@ fn copy_into_upper(upper: &Path, source: &Path, path: &Path) -> io::Result<()> {
     }
 }
 
+/// Copies an overlay upper directory tree, preferring APFS copy-on-write cloning and falling
+/// back to a recursive copy that preserves whiteouts, opaque folders, override modes and symlinks.
+fn copy_upper_tree(from: &Path, to: &Path) -> io::Result<()> {
+    if sys::clone_tree(from, to).is_ok() {
+        return Ok(());
+    }
+    copy_upper_dir(from, to)
+}
+
+fn copy_upper_dir(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    let from_meta = fs::symlink_metadata(from)?;
+    set_permissions(to, host_permissions(&from_meta))?;
+    if let Some((Upper::Directory { opaque: true }, _)) = classify(from)? {
+        let _ = set_opaque(to);
+    }
+    if let Some(mode) = override_mode(from) {
+        let _ = set_override(to, mode);
+    }
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let src = entry.path();
+        let dst = to.join(entry.file_name());
+        let Some((kind, _)) = classify(&src)? else {
+            continue;
+        };
+        match kind {
+            Upper::Whiteout => write_whiteout(&dst)?,
+            Upper::Symlink => sys::symlink(&fs::read_link(&src)?, &dst)?,
+            Upper::Directory { .. } => copy_upper_dir(&src, &dst)?,
+            Upper::File => {
+                sys::copy_shared(&src, &dst)?;
+                if let Some(mode) = override_mode(&src) {
+                    let _ = set_override(&dst, mode);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Stamps every entry in a restored upper tree with the current time so a live guest refresh
+/// detects rewound files even when their byte length matches the pre-rewind file.
+fn touch_upper_tree(root: &Path) -> io::Result<()> {
+    let mut dirs = vec![root.to_path_buf()];
+    let mut all = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        all.push(dir.clone());
+        for entry in fs::read_dir(&dir)? {
+            let path = entry?.path();
+            let meta = fs::symlink_metadata(&path)?;
+            if meta.is_dir() {
+                dirs.push(path);
+            } else {
+                all.push(path);
+            }
+        }
+    }
+    // Touch leaves before their parent directories so parent mtimes remain current too.
+    for path in all.into_iter().rev() {
+        let _ = sys::touch_no_follow(&path);
+    }
+    Ok(())
+}
+
+fn validate_checkpoint_name(name: &str) -> Result<(), Error> {
+    if is_checkpoint_name(name) {
+        Ok(())
+    } else {
+        Err(Error::CheckpointInvalid {
+            name: name.to_string(),
+        })
+    }
+}
+
+fn write_checkpoint_meta(dir: &Path, info: &CheckpointInfo) -> io::Result<()> {
+    let value = json!({
+        "name": info.name,
+        "made": info.made,
+        "pending": info.pending,
+    });
+    fs::write(
+        dir.join(CHECKPOINT_META),
+        serde_json::to_vec_pretty(&value).map_err(io::Error::other)?,
+    )
+}
+
+fn read_checkpoint_meta(dir: &Path, fallback_name: &str) -> io::Result<CheckpointInfo> {
+    let value: Json = serde_json::from_slice(&fs::read(dir.join(CHECKPOINT_META))?)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    Ok(CheckpointInfo {
+        name: value["name"].as_str().unwrap_or(fallback_name).to_string(),
+        made: value["made"].as_u64().unwrap_or(0),
+        pending: usize::try_from(value["pending"].as_u64().unwrap_or(0)).unwrap_or(0),
+    })
+}
+
 impl LayerWorkspace {
     fn export_patch(&self, changes: &Changeset) -> Result<String, Error> {
         let base = self.base()?;
@@ -721,6 +826,20 @@ impl LayerWorkspace {
         match &self.place {
             Place::Temp { .. } => Ok(None),
             Place::Kept { id, .. } => take_lease(&self.home)?
+                .map(Some)
+                .ok_or_else(|| Error::KeptCopyBusy { id: id.to_string() }),
+        }
+    }
+
+    /// Takes the session lease unless this handle already holds it (an active session running on
+    /// this kept copy). Refuses with [`Error::KeptCopyBusy`] when another session holds it.
+    fn lease_if_unheld(&self) -> Result<Option<Locked>, Error> {
+        match &self.place {
+            Place::Temp { .. } => Ok(None),
+            Place::Kept {
+                session: Some(_), ..
+            } => Ok(None),
+            Place::Kept { id, session: None } => take_lease(&self.home)?
                 .map(Some)
                 .ok_or_else(|| Error::KeptCopyBusy { id: id.to_string() }),
         }
@@ -1059,6 +1178,141 @@ impl Workspace for LayerWorkspace {
             session: None,
         };
         Ok(id)
+    }
+
+    fn checkpoint(&self, name: &str) -> Result<CheckpointInfo, Error> {
+        validate_checkpoint_name(name)?;
+        let failed = Error::WorkspaceFailed;
+        let _lease = self.lease_if_unheld()?;
+        self.with_state(|state| {
+            let pending = changes(&self.upper, &self.source, &|path| state.reference(path))
+                .map_err(failed)?
+                .changeset
+                .len();
+            let root = self.home.join(CHECKPOINTS);
+            fs::create_dir_all(&root).map_err(failed)?;
+            let staging = TempDir::with_prefix_in(".checkpoint-", &root).map_err(failed)?;
+            let staged_upper = staging.path().join(LAYER_UPPER);
+            copy_upper_tree(&self.upper, &staged_upper).map_err(failed)?;
+            let info = CheckpointInfo {
+                name: name.to_string(),
+                made: now_seconds(),
+                pending,
+            };
+            write_checkpoint_meta(staging.path(), &info).map_err(failed)?;
+            let target = root.join(name);
+            let old = if target.exists() {
+                let backup = root.join(format!(".old-{name}-{}", now_seconds()));
+                let _ = fs::remove_dir_all(&backup);
+                fs::rename(&target, &backup).map_err(failed)?;
+                Some(backup)
+            } else {
+                None
+            };
+            let staged_dir = staging.keep();
+            if let Err(error) = fs::rename(&staged_dir, &target) {
+                let _ = fs::remove_dir_all(&staged_dir);
+                if let Some(backup) = old {
+                    let _ = fs::rename(&backup, &target);
+                }
+                return Err(failed(error));
+            }
+            if let Some(backup) = old {
+                let _ = fs::remove_dir_all(&backup);
+            }
+            Ok(info)
+        })
+    }
+
+    fn checkpoints(&self) -> Result<Vec<CheckpointInfo>, Error> {
+        let failed = Error::WorkspaceFailed;
+        let root = self.home.join(CHECKPOINTS);
+        let entries = match fs::read_dir(&root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(failed(error)),
+        };
+        let mut found = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(failed)?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if name.starts_with('.') || !is_checkpoint_name(name) {
+                continue;
+            }
+            let dir = entry.path();
+            if !dir.join(LAYER_UPPER).is_dir() {
+                continue;
+            }
+            let info = match read_checkpoint_meta(&dir, name) {
+                Ok(info) => info,
+                Err(_) => CheckpointInfo {
+                    name: name.to_string(),
+                    made: 0,
+                    pending: 0,
+                },
+            };
+            found.push(info);
+        }
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(found)
+    }
+
+    fn rewind(&mut self, name: &str) -> Result<CheckpointInfo, Error> {
+        validate_checkpoint_name(name)?;
+        let failed = Error::WorkspaceFailed;
+        let _lease = self.lease_if_unheld()?;
+        let (upper, source, layer_dir) = (
+            self.upper.clone(),
+            self.source.clone(),
+            self.home.join(LAYER),
+        );
+        let checkpoint_dir = self.home.join(CHECKPOINTS).join(name);
+        let saved_upper = checkpoint_dir.join(LAYER_UPPER);
+        self.with_state(|state| {
+            if !saved_upper.is_dir() {
+                return Err(Error::CheckpointUnknown {
+                    name: name.to_string(),
+                });
+            }
+            let staging = TempDir::with_prefix_in(".rewind-", &layer_dir).map_err(failed)?;
+            let staged_upper = staging.path().join(LAYER_UPPER);
+            copy_upper_tree(&saved_upper, &staged_upper).map_err(failed)?;
+            touch_upper_tree(&staged_upper).map_err(failed)?;
+            let backup = layer_dir.join(format!(".upper-old-{}", now_seconds()));
+            let _ = fs::remove_dir_all(&backup);
+            fs::rename(&upper, &backup).map_err(failed)?;
+            if let Err(error) = fs::rename(&staged_upper, &upper) {
+                let _ = fs::rename(&backup, &upper);
+                return Err(failed(error));
+            }
+            let _ = fs::remove_dir_all(&backup);
+            let work = layer_dir.join(LAYER_WORK);
+            let _ = fs::remove_dir_all(&work);
+            fs::create_dir_all(&work).map_err(failed)?;
+            let now_pending = changes(&upper, &source, &|path| state.reference(path))
+                .map_err(failed)?
+                .changeset;
+            let live_paths: BTreeSet<PathBuf> =
+                now_pending.paths().map(Path::to_path_buf).collect();
+            state.first_seen.retain(|path, _| live_paths.contains(path));
+            let started = state.session_started;
+            for path in live_paths {
+                state.first_seen.entry(path).or_insert(started);
+            }
+            let meta = read_checkpoint_meta(&checkpoint_dir, name).unwrap_or(CheckpointInfo {
+                name: name.to_string(),
+                made: 0,
+                pending: now_pending.len(),
+            });
+            Ok(CheckpointInfo {
+                name: meta.name,
+                made: meta.made,
+                pending: now_pending.len(),
+            })
+        })
     }
 
     fn end_session(&mut self) {
@@ -1832,6 +2086,106 @@ mod tests {
                 (String::new(), "target/\n".to_string()),
                 ("src".to_string(), "gen/\n".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn checkpoints_save_list_and_rewind_bash_writes() {
+        let s = scratch();
+        put(&s.source, "app.txt", "hello");
+        put(&s.source, "keep.txt", "stay");
+        let mut copy = LayerCloner::new(&s.base)
+            .with_kept(&s.kept)
+            .clone_workspace(&s.source)
+            .unwrap();
+
+        // Invalid checkpoint names are refused cleanly.
+        for bad in ["", ".", "..", "../escape", "a/b", "with space"] {
+            assert_eq!(
+                copy.checkpoint(bad).unwrap_err().code(),
+                ampoule_sandbox::ErrorCode::CheckpointInvalid
+            );
+            assert_eq!(
+                copy.rewind(bad).unwrap_err().code(),
+                ampoule_sandbox::ErrorCode::CheckpointInvalid
+            );
+        }
+        assert_eq!(
+            copy.rewind("missing").unwrap_err().code(),
+            ampoule_sandbox::ErrorCode::CheckpointUnknown
+        );
+
+        // Save initial clean checkpoint, then simulate bash writes (modify same-size file, add
+        // nested file and symlink, delete existing file via whiteout).
+        let clean = copy.checkpoint("clean").unwrap();
+        assert_eq!(clean.name, "clean");
+        assert_eq!(clean.pending, 0);
+
+        guest_file(copy.root(), "app.txt", "v1111", 0o100_644);
+        guest_file(copy.root(), "nested/added.txt", "step1", 0o100_644);
+        let step1 = copy.checkpoint("step1").unwrap();
+        assert_eq!(step1.pending, 3); // nested/, nested/added.txt, app.txt
+
+        // Further destructive bash writes after step1: same-size edit, extra file, whiteout delete.
+        guest_file(copy.root(), "app.txt", "v2222", 0o100_644);
+        guest_file(copy.root(), "trash.tmp", "boom", 0o100_644);
+        #[cfg(unix)]
+        {
+            ampoule_upper::write_whiteout(&copy.root().join("keep.txt")).unwrap();
+            sys::symlink(Path::new("app.txt"), &copy.root().join("link.txt")).unwrap();
+        }
+        assert!(copy.changes().unwrap().len() >= 5);
+
+        let listed = copy.checkpoints().unwrap();
+        let names: Vec<&str> = listed.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, vec!["clean", "step1"]);
+
+        // Rewind to step1: app.txt returns to "v1111", nested/added.txt remains, trash/whiteout/link gone.
+        let rewound = copy.rewind("step1").unwrap();
+        assert_eq!(rewound.name, "step1");
+        assert_eq!(rewound.pending, 3);
+        assert_eq!(
+            fs::read_to_string(copy.root().join("app.txt")).unwrap(),
+            "v1111"
+        );
+        assert_eq!(
+            fs::read_to_string(copy.root().join("nested/added.txt")).unwrap(),
+            "step1"
+        );
+        assert!(!copy.root().join("trash.tmp").exists());
+        assert!(!copy.root().join("keep.txt").exists());
+        assert!(!copy.root().join("link.txt").exists());
+        assert!(copy.changes().unwrap().deleted.is_empty());
+
+        // Keep the copy, reopen from store, and verify checkpoints survive persistence and can be
+        // rewound repeatedly (to clean, then back to step1!).
+        let id = copy.keep().unwrap();
+        drop(copy);
+
+        let store = LayerKept::new(&s.kept);
+        let mut reopened = store.open(&id).unwrap();
+        assert_eq!(reopened.checkpoints().unwrap().len(), 2);
+
+        let rewound_clean = reopened.rewind("clean").unwrap();
+        assert_eq!(rewound_clean.pending, 0);
+        assert!(reopened.changes().unwrap().is_empty());
+
+        let rewound_again = reopened.rewind("step1").unwrap();
+        assert_eq!(rewound_again.pending, 3);
+        assert_eq!(
+            fs::read_to_string(reopened.root().join("app.txt")).unwrap(),
+            "v1111"
+        );
+
+        // An active session lease blocks outside checkpoint/rewind with KeptCopyBusy.
+        let _active = store.open_for_session(&id).unwrap();
+        assert_eq!(
+            reopened.checkpoint("blocked").unwrap_err().code(),
+            ampoule_sandbox::ErrorCode::KeptCopyBusy
+        );
+        assert_eq!(
+            reopened.rewind("clean").unwrap_err().code(),
+            ampoule_sandbox::ErrorCode::KeptCopyBusy
         );
     }
 }

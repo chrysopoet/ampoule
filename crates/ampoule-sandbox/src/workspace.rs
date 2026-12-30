@@ -100,6 +100,33 @@ pub const LAYER_UPPER: &str = "upper";
 /// The overlay's work folder, under [`Layer::dir`].
 pub const LAYER_WORK: &str = "work";
 
+/// Regular expression matching every valid checkpoint name accepted by [`is_checkpoint_name`]:
+/// 1 to 64 ASCII letters, digits, `.`, `_` and `-`, excluding `.` and `..`.
+pub const CHECKPOINT_NAME_PATTERN: &str = r"^([A-Za-z0-9_-][A-Za-z0-9._-]{0,63}|\.[A-Za-z0-9_-][A-Za-z0-9._-]{0,62}|\.\.[A-Za-z0-9._-]{1,62})$";
+
+/// Whether `name` is a valid checkpoint name: 1 to 64 ASCII letters, digits, `.`, `_` and `-`,
+/// and neither `.` nor `..`.
+pub fn is_checkpoint_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name != "."
+        && name != ".."
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// Metadata for a named checkpoint of a workspace layer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckpointInfo {
+    /// The checkpoint's name, as [`is_checkpoint_name`] accepts it.
+    pub name: String,
+    /// When the checkpoint was saved, in seconds since the Unix epoch.
+    pub made: u64,
+    /// How many workspace changes the checkpoint holds relative to the caller's folder.
+    pub pending: usize,
+}
+
 /// A copy of a caller's folder. A command writes to the copy, and the caller reads what changed,
 /// applies it, discards it, or deletes the whole copy. Dropping a workspace that is not kept
 /// deletes it.
@@ -172,6 +199,34 @@ pub trait Workspace: Send {
     /// Keeps the copy on disk under an id, so it outlives this value. Keeping a kept copy
     /// returns its id.
     fn keep(&mut self) -> Result<KeptId, Error>;
+
+    /// Saves a named snapshot of the copy's current changes, replacing any earlier checkpoint of
+    /// the same name. Checkpoints stay with the copy until the copy is deleted.
+    fn checkpoint(&self, name: &str) -> Result<CheckpointInfo, Error> {
+        let _ = name;
+        Err(Error::WorkspaceFailed(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "this workspace does not support checkpoints",
+        )))
+    }
+
+    /// Lists every checkpoint saved on the copy, in name order.
+    fn checkpoints(&self) -> Result<Vec<CheckpointInfo>, Error> {
+        Err(Error::WorkspaceFailed(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "this workspace does not support checkpoints",
+        )))
+    }
+
+    /// Rewinds the copy to the named checkpoint, undoing all filesystem writes performed after it.
+    /// The checkpoint itself stays saved so it can be rewound to repeatedly.
+    fn rewind(&mut self, name: &str) -> Result<CheckpointInfo, Error> {
+        let _ = name;
+        Err(Error::WorkspaceFailed(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "this workspace does not support checkpoints",
+        )))
+    }
 
     /// Removes what the copy holds of its own at or under each seed path in `paths`, and each
     /// folder made only to hold one, and puts nothing of the caller's folder back: the copy then
@@ -404,6 +459,21 @@ impl Changes {
     /// See [`Workspace::ignore_files`].
     pub fn ignore_files(&self) -> Result<Vec<IgnoreFile>, Error> {
         self.with(|workspace| workspace.ignore_files())
+    }
+
+    /// See [`Workspace::checkpoint`].
+    pub fn checkpoint(&self, name: &str) -> Result<CheckpointInfo, Error> {
+        self.with(|workspace| workspace.checkpoint(name))
+    }
+
+    /// See [`Workspace::checkpoints`].
+    pub fn checkpoints(&self) -> Result<Vec<CheckpointInfo>, Error> {
+        self.with(|workspace| workspace.checkpoints())
+    }
+
+    /// See [`Workspace::rewind`].
+    pub fn rewind(&self, name: &str) -> Result<CheckpointInfo, Error> {
+        self.with(|workspace| workspace.rewind(name))
     }
 
     /// What was applied and discarded through this handle and its clones so far.

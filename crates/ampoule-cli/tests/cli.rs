@@ -288,11 +288,12 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
     // `kept_copy_unknown`, the patch's and the branch's four, `runner_refused` and
     // `runner_mismatch`, `tier_unsupported` of a machine's tier, and the session tree's
     // `fork_unknown`, `fork_stale` and `fork_budget_exceeded`, and `workspace_too_large` of a
-    // folder a world cannot hold, and the seeds' four: `seed_not_found`, `seed_changed`,
-    // `seed_path_shown` and `seed_source_missing`), the locations' two, the receipt's seven (four
-    // of its boundary log), the secret store's two and the toolchains' eight, plus `policy_exists`.
+    // folder a world cannot hold, the seeds' four: `seed_not_found`, `seed_changed`,
+    // `seed_path_shown` and `seed_source_missing`, and the checkpoints' two: `checkpoint_invalid`
+    // and `checkpoint_unknown`), the locations' two, the receipt's seven (four of its boundary
+    // log), the secret store's two and the toolchains' eight, plus `policy_exists`.
     // The sandbox's and the toolchains' `interrupted` is the command's, listed once.
-    assert_eq!(codes, 57);
+    assert_eq!(codes, 59);
 }
 
 /// `ampoule vm run`. The refusals need no machine; the real run is opt-in below.
@@ -4039,6 +4040,362 @@ fn zero_config_diff_apply_discard_and_receipt_verify_match_schema() {
     assert_eq!(json_error(&verify_bad, 3), "receipt_invalid");
 }
 
+#[cfg(unix)]
+#[test]
+fn session_checkpoint_and_rewind_cli_match_schema() {
+    use ampoule_sandbox::Cloner;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let project = tmp.path().join("repo");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(project.join("src")).unwrap();
+    fs::write(project.join("app.txt"), "hello\n").unwrap();
+    fs::write(project.join("keep.txt"), "stay\n").unwrap();
+
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&project)
+            .env("GIT_AUTHOR_NAME", "test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+            .env("GIT_COMMITTER_NAME", "test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", stderr(&out));
+    };
+    git(&["init", "-b", "main"]);
+    git(&["add", "."]);
+    git(&["commit", "-m", "initial"]);
+
+    let run_in = |args: &[&str]| -> Output {
+        Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .current_dir(&project)
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+
+    // With no kept copy yet, `session checkpoints` returns an empty list matching schema.
+    let empty_list = run_in(&["--json", "session", "checkpoints"]);
+    assert!(empty_list.status.success(), "{}", stderr(&empty_list));
+    let empty_doc: Json = serde_json::from_slice(&empty_list.stdout).unwrap();
+    assert_matches("session_checkpoints", &empty_doc);
+    assert!(empty_doc["id"].is_null());
+    assert_eq!(empty_doc["checkpoints"].as_array().unwrap().len(), 0);
+
+    // Invalid checkpoint names fail with `checkpoint_invalid` (exit 2).
+    let bad_name = run_in(&["--json", "session", "checkpoint", "../escape"]);
+    assert_eq!(json_error(&bad_name, 2), "checkpoint_invalid");
+
+    // Create a kept copy representing an active agent session layer.
+    let kept = home.join(".chrysopoet/ampoule/kept");
+    let mut copy = ampoule_clone::LayerCloner::new(home.join("copies"))
+        .with_kept(&kept)
+        .clone_workspace(&project)
+        .unwrap();
+    let copy_id = copy.keep().unwrap().to_string();
+    let upper = copy.root().to_path_buf();
+    drop(copy);
+
+    // Save `clean` checkpoint before any edits.
+    let cp_clean = run_in(&["--json", "session", "checkpoint", "clean"]);
+    assert!(cp_clean.status.success(), "{}", stderr(&cp_clean));
+    let cp_clean_doc: Json = serde_json::from_slice(&cp_clean.stdout).unwrap();
+    assert_matches("session_checkpoint", &cp_clean_doc);
+    assert_eq!(cp_clean_doc["id"], copy_id.as_str());
+    assert_eq!(cp_clean_doc["checkpoint"]["name"], "clean");
+    assert_eq!(cp_clean_doc["checkpoint"]["pending"], 0);
+
+    // Simulate step 1 bash writes and save `step1` checkpoint.
+    fs::write(upper.join("app.txt"), "step1\n").unwrap();
+    fs::write(upper.join("generated.txt"), "good\n").unwrap();
+    let cp_step1 = run_in(&["--json", "session", "checkpoint", "step1"]);
+    assert!(cp_step1.status.success(), "{}", stderr(&cp_step1));
+    let cp_step1_doc: Json = serde_json::from_slice(&cp_step1.stdout).unwrap();
+    assert_matches("session_checkpoint", &cp_step1_doc);
+    assert_eq!(cp_step1_doc["checkpoint"]["pending"], 2);
+
+    // Simulate destructive bash writes after `step1`: same-size overwrite, extra file, whiteout delete.
+    fs::write(upper.join("app.txt"), "oops!\n").unwrap();
+    fs::write(upper.join("junk.tmp"), "bad\n").unwrap();
+    ampoule_upper::write_whiteout(&upper.join("keep.txt")).unwrap();
+
+    // `session checkpoints` lists both saved checkpoints in sorted order.
+    let listed = run_in(&["--json", "session", "checkpoints"]);
+    assert!(listed.status.success(), "{}", stderr(&listed));
+    let listed_doc: Json = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_matches("session_checkpoints", &listed_doc);
+    assert_eq!(listed_doc["id"], copy_id.as_str());
+    let names: Vec<&str> = listed_doc["checkpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["clean", "step1"]);
+
+    // Missing checkpoint fails with `checkpoint_unknown` (exit 2).
+    let missing = run_in(&["--json", "session", "rewind", "does-not-exist"]);
+    assert_eq!(json_error(&missing, 2), "checkpoint_unknown");
+
+    // Rewind to `step1`: undoes destructive writes while keeping step1's changes intact.
+    let rewound = run_in(&["--json", "session", "rewind", "step1"]);
+    assert!(rewound.status.success(), "{}", stderr(&rewound));
+    let rewound_doc: Json = serde_json::from_slice(&rewound.stdout).unwrap();
+    assert_matches("session_rewind", &rewound_doc);
+    assert_eq!(rewound_doc["checkpoint"]["name"], "step1");
+    assert_eq!(rewound_doc["pending"], 2);
+    assert_eq!(
+        fs::read_to_string(upper.join("app.txt")).unwrap(),
+        "step1\n"
+    );
+    assert!(!upper.join("junk.tmp").exists());
+    assert!(!upper.join("keep.txt").exists());
+
+    // `ampoule diff` and `ampoule apply` reflect the rewound state accurately.
+    let diff = run_in(&["--json", "diff"]);
+    assert!(diff.status.success(), "{}", stderr(&diff));
+    let diff_doc: Json = serde_json::from_slice(&diff.stdout).unwrap();
+    assert_matches("diff", &diff_doc);
+    assert_eq!(diff_doc["pending"], 2);
+    assert!(diff_doc["patch"].as_str().unwrap().contains("+step1"));
+
+    // Rewinding to `clean` undoes everything; rewinding back to `step1` still works.
+    let rewound_clean = run_in(&["--json", "session", "rewind", "clean"]);
+    assert!(rewound_clean.status.success(), "{}", stderr(&rewound_clean));
+    let rewound_clean_doc: Json = serde_json::from_slice(&rewound_clean.stdout).unwrap();
+    assert_matches("session_rewind", &rewound_clean_doc);
+    assert_eq!(rewound_clean_doc["pending"], 0);
+
+    let rewound_again = run_in(&["--json", "session", "rewind", "step1"]);
+    assert!(rewound_again.status.success(), "{}", stderr(&rewound_again));
+    let applied = run_in(&["--json", "apply"]);
+    assert!(applied.status.success(), "{}", stderr(&applied));
+    assert_eq!(
+        fs::read_to_string(project.join("app.txt")).unwrap(),
+        "step1\n"
+    );
+    assert_eq!(
+        fs::read_to_string(project.join("generated.txt")).unwrap(),
+        "good\n"
+    );
+    assert_eq!(
+        fs::read_to_string(project.join("keep.txt")).unwrap(),
+        "stay\n"
+    );
+    assert!(!project.join("junk.tmp").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn fork_swarm_and_session_protocol_match_schema() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let project = tmp.path().join("project");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&project).unwrap();
+
+    let run_in = |args: &[&str]| -> Output {
+        Command::new(env!("CARGO_BIN_EXE_ampoule"))
+            .current_dir(&project)
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+
+    // `ampoule swarm` refuses missing inputs or invalid hosts before creating any workspace.
+    let no_inputs = run_in(&["--json", "swarm", "--", "sh", "-c", "cat"]);
+    assert_eq!(json_error(&no_inputs, 2), "usage");
+    let bad_file = run_in(&[
+        "--json",
+        "swarm",
+        "--inputs-file",
+        "/nonexistent/inputs.txt",
+        "--",
+        "sh",
+        "-c",
+        "cat",
+    ]);
+    assert_eq!(json_error(&bad_file, 2), "usage");
+    let bad_host = run_in(&[
+        "--json",
+        "swarm",
+        "--input",
+        "a",
+        "--allow-host",
+        "https://bad/url",
+        "--",
+        "sh",
+        "-c",
+        "cat",
+    ]);
+    assert_eq!(json_error(&bad_host, 2), "policy_invalid");
+
+    // `ampoule fork` refuses invalid priority or bad secret binding before creating any workspace.
+    let bad_priority = run_in(&[
+        "--json",
+        "fork",
+        "--call",
+        "a",
+        "--priority",
+        "realtime",
+        "--",
+        "sh",
+        "-c",
+        "cat",
+    ]);
+    assert_eq!(json_error(&bad_priority, 2), "usage");
+    let bad_secret = run_in(&[
+        "--json",
+        "fork",
+        "--call",
+        "a",
+        "--secret",
+        "NO_EQUALS",
+        "--",
+        "sh",
+        "-c",
+        "cat",
+    ]);
+    assert_eq!(json_error(&bad_secret, 2), "usage");
+    assert!(
+        !home.join("data/workroom").exists(),
+        "invalid swarm/fork flags must fail before initializing workspace storage"
+    );
+
+    // `ampoule session run` refuses malformed or unknown explicit `--id`.
+    let bad_id = run_in(&["--json", "session", "run", "--id", "not-hex", "--", "true"]);
+    let bad_id_err = stderr(&bad_id);
+    let last = bad_id_err.lines().last().unwrap();
+    let parsed: Json = serde_json::from_str(last).unwrap();
+    assert_matches("error", &parsed);
+    assert_eq!(bad_id.status.code(), Some(2));
+    assert_eq!(parsed["error"]["code"], "usage");
+
+    let unknown_id = run_in(&[
+        "--json",
+        "session",
+        "run",
+        "--id",
+        "0123456789abcdef0123456789abcdef",
+        "--",
+        "true",
+    ]);
+    let unknown_err = stderr(&unknown_id);
+    let last = unknown_err.lines().last().unwrap();
+    let parsed: Json = serde_json::from_str(last).unwrap();
+    assert_matches("error", &parsed);
+    assert_eq!(unknown_id.status.code(), Some(2));
+    assert_eq!(parsed["error"]["code"], "kept_copy_unknown");
+
+    // Validate `outputs.swarm`, `outputs.fork` (matched and missed), `input.vm_session_command`,
+    // and `outputs.vm_session_event` against the published schema.
+    let signed = receipt::signed_document();
+    let digest = "a".repeat(64);
+    let swarm_doc = serde_json::json!({
+        "source_digest": digest,
+        "kept_memory_bytes": 1048576,
+        "writable": false,
+        "elapsed_ms": 12,
+        "clones": [
+            {
+                "index": 0,
+                "input": "alpha",
+                "outcome": signed["outcome"],
+                "usage": signed["usage"],
+                "changeset": signed["changeset"],
+                "receipt": signed["receipt"],
+                "signature": signed["signature"],
+            },
+            {
+                "index": 1,
+                "input": "beta",
+                "error": {"code": "guest_lost", "message": "clone ended"},
+            }
+        ]
+    });
+    assert_matches("swarm", &swarm_doc);
+
+    let fork_hit = serde_json::json!({
+        "source_digest": digest,
+        "kept_memory_bytes": 1048576,
+        "writable": true,
+        "fork": 1,
+        "matched": true,
+        "reason": null,
+        "elapsed_ms": 9,
+        "outcome": signed["outcome"],
+        "usage": signed["usage"],
+        "changeset": signed["changeset"],
+        "receipt": signed["receipt"],
+        "signature": signed["signature"],
+    });
+    assert_matches("fork", &fork_hit);
+
+    let fork_miss = serde_json::json!({
+        "source_digest": digest,
+        "kept_memory_bytes": 1048576,
+        "writable": false,
+        "fork": 2,
+        "matched": false,
+        "reason": "call",
+        "elapsed_ms": 4,
+        "outcome": null,
+        "usage": null,
+        "changeset": null,
+        "receipt": null,
+        "signature": null,
+    });
+    assert_matches("fork", &fork_miss);
+
+    // Every new `vm session` event variant matches `outputs.vm_session_event`.
+    let events = [
+        serde_json::json!({"event": "checkpointed", "name": "cp1", "made": 100, "pending": 2}),
+        serde_json::json!({"event": "checkpoints", "checkpoints": [{"name": "cp1", "made": 100, "pending": 2}]}),
+        serde_json::json!({"event": "rewound", "name": "cp1", "made": 100, "pending": 2}),
+        serde_json::json!({"event": "kept", "digest": digest, "memory_bytes": 1048576, "writable": false}),
+        serde_json::json!({"event": "swarm", "source_digest": digest, "clones": swarm_doc["clones"]}),
+        serde_json::json!({"event": "forked", "fork": 1, "source_digest": digest}),
+        serde_json::json!({
+            "event": "adopted",
+            "fork": 1,
+            "matched": true,
+            "reason": null,
+            "outcome": signed["outcome"],
+            "usage": signed["usage"],
+            "changeset": signed["changeset"],
+            "receipt": signed["receipt"],
+            "signature": signed["signature"],
+        }),
+        serde_json::json!({
+            "event": "adopted",
+            "fork": 2,
+            "matched": false,
+            "reason": "stale",
+            "outcome": null,
+            "usage": null,
+            "changeset": null,
+            "receipt": null,
+            "signature": null,
+        }),
+        serde_json::json!({"event": "forks_discarded", "forks": [1, 2]}),
+        serde_json::json!({"event": "error", "line": 3, "error": {"code": "checkpoint_unknown", "message": "missing"}}),
+    ];
+    for event in &events {
+        assert_matches("vm_session_event", event);
+    }
+}
+
 /// Off Unix the VM sandbox and the native sandbox are not available yet (ADR p34v): a
 /// command that needs one refuses with `sandbox_unsupported` and says so, before it reads any
 /// argument. These run on Windows, under Wine in the crosscheck.
@@ -4081,5 +4438,17 @@ mod off_unix {
     fn top_level_run_refuses_with_sandbox_unsupported() {
         let error = refused(&["--json", "run", "--", "true"]);
         assert_eq!(error["error"]["code"], "sandbox_unsupported");
+    }
+
+    #[test]
+    fn session_swarm_and_fork_refuse_with_sandbox_unsupported() {
+        for args in [
+            &["--json", "session", "checkpoints"][..],
+            &["--json", "swarm", "--input", "a", "--", "true"],
+            &["--json", "fork", "--call", "a", "--", "true"],
+        ] {
+            let error = refused(args);
+            assert_eq!(error["error"]["code"], "sandbox_unsupported");
+        }
     }
 }

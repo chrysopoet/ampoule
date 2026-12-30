@@ -215,6 +215,11 @@ impl Forks {
         self.kept.push((source.clone(), turn));
     }
 
+    /// Clears all kept warm-world sources, for example after rewinding the workspace layer.
+    pub fn invalidate_sources(&mut self) {
+        self.kept.clear();
+    }
+
     pub fn check_source(&self, source: &CloneSource, turn: usize) -> Result<(), Error> {
         if self
             .kept

@@ -75,7 +75,7 @@ ampoule diff
 ampoule apply    # or: ampoule discard
 ```
 
-Grant temporary network hosts or host-bound secrets inline with `--allow-host HOST` and `--secret NAME=HOST`, and verify any run's signature with `ampoule --json run -- <cmd> | ampoule receipt verify`. Use `ampoule ready native` or `ampoule ready vm --dir .` to check prerequisites. The [run and review guide](docs/runs.md) covers policies, kept sessions, `--expect` previews and partial applies.
+Checkpoint and rewind bash writes inside a session (`ampoule session run`, `ampoule session checkpoint`, `ampoule session rewind`), or fan out parallel warm-world clones and speculative forks (`ampoule swarm`, `ampoule fork`). Grant temporary hosts or host-bound secrets inline with `--allow-host HOST` and `--secret NAME=HOST`, and verify any run's signature with `ampoule --json run -- <cmd> | ampoule receipt verify`. Use `ampoule ready native` or `ampoule ready vm --dir .` to check prerequisites. The [run and review guide](docs/runs.md) covers policies, checkpoints, swarms, `--expect` previews and partial applies.
 
 ## Explore further
 

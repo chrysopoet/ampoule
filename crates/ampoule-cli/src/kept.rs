@@ -524,6 +524,153 @@ pub fn quick_discard(
     Ok(out)
 }
 
+/// Resolves an explicit kept copy ID or the latest kept copy for `project` without creating any
+/// workspace.
+pub(crate) fn latest_kept_for(
+    store: &impl KeptCopies,
+    locations: &ampoule_data::Locations,
+    explicit_id: Option<String>,
+    project: &Path,
+) -> Result<Option<KeptInfo>, CliError> {
+    if let Some(raw) = explicit_id {
+        let id = id_of(&raw)?;
+        return Ok(Some(info_of(store, &id)?));
+    }
+    let project = canonical_or_owned(project);
+    let mut matching: Vec<KeptInfo> = store
+        .list()?
+        .into_iter()
+        .filter(|info| canonical_or_owned(&info.source) == project)
+        .collect();
+    matching.sort_by(|a, b| {
+        a.made
+            .cmp(&b.made)
+            .then_with(|| state_mtime(locations, &a.id).cmp(&state_mtime(locations, &b.id)))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    Ok(matching.pop())
+}
+
+fn checkpoint_json(info: &ampoule_sandbox::CheckpointInfo) -> Json {
+    json!({
+        "name": info.name,
+        "made": info.made,
+        "pending": info.pending,
+    })
+}
+
+/// `ampoule session checkpoint NAME`: saves a named checkpoint of the latest kept copy (or an
+/// explicit `--id`) so a later `ampoule session rewind NAME` can undo subsequent bash writes.
+pub fn session_checkpoint(
+    name: String,
+    id: Option<String>,
+    workspace: Option<PathBuf>,
+) -> Result<Answer, CliError> {
+    if !ampoule_sandbox::is_checkpoint_name(&name) {
+        return Err(CliError::Sandbox(
+            ampoule_sandbox::Error::CheckpointInvalid { name },
+        ));
+    }
+    let vm = ampoule_vm::Vm::here(std::sync::Arc::default())?;
+    let store = vm.kept();
+    let (target, _, project) = resolve_target(&store, vm.locations(), id, workspace, vec![])?;
+    let Some(info) = target else {
+        return Err(CliError::Usage(format!(
+            "no kept copy for {}; run `ampoule run --keep -- <cmd>` or `ampoule session run -- <cmd>` first",
+            project.display()
+        )));
+    };
+    let cp = store.open(&info.id)?.checkpoint(&name)?;
+    Ok(answer(
+        format!(
+            "checkpoint {} saved on {} ({} pending changes)\n",
+            cp.name, info.id, cp.pending
+        ),
+        json!({
+            "id": info.id.as_str(),
+            "source": info.source.display().to_string(),
+            "checkpoint": checkpoint_json(&cp),
+        }),
+    ))
+}
+
+/// `ampoule session checkpoints`: lists saved checkpoints on the latest kept copy (or `--id`).
+pub fn session_checkpoints(
+    id: Option<String>,
+    workspace: Option<PathBuf>,
+) -> Result<Answer, CliError> {
+    let vm = ampoule_vm::Vm::here(std::sync::Arc::default())?;
+    let store = vm.kept();
+    let (target, _, project) = resolve_target(&store, vm.locations(), id, workspace, vec![])?;
+    let Some(info) = target else {
+        return Ok(answer(
+            "no checkpoints\n".to_string(),
+            json!({
+                "id": null,
+                "source": project.display().to_string(),
+                "checkpoints": [],
+            }),
+        ));
+    };
+    let list = store.open(&info.id)?.checkpoints()?;
+    let text = if list.is_empty() {
+        "no checkpoints\n".to_string()
+    } else {
+        list.iter()
+            .map(|cp| format!("{}  {} pending changes\n", cp.name, cp.pending))
+            .collect()
+    };
+    Ok(answer(
+        text,
+        json!({
+            "id": info.id.as_str(),
+            "source": info.source.display().to_string(),
+            "checkpoints": list.iter().map(checkpoint_json).collect::<Vec<_>>(),
+        }),
+    ))
+}
+
+/// `ampoule session rewind NAME`: rewinds the latest kept copy (or `--id`) to the named
+/// checkpoint, undoing all filesystem writes made after it.
+pub fn session_rewind(
+    name: String,
+    id: Option<String>,
+    workspace: Option<PathBuf>,
+) -> Result<Answer, CliError> {
+    if !ampoule_sandbox::is_checkpoint_name(&name) {
+        return Err(CliError::Sandbox(
+            ampoule_sandbox::Error::CheckpointInvalid { name },
+        ));
+    }
+    let vm = ampoule_vm::Vm::here(std::sync::Arc::default())?;
+    let store = vm.kept();
+    let (target, _, project) = resolve_target(&store, vm.locations(), id, workspace, vec![])?;
+    let Some(info) = target else {
+        return Err(CliError::Usage(format!(
+            "no kept copy for {}; run `ampoule run --keep -- <cmd>` or `ampoule session run -- <cmd>` first",
+            project.display()
+        )));
+    };
+    let mut copy = store.open(&info.id)?;
+    let cp = copy.rewind(&name)?;
+    let listed = copy.list()?;
+    Ok(answer(
+        format!(
+            "rewound {} to checkpoint '{}' ({} pending changes)\n",
+            info.id,
+            cp.name,
+            listed.changeset.len()
+        ),
+        json!({
+            "id": info.id.as_str(),
+            "source": info.source.display().to_string(),
+            "checkpoint": checkpoint_json(&cp),
+            "pending": listed.changeset.len(),
+            "changeset": ampoule_receipt::changeset_json(&listed.changeset),
+        }),
+    ))
+}
+
 /// Does what `action` says.
 pub fn run(action: Action) -> Result<Answer, CliError> {
     let store = ampoule_vm::Vm::here(std::sync::Arc::default())?.kept();

@@ -95,3 +95,35 @@ pub(crate) fn clone_file(_from: &Path, _to: &Path) -> io::Result<()> {
 pub(crate) fn symlink(target: &Path, link: &Path) -> io::Result<()> {
     ampoule_sandbox::make_symlink(target, link)
 }
+
+/// Updates access and modification times of `path` to now without following symbolic links.
+#[cfg(unix)]
+pub(crate) fn touch_no_follow(path: &Path) -> io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let path = CString::new(path.as_os_str().as_bytes())?;
+    // SAFETY: `path` is a valid NUL-terminated string, and a null times pointer instructs
+    // `utimensat` to update both access and modification times to the current system clock.
+    let result = unsafe {
+        libc::utimensat(
+            libc::AT_FDCWD,
+            path.as_ptr(),
+            std::ptr::null(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Updates modification time of regular files on non-Unix systems.
+#[cfg(not(unix))]
+pub(crate) fn touch_no_follow(path: &Path) -> io::Result<()> {
+    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
+        let _ = file.set_modified(std::time::SystemTime::now());
+    }
+    Ok(())
+}

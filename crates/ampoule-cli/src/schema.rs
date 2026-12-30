@@ -46,6 +46,11 @@ pub fn document() -> Json {
         "outputs": {
             "run": run_output(),
             "diff": diff_output(),
+            "session_checkpoint": session_checkpoint_output(),
+            "session_checkpoints": session_checkpoints_output(),
+            "session_rewind": session_rewind_output(),
+            "swarm": swarm_output(),
+            "fork": fork_output(),
             "vm_run": vm_run_output(),
             "vm_session_event": crate::session::events_schema(vm_run_output()),
             "receipt_verify": { "type": "object", "required": ["valid", "public_key", "this_users_key"], "additionalProperties": false,
@@ -72,29 +77,7 @@ pub fn document() -> Json {
                 } },
             "receipt_key": { "type": "object", "required": ["public_key"], "additionalProperties": false,
                 "properties": { "public_key": { "type": "string", "pattern": public_key_pattern(), "description": "This user's public key, in hex: the ML-DSA-65 key, then the Ed25519 key." } } },
-            "native_run": { "type": "object", "required": ["exit_code", "peak_memory_bytes", "peak_footprint_bytes", "group_peak_footprint_bytes", "group_peak_memory_bytes", "stderr_tail", "gpu", "socket"], "additionalProperties": false,
-                "description": "How a program run by `native run` ended.",
-                "properties": {
-                    "exit_code": { "type": ["integer", "null"], "description": "The program's exit code; null when a signal ended it." },
-                    "peak_memory_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes: the helper becomes the program. Null when the system no longer gives it once the program has ended." },
-                    "peak_footprint_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "macOS: the lifetime peak physical footprint of the program's own process, which counts the GPU memory it held. Null elsewhere." },
-                    "group_peak_footprint_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "macOS: the sum of the lifetime peak physical footprints of the processes of the program's group at its stop. Null elsewhere." },
-                    "group_peak_memory_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "Linux and Windows: the sum of the lifetime peak resident memory of the group's processes at its stop. Null on macOS." },
-                    "stderr_tail": { "type": "string", "description": "The last 64 KiB at most of the program's standard error, as UTF-8 with invalid bytes replaced." },
-                    "gpu": { "type": "object", "required": ["granted", "enforced"], "additionalProperties": false,
-                        "description": "The GPU grant: a grant, and whether it is a guarantee.",
-                        "properties": {
-                            "granted": { "type": "boolean", "description": "Whether the caller granted the GPU, with --gpu." },
-                            "enforced": { "type": "boolean", "description": "Whether the system can withhold the GPU, so the grant holds: true on Linux, false on macOS, whose App Sandbox gives every program the GPU." },
-                        } },
-                    "socket": { "type": "object", "required": ["granted", "enforced", "path"], "additionalProperties": false,
-                        "description": "The socket grant: a grant, whether a program without one is kept from making one, and the path a caller connected to.",
-                        "properties": {
-                            "granted": { "type": "boolean", "description": "Whether the caller named a socket, with --socket." },
-                            "enforced": { "type": "boolean", "description": "Whether the system keeps a program without --socket from making a socket in its own folder: true on Linux, false on macOS." },
-                            "path": { "type": ["string", "null"], "description": "The path a caller connects to: a link in an owner-only folder to the socket the program binds. Null without --socket." },
-                        } },
-                } },
+            "native_run": native_run_output(),
             "error": { "$ref": "#/$defs/error" },
         },
     });
@@ -237,6 +220,155 @@ fn diff_output() -> Json {
             "pending": {"type": "integer", "minimum": 0, "description": "How many changes are selected."},
             "changeset": {"$ref": "#/$defs/changeset"},
             "patch": {"type": ["string", "null"], "description": "Unified Git patch against the copy's base commit, or null with --stat, outside Git, or with no pending changes."}
+        }
+    })
+}
+
+fn checkpoint_item_schema() -> Json {
+    json!({
+        "type": "object",
+        "required": ["name", "made", "pending"],
+        "additionalProperties": false,
+        "properties": {
+            "name": {"type": "string", "pattern": ampoule_sandbox::CHECKPOINT_NAME_PATTERN},
+            "made": {"type": "integer", "minimum": 0, "description": "When the checkpoint was saved, in seconds since the Unix epoch."},
+            "pending": {"type": "integer", "minimum": 0, "description": "How many pending workspace changes the checkpoint holds."}
+        }
+    })
+}
+
+/// The `--json` output of `ampoule session checkpoint`.
+fn session_checkpoint_output() -> Json {
+    json!({
+        "type": "object",
+        "required": ["id", "source", "checkpoint"],
+        "additionalProperties": false,
+        "description": "A named layer checkpoint saved on a kept copy.",
+        "properties": {
+            "id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+            "source": {"type": "string"},
+            "checkpoint": checkpoint_item_schema()
+        }
+    })
+}
+
+/// The `--json` output of `ampoule session checkpoints`.
+fn session_checkpoints_output() -> Json {
+    json!({
+        "type": "object",
+        "required": ["id", "source", "checkpoints"],
+        "additionalProperties": false,
+        "description": "Checkpoints saved on the latest kept copy for the project (or an explicit ID).",
+        "properties": {
+            "id": {"type": ["string", "null"], "pattern": "^[0-9a-f]{32}$"},
+            "source": {"type": "string"},
+            "checkpoints": {"type": "array", "items": checkpoint_item_schema()}
+        }
+    })
+}
+
+/// The `--json` output of `ampoule session rewind`.
+fn session_rewind_output() -> Json {
+    json!({
+        "type": "object",
+        "required": ["id", "source", "checkpoint", "pending", "changeset"],
+        "additionalProperties": false,
+        "description": "Result of rewinding a kept copy's layer to a saved checkpoint, undoing subsequent filesystem writes.",
+        "properties": {
+            "id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+            "source": {"type": "string"},
+            "checkpoint": checkpoint_item_schema(),
+            "pending": {"type": "integer", "minimum": 0},
+            "changeset": {"$ref": "#/$defs/changeset"}
+        }
+    })
+}
+
+/// The `--json` output of `ampoule swarm`.
+fn swarm_output() -> Json {
+    let run = vm_run_output();
+    let outcome = run["properties"]["outcome"].clone();
+    let usage = run["properties"]["usage"].clone();
+    let receipt = run["properties"]["receipt"].clone();
+    let signature = run["properties"]["signature"].clone();
+    json!({
+        "type": "object",
+        "required": ["source_digest", "kept_memory_bytes", "writable", "elapsed_ms", "clones"],
+        "additionalProperties": false,
+        "description": "Parallel warm-world clones run by `ampoule swarm`, each with its outcome, usage, changeset and signed receipt.",
+        "properties": {
+            "source_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "kept_memory_bytes": {"type": "integer", "minimum": 0},
+            "writable": {"type": "boolean"},
+            "elapsed_ms": {"type": "integer", "minimum": 0},
+            "clones": {
+                "type": "array",
+                "items": {
+                    "oneOf": [
+                        {
+                            "type": "object",
+                            "required": ["index", "input", "outcome", "usage", "changeset", "receipt", "signature"],
+                            "additionalProperties": false,
+                            "properties": {
+                                "index": {"type": "integer", "minimum": 0},
+                                "input": {"type": "string"},
+                                "outcome": outcome,
+                                "usage": usage,
+                                "changeset": {"$ref": "#/$defs/changeset"},
+                                "receipt": receipt,
+                                "signature": signature
+                            }
+                        },
+                        {
+                            "type": "object",
+                            "required": ["index", "input", "error"],
+                            "additionalProperties": false,
+                            "properties": {
+                                "index": {"type": "integer", "minimum": 0},
+                                "input": {"type": "string"},
+                                "error": {
+                                    "type": "object",
+                                    "required": ["code", "message"],
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "code": {"type": "string"},
+                                        "message": {"type": "string"}
+                                    }
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    })
+}
+
+/// The `--json` output of `ampoule fork`.
+fn fork_output() -> Json {
+    let run = vm_run_output();
+    let outcome = run["properties"]["outcome"].clone();
+    let usage = run["properties"]["usage"].clone();
+    let receipt = run["properties"]["receipt"].clone();
+    let signature = run["properties"]["signature"].clone();
+    json!({
+        "type": "object",
+        "required": ["source_digest", "kept_memory_bytes", "writable", "fork", "matched", "reason", "elapsed_ms", "outcome", "usage", "changeset", "receipt", "signature"],
+        "additionalProperties": false,
+        "description": "Result of speculatively forking a warm world with `ampoule fork` and adopting it against the actual call.",
+        "properties": {
+            "source_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "kept_memory_bytes": {"type": "integer", "minimum": 0},
+            "writable": {"type": "boolean"},
+            "fork": {"type": "integer", "minimum": 1},
+            "matched": {"type": "boolean"},
+            "reason": {"enum": ["call", "stale", null]},
+            "elapsed_ms": {"type": "integer", "minimum": 0},
+            "outcome": {"oneOf": [outcome, {"type": "null"}]},
+            "usage": {"oneOf": [usage, {"type": "null"}]},
+            "changeset": {"oneOf": [{"$ref": "#/$defs/changeset"}, {"type": "null"}]},
+            "receipt": {"oneOf": [receipt, {"type": "null"}]},
+            "signature": {"oneOf": [signature, {"type": "null"}]}
         }
     })
 }
@@ -480,4 +612,52 @@ fn boundary_log() -> Json {
             "value": {"type": "string", "pattern": format!("^[0-9a-f]{{{}}}$", 2 * ampoule_receipt::SIGNATURE_BYTES)}
         }}
     }})
+}
+
+/// The schema of `native run --json`.
+fn native_run_output() -> Json {
+    json!({
+        "type": "object",
+        "required": [
+            "exit_code",
+            "peak_memory_bytes",
+            "peak_footprint_bytes",
+            "group_peak_footprint_bytes",
+            "group_peak_memory_bytes",
+            "stderr_tail",
+            "gpu",
+            "socket"
+        ],
+        "additionalProperties": false,
+        "description": "How a program run by `native run` ended.",
+        "properties": {
+            "exit_code": { "type": ["integer", "null"], "description": "The program's exit code; null when a signal ended it." },
+            "peak_memory_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "The largest resident memory of the program's own process, in bytes: the helper becomes the program. Null when the system no longer gives it once the program has ended." },
+            "peak_footprint_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "macOS: the lifetime peak physical footprint of the program's own process, which counts the GPU memory it held. Null elsewhere." },
+            "group_peak_footprint_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "macOS: the sum of the lifetime peak physical footprints of the processes of the program's group at its stop. Null elsewhere." },
+            "group_peak_memory_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "Linux and Windows: the sum of the lifetime peak resident memory of the group's processes at its stop. Null on macOS." },
+            "stderr_tail": { "type": "string", "description": "The last 64 KiB at most of the program's standard error, as UTF-8 with invalid bytes replaced." },
+            "gpu": {
+                "type": "object",
+                "required": ["granted", "enforced"],
+                "additionalProperties": false,
+                "description": "The GPU grant: a grant, and whether it is a guarantee.",
+                "properties": {
+                    "granted": { "type": "boolean", "description": "Whether the caller granted the GPU, with --gpu." },
+                    "enforced": { "type": "boolean", "description": "Whether the system can withhold the GPU, so the grant holds: true on Linux, false on macOS, whose App Sandbox gives every program the GPU." }
+                }
+            },
+            "socket": {
+                "type": "object",
+                "required": ["granted", "enforced", "path"],
+                "additionalProperties": false,
+                "description": "The socket grant: a grant, whether a program without one is kept from making one, and the path a caller connected to.",
+                "properties": {
+                    "granted": { "type": "boolean", "description": "Whether the caller named a socket, with --socket." },
+                    "enforced": { "type": "boolean", "description": "Whether the system keeps a program without --socket from making a socket in its own folder: true on Linux, false on macOS." },
+                    "path": { "type": ["string", "null"], "description": "The path a caller connects to: a link in an owner-only folder to the socket the program binds. Null without --socket." }
+                }
+            }
+        }
+    })
 }
