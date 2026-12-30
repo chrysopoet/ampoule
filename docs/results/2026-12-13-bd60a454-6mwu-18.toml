@@ -1,0 +1,6 @@
+date = "2026-12-13"
+rev = "bd60a4540323781a0edf0ddb52afa88519b8270e"
+claim = "chrysopoet/ampoule/34ff/c9"
+check = "test crates/ampoule-install/tests/install.rs::a_host_the_plan_does_not_allow_is_refused"
+status = "fail"
+note = "no test named a_host_the_plan_does_not_allow_is_refused ran"

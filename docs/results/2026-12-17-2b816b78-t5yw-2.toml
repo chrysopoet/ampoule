@@ -1,0 +1,5 @@
+date = "2026-12-17"
+rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
+claim = "chrysopoet/ampoule/47ha/c9"
+check = "test crates/ampoule-sandbox/src/view.rs::a_folder_with_no_tag_or_a_wrong_one_is_shown_though_ignored"
+status = "pass"

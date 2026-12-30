@@ -1,0 +1,5 @@
+date = "2026-12-17"
+rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
+claim = "chrysopoet/ampoule/47ha/c5"
+check = "test crates/ampoule-belljar/src/protocol.rs::a_command_line_reads_back_as_it_was_made"
+status = "pass"

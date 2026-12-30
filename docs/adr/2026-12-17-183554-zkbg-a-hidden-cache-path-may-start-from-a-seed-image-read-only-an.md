@@ -1,4 +1,54 @@
-# ADR chrysopoet/ampoule/zkbg: A hidden cache path may start from a seed image, read only and copied on write
++++
+id = "chrysopoet/ampoule/zkbg"
+area = "design"
+needs = ["chrysopoet/ampoule/47ha"]
+
+[[claim]]
+id = "c1"
+text = "A seed shows its entries under a hidden path of the composed folder, and a guest's write there goes to the upper folder, never to the image"
+check = "test crates/ampoule-belljar/src/compose.rs::a_seed_shows_under_a_hidden_path_and_takes_no_write"
+
+[[claim]]
+id = "c2"
+text = "A seed at a path the guest is shown is refused with seed_path_shown before a copy is made"
+check = "test crates/ampoule-consumer/tests/seeds.rs::a_seed_at_a_path_the_guest_is_shown_is_refused_and_leaves_no_copy"
+
+[[claim]]
+id = "c3"
+text = "A change at or under a seed is set aside as ignored, and one beside it is reviewed"
+check = "test crates/ampoule-sandbox/src/run.rs::a_change_at_a_seed_is_set_aside_and_one_beside_it_is_kept"
+
+[[claim]]
+id = "c4"
+text = "The receipt names each seed, and a seeded copy is kept with nothing at the seed's path in its list or patch"
+check = "test crates/ampoule-consumer/tests/seeds.rs::the_receipt_names_each_seed"
+
+[[claim]]
+id = "c5"
+text = "Keeping a seeded copy removes the guest's writes at the seed's path, puts nothing of the caller's hidden folder back, and follows no link the guest made"
+check = "test crates/ampoule-clone/src/layer.rs::dropping_seeds_removes_the_guests_writes_and_puts_back_nothing_of_the_callers_folder"
+
+[[claim]]
+id = "c6"
+text = "A seed's image whose SHA-256 differs from its digest is refused with seed_changed"
+check = "test crates/ampoule-vm/src/seeds.rs::a_seed_whose_image_differs_from_its_digest_is_refused"
+
+[[claim]]
+id = "c7"
+text = "seed make keeps only the named paths and follows no link"
+check = "test crates/ampoule-belljar/src/seed.rs::seed_make_holds_only_the_named_paths_and_follows_no_link"
+
+[[claim]]
+id = "c8"
+text = "seed make, list and delete work from the command, and each refusal has its code"
+check = "test crates/ampoule-cli/tests/cli.rs::a_seed_is_made_listed_and_deleted_and_each_refusal_has_its_code"
+
+[[claim]]
+id = "c9"
+text = "In a real VM a seed is shown read only, a seeded copy kept and applied never reaches the seed's path, and a seed over a shown path is refused"
+check = "command AMPOULE_TEST_TOOLCHAINS=\"$HOME/.chrysopoet/ampoule/toolchains\" cargo test --quiet -p ampoule-cli --test cli vm::a_real_run_is_shown_a_seed_read_only_and_never_applies_it -- --ignored --exact --test-threads 1"
++++
+# A hidden cache path may start from a seed image, read only and copied on write
 
 ## Context
 
@@ -6,7 +56,7 @@ A session's copy is a layer over the project folder, and a cache folder of the p
 
 A cache that one run writes and a later run reads would remove that cost, and would let a run leave something that a later run trusts and runs: a changed object in the build folder, linked into the next test binary. A run executes the project's code, which an agent may have changed, so such a cache lets one bad run outlive itself.
 
-## Decision
+## Current State
 
 - **A seed is a carboy image that a hidden path of the copy starts from.** `vm session --seed PATH=DIGEST` puts the image under the copy's own upper folder at `PATH`, in overlayfs's form: the guest sees the image's entries there, and what it writes there goes to the copy, never to the image. The image is mapped read only, as a toolchain's disk is. Each run's writes end with its copy, so no run can leave anything for another through a seed.
 - **Only a hidden path takes a seed.** `PATH` is relative and inside the project, and the guest is shown nothing of the project folder there: the path is absent from it, or hidden ([ADR 47ha](2026-12-17-120531-47ha-the-guest-is-not-shown-caches-or-skipped-paths-of-the-projec.md)). A seed over a shown path would hide the project's own files, so it is refused with `seed_path_shown`. The changes at a seed's path are ignored changes, as any write at a hidden path is.

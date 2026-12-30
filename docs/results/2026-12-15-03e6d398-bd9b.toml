@@ -1,14 +1,5 @@
-commit = "03e6d398323f280efdd2c2889b37b9c438d0070b"
-date = 2026-12-15
-
-[[result]]
+date = "2026-12-15"
+rev = "03e6d398323f280efdd2c2889b37b9c438d0070b"
+claim = "chrysopoet/ampoule/nbn5/c1"
 check = "test crates/ampoule-belljar/tests/machine.rs::the_machine_contract_passes_for_the_belljar_tier"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-belljar/tests/runner.rs::the_runner_answers_each_request_of_the_host"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-belljar/src/command.rs::the_environment_starts_with_home_and_path_and_takes_the_last_value_of_a_name"
-verdict = "pass"
+status = "pass"

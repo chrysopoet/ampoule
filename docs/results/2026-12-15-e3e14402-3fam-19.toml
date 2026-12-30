@@ -1,0 +1,5 @@
+date = "2026-12-15"
+rev = "e3e14402ce72efb69d7ffed4a78d031f509cc58c"
+claim = "chrysopoet/ampoule/nbn5/c18"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_turn_sees_the_hosts_edits_refreshed_by_carboy"
+status = "pass"

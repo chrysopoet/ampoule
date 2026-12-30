@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "25ed4a2547454adb7b0907a12ac17de2dfb85127"
+claim = "chrysopoet/ampoule/34ff/c14"
+check = "test crates/ampoule-install/tests/network.rs::a_plan_that_names_a_pattern_or_no_host_name_is_unavailable"
+status = "pass"

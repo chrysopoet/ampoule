@@ -1,0 +1,5 @@
+date = "2026-12-16"
+rev = "e1fe43ed0c97b7f9d8659a22ac3bf058291c91cf"
+claim = "chrysopoet/ampoule/8tu2/c7"
+check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-session-tree --group direct-4 --require-passed && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-session-tree --group forked-1 --require-passed && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-session-tree --group forked-4 --require-passed && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-session-tree --group forked-8 --require-passed && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-session-tree --group missed-4 --require-passed"
+status = "pass"

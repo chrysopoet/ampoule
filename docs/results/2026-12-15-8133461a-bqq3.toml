@@ -1,18 +1,5 @@
-commit = "8133461a2bb70783005767bb8e9e7f1558f5e7c8"
-date = 2026-12-15
-
-[[result]]
+date = "2026-12-15"
+rev = "8133461a2bb70783005767bb8e9e7f1558f5e7c8"
+claim = "chrysopoet/ampoule/nbn5/c1"
 check = "test crates/ampoule-belljar/tests/machine.rs::the_machine_contract_passes_for_the_belljar_tier"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-belljar/tests/runner.rs::a_terminal_commands_resize_and_interrupt_key_reach_its_world_as_signals"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-belljar/src/terminal.rs::the_interrupt_and_quit_keys_send_signals_only_while_the_terminal_sends_them"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-belljar/src/terminal.rs::a_new_terminal_sends_signals_on_its_usual_keys_and_takes_a_size"
-verdict = "pass"
+status = "pass"

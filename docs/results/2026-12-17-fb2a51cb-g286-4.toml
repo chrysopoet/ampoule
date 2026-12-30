@@ -1,0 +1,5 @@
+date = "2026-12-17"
+rev = "fb2a51cbacd2c977ad475418bcfae5a8089640a1"
+claim = "chrysopoet/ampoule/zkbg/c4"
+check = "test crates/ampoule-consumer/tests/seeds.rs::the_receipt_names_each_seed"
+status = "pass"

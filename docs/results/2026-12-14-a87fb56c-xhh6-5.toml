@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "a87fb56cbda90912b6b69af1c995fa7ba3612ac7"
+claim = "chrysopoet/ampoule/nbn5/c8"
+check = "test crates/ampoule-belljar/src/compose.rs::each_grant_is_packed_at_its_guest_path_over_the_root"
+status = "pass"

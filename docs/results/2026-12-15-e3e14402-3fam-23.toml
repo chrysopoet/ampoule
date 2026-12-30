@@ -1,0 +1,5 @@
+date = "2026-12-15"
+rev = "e3e14402ce72efb69d7ffed4a78d031f509cc58c"
+claim = "chrysopoet/ampoule/nbn5/c22"
+check = "command ledgerbook compare --measurement ampoule-turns --batch 20261214T211844-9cbc --observation tree_peak_footprint --a before-still --b after-still --require-better before-still"
+status = "pass"

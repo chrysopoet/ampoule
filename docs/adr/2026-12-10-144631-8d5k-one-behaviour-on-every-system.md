@@ -1,10 +1,40 @@
-# ADR chrysopoet/ampoule/8d5k: One behaviour on every system
++++
+id = "chrysopoet/ampoule/8d5k"
+area = "data"
+needs = ["chrysopoet/ampoule/cz6e"]
+
+[[claim]]
+id = "c1"
+text = "An absolute policy path is accepted on every system"
+check = "test crates/ampoule-policy/tests/policy.rs::an_absolute_policy_path_is_accepted_on_every_system"
+
+[[claim]]
+id = "c2"
+text = "A relative policy path is refused on every system"
+check = "test crates/ampoule-policy/tests/policy.rs::a_relative_policy_path_is_refused_on_every_system"
+
+[[claim]]
+id = "c3"
+text = "A relative path is named with slashes on every system"
+check = "test crates/ampoule-sandbox/src/changeset.rs::a_relative_path_is_named_with_slashes_on_every_system"
+
+[[claim]]
+id = "c4"
+text = "A kept layer is listed, opened, held by one session and deleted"
+check = "test crates/ampoule-clone/src/layer.rs::a_kept_layer_is_listed_opened_held_by_one_session_and_deleted"
+
+[[claim]]
+id = "c5"
+text = "A change made in one session is a conflict when the project changes it before the next"
+check = "test crates/ampoule-clone/src/layer.rs::a_change_made_in_one_session_is_a_conflict_when_the_project_changes_it_before_the_next"
++++
+# One behaviour on every system
 
 ## Context
 
 The compatibility principles require one behaviour on every system, so a policy file, a receipt and a workspace must mean the same on each. Five places in the product code behave differently on Windows unless a rule fixes them, or say nothing about it. Each is a decision below. The VM sandbox and the native sandboxes are Unix only ([ADR cz6e](2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)), so none of this is about enforcing a sandbox on Windows.
 
-## Decision
+## Current State
 
 ### Policy paths are absolute on every system
 

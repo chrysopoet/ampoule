@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "7c9de2d78069dfab3c4f5cc09965eb27f288c64c"
+claim = "chrysopoet/ampoule/494k/c4"
+check = "command ledgerbook compare --measurement ampoule-changeset --observation changes_ms --a copy-head --b copy-work --require-not-worse copy-work"
+status = "pass"

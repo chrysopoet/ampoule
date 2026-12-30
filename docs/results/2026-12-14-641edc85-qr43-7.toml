@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "641edc85c8a3c699e442433899ec174b98fb6adf"
+claim = "chrysopoet/ampoule/34ff/c7"
+check = "test crates/ampoule-install/tests/install.rs::a_plan_for_another_architecture_is_unavailable_and_nothing_runs"
+status = "pass"

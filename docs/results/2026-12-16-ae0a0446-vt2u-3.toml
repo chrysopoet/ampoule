@@ -1,0 +1,5 @@
+date = "2026-12-16"
+rev = "ae0a04467b979d2f1056a9e03f9efd84b66804e3"
+claim = "chrysopoet/ampoule/8tu2/c3"
+check = "test crates/ampoule-consumer/tests/consumer.rs::discarded_forks_are_stopped_and_a_session_stops_its_forks_when_it_ends"
+status = "pass"

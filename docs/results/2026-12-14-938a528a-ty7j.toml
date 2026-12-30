@@ -1,50 +1,5 @@
-commit = "938a528a56224e72f72181d2e98cca5f69b485d6"
-date = 2026-12-14
-
-[[result]]
+date = "2026-12-14"
+rev = "938a528a56224e72f72181d2e98cca5f69b485d6"
+claim = "chrysopoet/ampoule/m8p3/c1"
 check = "command cargo test -p ampoule-carboy --test carboy"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-krun/tests/machine.rs::disks_are_mounted_read_only_at_their_paths_in_the_order_given"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-krun/tests/machine.rs::a_read_only_grant_of_many_small_files_is_a_disk_in_the_guest_and_its_image_is_removed"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-potion/tests/packs.rs::a_changed_sidecar_fails_its_check_and_a_missing_one_is_built_again"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-agent/src/init.rs::block_devices_are_named_as_linux_names_them"
-verdict = "pass"
-
-[[result]]
-check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" compare --measurement ampoule-grant-disks --observation read_ms --a erofs-crates --b disk-crates --require-not-worse disk-crates --tolerance 10 && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" compare --measurement ampoule-grant-disks --observation read_ms --a erofs-files --b disk-files --require-not-worse disk-files --tolerance 30"
-verdict = "pass"
-
-[[result]]
-check = "measurement ampoule-grant-disks write_ms disk-crates erofs-crates"
-verdict = "pass"
-note = "write_ms gains 9.5%, the bound is 5%"
-
-[[result]]
-check = "measurement ampoule-grant-disks write_ms disk-files erofs-files"
-verdict = "pass"
-note = "write_ms gains 65.4%, the bound is 50%"
-
-[[result]]
-check = "measurement ampoule-grant-disks read_ms disk-crates share-crates"
-verdict = "pass"
-note = "read_ms gains 38.8%, the bound is 30%"
-
-[[result]]
-check = "measurement ampoule-grant-disks read_ms disk-files share-files"
-verdict = "pass"
-note = "read_ms gains 93.6%, the bound is 80%"
-
-[[result]]
-check = "test crates/ampoule-cli/tests/architecture.rs::no_erofs_writer_is_left"
-verdict = "pass"
+status = "pass"

@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "8b0fa7e48ed9e20d154533784a57d75de6c7d113"
+claim = "chrysopoet/ampoule/8d5k/c3"
+check = "test crates/ampoule-sandbox/src/changeset.rs::a_relative_path_is_named_with_slashes_on_every_system"
+status = "pass"

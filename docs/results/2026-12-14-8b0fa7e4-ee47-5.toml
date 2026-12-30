@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "8b0fa7e48ed9e20d154533784a57d75de6c7d113"
+claim = "chrysopoet/ampoule/p34v/c5"
+check = "test crates/ampoule-policy/tests/properties.rs::the_schema_accepts_exactly_the_files_the_product_accepts"
+status = "pass"

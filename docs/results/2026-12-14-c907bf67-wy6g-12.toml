@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "c907bf67d61094c059fa716ef41d70ed7d6b9d20"
+claim = "chrysopoet/ampoule/34ff/c12"
+check = "test crates/ampoule-install/tests/install.rs::an_install_that_cannot_start_leaves_no_workspace_behind"
+status = "pass"

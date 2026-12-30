@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "2b4ada15ac95df76e28fb167ad2f2575aa06dbca"
+claim = "chrysopoet/ampoule/cz6e/c4"
+check = "test crates/ampoule-receipt/tests/receipt.rs::a_changed_decision_fails_the_receipts_check_at_its_index"
+status = "pass"

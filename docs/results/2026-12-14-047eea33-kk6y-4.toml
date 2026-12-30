@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "047eea33d1740fef18bba1d1ca95e6843983af4d"
+claim = "chrysopoet/ampoule/nbn5/c7"
+check = "test crates/ampoule-belljar/src/apply.rs::each_change_reaches_the_folder_it_belongs_to"
+status = "pass"

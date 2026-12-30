@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "8b0fa7e48ed9e20d154533784a57d75de6c7d113"
+claim = "chrysopoet/ampoule/cz6e/c5"
+check = "test crates/ampoule-receipt/tests/receipt.rs::the_boundary_log_holds_each_decision_in_order_sealed_with_the_receipts_key"
+status = "pass"

@@ -1,0 +1,5 @@
+date = "2026-12-15"
+rev = "e3e14402ce72efb69d7ffed4a78d031f509cc58c"
+claim = "chrysopoet/ampoule/kk9u/c16"
+check = "test crates/ampoule-belljar/tests/overlay.rs::a_runs_changes_under_a_layer_reach_its_upper_folder_and_the_layer_workspace_applies_them"
+status = "pass"

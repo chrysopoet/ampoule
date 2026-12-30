@@ -1,38 +1,5 @@
-commit = "fb2a51cbacd2c977ad475418bcfae5a8089640a1"
-date = 2026-12-17
-
-[[result]]
+date = "2026-12-17"
+rev = "fb2a51cbacd2c977ad475418bcfae5a8089640a1"
+claim = "chrysopoet/ampoule/zkbg/c1"
 check = "test crates/ampoule-belljar/src/compose.rs::a_seed_shows_under_a_hidden_path_and_takes_no_write"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-consumer/tests/seeds.rs::a_seed_at_a_path_the_guest_is_shown_is_refused_and_leaves_no_copy"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-sandbox/src/run.rs::a_change_at_a_seed_is_set_aside_and_one_beside_it_is_kept"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-consumer/tests/seeds.rs::the_receipt_names_each_seed"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-clone/src/layer.rs::dropping_seeds_removes_the_guests_writes_and_puts_back_nothing_of_the_callers_folder"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-vm/src/seeds.rs::a_seed_whose_image_differs_from_its_digest_is_refused"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-belljar/src/seed.rs::seed_make_holds_only_the_named_paths_and_follows_no_link"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-cli/tests/cli.rs::a_seed_is_made_listed_and_deleted_and_each_refusal_has_its_code"
-verdict = "pass"
-
-[[result]]
-check = "command AMPOULE_TEST_TOOLCHAINS=\"$HOME/.chrysopoet/ampoule/toolchains\" cargo test --quiet -p ampoule-cli --test cli vm::a_real_run_is_shown_a_seed_read_only_and_never_applies_it -- --ignored --exact --test-threads 1"
-verdict = "pass"
+status = "pass"

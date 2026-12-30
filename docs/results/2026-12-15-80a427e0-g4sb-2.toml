@@ -1,0 +1,5 @@
+date = "2026-12-15"
+rev = "80a427e0a43ab33f6f92c16da47ceba08470f258"
+claim = "chrysopoet/ampoule/kk9u/c28"
+check = "command cargo build --workspace && cargo test -p ampoule-cli --test cli vm::a_fresh_machine_builds_every_pack_with_no_guest_image_and_a_rust_project_builds -- --ignored --exact"
+status = "pass"

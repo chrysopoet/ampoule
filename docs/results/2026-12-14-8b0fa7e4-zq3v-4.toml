@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "8b0fa7e48ed9e20d154533784a57d75de6c7d113"
+claim = "chrysopoet/ampoule/8d5k/c4"
+check = "test crates/ampoule-clone/src/layer.rs::a_kept_layer_is_listed_opened_held_by_one_session_and_deleted"
+status = "pass"

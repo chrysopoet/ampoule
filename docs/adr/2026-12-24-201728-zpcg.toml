@@ -1,6 +1,0 @@
-area = "quality"
-
-[[claim]]
-id = "c1"
-text = "Signed, unsigned and missing runner fixtures give distinct results and the unsigned case explains the required entitlement."
-check = "test crates/ampoule-belljar/tests/runner.rs::runner_signature_diagnosis"

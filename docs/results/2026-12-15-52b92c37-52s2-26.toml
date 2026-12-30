@@ -1,0 +1,5 @@
+date = "2026-12-15"
+rev = "52b92c3762108c1ca9d359d6c60faaad0c1495aa"
+claim = "chrysopoet/ampoule/nbn5/c28"
+check = "test crates/ampoule-belljar/src/terminal.rs::the_interrupt_and_quit_keys_send_signals_only_while_the_terminal_sends_them"
+status = "pass"

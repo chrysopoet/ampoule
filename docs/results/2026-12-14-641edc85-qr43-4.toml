@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "641edc85c8a3c699e442433899ec174b98fb6adf"
+claim = "chrysopoet/ampoule/34ff/c4"
+check = "test crates/ampoule-channel/tests/channel.rs::a_cancel_wakes_a_waiting_receive_and_the_peer_is_told"
+status = "pass"

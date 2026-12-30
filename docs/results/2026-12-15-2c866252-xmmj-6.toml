@@ -1,0 +1,5 @@
+date = "2026-12-15"
+rev = "2c8662523a864314438ad8e222cc2a8a11323edd"
+claim = "chrysopoet/ampoule/kk9u/c20"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_world_rooted_in_an_image_keeps_its_changes_in_its_root_folder"
+status = "pass"

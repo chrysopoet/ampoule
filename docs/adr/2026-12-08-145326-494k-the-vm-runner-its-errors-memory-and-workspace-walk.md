@@ -1,4 +1,39 @@
-# ADR chrysopoet/ampoule/494k: The VM runner, its errors and its workspace walk
++++
+id = "chrysopoet/ampoule/494k"
+area = "design"
+needs = ["chrysopoet/ampoule/cz6e", "chrysopoet/ampoule/p34v"]
+
+[[claim]]
+id = "c1"
+text = "A runner that refuses its command line is named with its exit code"
+check = "test crates/ampoule-belljar/tests/runner.rs::each_way_a_runner_ends_before_it_answers_has_its_own_code"
+
+[[claim]]
+id = "c2"
+text = "Every error code has an example that returns its code"
+check = "test crates/ampoule-cli/src/error.rs::every_example_returns_its_row_code"
+
+[[claim]]
+id = "c3"
+text = "A copy's snapshot, read with carboy's walk, finds every file and folder of a deep and wide tree once"
+check = "test crates/ampoule-clone/src/snapshot.rs::every_file_and_folder_of_a_deep_and_wide_tree_is_found_once"
+
+[[claim]]
+id = "c4"
+text = "Reading 100 changes of a copy of 100,000 files with carboy's walk is not slower than with ampoule's own walk, beyond the noise"
+check = "command ledgerbook compare --measurement ampoule-changeset --observation changes_ms --a copy-head --b copy-work --require-not-worse copy-work"
+
+[[claim]]
+id = "c5"
+text = "Reading 100 changes of a layer over 100,000 files from its upper folder costs less than carboy's line refreshed by walk and diffed"
+check = "command ledgerbook compare --measurement ampoule-changeset --observation changes_ms --a layer-work --b line-diff-work --require-better layer-work"
+
+[[claim]]
+id = "c6"
+text = "A copy read with carboy's walk passes the workspace contract's model of generated edits"
+check = "test crates/ampoule-clone/tests/contract.rs::a_copy_read_with_carboys_walk_matches_the_model_of_generated_edits"
++++
+# The VM runner, its errors and its workspace walk
 
 ## Context
 
@@ -8,7 +43,7 @@ The machine adapter starts each world in a runner process, `ampoule-belljar-runn
 - **A large workspace is slow to read.** A copy's workspace takes snapshots of the tree (the source and the copy when the copy is made, the copy again for its changes) and removes the copy at the end. A walk that reads each entry's metadata with a call of its own costs a call per entry, and on APFS removing files from one tree from several threads gains nothing. A layer's workspace, which the VM sandbox uses, has its changes in the folder the runner writes, so reading them never walks the project.
 - **carboy reads folders,** another product that ampoule already ships under potion's store: its walk lists a folder with the system's bulk call, and its line and diff give the changeset between two images of a folder, reading no file twice (carboy ADR 3tun, read on 2026-12-14). Its line packs every file of the folder into its first image.
 
-## Decision
+## Current State
 
 ### Runner refusals have their own error
 

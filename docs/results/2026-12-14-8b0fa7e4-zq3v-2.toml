@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "8b0fa7e48ed9e20d154533784a57d75de6c7d113"
+claim = "chrysopoet/ampoule/8d5k/c2"
+check = "test crates/ampoule-policy/tests/policy.rs::a_relative_policy_path_is_refused_on_every_system"
+status = "pass"

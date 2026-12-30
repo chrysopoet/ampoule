@@ -1,0 +1,5 @@
+date = "2026-12-16"
+rev = "e1fe43ed0c97b7f9d8659a22ac3bf058291c91cf"
+claim = "chrysopoet/ampoule/8tu2/c9"
+check = "test crates/ampoule-consumer/tests/consumer.rs::a_fork_runs_at_background_priority_unless_its_request_names_another"
+status = "pass"

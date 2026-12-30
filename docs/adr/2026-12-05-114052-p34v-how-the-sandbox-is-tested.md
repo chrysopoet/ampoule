@@ -1,4 +1,34 @@
-# ADR chrysopoet/ampoule/p34v: How the sandbox is tested
++++
+id = "chrysopoet/ampoule/p34v"
+area = "quality"
+needs = ["chrysopoet/ampoule/cz6e"]
+
+[[claim]]
+id = "c1"
+text = "Every generated request and response decodes to itself"
+check = "test crates/ampoule-wire/tests/properties.rs::every_request_decodes_to_itself"
+
+[[claim]]
+id = "c2"
+text = "Random bytes as frames never make the decoder panic"
+check = "test crates/ampoule-wire/tests/properties.rs::random_bytes_as_frames_never_make_the_decoder_panic"
+
+[[claim]]
+id = "c3"
+text = "A frame longer than the limit is refused, whatever follows"
+check = "test crates/ampoule-wire/tests/properties.rs::a_frame_longer_than_the_limit_is_refused_whatever_follows"
+
+[[claim]]
+id = "c4"
+text = "Random text never makes the policy parser panic"
+check = "test crates/ampoule-policy/tests/properties.rs::random_text_never_makes_the_parser_panic"
+
+[[claim]]
+id = "c5"
+text = "The schema and the parser accept exactly the same files"
+check = "test crates/ampoule-policy/tests/properties.rs::the_schema_accepts_exactly_the_files_the_product_accepts"
++++
+# How the sandbox is tested
 
 ## Context
 
@@ -8,7 +38,7 @@
 - The VM sandbox is Unix only, and the native sandboxes run on macOS and Linux. Windows is checked under Wine, where a test that needs a sandbox, a shell program or a base image cannot run. The policy's default image is pinned for each architecture, and none is pinned for Windows.
 - The `Egress` port has a fake and a relay but, unlike `Workspace` and `Machine`, no contract that both pass.
 
-## Decision
+## Current State
 
 ### Property tests of the parsers
 

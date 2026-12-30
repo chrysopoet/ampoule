@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "8b0fa7e48ed9e20d154533784a57d75de6c7d113"
+claim = "chrysopoet/ampoule/34ff/c3"
+check = "test crates/ampoule-channel/tests/channel.rs::a_message_over_the_limit_is_refused_on_send_and_the_channel_goes_on"
+status = "pass"
