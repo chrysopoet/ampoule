@@ -1,4 +1,5 @@
 /target
+/dist
 # The check tool's logs, in each crate it is run on.
 crates/*/target/
 /.cargo/config.toml
