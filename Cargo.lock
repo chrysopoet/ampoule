@@ -500,12 +500,12 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 [[package]]
 name = "belljar"
 version = "0.1.0"
-source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.1#bb95b142094770b43c17e9b1d16075125938d29c"
 
 [[package]]
 name = "belljar-erofs"
 version = "0.1.0"
-source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.1#bb95b142094770b43c17e9b1d16075125938d29c"
 dependencies = [
  "belljar-image",
 ]
@@ -513,7 +513,7 @@ dependencies = [
 [[package]]
 name = "belljar-hvf"
 version = "0.1.0"
-source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.1#bb95b142094770b43c17e9b1d16075125938d29c"
 dependencies = [
  "belljar",
  "belljar-image",
@@ -526,7 +526,7 @@ dependencies = [
 [[package]]
 name = "belljar-image"
 version = "0.1.0"
-source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.1#bb95b142094770b43c17e9b1d16075125938d29c"
 dependencies = [
  "sha2 0.10.9",
 ]
@@ -534,7 +534,7 @@ dependencies = [
 [[package]]
 name = "belljar-layer"
 version = "0.1.0"
-source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.1#bb95b142094770b43c17e9b1d16075125938d29c"
 dependencies = [
  "belljar-image",
  "libc",
@@ -544,7 +544,7 @@ dependencies = [
 [[package]]
 name = "belljar-linux"
 version = "0.1.0"
-source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.1#bb95b142094770b43c17e9b1d16075125938d29c"
 dependencies = [
  "belljar-image",
 ]
@@ -552,12 +552,12 @@ dependencies = [
 [[package]]
 name = "belljar-ring"
 version = "0.1.0"
-source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.1#bb95b142094770b43c17e9b1d16075125938d29c"
 
 [[package]]
 name = "belljar-testkit"
 version = "0.1.0"
-source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.0#b11f78e65336b3a5f376cce0b68fd9bee2148e56"
+source = "git+https://github.com/chrysopoet/belljar?tag=v0.1.1#bb95b142094770b43c17e9b1d16075125938d29c"
 dependencies = [
  "belljar",
  "belljar-image",

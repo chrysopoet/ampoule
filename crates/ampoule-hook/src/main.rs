@@ -99,10 +99,27 @@ fn usage(message: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
+fn sibling_ampoule() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let direct = exe.with_file_name("ampoule");
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let real = std::fs::canonicalize(&exe).ok()?;
+    let real_direct = real.with_file_name("ampoule");
+    real_direct.is_file().then_some(real_direct)
+}
+
 fn system() -> System {
+    let ampoule = std::env::var_os("AMPOULE_HOOK_AMPOULE")
+        .or_else(|| std::env::var_os("SANDBOXED_AMPOULE"))
+        .filter(|v| !v.is_empty() && v != "off")
+        .map(PathBuf::from)
+        .or_else(sibling_ampoule)
+        .or_else(|| find_program(&[], "ampoule"))
+        .unwrap_or_else(|| PathBuf::from("ampoule"));
     System {
-        ampoule: find_program(&["AMPOULE_HOOK_AMPOULE", "SANDBOXED_AMPOULE"], "ampoule")
-            .unwrap_or_else(|| PathBuf::from("ampoule")),
+        ampoule,
         condenser: find_program(
             &["AMPOULE_HOOK_CONDENSER", "SANDBOXED_CONDENSER"],
             "condenser",

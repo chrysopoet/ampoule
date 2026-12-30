@@ -286,22 +286,51 @@ impl Locations {
     }
 }
 
-/// The Landlock helper `ampoule-confine` installed beside the `ampoule` binary `exe`. It
-/// is never looked for on the `PATH`.
+/// The Landlock helper `ampoule-confine` installed beside the `ampoule` binary `exe` (or in a
+/// sibling `../libexec` folder, following symlinks). It is never looked for on the `PATH`.
 pub fn confine_beside(exe: &Path) -> PathBuf {
-    exe.with_file_name("ampoule-confine")
+    helper_beside(exe, "ampoule-confine")
 }
 
-/// The App Sandbox helper `ampoule-cell` installed beside the `ampoule` binary `exe`. It
-/// is never looked for on the `PATH`.
+/// The App Sandbox helper `ampoule-cell` installed beside the `ampoule` binary `exe` (or in a
+/// sibling `../libexec` folder, following symlinks). It is never looked for on the `PATH`.
 pub fn cell_beside(exe: &Path) -> PathBuf {
-    exe.with_file_name("ampoule-cell")
+    helper_beside(exe, "ampoule-cell")
 }
 
 /// The runner of the VM sandbox: the program `ampoule-belljar-runner` that is installed beside
-/// the `ampoule` binary `exe` (ADR nbn5). It is never looked for on the `PATH`.
+/// the `ampoule` binary `exe` (or in a sibling `../libexec` folder, following symlinks; ADR nbn5).
+/// It is never looked for on the `PATH`.
 pub fn belljar_runner_beside(exe: &Path) -> PathBuf {
-    exe.with_file_name("ampoule-belljar-runner")
+    helper_beside(exe, "ampoule-belljar-runner")
+}
+
+/// Resolves an internal helper binary next to `exe` or in a sibling `../libexec` directory,
+/// following symlinks (such as Homebrew's `/opt/homebrew/bin/ampoule -> ../Cellar/.../bin/ampoule`).
+/// Falls back to `exe.with_file_name(name)` when none of those locations exist yet.
+fn helper_beside(exe: &Path, name: &str) -> PathBuf {
+    let direct = exe.with_file_name(name);
+    if direct.is_file() {
+        return direct;
+    }
+    if let Some(found) = libexec_sibling(exe, name) {
+        return found;
+    }
+    if let Ok(real) = fs::canonicalize(exe) {
+        let real_direct = real.with_file_name(name);
+        if real_direct.is_file() {
+            return real_direct;
+        }
+        if let Some(found) = libexec_sibling(&real, name) {
+            return found;
+        }
+    }
+    direct
+}
+
+fn libexec_sibling(exe: &Path, name: &str) -> Option<PathBuf> {
+    let candidate = exe.parent()?.parent()?.join("libexec").join(name);
+    candidate.is_file().then_some(candidate)
 }
 
 /// The length of a folder's id in the secret store, in hex digits: 128 bits.
@@ -371,4 +400,81 @@ fn create_private_dir(dir: &Path) -> Result<(), DataError> {
     }
     #[cfg(not(unix))]
     fs::create_dir_all(dir).map_err(DataError::Io)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "ampoule-data-test-{tag}-{}-{}",
+            std::process::id(),
+            random_id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn helper_lookup_supports_flat_libexec_and_symlinked_homebrew_layouts() {
+        let root = temp_dir("helper-lookup");
+
+        // 1. Flat sibling layout (e.g. target/debug or ~/.local/bin).
+        let flat = root.join("flat");
+        fs::create_dir_all(&flat).unwrap();
+        let flat_exe = flat.join("ampoule");
+        let flat_runner = flat.join("ampoule-belljar-runner");
+        fs::write(&flat_exe, b"").unwrap();
+        fs::write(&flat_runner, b"").unwrap();
+        assert_eq!(belljar_runner_beside(&flat_exe), flat_runner);
+
+        // 2. Prefix bin/ + libexec/ layout (extracted release tarball).
+        let prefix = root.join("prefix");
+        fs::create_dir_all(prefix.join("bin")).unwrap();
+        fs::create_dir_all(prefix.join("libexec")).unwrap();
+        let prefix_exe = prefix.join("bin/ampoule");
+        let prefix_runner = prefix.join("libexec/ampoule-belljar-runner");
+        let prefix_cell = prefix.join("libexec/ampoule-cell");
+        fs::write(&prefix_exe, b"").unwrap();
+        fs::write(&prefix_runner, b"").unwrap();
+        fs::write(&prefix_cell, b"").unwrap();
+        assert_eq!(belljar_runner_beside(&prefix_exe), prefix_runner);
+        assert_eq!(cell_beside(&prefix_exe), prefix_cell);
+
+        // 3. Symlinked Homebrew layout (/opt/homebrew/bin/ampoule -> ../Cellar/.../bin/ampoule).
+        #[cfg(unix)]
+        {
+            let linked_bin = root.join("homebrew/bin");
+            fs::create_dir_all(&linked_bin).unwrap();
+            let symlink_exe = linked_bin.join("ampoule");
+            std::os::unix::fs::symlink(&prefix_exe, &symlink_exe).unwrap();
+            assert_eq!(
+                belljar_runner_beside(&symlink_exe),
+                fs::canonicalize(&prefix_runner).unwrap()
+            );
+            assert_eq!(
+                cell_beside(&symlink_exe),
+                fs::canonicalize(&prefix_cell).unwrap()
+            );
+
+            // Symlinked flat install (/usr/local/bin/ampoule -> /opt/flat/ampoule).
+            let flat_link = root.join("usr-local-bin/ampoule");
+            fs::create_dir_all(flat_link.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(&flat_exe, &flat_link).unwrap();
+            assert_eq!(
+                belljar_runner_beside(&flat_link),
+                fs::canonicalize(&flat_runner).unwrap()
+            );
+        }
+
+        // 4. Missing helper falls back to direct sibling path.
+        let empty_exe = root.join("empty/ampoule");
+        assert_eq!(
+            belljar_runner_beside(&empty_exe),
+            root.join("empty/ampoule-belljar-runner")
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

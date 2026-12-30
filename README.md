@@ -24,7 +24,24 @@ The native sandbox runs one program under the system's own sandbox. Both sandbox
 
 ### Install
 
-You need the Rust toolchain (1.89 or later). The VM sandbox runs on macOS on Apple silicon, where it is verified in behaviour; Linux and Windows do not offer it yet. Linux is built and checked, and its native sandbox needs Linux 6.12 or later.
+The VM sandbox runs on macOS on Apple silicon, where it is verified in behaviour; Linux and Windows do not offer it yet. Linux is built and checked, and its native sandbox needs Linux 6.12 or later.
+
+**Homebrew (macOS Apple silicon):**
+
+```sh
+brew install chrysopoet/tap/ampoule
+```
+
+**Prebuilt macOS ARM64 GitHub Release archive:**
+
+Download `ampoule-<version>-aarch64-apple-darwin.tar.gz` and `SHA256SUMS` from GitHub Releases, verify the checksum, extract to a prefix, and add its `bin/` directory to `PATH` (its helpers live in `libexec/` with the `com.apple.security.hypervisor` entitlement already signed):
+
+```sh
+tar -xzf ampoule-0.1.0-aarch64-apple-darwin.tar.gz -C ~/.local --strip-components=1
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+**Build from source (requires Rust 1.89 or later):**
 
 ```sh
 git clone https://github.com/chrysopoet/ampoule
@@ -38,7 +55,7 @@ codesign -s - -f --entitlements crates/ampoule-belljar/hypervisor.entitlements ~
 export PATH="$HOME/.local/bin:$PATH"  # ampoule and its helpers, side by side
 ```
 
-The helpers must stay beside `ampoule`: a run looks for them in the same folder, so one `--root` takes all five crates, and one target folder builds them once. The first VM run builds the userland pack, the root of every world, and keeps it. If `sandbox_unavailable` names the `com.apple.security.hypervisor` entitlement on Apple silicon, repeat the `codesign` step above on the installed runner.
+`ampoule` locates its sandbox helpers beside the `ampoule` binary or in a sibling `../libexec` folder (following symlinks, never searching `PATH`). The first VM run builds and caches the userland pack, the root of every world. If `sandbox_unavailable` names the `com.apple.security.hypervisor` entitlement on Apple silicon, re-sign `ampoule-belljar-runner` with `crates/ampoule-belljar/hypervisor.entitlements` (or `share/ampoule/hypervisor.entitlements` in release archives).
 
 ### Use
 

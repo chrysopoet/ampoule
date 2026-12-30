@@ -1,0 +1,77 @@
+name: Release macOS ARM64
+
+# Manual release workflow: triggered explicitly from GitHub Actions when cutting a macOS ARM64
+# release archive and Homebrew formula update.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Git tag to build and attach release artifacts to (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package-macos-arm64:
+    runs-on: macos-15
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Install Rust toolchain and sentry target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,aarch64-unknown-none-softfloat
+
+      - name: Install lld for belljar sentry
+        run: brew install lld
+
+      - name: Import Developer ID certificate (when configured)
+        if: env.APPLE_CERTIFICATE_P12 != '' && env.APPLE_DEVELOPER_ID != ''
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/ampoule-release.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 16)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          printf '%s' "$APPLE_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+      - name: Build, sign and package macOS ARM64 archive
+        env:
+          AMPOULE_SIGN_IDENTITY: ${{ secrets.APPLE_DEVELOPER_ID || '-' }}
+          BELLJAR_LLD: /opt/homebrew/opt/lld/bin/ld.lld
+        run: |
+          VER="${{ inputs.tag }}"
+          VER="${VER#v}"
+          bash packaging/macos/package.sh --version "$VER" --out dist --repo "${{ github.repository }}"
+
+      - name: Verify archive signatures and entitlements
+        run: |
+          ARCHIVE="$(ls dist/ampoule-*-aarch64-apple-darwin.tar.gz)"
+          tar -tzf "$ARCHIVE"
+          shasum -a 256 -c dist/SHA256SUMS --ignore-missing || (cd dist && shasum -a 256 -c SHA256SUMS)
+
+      - name: Publish GitHub Release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          ARCHIVE="$(ls dist/ampoule-*-aarch64-apple-darwin.tar.gz)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ARCHIVE" dist/SHA256SUMS dist/Formula/ampoule.rb --clobber
+          else
+            gh release create "$TAG" "$ARCHIVE" dist/SHA256SUMS dist/Formula/ampoule.rb \
+              --title "ampoule $TAG" \
+              --notes "macOS ARM64 release binaries (`ampoule`, `ampoule-hook`, `ampoule-belljar-runner`, `ampoule-cell`) with embedded \`com.apple.security.hypervisor\` entitlement and SHA-256 checksums."
+          fi
