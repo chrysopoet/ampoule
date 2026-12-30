@@ -637,6 +637,11 @@ pub struct SeedEntry {
 pub trait Host {
     /// Enclosing Git repository root for `dir`.
     fn git_root(&self, dir: &Path) -> Option<PathBuf>;
+    /// Canonicalizes `dir` if it exists as a directory on the host.
+    fn canonical_dir(&self, dir: &Path) -> Option<PathBuf> {
+        let _ = dir;
+        None
+    }
     /// Workspace policy state for `root`.
     fn policy(&self, root: &Path) -> Result<PolicyState, Error>;
     /// Runs one kept VM session, streaming events to `event`.
@@ -670,9 +675,35 @@ pub trait Host {
     fn delete_seed(&self, root: &Path, digest: &str) -> Result<(), Error>;
 }
 
+/// Unwraps any leading `cd <dir> && <rest>` segments whose target directory exists on the host,
+/// returning the resolved host directory and remaining command script.
+///
+/// This ensures commands like `cd /abs/path/to/nested-repo && cargo test` or
+/// `cd repos/sub && cargo test` resolve against the target repository's Git root, toolchain
+/// auto-detection, build seeds, and guest `/work` mount instead of failing inside the VM with
+/// a host path or a parent repo that lacks the target toolchain.
+pub fn resolve_leading_cd(host: &dyn Host, dir: &Path, command: &str) -> (PathBuf, String) {
+    let mut current_dir = dir.to_path_buf();
+    let mut current_cmd = command.to_string();
+    while let Some((target, rest)) = shell::strip_leading_cd(&current_cmd) {
+        let candidate = if Path::new(&target).is_absolute() {
+            PathBuf::from(&target)
+        } else {
+            current_dir.join(&target)
+        };
+        let Some(resolved) = host.canonical_dir(&candidate) else {
+            break;
+        };
+        current_dir = resolved;
+        current_cmd = rest;
+    }
+    (current_dir, current_cmd)
+}
+
 /// Decides whether a `PreToolUse` Bash command (simple or compound) is claimed for ampoule.
 pub fn decide(config: &Config, call: &HookCall, host: &dyn Host) -> Verdict {
-    let segments = match shell::parse_segments(&call.command) {
+    let (effective_cwd, effective_cmd) = resolve_leading_cd(host, &call.cwd, &call.command);
+    let segments = match shell::parse_segments(&effective_cmd) {
         Ok(segs) => segs,
         Err(shell::ShellError::Empty) => return Verdict::Pass(Pass::Empty),
         Err(shell::ShellError::UnclosedQuote) => return Verdict::Pass(Pass::InvalidShell),
@@ -704,7 +735,7 @@ pub fn decide(config: &Config, call: &HookCall, host: &dyn Host) -> Verdict {
     let Some(kind) = matched_kind else {
         return Verdict::Pass(Pass::NotNamed);
     };
-    let Some(root) = host.git_root(&call.cwd) else {
+    let Some(root) = host.git_root(&effective_cwd) else {
         return Verdict::Pass(Pass::NotInRepository);
     };
     match host.policy(&root) {
@@ -822,10 +853,12 @@ pub fn run(
     request: &RunRequest,
     output: &mut dyn FnMut(Stream, &str),
 ) -> Result<RunReport, Error> {
+    let (effective_dir, effective_command) =
+        resolve_leading_cd(host, &request.dir, &request.command);
     let root = host
-        .git_root(&request.dir)
+        .git_root(&effective_dir)
         .ok_or_else(|| Error::NotARepository {
-            dir: request.dir.display().to_string(),
+            dir: effective_dir.display().to_string(),
         })?;
     let policy = match host.policy(&root)? {
         PolicyState::Present(p) => Some(p),
@@ -848,14 +881,21 @@ pub fn run(
             }
         }
     };
-    let dir = guest_dir(&root, &request.dir)?;
+    let dir = guest_dir(&root, &effective_dir)?;
     let prepared_seeds = if request.use_seeds {
-        prepare_seeds(host, &root, policy.as_deref(), request, output)?
+        prepare_seeds(
+            host,
+            &root,
+            policy.as_deref(),
+            request,
+            &effective_command,
+            output,
+        )?
     } else {
         PreparedSeeds::default()
     };
     let guest_script = seed::wrap_command_with_env(
-        &request.command,
+        &effective_command,
         &prepared_seeds.env_defaults,
         &prepared_seeds.prepend_paths,
     );
@@ -899,7 +939,7 @@ pub fn run(
         let full = run_dir.join("output.txt");
         host.write(&full, gathered.as_bytes())?;
         Some(
-            host.condense(&request.command, &gathered, &full)
+            host.condense(&effective_command, &gathered, &full)
                 .unwrap_or(gathered),
         )
     } else {
@@ -942,15 +982,16 @@ struct PreparedSeeds {
     entries: Vec<SeedEntry>,
 }
 
-/// Finds or creates read-only build seeds for every seedable language invoked by `request.command`.
+/// Finds or creates read-only build seeds for every seedable language invoked by `command`.
 fn prepare_seeds(
     host: &dyn Host,
     root: &Path,
     policy: Option<&Path>,
     request: &RunRequest,
+    command: &str,
     output: &mut dyn FnMut(Stream, &str),
 ) -> Result<PreparedSeeds, Error> {
-    let languages = seed::languages_for_command(&request.command);
+    let languages = seed::languages_for_command(command);
     if languages.is_empty() {
         return Ok(PreparedSeeds::default());
     }

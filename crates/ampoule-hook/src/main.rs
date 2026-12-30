@@ -10,8 +10,8 @@ use ampoule_hook::install::{plan_install, plan_uninstall, InstallPlan};
 use ampoule_hook::mcp::{serve, McpConfig};
 use ampoule_hook::{
     decide, default_data_dir, find_program, hook_answer, join_command_args, parse_hook_input,
-    report_json, report_text, run, schema, Config, Error, RunRequest, Stream, Verdict, CONFIG_FILE,
-    EXIT_SANDBOX_FAILED, LEGACY_CONFIG_FILE,
+    report_json, report_text, resolve_leading_cd, run, schema, Config, Error, RunRequest, Stream,
+    Verdict, CONFIG_FILE, EXIT_SANDBOX_FAILED, LEGACY_CONFIG_FILE,
 };
 use serde_json::json;
 
@@ -204,13 +204,22 @@ fn hook_command(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    let sys = system();
+    let original_cwd = call.as_ref().map(|c| c.cwd.clone());
+    let call = call.map(|mut c| {
+        let (resolved_cwd, resolved_cmd) = resolve_leading_cd(&sys, &c.cwd, &c.command);
+        c.cwd = resolved_cwd;
+        c.command = resolved_cmd;
+        c
+    });
     let config_path = config_path
+        .or_else(|| call.as_ref().and_then(|c| find_repo_config(&c.cwd)))
         .or_else(|| {
             std::env::var_os("AMPOULE_PROJECT_DIR")
                 .or_else(|| std::env::var_os("CLAUDE_PROJECT_DIR"))
                 .and_then(|d| find_repo_config(Path::new(&d)))
         })
-        .or_else(|| call.as_ref().and_then(|c| find_repo_config(&c.cwd)))
+        .or_else(|| original_cwd.as_deref().and_then(find_repo_config))
         .or(default_config_path);
     let config = match config_path.as_deref().map(read_config).transpose() {
         Ok(c) => c.flatten().unwrap_or_default(),
@@ -220,7 +229,7 @@ fn hook_command(args: &[String]) -> ExitCode {
         }
     };
     if let Some(call) = call {
-        if let Verdict::Claim { kind, .. } = decide(&config, &call, &system()) {
+        if let Verdict::Claim { kind, .. } = decide(&config, &call, &sys) {
             let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("ampoule-hook"));
             println!("{}", hook_answer(&call, &exe, &kind));
             return ExitCode::SUCCESS;

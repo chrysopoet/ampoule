@@ -12,6 +12,8 @@ use serde_json::{json, Map};
 
 struct FakeHost {
     git_root: Option<PathBuf>,
+    git_roots: BTreeMap<PathBuf, PathBuf>,
+    dirs: BTreeSet<PathBuf>,
     policy: Option<PolicyState>,
     files: RefCell<BTreeMap<PathBuf, Vec<u8>>>,
     repo_files: Vec<String>,
@@ -32,6 +34,8 @@ impl FakeHost {
     fn repo(root: &str) -> Self {
         Self {
             git_root: Some(PathBuf::from(root)),
+            git_roots: BTreeMap::new(),
+            dirs: BTreeSet::new(),
             policy: Some(PolicyState::Present(PathBuf::from("/ws/policy.toml"))),
             files: RefCell::new(BTreeMap::new()),
             repo_files: Vec::new(),
@@ -65,11 +69,32 @@ impl FakeHost {
         self.policy = Some(state);
         self
     }
+
+    fn with_dir(mut self, dir: impl AsRef<Path>, git_root: Option<&str>) -> Self {
+        let dir = dir.as_ref().to_path_buf();
+        self.dirs.insert(dir.clone());
+        if let Some(root) = git_root {
+            self.git_roots.insert(dir, PathBuf::from(root));
+        }
+        self
+    }
 }
 
 impl Host for FakeHost {
-    fn git_root(&self, _dir: &Path) -> Option<PathBuf> {
+    fn git_root(&self, dir: &Path) -> Option<PathBuf> {
+        if !self.git_roots.is_empty() || self.dirs.contains(dir) {
+            if let Some(root) = self.git_roots.get(dir) {
+                return Some(root.clone());
+            }
+            if self.dirs.contains(dir) {
+                return None;
+            }
+        }
         self.git_root.clone()
+    }
+
+    fn canonical_dir(&self, dir: &Path) -> Option<PathBuf> {
+        self.dirs.contains(dir).then(|| dir.to_path_buf())
     }
 
     fn policy(&self, _root: &Path) -> Result<PolicyState, Error> {
@@ -559,4 +584,108 @@ fn explicit_policy_is_respected_during_seed_fill_without_extra_registry_hosts() 
     assert_eq!(sessions.len(), 2);
     assert!(sessions[0].allow_hosts.is_empty());
     assert!(sessions[1].allow_hosts.is_empty());
+}
+
+#[test]
+fn leading_cd_resolves_nested_repos_absolute_paths_and_subdirectories() {
+    let cfg = Config::parse("hook.toml", r#"commands = ["cargo test", "cargo clippy"]"#).unwrap();
+    let host = FakeHost::repo("/parent")
+        .with_policy(PolicyState::NoWorkspace)
+        .with_dir("/parent", Some("/parent"))
+        .with_dir("/parent/repos/spore/src", Some("/parent/repos/spore/src"))
+        .with_dir("/parent/crates/sub", Some("/parent"))
+        .with_dir("/tmp/not-a-repo", None)
+        .with_repo_files(&["Cargo.toml", "Cargo.lock"])
+        .with_file(
+            "/parent/repos/spore/src/Cargo.toml",
+            "[package]\nname = \"spore\"\n",
+        )
+        .with_file(
+            "/parent/repos/spore/src/Cargo.lock",
+            "version = 3\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+        );
+
+    // 1. Absolute host path to nested repo: resolves to nested repo root and strips `cd`.
+    assert_eq!(
+        decide(
+            &cfg,
+            &call(
+                "/parent",
+                "cd /parent/repos/spore/src && cargo test && cargo clippy"
+            ),
+            &host
+        ),
+        Verdict::Claim {
+            kind: "cargo test".into(),
+            root: PathBuf::from("/parent/repos/spore/src"),
+        }
+    );
+
+    // 2. Relative path to nested repo: resolves to nested repo root.
+    assert_eq!(
+        decide(
+            &cfg,
+            &call(
+                "/parent",
+                "cd repos/spore/src && cargo test && cargo clippy"
+            ),
+            &host
+        ),
+        Verdict::Claim {
+            kind: "cargo test".into(),
+            root: PathBuf::from("/parent/repos/spore/src"),
+        }
+    );
+
+    // 3. `cd` into a non-repo directory passes through instead of claiming against parent repo.
+    assert_eq!(
+        decide(
+            &cfg,
+            &call("/parent", "cd /tmp/not-a-repo && cargo test"),
+            &host
+        ),
+        Verdict::Pass(Pass::NotInRepository)
+    );
+
+    // 4. `run()` executes in nested repo root (`/work`, `dir: None`), strips `cd`, and prepares
+    //    seeds from the nested repo's `Cargo.lock`.
+    let req = RunRequest {
+        dir: PathBuf::from("/parent"),
+        command: "cd /parent/repos/spore/src && cargo test && cargo clippy".into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: true,
+        allow_hosts: vec![],
+        zero_config: true,
+    };
+    let report = run(&host, &req, &mut |_, _| {}).unwrap();
+    assert!(matches!(
+        report.seeds.as_slice(),
+        [e] if e.language == Language::Rust && matches!(e.status, SeedStatus::Made { .. })
+    ));
+    let sessions = host.sessions.borrow();
+    let run_session = sessions.last().unwrap();
+    assert_eq!(run_session.root, PathBuf::from("/parent/repos/spore/src"));
+    assert_eq!(run_session.dir, None);
+    assert!(run_session.argv[2].ends_with("cargo test && cargo clippy"));
+    assert!(!run_session.argv[2].contains("/parent/repos/spore/src"));
+    drop(sessions);
+
+    // 5. `run()` with `cd /parent/crates/sub && cargo test` (subdir of same repo) sets guest
+    //    `dir = Some("/work/crates/sub")` and strips the host path.
+    let sub_req = RunRequest {
+        dir: PathBuf::from("/parent"),
+        command: "cd /parent/crates/sub && cargo test".into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: false,
+        allow_hosts: vec![],
+        zero_config: true,
+    };
+    run(&host, &sub_req, &mut |_, _| {}).unwrap();
+    let sessions = host.sessions.borrow();
+    let sub_session = sessions.last().unwrap();
+    assert_eq!(sub_session.root, PathBuf::from("/parent"));
+    assert_eq!(sub_session.dir.as_deref(), Some("/work/crates/sub"));
+    assert_eq!(sub_session.argv, vec!["sh", "-c", "cargo test"]);
 }

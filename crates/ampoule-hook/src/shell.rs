@@ -481,6 +481,181 @@ fn read_word(input: &str, start: usize) -> Result<(String, usize), ShellError> {
     Ok((out, i))
 }
 
+/// Unwraps a leading top-level `cd <dir> && <rest>` from a POSIX shell command line when `<dir>`
+/// is a literal path (no parameter/command expansion, tilde, glob, or `cd -`).
+///
+/// Returns `Some((target_dir, rest_of_command))` when matched, or `None` for any other command
+/// shape (including subshells like `(cd sub && cmd)`, `;` separators, or shell expansions).
+pub fn strip_leading_cd(command: &str) -> Option<(String, String)> {
+    let bytes = command.as_bytes();
+    let len = bytes.len();
+    let mut i = skip_leading_ws_and_comments(bytes, 0);
+    if i >= len {
+        return None;
+    }
+
+    let (first, next_i, first_expanded) = read_literal_word(command, i)?;
+    if first != "cd" || first_expanded {
+        return None;
+    }
+    i = skip_horizontal_ws(bytes, next_i);
+    if i >= len {
+        return None;
+    }
+
+    let (mut target, mut after_target, mut target_expanded) = read_literal_word(command, i)?;
+    let mut saw_double_dash = false;
+    if target == "--" && !target_expanded {
+        saw_double_dash = true;
+        i = skip_horizontal_ws(bytes, after_target);
+        if i >= len {
+            return None;
+        }
+        (target, after_target, target_expanded) = read_literal_word(command, i)?;
+    }
+
+    if target.is_empty() || target_expanded {
+        return None;
+    }
+    if !saw_double_dash && target.starts_with('-') {
+        return None;
+    }
+
+    i = skip_horizontal_ws(bytes, after_target);
+    if i + 1 >= len || bytes[i] != b'&' || bytes[i + 1] != b'&' {
+        return None;
+    }
+    if i + 2 < len && bytes[i + 2] == b'&' {
+        return None;
+    }
+    i = skip_leading_ws_and_comments(bytes, i + 2);
+    let rest = &command[i..];
+    if rest.trim().is_empty() {
+        return None;
+    }
+    Some((target, rest.to_string()))
+}
+
+fn skip_horizontal_ws(bytes: &[u8], mut i: usize) -> usize {
+    while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
+        i += 1;
+    }
+    i
+}
+
+fn skip_leading_ws_and_comments(bytes: &[u8], mut i: usize) -> usize {
+    let len = bytes.len();
+    loop {
+        while i < len && matches!(bytes[i], b' ' | b'\t' | b'\r' | b'\n') {
+            i += 1;
+        }
+        if i < len && bytes[i] == b'#' {
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        return i;
+    }
+}
+
+/// Reads one shell word at `start`, returning `(word, next_index, has_expansion_or_glob)`.
+/// Returns `None` if `start` is at an operator/redirection boundary or has an unclosed quote.
+fn read_literal_word(input: &str, start: usize) -> Option<(String, usize, bool)> {
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut i = start;
+    let mut out = String::new();
+    let mut expanded = false;
+    let mut consumed = false;
+
+    while i < len {
+        let b = bytes[i];
+        match b {
+            b' ' | b'\t' | b'\n' | b'\r' | b';' | b'&' | b'|' | b'<' | b'>' | b'(' | b')' => {
+                break;
+            }
+            b'\'' => {
+                consumed = true;
+                i += 1;
+                let quote_start = i;
+                while i < len && bytes[i] != b'\'' {
+                    i += 1;
+                }
+                if i >= len {
+                    return None;
+                }
+                out.push_str(&input[quote_start..i]);
+                i += 1;
+            }
+            b'"' => {
+                consumed = true;
+                i += 1;
+                while i < len && bytes[i] != b'"' {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                        if i >= len {
+                            return None;
+                        }
+                        match bytes[i] {
+                            b'\n' => i += 1,
+                            b'"' | b'\\' | b'$' | b'`' => {
+                                out.push(bytes[i] as char);
+                                i += 1;
+                            }
+                            _ => {
+                                out.push('\\');
+                                let ch = input[i..].chars().next()?;
+                                out.push(ch);
+                                i += ch.len_utf8();
+                            }
+                        }
+                    } else {
+                        if matches!(bytes[i], b'$' | b'`') {
+                            expanded = true;
+                        }
+                        let ch = input[i..].chars().next()?;
+                        out.push(ch);
+                        i += ch.len_utf8();
+                    }
+                }
+                if i >= len {
+                    return None;
+                }
+                i += 1;
+            }
+            b'\\' => {
+                consumed = true;
+                i += 1;
+                if i >= len {
+                    return None;
+                }
+                if bytes[i] == b'\n' {
+                    i += 1;
+                } else {
+                    let ch = input[i..].chars().next()?;
+                    out.push(ch);
+                    i += ch.len_utf8();
+                }
+            }
+            _ => {
+                if !consumed && b == b'~' {
+                    expanded = true;
+                }
+                if matches!(b, b'$' | b'`' | b'*' | b'?' | b'[') {
+                    expanded = true;
+                }
+                consumed = true;
+                let ch = input[i..].chars().next()?;
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
+
+    consumed.then_some((out, i, expanded))
+}
+
 /// Shell builtins, navigation helpers and text filters that are safe alongside a claimed command
 /// in a compound pipeline (for example `cd crates/foo && cargo test | tail -n 20`).
 pub fn is_neutral_helper(program: &str) -> bool {
@@ -638,5 +813,51 @@ pytest -q
             parse_segments("cargo test \"unclosed"),
             Err(ShellError::UnclosedQuote)
         );
+    }
+
+    #[test]
+    fn strips_leading_cd_for_literal_paths_only() {
+        assert_eq!(
+            strip_leading_cd("cd /abs/path/to/repo && cargo test && cargo clippy"),
+            Some((
+                "/abs/path/to/repo".into(),
+                "cargo test && cargo clippy".into()
+            ))
+        );
+        assert_eq!(
+            strip_leading_cd("cd repos/spore/src && cargo test --offline"),
+            Some(("repos/spore/src".into(), "cargo test --offline".into()))
+        );
+        assert_eq!(
+            strip_leading_cd("cd 'my dir/sub' &&\n  cargo test"),
+            Some(("my dir/sub".into(), "cargo test".into()))
+        );
+        assert_eq!(
+            strip_leading_cd("cd -- -weird && cargo test"),
+            Some(("-weird".into(), "cargo test".into()))
+        );
+        assert_eq!(
+            strip_leading_cd("# comment\ncd sub && cargo test"),
+            Some(("sub".into(), "cargo test".into()))
+        );
+
+        // Must NOT strip subshells, `;`, `||`, expansions, globs, tilde, `cd -`, or empty rest.
+        for untouched in [
+            "(cd sub && cargo test)",
+            "cd sub; cargo test",
+            "cd sub || cargo test",
+            "cd - && cargo test",
+            "cd && cargo test",
+            "cd ~/repo && cargo test",
+            "cd $REPO && cargo test",
+            "cd \"$REPO/sub\" && cargo test",
+            "cd $(pwd) && cargo test",
+            "cd repos/* && cargo test",
+            "cd sub extra && cargo test",
+            "cd sub &&   ",
+            "cargo test",
+        ] {
+            assert_eq!(strip_leading_cd(untouched), None, "for `{untouched}`");
+        }
     }
 }
