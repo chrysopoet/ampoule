@@ -1,0 +1,10 @@
+[package]
+name = "erofs-walk"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+rust-fs-erofs = "=0.6.0"

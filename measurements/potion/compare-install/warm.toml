@@ -1,0 +1,46 @@
+# Run beside vmprof after preparing the three pinned stores on a case-sensitive disk.
+spec = 1
+measurement = "potion-warm-packs"
+command = ["sh", "-ec", 'exec vmprof/target/release/warm "$MODE" "$WARM_VOLUME/$KIND" "$PIN" "$WARM_VOLUME"']
+order = "interleaved"
+repeat = 5
+warmup = 1
+timeout = "60s"
+observe = [
+  { name = "lookup", pointer = "/install_ms", unit = "ms", better = "lower" },
+  { name = "tree_or_verify", pointer = "/tree_ms", unit = "ms", better = "lower" },
+  { name = "image", pointer = "/image_ms", unit = "ms", better = "lower" },
+  { name = "store_bytes", pointer = "/store_bytes", unit = "bytes" },
+  { name = "output_bytes", pointer = "/image_bytes", unit = "bytes" },
+  { name = "passed", pointer = "/passed", kind = "flag", equals = true },
+]
+
+[conditions]
+item = "chrysopoet/potion/kept-install-wall-time"
+fixture = "aarch64 Linux packs, case-sensitive APFS, local warm store"
+baseline = "verified tree extraction, disk rebuild, sidecar and hashes"
+direct = "mapped image, full tree digest, sidecar and hashes"
+
+[[cell]]
+name = "node-26.14.0-tree"
+env = { KIND = "node", MODE = "tree", PIN = "f3d603ed8cb06d46b66352b3a12ac4f76dcf4be59c11b96bb06e50223281df79" }
+
+[[cell]]
+name = "node-26.14.0-direct"
+env = { KIND = "node", MODE = "direct", PIN = "f3d603ed8cb06d46b66352b3a12ac4f76dcf4be59c11b96bb06e50223281df79" }
+
+[[cell]]
+name = "python-3.13.18-tree"
+env = { KIND = "python", MODE = "tree", PIN = "9cfb37c84395c922c60c5125baa353a0f8d53ba6c63315bc1a81e165e399bc03" }
+
+[[cell]]
+name = "python-3.13.18-direct"
+env = { KIND = "python", MODE = "direct", PIN = "9cfb37c84395c922c60c5125baa353a0f8d53ba6c63315bc1a81e165e399bc03" }
+
+[[cell]]
+name = "go-1.27.4-tree"
+env = { KIND = "go", MODE = "tree", PIN = "8175eb7c755743b8e3b4981432e93a80021e5c0dd23dfe8582db38d6e3007008" }
+
+[[cell]]
+name = "go-1.27.4-direct"
+env = { KIND = "go", MODE = "direct", PIN = "8175eb7c755743b8e3b4981432e93a80021e5c0dd23dfe8582db38d6e3007008" }

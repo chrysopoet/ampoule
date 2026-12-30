@@ -1,0 +1,14 @@
+[package]
+name = "userland-docker"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+# Historical pre-consolidation harness archived with its specs (potion crates consolidated into ampoule-packs).
+[dependencies]
+ampoule-packs = { path = "../../../../crates/ampoule-packs" }
+
+[profile.release]
+debug = false

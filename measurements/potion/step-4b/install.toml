@@ -1,0 +1,40 @@
+# potion ADR n5rb: a first install of the userland with gcc (potion-apk, set 2026.12.15)
+# through potion's own install_pack, into a new folder, kept in one store. Three runs; the digest of
+# each must be the same. The folder must tell names apart by case, so it is on a case-sensitive APFS
+# volume that setup.sh mounts at /tmp/potion-cs-mnt; the first run's folder is kept there, in
+# userland/, for the belljar build gate. The install world is a one-off Docker container of Wolfi's
+# base image (prog/, a one-off program; its network is not limited to the plan's host: see potion ADR n5rb, Consequences): ampoule's VM install world keeps its copy of the folder on the
+# main volume, which ignores case. Needs the network and Docker.
+# The setup builds the program against the potion checkout, so a run never uses an older build.
+spec = 1
+measurement = "potion-step-4b-userland"
+group = "first"
+command = ["/tmp/potion-step-4b/prog-target/release/userland-docker", "first", "--store", "/tmp/potion-step-4b/store", "--scratch", "/tmp/potion-cs-mnt/tmp", "--keep-folder", "/tmp/potion-cs-mnt/userland"]
+setup = ["sh", "-c", "sh measurements/potion/step-4b/setup.sh && cargo build --release --quiet --manifest-path measurements/potion/step-4b/prog/Cargo.toml --target-dir /tmp/potion-step-4b/prog-target"]
+repeat = 3
+warmup = 0
+timeout = "1200s"
+
+[[observe]]
+name = "wall_ms"
+pointer = "/wall_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "digest"
+pointer = "/digest"
+kind = "text"
+
+[[observe]]
+name = "installed"
+pointer = "/passed"
+kind = "flag"
+
+[conditions]
+machine = "Apple M5 Pro, macOS 27.2"
+userland = "2026.12.15"
+world = "Docker, potion-docker-world:2026-12-11 (wolfi-base sha256:3a97cc2c + wget 1.25.0-r21), folder on a case-sensitive APFS volume"
+
+[conditions_from]
+potion_commit = ["git", "-C", ".", "describe", "--always", "--dirty"]

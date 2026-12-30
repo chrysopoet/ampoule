@@ -1,0 +1,31 @@
+# potion step 4 (potion ADR 0009): the userland pack already in the store, checked by its digest
+# (open the carboy image, check its digest), with no installer and no network. Run after install.toml,
+# which leaves the pack in /tmp/potion-step-4b/store.
+spec = 1
+measurement = "potion-step-4b-userland"
+group = "cached"
+command = ["/tmp/potion-step-4b/prog-target/release/userland-docker", "cached", "--store", "/tmp/potion-step-4b/store", "--digest", "dfe1e28c6e6d7c3444f547df455cc1b98e6e716c83d6f608c99c122850e571b4"]
+repeat = 10
+warmup = 1
+timeout = "60s"
+
+[[observe]]
+name = "wall_ms"
+pointer = "/wall_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "digest"
+pointer = "/digest"
+kind = "text"
+
+[[observe]]
+name = "installed"
+pointer = "/passed"
+kind = "flag"
+
+[conditions]
+machine = "Apple M5 Pro, macOS 27.2"
+userland = "2026.12.11"
+world = "none: the store alone"

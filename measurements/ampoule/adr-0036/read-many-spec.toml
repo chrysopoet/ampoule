@@ -1,0 +1,22 @@
+# ampoule ADR 0038: reading every file of 10,000 files of 400 KB in the guest, from a read-only grant and from an erofs disk.
+spec = 1
+measurement = "sandbox-read-many"
+command = ["measurements/ampoule/adr-0036/task/run-many.sh", "{how}"]
+repeat = 3
+warmup = 1
+timeout = "10m"
+group = "{how}"
+
+[grid]
+how = ["grant", "disk"]
+
+[conditions]
+tool = "ampoule"
+project = "ampoule/src f5d6102, a copy without target or .git, vendored crates (314 MB) read-only at /vendor in the guest"
+task = "clone the copy; append a line to lib.rs and add spike.rs (in the guest for sandbox); cargo test --workspace --offline --locked; the changeset must be exactly those two changes"
+target = "cold for each run: a new target folder on the host; /tmp (tmpfs) in the guest"
+guest = "ampoule vm run, base c5441fb9 (Wolfi, glibc), packs rust 1.100.1 and zig 0.17.1 (ADR 0030), 4096 MiB, 14 vCPU"
+host = "Rust 1.100 (Homebrew), all processors"
+build = "target/release/ampoule built 2026-12-06 before the ADR 0036 branch, same machine and day for both groups"
+day = "2026-12-06"
+what = "Reading every file of a folder of 10,000 files of 400 KB (3.8 GiB) in the guest (4 vCPU, 2 GiB): from a read-only grant over virtio-fs, and from the same folder as an erofs disk written by ampoule-erofs (4.7 s)"

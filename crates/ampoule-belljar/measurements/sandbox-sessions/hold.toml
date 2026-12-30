@@ -34,7 +34,7 @@ observe = [
   { name = "load_1m", pointer = "/load_1m", unit = "count", better = "none" },
   { name = "ok", pointer = "/ok", kind = "flag", equals = true },
 ]
-conditions_from = { ampoule = ["git", "rev-parse", "--short", "HEAD"], belljar = ["git", "-C", "../../belljar/src", "describe", "--always", "--dirty"], uptime = ["uptime"] }
+conditions_from = { ampoule = ["git", "rev-parse", "--short", "HEAD"], belljar = ["sh", "-ec", 'awk '\''/^name = "belljar"$/{f=1;next} f && /^version =/{v=$3} f && /^source =/{print v, $3; exit}'\'' Cargo.lock'], uptime = ["uptime"] }
 
 [conditions]
 machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"

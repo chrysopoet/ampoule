@@ -4,7 +4,7 @@ ampoule runs a command in a sandbox, so it reaches only the files, hosts and sec
 
 Part of the [chrysopoet](https://github.com/chrysopoet) family.
 
-Stage: incubating.
+Stage: public.
 
 ## Why ampoule
 
@@ -16,12 +16,9 @@ Stage: incubating.
 
 ### How it works
 
-A VM run starts a Linux program in a world of [belljar](https://github.com/chrysopoet/belljar), a process VM with no guest kernel, rooted in ampoule's userland pack. The command sees the project through a copy, so its writes stay apart from the folder, and it reaches only the folders, hosts and secrets its [policy file](crates/ampoule-policy/README.md) grants. Network traffic goes through a host-side relay that allows the policy's hosts and no others. The [VM sandbox](crates/ampoule-vm/README.md) puts the parts together.
+A VM run starts a Linux program in a world of [belljar](https://github.com/chrysopoet/belljar), a process VM with no guest kernel, rooted in ampoule's userland pack. The command sees the project through a copy, so its writes stay apart from the folder, and it reaches only the folders, hosts and secrets its [policy file](crates/ampoule-policy/README.md) grants. Network traffic goes through a host-side relay that allows the policy's hosts and no others; bind secrets only to [trusted destinations](crates/ampoule-relay/README.md#trusting-a-destination), as a guest can read any secret a permitted host echoes back. The [VM sandbox](crates/ampoule-vm/README.md) puts the parts together.
 
 The native sandbox runs one program under the system's own sandbox. Both sandboxes start, watch and stop their programs through [sequester](https://github.com/chrysopoet/sequester), the supervisor, another product. Another product uses ampoule's libraries rather than its command, as its [consumer tests](crates/ampoule-consumer/README.md) show.
-
-Bind secrets only to [trusted destinations](crates/ampoule-relay/README.md#trusting-a-destination).
-The guest can read any secret a permitted host sends back in its response.
 
 ## Quick start
 
@@ -41,15 +38,11 @@ codesign -s - -f --entitlements crates/ampoule-belljar/hypervisor.entitlements ~
 export PATH="$HOME/.local/bin:$PATH"  # ampoule and its helpers, side by side
 ```
 
-The helpers must stay beside `ampoule`: a run looks for them in the same folder, so one `--root` takes all four crates, and one target folder builds them once. The first VM run builds the userland pack, the root of every world, and keeps it.
-
-On Apple silicon, if `sandbox_unavailable` names the `com.apple.security.hypervisor` entitlement, repeat the signing step above on the installed runner. Replacing the binary also replaces its signature.
+The helpers must stay beside `ampoule`: a run looks for them in the same folder, so one `--root` takes all five crates, and one target folder builds them once. The first VM run builds the userland pack, the root of every world, and keeps it. If `sandbox_unavailable` names the `com.apple.security.hypervisor` entitlement on Apple silicon, repeat the `codesign` step above on the installed runner.
 
 ### Use
 
-Time limits take a positive whole number with `ms`, `s`, `m` or `h`. The command refuses a limit that exceeds the system clock's range before starting the program.
-
-Run a program over a file the sandbox is granted. The program is named without `./`, and it reads only what the command grants.
+Time limits take a positive whole number with `ms`, `s`, `m` or `h` (refused if exceeding the system clock's range). Run a program under the native sandbox over a granted file:
 
 ```sh
 mkdir tools && cd tools
@@ -65,9 +58,7 @@ ampoule: the program could use the GPU without --gpu: this system's sandbox cann
 ampoule: the program could make a socket in its own folder without --socket: this system's sandbox cannot withhold it
 ```
 
-## Check and review runs
-
-In any Git repository on Apple silicon, run a command offline in a CoW world with zero configuration and review its writes before applying them:
+In any Git repository on Apple silicon, run a command offline in a zero-config CoW VM world, review writes, checkpoint/rewind sessions (`ampoule session`), fan out parallel forks (`ampoule swarm`, `ampoule fork`), or verify receipts (`ampoule receipt verify`):
 
 ```sh
 ampoule run -- sh -c 'echo hello > greeting.txt'
@@ -75,22 +66,15 @@ ampoule diff
 ampoule apply    # or: ampoule discard
 ```
 
-Checkpoint and rewind bash writes inside a session (`ampoule session run`, `ampoule session checkpoint`, `ampoule session rewind`), or fan out parallel warm-world clones and speculative forks (`ampoule swarm`, `ampoule fork`). Grant temporary hosts or host-bound secrets inline with `--allow-host HOST` and `--secret NAME=HOST`, and verify any run's signature with `ampoule --json run -- <cmd> | ampoule receipt verify`. Use `ampoule ready native` or `ampoule ready vm --dir .` to check prerequisites. The [run and review guide](docs/runs.md) covers policies, checkpoints, swarms, `--expect` previews and partial applies.
-
-## Coding-agent integration
-
-For coding agents, [ampoule-hook](crates/ampoule-hook/README.md) provides a `PreToolUse` Bash hook (`ampoule-hook hook`), one-command hook installer (`ampoule-hook install`), generic compound shell runner (`ampoule exec` / `ampoule-hook run`) with automatic read-only build seeds for Rust, Go, Node and Python, and a JSON-RPC 2.0 MCP stdio server (`ampoule-hook mcp`):
-
-```sh
-ampoule-hook install --settings .agent/settings.json --dry-run
-ampoule exec -- "cd crates/foo && cargo test | tail -n 20"
-ampoule-hook mcp
-```
-
 ## Explore further
 
-- **Commands and formats:** `ampoule --help` lists the commands, and `ampoule schema` prints every `--json` output, each input and every error code.
+- **Commands and formats:** `ampoule --help` lists commands, `ampoule ready native` / `ampoule ready vm --dir .` check prerequisites, and `ampoule schema` prints every `--json` output, input and error code.
+- **Run and review guide:** [docs/runs.md](docs/runs.md) covers policies, inline `--allow-host`/`--secret`, session checkpoints, swarms, `--expect` previews and partial applies.
+- **Coding-agent integration:** [ampoule-hook](crates/ampoule-hook/README.md) provides a `PreToolUse` Bash hook (`ampoule-hook hook`), installer (`ampoule-hook install`), compound shell runner (`ampoule exec` / `ampoule-hook run`) with automatic Rust/Go/Node/Python build seeds, and an MCP stdio server (`ampoule-hook mcp`).
+- **Measurements:** product benchmarks live in [`measurements/ampoule/`](measurements/ampoule/README.md), [`measurements/potion/`](measurements/potion/README.md), [`measurements/local-swarms/`](measurements/local-swarms/README.md), and [`measurements/sandboxed-commands/`](measurements/sandboxed-commands/README.md).
 - **Decisions:** the design is in [`docs/adr/`](docs/adr/), starting with [ADR cz6e](docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md).
 - **Crates:** each crate in [`crates/`](crates/) has its own README.
 
 ## License
+
+Dual-licensed under MIT or Apache-2.0. See [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).

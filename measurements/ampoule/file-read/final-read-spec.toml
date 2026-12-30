@@ -1,0 +1,45 @@
+# FINAL RUN on ampoule main 8153ca3: libkrun 1.19.8-ampoule.7 (ADRs 0059 to 0064) and image e781b385f299 (ADR 0065, read-ahead 1 MiB); groups *_final. Earlier final runs are tagged intermediate-ampoule3 and intermediate-ampoule4.
+# Same measurement as ../adr-0056/read-spec.toml, cells `layer` and `host` only: how long a guest takes to read every
+# file of ws-100000 (100,000 files of 64 bytes in 1,000 folders, made by ../adr-0056/make-trees.sh) through the
+# world's overlay, and the host the same tree for reference. The time is read inside the guest from /proc/uptime
+# (10 ms), so the start of the VM is not in it. The guest prints its read time, the bytes it read and whether its
+# read path is mounted with dax.
+# Run from ampoule's checkout:  ledgerbook spec run $CHRYSOPOET/measurements/ampoule/file-read/final-read-spec.toml
+spec = 1
+measurement = "layer-read"
+group = "{cell}_final"
+setup = ["measurements/ampoule/adr-0056/make-trees.sh"]
+command = ["sh", "-c", "\"$BIN\" vm run --init --policy \"$POLICY\" --workspace \"$WS\" -- sh -c \"$GUEST\" </dev/null"]
+timeout = "10m"
+repeat = 3
+warmup = 1
+order = "interleaved"
+observe = [
+  { name = "read_ms", pointer = "/read_ms", unit = "ms", better = "lower" },
+  { name = "bytes", pointer = "/bytes", unit = "bytes", better = "none" },
+  { name = "dax", pointer = "/dax", kind = "flag" },
+]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "ADR 0056 read speed: every file of ws-100000 read in the guest (find | xargs cat), start of the VM not timed"
+tree = "ws-100000: 100,000 files of 64 bytes in 1,000 folders (make-trees.sh)"
+image = "e781b385f299, 2048 MiB and 4 vCPU unless the cell says otherwise"
+
+[[cell]]
+name = "layer"
+[cell.env]
+BIN = "target/release/ampoule"
+POLICY = "measurements/ampoule/file-read/policy-read-e781.toml"
+WS = "/tmp/ampoule-0056/ws-100000"
+GUEST = 'p=/work; t0=$(cut -d" " -f1 /proc/uptime | tr -d . | sed "s/^0*//"); n=$(find $p -type f | xargs cat | wc -c); t1=$(cut -d" " -f1 /proc/uptime | tr -d . | sed "s/^0*//"); d=$(grep " $p " /proc/self/mountinfo | grep -c dax); if [ $d -gt 0 ]; then x=true; else x=false; fi; echo "{{\"read_ms\": $(( (t1 - t0) * 10 )), \"bytes\": $n, \"dax\": $x}}"'
+[cell.conditions]
+build = "ampoule main 8153ca3, libkrun 1.19.8-ampoule.7"
+read = "the overlay over the lower share, as the layer gives a world"
+
+[[cell]]
+name = "host"
+command = ["perl", "-MTime::HiRes=time", "-e", 'my $t = time; my $n = `find /tmp/ampoule-0056/ws-100000 -type f | xargs cat | wc -c`; $n =~ s/\s//g; my $ms = int((time - $t) * 1000); print "{{\"read_ms\": $ms, \"bytes\": $n, \"dax\": false}}\n";']
+[cell.conditions]
+build = "the host's own files, no virtual machine"
+read = "the same tree on the host; dax is false by definition"

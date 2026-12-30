@@ -5,13 +5,15 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [lints]
 workspace = true
 
 [dependencies]
-ampoule-upper = { path = "../ampoule-upper" }
-ampoule-sandbox = { path = "../ampoule-sandbox" }
+ampoule-upper = { version = "0.1.0", path = "../ampoule-upper" }
+ampoule-sandbox = { version = "0.1.0", path = "../ampoule-sandbox" }
 belljar-image.workspace = true
 belljar-layer.workspace = true
 serde_json.workspace = true
@@ -21,7 +23,7 @@ tempfile = "3"
 libc = "0.2"
 
 [dev-dependencies]
-ampoule-testkit = { path = "../ampoule-testkit" }
+ampoule-testkit = { version = "0.1.0", path = "../ampoule-testkit" }
 
 [[example]]
 name = "apply-go"

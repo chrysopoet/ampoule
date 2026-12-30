@@ -1,0 +1,31 @@
+# potion ADR 0005 (step 3): `ensure` of rust 1.100.1 locked by digest, with an install world that
+# refuses everything. Cell `host`: the store is empty and the host has a folder with the pack's tree,
+# so the host's digest is worked out and compared. Cell `store`: the store holds the pack. The folder
+# is a real install from step 2 (524 MB), cloned to /tmp/potion-step-3/pack. Run from .:
+#   ledgerbook spec run measurements/potion/step-3/ensure.toml
+spec = 1
+measurement = "potion-step-3-ensure"
+setup = ["sh", "-c", "set -e; mkdir -p /tmp/potion-step-3; [ -d /tmp/potion-step-3/pack ] || cp -cR \"$(ls -d $TMPDIR/potion-install-* | head -1)\" /tmp/potion-step-3/pack; rm -rf /tmp/potion-step-3/empty-store; mkdir -p /tmp/potion-step-3/empty-store; cargo build --release --quiet -p potion-host --example ensure_host"]
+repeat = 5
+warmup = 1
+timeout = "120s"
+observe = [
+  { name = "wall_ms", pointer = "/wall_ms", unit = "ms", better = "lower" },
+  { name = "from", pointer = "/from", kind = "text" },
+  { name = "ensured", pointer = "/passed", kind = "flag" },
+]
+
+[[cell]]
+name = "host"
+command = ["target/release/examples/ensure_host", "host", "/tmp/potion-step-3/pack", "b1bc621bec9bfb86becde15dfa89cfff400c33f6cca7e552c7f3fe84c1bf27d7", "/tmp/potion-step-3/empty-store"]
+
+[[cell]]
+name = "store"
+command = ["target/release/examples/ensure_host", "store", "/tmp/potion-step-3/pack", "b1bc621bec9bfb86becde15dfa89cfff400c33f6cca7e552c7f3fe84c1bf27d7", "/tmp/potion-step-3/store"]
+
+[conditions]
+machine = "Apple M5 Pro, macOS 27.2"
+pack = "rust 1.100.1 minimal, aarch64 linux-gnu, 524 MB, digest b1bc621b…27d7"
+
+[conditions_from]
+potion_commit = ["git", "describe", "--always", "--dirty"]

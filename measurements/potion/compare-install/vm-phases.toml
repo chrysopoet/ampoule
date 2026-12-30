@@ -1,0 +1,54 @@
+# potion plan item install-without-vm: where the time of a Go install in the VM goes. Each cell runs
+# one more step of the Go script inside the same install world (`vmprof CELL`, a one-off program that
+# calls ampoule-install's `VmInstallWorld::install` with a plan whose program is that script prefix);
+# the steps before the last write only in the guest's own /tmp, the full script writes into the
+# folder the world gives back. See README.md.
+spec = 1
+measurement = "install-vm-phases"
+setup = ["true"]
+prepare = ["true"]
+command = ["sh", "-c", "exec measurements/potion/compare-install/vmprof/target/release/vmprof $CELL"]
+repeat = 5
+warmup = 1
+timeout = "300s"
+order = "cells"
+
+[[cell]]
+name = "a_boot_only"
+env = { CELL = "a_boot_only" }
+
+[[cell]]
+name = "b_download"
+env = { CELL = "b_download" }
+
+[[cell]]
+name = "c_plus_sha"
+env = { CELL = "c_plus_sha" }
+
+[[cell]]
+name = "d_plus_untar_in_guest_tmp"
+env = { CELL = "d_plus_untar_in_guest_tmp" }
+
+[[cell]]
+name = "e_full_script_into_work"
+env = { CELL = "e_full_script_into_work" }
+
+[[cell]]
+name = "f_full_script_then_fail"
+env = { CELL = "f_full_script_then_fail" }
+
+[[observe]]
+name = "install_ms"
+pointer = "/install_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "installed"
+pointer = "/passed"
+kind = "flag"
+
+[conditions]
+machine = "Apple M5 Pro, macOS 27.2"
+arch = "aarch64"
+world = "ampoule VM install world; Go 1.27.4, linux-arm64"

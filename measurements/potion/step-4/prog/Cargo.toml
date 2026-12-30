@@ -1,0 +1,16 @@
+[package]
+name = "userland-install"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+# Historical pre-consolidation harness archived with its specs (potion crates consolidated into ampoule-packs).
+[dependencies]
+ampoule-install = { path = "../../../../crates/ampoule-install" }
+ampoule-vm = { path = "../../../../crates/ampoule-vm" }
+ampoule-packs = { path = "../../../../crates/ampoule-packs" }
+
+[profile.release]
+debug = false

@@ -1,0 +1,21 @@
+[package]
+name = "vmprof"
+version = "0.0.0"
+edition = "2021"
+publish = false
+default-run = "vmprof"
+
+[workspace]
+
+# Historical pre-consolidation harness archived with its specs (potion crates consolidated into ampoule-packs).
+[dependencies]
+ampoule-data = { path = "../../../../crates/ampoule-data" }
+ampoule-testkit = { path = "../../../../crates/ampoule-testkit" }
+ampoule-packs = { path = "../../../../crates/ampoule-packs" }
+ampoule-carboy = { path = "../../../../crates/ampoule-carboy" }
+ampoule-sandbox = { path = "../../../../crates/ampoule-sandbox" }
+ampoule-install = { path = "../../../../crates/ampoule-install" }
+ampoule-vm = { path = "../../../../crates/ampoule-vm" }
+belljar-erofs = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.0" }
+belljar-layer = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.0" }
+tempfile = "3"

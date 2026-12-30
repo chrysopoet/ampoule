@@ -5,19 +5,21 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [lints]
 workspace = true
 
 [dependencies]
 # The port it implements: ampoule-packs' fetch of a bootstrap root's packages.
-ampoule-packs = { path = "../ampoule-packs" }
+ampoule-packs = { version = "0.1.0", path = "../ampoule-packs" }
 # 3.6 or later: its rustls feature uses the aws-lc-rs provider, whose key exchange offers the
 # post-quantum hybrid X25519MLKEM768 first.
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
-ampoule-testkit = { path = "../ampoule-testkit" }
+ampoule-testkit = { version = "0.1.0", path = "../ampoule-testkit" }
 tempfile = "3"
 # A local TLS server for the test of the key exchange a download negotiates.
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }

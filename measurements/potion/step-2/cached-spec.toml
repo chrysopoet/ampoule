@@ -1,0 +1,25 @@
+# potion step 2: a cached pack, checked by its digest in the store, five times. The store is made
+# first, by one install that is not timed (setup). Run from ..
+spec = 1
+measurement = "potion-step-2-install"
+group = "cached"
+setup = ["sh", "-c", "target/release/examples/install first --store /tmp/potion-step2-store > /tmp/potion-step2-setup.json"]
+command = ["sh", "-c", "target/release/examples/install cached --store /tmp/potion-step2-store --digest $(sed 's/.*\"digest\":\"\\([0-9a-f]*\\)\".*/\\1/' /tmp/potion-step2-setup.json)"]
+repeat = 5
+warmup = 1
+timeout = "60s"
+
+[[observe]]
+name = "wall_ms"
+pointer = "/wall_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "installed"
+pointer = "/passed"
+kind = "flag"
+
+[conditions]
+machine = "Apple M5 Pro, macOS 27.2"
+rust = "1.100.1"

@@ -1,0 +1,37 @@
+# potion ADR w5p3, the Python installer's release walk: the first install of CPython 3.13.18 with
+# the walk one release at a time (`old`, the binary of main) and five at a time (`new`), each
+# built as `packs` (ampoule's example) against the potion checkout of that version. Each run
+# prints one JSON run: `install_ms` and `passed`. The binaries are /tmp/packs-old and /tmp/packs-new.
+spec = 1
+measurement = "install-python-fetch-batch"
+setup = ["true"]
+prepare = ["true"]
+command = ["sh", "-c", "rm -rf /tmp/potion-compare-potion/python-batch && mkdir -p /tmp/potion-compare-potion/python-batch && $BIN potion --kind python --version 3.13.18 --mode first --store /tmp/potion-compare-potion/python-batch --volume /tmp/potion-cs-mnt/compare-python | python3 -I -c 'import json,sys; o=json.load(sys.stdin); o[\"install_ms\"]=o.get(\"fetch_ms\"); print(json.dumps(o))'"]
+repeat = 5
+warmup = 1
+timeout = "900s"
+order = "cells"
+
+[[cell]]
+name = "old-one-at-a-time"
+env = { BIN = "/tmp/packs-old" }
+
+[[cell]]
+name = "new-five-at-a-time"
+env = { BIN = "/tmp/packs-new" }
+
+[[observe]]
+name = "install_ms"
+pointer = "/install_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "installed"
+pointer = "/passed"
+kind = "flag"
+
+[conditions]
+machine = "Apple M5 Pro, macOS 27.2"
+arch = "aarch64"
+world = "ampoule VM install world; CPython 3.13.18, linux-arm64"

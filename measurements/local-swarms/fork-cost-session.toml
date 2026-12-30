@@ -1,0 +1,149 @@
+# fork-cost-baseline, the whole session (org ADR gbuq): a belljar guest over potion's userland pack
+# keeps `sh` at a small git repository, then 1, 8, 32 or 64 clones of it each run a read-only tool
+# call (`git status`, `ls`), then as many are held in a `sleep` and discarded at once. A model
+# server runs beside it, the 4B or the 8B model; its footprint, the keeping guest's and every
+# clone's are summed against the RAM ceiling (12, 8 or 5 GiB), and a swarm whose estimate is over
+# the ceiling is refused before it starts. Kept state lies on a fixed-size sparse disk image.
+#
+# Run from the repository's root after `measurements/local-swarms/prepare.sh` (it builds and signs,
+# links the models and attaches the disk image):
+#   ledgerbook spec run measurements/local-swarms/fork-cost-session.toml
+spec = 1
+measurement = "fork-cost-session"
+setup = ["measurements/local-swarms/prepare.sh"]
+group = "{model}-{ceiling}-{count}"
+timeout = "5m"
+repeat = 5
+warmup = 1
+order = "cells"
+command = [
+  "measurements/local-swarms/fork-cost/target/release/fork-cost", "session",
+  "--pack", "/tmp/local-swarms-run/pack.img",
+  "--runner", "/tmp/local-swarms-run/ampoule-belljar-runner",
+  "--scratch", "/tmp/local-swarms-run/disk/scratch",
+  "--count", "{count}", "--ceiling-mib", "{ceiling}", "--beside-port", "18181",
+  "--fork-estimate-mib", "24",
+]
+conditions_from = { chrysopoet = ["git", "rev-parse", "--short", "HEAD"], ampoule = ["git", "-C", ".", "rev-parse", "--short", "HEAD"], belljar = ["git", "-C", "${BELLJAR_ROOT:-../belljar}", "rev-parse", "--short", "HEAD"] }
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2"
+pack = "potion userland 2026.12.15 aarch64, 027b303f64152f3bcee159eb1e686c45c8e484bab6612ebdfcc4863543195165"
+engine = "llama.cpp build 12681 (d141011c2), -ngl 99, --load-mode none (weights in memory, not mapped), -c 4096, --parallel 1"
+disk = "a 53 GiB sparse APFS image (10% of the free disk) holding the kept state"
+tool_call = "git --no-optional-locks status --short; ls -la, at /work (64 files, one commit, one change)"
+memory = "beside_mib is the model server's footprint at the start; guest_mib and each fork's are the runners' lifetime peak footprints"
+
+[grid]
+model = ["qwen3-4b-q4_k_m.gguf", "qwen3-8b-q4_k_m.gguf"]
+ceiling = [12288, 8192, 5120]
+count = [1, 8, 32, 64]
+
+[service]
+command = [
+  "/tmp/local-swarms-run/llama-server", "-m", "/tmp/local-swarms-run/models/{model}",
+  "-c", "4096", "-ngl", "99", "--load-mode", "none", "--parallel", "1",
+  "--host", "127.0.0.1", "--port", "18181",
+]
+ready = "http://127.0.0.1:18181/health"
+ready_timeout = "3m"
+lifetime = "cell"
+
+[[observe]]
+name = "refused"
+pointer = "/refused"
+kind = "flag"
+
+[[observe]]
+name = "fork_ms"
+pointer = "/fork_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "fork_max_ms"
+pointer = "/fork_max_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "first_result_ms"
+pointer = "/first_result_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "swarm_ms"
+pointer = "/swarm_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "exec_tool_ms"
+pointer = "/exec_tool_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "keep_ms"
+pointer = "/keep_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "per_fork_mib"
+pointer = "/per_fork_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "guest_mib"
+pointer = "/guest_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "beside_mib"
+pointer = "/beside_mib"
+unit = "MiB"
+better = "none"
+
+[[observe]]
+name = "total_mib"
+pointer = "/total_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "within_ceiling"
+pointer = "/within_ceiling"
+kind = "flag"
+
+[[observe]]
+name = "disk_keep_mib"
+pointer = "/disk_keep_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "disk_per_fork_mib"
+pointer = "/disk_per_fork_mib"
+unit = "MiB"
+better = "lower"
+
+[[observe]]
+name = "discard_ms"
+pointer = "/discard_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "load_1m"
+pointer = "/load_1m"
+unit = "load"
+better = "none"
+
+[[observe]]
+name = "ok"
+pointer = "/ok"
+kind = "flag"

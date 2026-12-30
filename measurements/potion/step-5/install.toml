@@ -1,0 +1,38 @@
+# potion ADR c3wr: a first install of Node 26.14.0 for aarch64 (potion-node) through potion's own
+# install_pack, in step 4b's one-off Docker install world, into a new folder, kept in one store.
+# Two runs: the digest of each must be the same. The first run's folder is kept in
+# /tmp/potion-step-5/node for the criterion's root. A Node pack has no names that differ only in
+# case, so the folder is on the main volume. The world's network is Docker's, not limited to the
+# plan's host (potion ADR n5rb, Consequences). Needs the network and Docker.
+spec = 1
+measurement = "potion-step-5-node"
+group = "aarch64"
+command = ["/tmp/potion-step-4b/prog-target/release/userland-docker", "first", "--kind", "node", "--version", "26.14.0", "--store", "/tmp/potion-step-5/store", "--scratch", "/tmp/potion-step-5/scratch", "--keep-folder", "/tmp/potion-step-5/node"]
+setup = ["sh", "-c", "sh measurements/potion/step-4b/setup.sh && mkdir -p /tmp/potion-step-5/store /tmp/potion-step-5/scratch && cargo build --release --quiet --manifest-path measurements/potion/step-4b/prog/Cargo.toml --target-dir /tmp/potion-step-4b/prog-target"]
+repeat = 2
+warmup = 0
+timeout = "900s"
+
+[[observe]]
+name = "wall_ms"
+pointer = "/wall_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "digest"
+pointer = "/digest"
+kind = "text"
+
+[[observe]]
+name = "installed"
+pointer = "/passed"
+kind = "flag"
+
+[conditions]
+machine = "Apple M5 Pro, macOS 27.2"
+node = "26.14.0"
+world = "Docker, potion-docker-world:2026-12-11 (wolfi-base sha256:3a97cc2c + wget)"
+
+[conditions_from]
+potion_commit = ["git", "-C", ".", "describe", "--always", "--dirty"]

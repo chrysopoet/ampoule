@@ -1,0 +1,55 @@
+# ampoule ADR 0056 hot-path check: the time of one ErofsWriter::write, before the cancel flag (commit
+# 05b39b4) and after it (the current checkout), on two folders: `small` (1,200 files of 20 KiB) and
+# `vendor` (14,000 files of 2 to 42 KiB). The harness (harness/main.rs) times the write alone and prints
+# its JSON. Both builds write the same image for the same folder (checked by sha256 before the run).
+# Build the two harnesses and the folders first, from the chrysopoet root:
+#   sh measurements/ampoule/erofs-write/make-harness.sh <pinned 05b39b4 src> <ampoule src> /tmp/ampoule-erofs-write/build
+#   python3 -I measurements/ampoule/erofs-write/make-fixtures.py /tmp/ampoule-erofs-write/fixtures
+# Run:
+#   ledgerbook spec run measurements/ampoule/erofs-write/erofs-write-spec.toml
+spec = 1
+measurement = "erofs-write"
+command = ["sh", "-c", "\"$BIN\" \"$SRC\" \"$IMG\""]
+timeout = "20m"
+repeat = 30
+warmup = 1
+order = "interleaved"
+observe = [
+  { name = "write_ms", pointer = "/write_ms", unit = "ms", better = "lower" },
+  { name = "bytes", pointer = "/bytes", unit = "bytes", better = "none" },
+]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+what = "ADR 0056 hot path: one ErofsWriter::write of a folder, timed inside the harness"
+fixtures = "make-fixtures.py digest cf2fca39127db02db9b504d73829dea8a0f3cf3a71699259a7fc02ccd4525705"
+after = "ampoule working tree on top of 05b39b4 with the cancel flag (PR #83)"
+before = "ampoule 05b39b4, the writer without the cancel flag"
+
+[[cell]]
+name = "before-small"
+[cell.env]
+BIN = "/tmp/ampoule-erofs-write/build/before/target/release/erofs-write"
+SRC = "/tmp/ampoule-erofs-write/fixtures/small"
+IMG = "/tmp/ampoule-erofs-write/out/run.img"
+
+[[cell]]
+name = "after-small"
+[cell.env]
+BIN = "/tmp/ampoule-erofs-write/build/after/target/release/erofs-write"
+SRC = "/tmp/ampoule-erofs-write/fixtures/small"
+IMG = "/tmp/ampoule-erofs-write/out/run.img"
+
+[[cell]]
+name = "before-vendor"
+[cell.env]
+BIN = "/tmp/ampoule-erofs-write/build/before/target/release/erofs-write"
+SRC = "/tmp/ampoule-erofs-write/fixtures/vendor"
+IMG = "/tmp/ampoule-erofs-write/out/run.img"
+
+[[cell]]
+name = "after-vendor"
+[cell.env]
+BIN = "/tmp/ampoule-erofs-write/build/after/target/release/erofs-write"
+SRC = "/tmp/ampoule-erofs-write/fixtures/vendor"
+IMG = "/tmp/ampoule-erofs-write/out/run.img"

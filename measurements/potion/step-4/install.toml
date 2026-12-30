@@ -1,0 +1,32 @@
+# potion step 4 (potion ADR 0007): a first install of the userland (potion-apk, set 2026.12.10)
+# through ampoule's VM install world, into a new folder, kept in one store. Three runs; the digest of
+# each must be the same. Needs the network and the VM. The command is a one-off program built from
+# /tmp/potion-step-4/prog (see README.md).
+spec = 1
+measurement = "potion-step-4-userland"
+group = "first"
+command = ["/tmp/potion-step-4/prog/target/release/userland-install", "first", "--store", "/tmp/potion-step-4/store"]
+repeat = 3
+warmup = 0
+timeout = "900s"
+
+[[observe]]
+name = "wall_ms"
+pointer = "/wall_ms"
+unit = "ms"
+better = "lower"
+
+[[observe]]
+name = "digest"
+pointer = "/digest"
+kind = "text"
+
+[[observe]]
+name = "installed"
+pointer = "/passed"
+kind = "flag"
+
+[conditions]
+machine = "Apple M5 Pro, macOS 27.2"
+userland = "2026.12.10"
+world = "ampoule VM sandbox, image cf51e94d86ba"

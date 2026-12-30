@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [lints]
 workspace = true
@@ -14,7 +16,7 @@ workspace = true
 testkit = []
 
 [dependencies]
-ampoule-sandbox = { path = "../ampoule-sandbox" }
+ampoule-sandbox = { version = "0.1.0", path = "../ampoule-sandbox" }
 belljar-image.workspace = true
 belljar-layer.workspace = true
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
@@ -24,9 +26,9 @@ tar = { version = "0.4", default-features = false }
 toml = { version = "0.8", default-features = false, features = ["parse"] }
 
 [dev-dependencies]
-ampoule-carboy = { path = "../ampoule-carboy" }
-ampoule-packs = { path = ".", features = ["testkit"] }
-ampoule-testkit = { path = "../ampoule-testkit" }
+ampoule-carboy = { version = "0.1.0", path = "../ampoule-carboy" }
+ampoule-packs = { version = "0.1.0", path = ".", features = ["testkit"] }
+ampoule-testkit = { version = "0.1.0", path = "../ampoule-testkit" }
 belljar-testkit.workspace = true
 proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"

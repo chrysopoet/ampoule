@@ -1,0 +1,44 @@
+# ampoule ADR 0071: what macOS charges a world for its memory, against what its VM objects hold.
+# The harness (main.rs, ADR 0070's with a write mode) boots one sandbox session through ampoule-vm
+# with the default policy (2048 MiB) and reads the runner's phys_footprint, the figure Activity
+# Monitor and top show.
+# Cells: "before" is the runner of main at 92ddbab, which loads libkrun 1.19.8-ampoule.7; "after" is
+# the runner of this change, which loads 1.19.8-ampoule.8 (guest-memory-charged-once.patch: the VMM
+# drops its own mappings of guest RAM every 2 s).
+# Build, from ampoule's checkout: libkrun/build on main and on this branch; cargo build --release -p
+#   ampoule-krun --bin ampoule-krun-runner, copied to /tmp/vm-memory/runner7 and runner8 and signed:
+#   codesign -s - -f --entitlements crates/ampoule-krun/hypervisor.entitlements; the harness: main.rs
+#   in a cargo project at /tmp/vm-memory/harness with path dependencies on ampoule-vm, ampoule-data,
+#   ampoule-policy, ampoule-sandbox, ampoule-testkit, and tempfile and libc.
+# Run from ampoule's checkout: ledgerbook spec run <this file>
+# This spec: ADR 0070's real build in the world, with image cf51e94d86ba (the agent drops the file
+# cache): sequester's workspace at 4bd6dce (crates vendored), cargo test --workspace --offline --locked
+# --no-run, with the Rust 1.100.1 and gcc 16.2.0 packs, target in /work. Its time, the footprint's peak
+# (read every 250 ms), and what the world holds 120 s after, at most.
+spec = 1
+measurement = "vm-memory-charge-build"
+timeout = "6m"
+repeat = 3
+warmup = 1
+order = "interleaved"
+observe = [
+  { name = "idle_mib", pointer = "/idle_mib", unit = "MiB", better = "lower" },
+  { name = "build_ms", pointer = "/build_ms", unit = "ms", better = "lower" },
+  { name = "build_peak_mib", pointer = "/build_peak_mib", unit = "MiB", better = "lower" },
+  { name = "build_end_mib", pointer = "/build_end_mib", unit = "MiB", better = "lower" },
+  { name = "build_after_mib", pointer = "/build_after_mib", unit = "MiB", better = "lower" },
+  { name = "build_return_s", pointer = "/build_return_s", unit = "s", better = "lower" },
+]
+
+[[cell]]
+name = "before"
+command = ["/tmp/vm-memory/harness/target/release/vm-memory", "/tmp/vm-memory/runner7", "$HOME/.chrysopoet/ampoule/images/cf51e94d86ba2331c272f8574c5b744b2e8bc29528e562dd00221575d74404d7/rootfs", "build", "/tmp/vm-memory/task"]
+
+[[cell]]
+name = "after"
+command = ["/tmp/vm-memory/harness/target/release/vm-memory", "/tmp/vm-memory/runner8", "$HOME/.chrysopoet/ampoule/images/cf51e94d86ba2331c272f8574c5b744b2e8bc29528e562dd00221575d74404d7/rootfs", "build", "/tmp/vm-memory/task"]
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2"
+what = "ADR 0071: a real build in a world, the footprint macOS charges, its time"
+build = "ampoule main 92ddbab and the branch of ADR 0071, release; libkrun 1.19.8-ampoule.7 and .8; libkrunfw 5.6.4"
