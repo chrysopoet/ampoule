@@ -1,0 +1,5 @@
+date = "2026-12-15"
+rev = "714fb408de255f38313c8396933c32d3a005d1cc"
+claim = "chrysopoet/ampoule/nbn5/c32"
+check = "test crates/ampoule-belljar/src/compose.rs::an_overlay_shows_the_lower_folder_under_the_upper_one_as_overlayfs_does"
+status = "pass"

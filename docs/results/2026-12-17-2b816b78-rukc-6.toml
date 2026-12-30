@@ -1,0 +1,5 @@
+date = "2026-12-17"
+rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
+claim = "chrysopoet/ampoule/q7da/c6"
+check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-weigh --group files-50000 --require-median-at-most weigh_ms=200"
+status = "pass"

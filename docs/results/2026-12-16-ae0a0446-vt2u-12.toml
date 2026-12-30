@@ -1,0 +1,6 @@
+date = "2026-12-16"
+rev = "ae0a04467b979d2f1056a9e03f9efd84b66804e3"
+claim = "chrysopoet/ampoule/8tu2/c8"
+check = "measurement ampoule-session-tree time_to_result_ms forked-4 direct-4"
+status = "pass"
+note = "time_to_result_ms gains 91.3%, the bound is 50%"

@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "a87fb56cbda90912b6b69af1c995fa7ba3612ac7"
+claim = "chrysopoet/ampoule/nbn5/c10"
+check = "test crates/ampoule-belljar/tests/properties.rs::every_answer_decodes_to_itself_and_random_bytes_never_panic"
+status = "pass"

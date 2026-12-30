@@ -1,6 +1,5 @@
-commit = "a046dec1d5e0a8509f6deaa1240a0068f6be60f8"
-date = 2026-12-15
-
-[[result]]
+date = "2026-12-15"
+rev = "a046dec1d5e0a8509f6deaa1240a0068f6be60f8"
+claim = "chrysopoet/ampoule/nbn5/c41"
 check = "test crates/ampoule-belljar/src/compose.rs::the_relays_authority_is_added_to_the_root_images_bundle_not_in_its_place"
-verdict = "pass"
+status = "pass"

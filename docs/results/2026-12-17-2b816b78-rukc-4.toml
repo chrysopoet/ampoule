@@ -1,0 +1,5 @@
+date = "2026-12-17"
+rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
+claim = "chrysopoet/ampoule/q7da/c4"
+check = "test crates/ampoule-belljar/tests/too_large.rs::a_folder_past_the_image_names_what_to_skip_and_starts_nothing"
+status = "pass"

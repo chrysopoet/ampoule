@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "a87fb56cbda90912b6b69af1c995fa7ba3612ac7"
+claim = "chrysopoet/ampoule/nbn5/c9"
+check = "test crates/ampoule-belljar/tests/runner.rs::each_way_a_runner_ends_before_it_answers_has_its_own_code"
+status = "pass"

@@ -1,0 +1,5 @@
+date = "2026-12-15"
+rev = "ed367fae6bdeef3909d387c54bf4ef48976f6c1e"
+claim = "chrysopoet/ampoule/nbn5/c27"
+check = "test crates/ampoule-belljar/src/command.rs::the_environment_starts_with_home_and_path_and_takes_the_last_value_of_a_name"
+status = "pass"

@@ -1,22 +1,5 @@
-commit = "714fb408de255f38313c8396933c32d3a005d1cc"
-date = 2026-12-15
-
-[[result]]
-check = "test crates/ampoule-consumer/tests/tiers.rs::a_world_runs_on_the_belljar_tier_with_the_sandboxs_cloner"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-consumer/tests/tiers.rs::a_world_runs_on_the_microvm_when_named_or_when_there_is_no_belljar_tier"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-consumer/tests/tiers.rs::a_request_that_names_the_belljar_tier_is_refused_when_the_sandbox_has_none"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-consumer/tests/tiers.rs::the_core_takes_the_named_tier_or_else_the_belljar_tier"
-verdict = "pass"
-
-[[result]]
+date = "2026-12-15"
+rev = "714fb408de255f38313c8396933c32d3a005d1cc"
+claim = "chrysopoet/ampoule/kk9u/c16"
 check = "test crates/ampoule-belljar/tests/overlay.rs::a_runs_changes_under_a_layer_reach_its_upper_folder_and_the_layer_workspace_applies_them"
-verdict = "pass"
+status = "pass"

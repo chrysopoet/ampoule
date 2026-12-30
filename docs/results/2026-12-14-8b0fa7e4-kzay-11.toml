@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "8b0fa7e48ed9e20d154533784a57d75de6c7d113"
+claim = "chrysopoet/ampoule/cz6e/c15"
+check = "test crates/ampoule-cli/tests/cli.rs::the_c_compiler_pack_builds_c_rust_with_c_and_cgo"
+status = "pass"

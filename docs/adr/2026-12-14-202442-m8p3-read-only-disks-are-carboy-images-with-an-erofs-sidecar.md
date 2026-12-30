@@ -1,4 +1,63 @@
-# ADR chrysopoet/ampoule/m8p3: Read-only disks are carboy images with an EROFS sidecar
++++
+id = "chrysopoet/ampoule/m8p3"
+area = "design"
+needs = ["chrysopoet/ampoule/cz6e", "chrysopoet/ampoule/nbn5"]
+
+[[claim]]
+id = "c1"
+text = "Every case of the disk contract passes for the carboy writer, and its own cases read the image back with carboy and find the sidecar carboy makes from it"
+check = "command cargo test -p ampoule-carboy --test carboy"
+
+[[claim]]
+id = "c4"
+text = "A kept pack whose sidecar changed fails its check, and one whose sidecar is gone is built again"
+check = "test crates/ampoule-packs/tests/packs.rs::a_changed_sidecar_fails_its_check_and_a_missing_one_is_built_again"
+
+[[claim]]
+id = "c6"
+text = "A guest reads a disk whole at most 10 % slower than the erofs image on the crates, and at most 30 % slower on the 100,000 tiny files"
+check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" compare --measurement ampoule-grant-disks --observation read_ms --a erofs-crates --b disk-crates --require-not-worse disk-crates --tolerance 10 && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" compare --measurement ampoule-grant-disks --observation read_ms --a erofs-files --b disk-files --require-not-worse disk-files --tolerance 30"
+
+[[claim]]
+id = "c7"
+text = "The carboy writer writes the crates at least 5 % sooner than the erofs writer"
+check = "measurement ampoule-grant-disks write_ms disk-crates erofs-crates"
+bound = "{'min_gain_percent': 5}"
+
+[[claim]]
+id = "c8"
+text = "The carboy writer writes the tiny files at least 50 % sooner than the erofs writer"
+check = "measurement ampoule-grant-disks write_ms disk-files erofs-files"
+bound = "{'min_gain_percent': 50}"
+
+[[claim]]
+id = "c9"
+text = "A guest reads the crates from a disk at least 30 % sooner than from a share"
+check = "measurement ampoule-grant-disks read_ms disk-crates share-crates"
+bound = "{'min_gain_percent': 30}"
+
+[[claim]]
+id = "c10"
+text = "A guest reads the tiny files from a disk at least 80 % sooner than from a share"
+check = "measurement ampoule-grant-disks read_ms disk-files share-files"
+bound = "{'min_gain_percent': 80}"
+
+[[claim]]
+id = "c11"
+text = "No erofs writer of ampoule's own is left: no crate, no manifest naming one, no rust-fs-erofs in the lock"
+check = "test crates/ampoule-cli/tests/architecture.rs::no_erofs_writer_is_left"
+
+[[claim]]
+id = "c12"
+text = "A kept pack that another producer wrote is built again, and is then kept for the writer that built it"
+check = "test crates/ampoule-packs/tests/packs.rs::a_kept_pack_another_producer_wrote_is_built_again"
+
+[[claim]]
+id = "c13"
+text = "The carboy writer's producer is pinned to the digests of the image and sidecar it writes for a fixed folder"
+check = "test crates/ampoule-carboy/tests/carboy.rs::the_producer_is_pinned_to_the_bytes_it_writes"
++++
+# Read-only disks are carboy images with an EROFS sidecar
 
 ## Context
 
@@ -8,7 +67,7 @@ carboy, which ampoule already uses for the workspace walk and the image digest, 
 
 Measured with ledgerbook in the microVM, before its removal (measurement `ampoule-grant-disks`), on the vendored crates (14,138 files, 314 MB) and on 100,000 files of 64 bytes: carboy writes a disk faster than the erofs writer, most of all for many tiny files, and a guest reads it as fast for the crates and somewhat slower for the tiny files. The figures are in the evidence; the bounds below are what they must meet.
 
-## Decision
+## Current State
 
 1. **A disk is a carboy image and its sidecar.** `ampoule-carboy`'s `CarboyWriter` implements the `DiskWriter` port: it writes the folder as a carboy image (carboy's walk and snapshot) and the image's sidecar (`carboy-erofs`) beside it, at `sidecar_path(image)`, the image's name with `.sidecar` added. A `Disk` names both, and `Disk::of` puts the sidecar where the rule says.
 2. **The same contents give the same bytes.** The walk gives every entry no time and no host inode, and carboy keeps no owner, so a disk's SHA-256 names what the folder holds. A name or a symlink's target that is not UTF-8 is refused, as before, since Windows cannot name it.

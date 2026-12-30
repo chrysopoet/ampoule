@@ -1,14 +1,5 @@
-commit = "80a427e0a43ab33f6f92c16da47ceba08470f258"
-date = 2026-12-15
-
-[[result]]
+date = "2026-12-15"
+rev = "80a427e0a43ab33f6f92c16da47ceba08470f258"
+claim = "chrysopoet/ampoule/kk9u/c17"
 check = "command cargo build --release -p ampoule-belljar --bin ampoule-belljar-runner && cargo test -p ampoule-install --test install rusts_nodes_and_gos_packs_install_on_the_belljar_tier -- --ignored --exact"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-vm/tests/image.rs::the_guest_image_is_the_root_with_no_userland_pack_and_an_install_root_writes_the_bootstrap"
-verdict = "pass"
-
-[[result]]
-check = "command cargo build --workspace && cargo test -p ampoule-cli --test cli vm::a_fresh_machine_builds_every_pack_with_no_guest_image_and_a_rust_project_builds -- --ignored --exact"
-verdict = "pass"
+status = "pass"

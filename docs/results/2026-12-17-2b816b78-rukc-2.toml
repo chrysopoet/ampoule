@@ -1,0 +1,5 @@
+date = "2026-12-17"
+rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
+claim = "chrysopoet/ampoule/q7da/c2"
+check = "test crates/ampoule-sandbox/src/view.rs::a_folder_past_the_limit_names_its_biggest_entries"
+status = "pass"

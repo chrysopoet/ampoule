@@ -1,6 +1,5 @@
-commit = "48b47a717048b78d58dfcd36fcaaafc0820762f6"
-date = 2026-12-26
-
-[[result]]
+date = "2026-12-26"
+rev = "48b47a717048b78d58dfcd36fcaaafc0820762f6"
+claim = "chrysopoet/ampoule/zpcg/c1"
 check = "test crates/ampoule-belljar/tests/runner.rs::runner_signature_diagnosis"
-verdict = "pass"
+status = "pass"

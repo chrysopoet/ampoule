@@ -1,58 +1,6 @@
-commit = "2c8662523a864314438ad8e222cc2a8a11323edd"
-date = 2026-12-15
-
-[[result]]
+date = "2026-12-15"
+rev = "2c8662523a864314438ad8e222cc2a8a11323edd"
+claim = "chrysopoet/ampoule/kk9u/c10"
 check = "measurement ampoule-tier-choice-userland wall_time auto-start microvm-start"
-verdict = "pass"
+status = "pass"
 note = "wall_time gains 61.0%, the bound is 25%"
-
-[[result]]
-check = "measurement ampoule-tier-choice-userland peak_footprint_bytes auto-start microvm-start"
-verdict = "pass"
-note = "peak_footprint_bytes gains 64.6%, the bound is 60%"
-
-[[result]]
-check = "measurement ampoule-tier-choice-userland wall_time auto-read microvm-read"
-verdict = "pass"
-note = "wall_time gains 68.9%, the bound is 15%"
-
-[[result]]
-check = "measurement ampoule-tier-choice-userland peak_footprint_bytes auto-read microvm-read"
-verdict = "pass"
-note = "peak_footprint_bytes gains 44.4%, the bound is 40%"
-
-[[result]]
-check = "test crates/ampoule-cli/tests/cli.rs::a_world_runs_sh_git_and_a_toolchain_with_no_guest_image"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-belljar/tests/machine.rs::a_world_rooted_in_an_image_keeps_its_changes_in_its_root_folder"
-verdict = "pass"
-
-[[result]]
-check = "measurement ampoule-tier-choice-userland wall_time auto-write microvm-write"
-verdict = "pass"
-note = "wall_time gains 83.1%, the bound is 50%"
-
-[[result]]
-check = "test crates/ampoule-potion/tests/packs.rs::a_checked_pack_is_read_again_only_once_changed"
-verdict = "pass"
-
-[[result]]
-check = "measurement ampoule-tier-choice-userland-kept wall_time auto-kept microvm-kept"
-verdict = "pass"
-note = "wall_time gains 68.8%, the bound is 50%"
-
-[[result]]
-check = "measurement ampoule-tier-choice-userland-kept tree_peak_footprint auto-kept microvm-kept"
-verdict = "pass"
-note = "tree_peak_footprint gains 41.3%, the bound is 35%"
-
-[[result]]
-check = "measurement ampoule-tier-choice-userland peak_footprint_bytes auto-write microvm-write"
-verdict = "pass"
-note = "peak_footprint_bytes gains 40.8%, the bound is 35%"
-
-[[result]]
-check = "test crates/ampoule-cli/tests/cli.rs::the_microvm_named_runs_on_the_guest_image_and_makes_no_userland_pack"
-verdict = "pass"

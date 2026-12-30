@@ -1,0 +1,5 @@
+date = "2026-12-17"
+rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
+claim = "chrysopoet/ampoule/6p5q/c6"
+check = "command cargo test --offline -p ampoule-policy --lib cargo_paths::tests"
+status = "pass"

@@ -1,34 +1,5 @@
-commit = "2b816b78bb99792888e6a2ca90ab92c45103376d"
-date = 2026-12-17
-
-[[result]]
+date = "2026-12-17"
+rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
+claim = "chrysopoet/ampoule/q7da/c1"
 check = "test crates/ampoule-sandbox/src/view.rs::a_folder_within_the_limit_is_not_heavy"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-sandbox/src/view.rs::a_folder_past_the_limit_names_its_biggest_entries"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-sandbox/src/view.rs::what_the_guest_is_not_shown_does_not_weigh"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-belljar/tests/too_large.rs::a_folder_past_the_image_names_what_to_skip_and_starts_nothing"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-belljar/tests/too_large.rs::a_skipped_folder_is_not_counted"
-verdict = "pass"
-
-[[result]]
-check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-weigh --group files-50000 --require-median-at-most weigh_ms=200"
-verdict = "pass"
-
-[[result]]
-check = "command cargo test --offline -p ampoule-cli --bin ampoule a_folder_too_large_is_refused_and_the_command_names_the_policys_skip"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-cli/tests/cli.rs::the_schema_lists_every_error_code_and_matches_its_snapshot"
-verdict = "pass"
+status = "pass"

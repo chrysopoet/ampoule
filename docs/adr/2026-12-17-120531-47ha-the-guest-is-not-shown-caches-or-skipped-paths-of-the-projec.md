@@ -1,4 +1,59 @@
-# ADR chrysopoet/ampoule/47ha: The guest is not shown caches or skipped paths of the project folder
++++
+id = "chrysopoet/ampoule/47ha"
+area = "design"
+needs = ["chrysopoet/ampoule/kk9u", "chrysopoet/ampoule/nbn5"]
+
+[[claim]]
+id = "c1"
+text = "An ignored folder with a valid cache tag is not shown"
+check = "test crates/ampoule-sandbox/src/view.rs::an_ignored_folder_tagged_as_a_cache_is_not_shown"
+
+[[claim]]
+id = "c9"
+text = "A folder with no tag or a wrong one is shown though ignored"
+check = "test crates/ampoule-sandbox/src/view.rs::a_folder_with_no_tag_or_a_wrong_one_is_shown_though_ignored"
+
+[[claim]]
+id = "c10"
+text = "A review pattern shows a cache"
+check = "test crates/ampoule-sandbox/src/view.rs::a_review_pattern_shows_a_cache"
+
+[[claim]]
+id = "c2"
+text = "A skip pattern hides a path whether or not it is ignored, and a review pattern does not show a skipped path"
+check = "test crates/ampoule-sandbox/src/view.rs::a_review_pattern_does_not_show_a_skipped_path"
+
+[[claim]]
+id = "c3"
+text = "The belljar's composed folder shows the source and a plain ignored folder, hides a cache and a skipped path of the lower folder, and shows what the guest wrote at a hidden path"
+check = "test crates/ampoule-belljar/src/compose.rs::an_overlay_does_not_show_a_cache_or_a_skipped_path_of_the_lower_folder"
+
+[[claim]]
+id = "c4"
+text = "The policy reads skip patterns and refuses an empty or multi-line one with policy_invalid, and a generated policy document with skip patterns reads back"
+check = "test crates/ampoule-policy/tests/policy.rs::skip_patterns_are_read_and_an_empty_or_split_one_is_refused"
+
+[[claim]]
+id = "c5"
+text = "The runner's command line carries review and skip patterns and reads back as made, and they are refused without an overlay"
+check = "test crates/ampoule-belljar/src/protocol.rs::a_command_line_reads_back_as_it_was_made"
+
+[[claim]]
+id = "c6"
+text = "A run in a project with a 500 MiB cache folder starts in at most 300 ms at the median, every run passing"
+check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-world-start --group hides --require-median-at-most start_ms=300"
+
+[[claim]]
+id = "c7"
+text = "Every run of both groups of the start measurement passed"
+check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-world-start --require-passed"
+
+[[claim]]
+id = "c8"
+text = "The schema lists the skip setting of the policy"
+check = "test crates/ampoule-cli/tests/cli.rs::the_schema_lists_every_error_code_and_matches_its_snapshot"
++++
+# The guest is not shown caches or skipped paths of the project folder
 
 ## Context
 
@@ -6,7 +61,7 @@ A run in a world sees the project folder through a layer: the folder is the lowe
 
 The guest has no use for most of such a folder. A build in the world writes its own build folder. The files a build tool leaves on the host are for the host's system, and Linux files built in the world are not the host's.
 
-## Decision
+## Current State
 
 - **Hide regenerable folders unless reviewed.** Hide `target/` beside a regular `Cargo.toml`, `__pycache__/` and `.venv/` containing a regular `pyvenv.cfg` even without ignore rules. Marker files cannot be symlinks. Also hide an ignored folder carrying a valid `CACHEDIR.TAG`. A `review` pattern on the folder or a parent shows either kind.
 - **`skip` in the policy hides any path.** It takes the same patterns as `review`; a path it matches is not shown, whether or not the project ignores it. `skip` wins over `review`. An empty or multi-line pattern is `policy_invalid`.

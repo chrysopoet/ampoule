@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "1a55209bbccc821327c1b6d194101fc784cddcc7"
+claim = "chrysopoet/ampoule/34ff/c2"
+check = "test crates/ampoule-channel/tests/channel.rs::messages_arrive_whole_and_in_order_both_ways"
+status = "pass"

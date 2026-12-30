@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "1d32447b1d74d686e93dc489335e24adb26fe266"
+claim = "chrysopoet/ampoule/8tu2/c10"
+check = "test crates/ampoule-belljar/tests/runner.rs::a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_its_input"
+status = "pass"

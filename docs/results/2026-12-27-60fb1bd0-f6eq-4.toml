@@ -1,0 +1,5 @@
+date = "2026-12-27"
+rev = "60fb1bd01fd5e903df6f065bfeecb25b542537ba"
+claim = "chrysopoet/ampoule/nm3g/c2"
+check = "test crates/ampoule-consumer/tests/consumer.rs::a_swarm_of_clones_of_a_kept_command_gives_each_clone_its_own_receipt"
+status = "pass"

@@ -1,0 +1,5 @@
+date = "2026-12-15"
+rev = "52b92c3762108c1ca9d359d6c60faaad0c1495aa"
+claim = "chrysopoet/ampoule/nbn5/c26"
+check = "test crates/ampoule-belljar/tests/runner.rs::the_runner_answers_each_request_of_the_host"
+status = "pass"

@@ -1,0 +1,5 @@
+date = "2026-12-15"
+rev = "ed367fae6bdeef3909d387c54bf4ef48976f6c1e"
+claim = "chrysopoet/ampoule/nbn5/c4"
+check = "test crates/ampoule-belljar/tests/runner.rs::a_terminal_commands_resize_and_interrupt_key_reach_its_world_as_signals"
+status = "pass"

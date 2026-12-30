@@ -1,4 +1,137 @@
-# ADR chrysopoet/ampoule/kk9u: The VM sandbox runs every world on belljar, over potion's userland pack, and the microVM is removed
++++
+id = "chrysopoet/ampoule/kk9u"
+area = "design"
+needs = ["chrysopoet/ampoule/cz6e", "chrysopoet/ampoule/nbn5"]
+
+[[claim]]
+id = "c1"
+text = "A world boots over its root image with the relay, the sandbox's copy and every grant a share, and the receipt's start checks of the machine's build"
+check = "test crates/ampoule-consumer/tests/world.rs::a_world_boots_over_its_root_image_with_the_relay_and_every_grant_a_share"
+
+[[claim]]
+id = "c5"
+text = "On a real belljar guest a disk's carboy image is seen at its guest path, reported as a read-only mount, runs its program, and refuses a write in the world; its image is unchanged"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_disk_is_seen_at_its_guest_path_and_takes_no_write"
+
+[[claim]]
+id = "c6"
+text = "A disk's carboy image is placed into the world's image at its guest path with its contents, modes and links as they are, and bytes that are not an image are refused"
+check = "test crates/ampoule-belljar/src/compose.rs::a_disk_image_is_packed_at_its_guest_path_with_its_entries_as_they_are"
+
+[[claim]]
+id = "c7"
+text = "ampoule vm run runs a world, writes and applies its copy, and a policy with a host runs too"
+check = "test crates/ampoule-cli/tests/cli.rs::a_real_run_runs_with_or_without_a_host"
+
+[[claim]]
+id = "c9"
+text = "The runner is ampoule-belljar-runner beside the ampoule binary"
+check = "test crates/ampoule-data/tests/locations.rs::the_runner_is_the_one_beside_the_binary"
+
+[[claim]]
+id = "c10"
+text = "Before the removal, vm run of a command that does nothing ended at least 25 % sooner on belljar than on the microVM"
+check = "measurement ampoule-tier-choice-userland wall_time auto-start microvm-start"
+bound = "{'min_gain_percent': 25}"
+
+[[claim]]
+id = "c11"
+text = "Its world's peak footprint was at least 60 % lower on belljar than on the microVM"
+check = "measurement ampoule-tier-choice-userland peak_footprint_bytes auto-start microvm-start"
+bound = "{'min_gain_percent': 60}"
+
+[[claim]]
+id = "c12"
+text = "Before the removal, vm run of a read of 2,000 files of the project ended at least 15 % sooner on belljar than on the microVM"
+check = "measurement ampoule-tier-choice-userland wall_time auto-read microvm-read"
+bound = "{'min_gain_percent': 15}"
+
+[[claim]]
+id = "c13"
+text = "Its world's peak footprint was at least 40 % lower on belljar than on the microVM"
+check = "measurement ampoule-tier-choice-userland peak_footprint_bytes auto-read microvm-read"
+bound = "{'min_gain_percent': 40}"
+
+[[claim]]
+id = "c14"
+text = "A world with a host, a host port or a host socket boots with the relay and its links"
+check = "test crates/ampoule-consumer/tests/world.rs::a_world_with_a_host_a_port_or_a_socket_boots_with_the_relay_and_its_links"
+
+[[claim]]
+id = "c15"
+text = "vm shell runs a program on a terminal in a world"
+check = "test crates/ampoule-cli/tests/cli.rs::a_real_shell_runs_a_program_on_a_terminal"
+
+[[claim]]
+id = "c16"
+text = "A run's changes under a layer reach its upper folder in overlayfs's form, the next world sees the caller's folder under them, and the layer workspace lists and applies them"
+check = "test crates/ampoule-belljar/tests/overlay.rs::a_runs_changes_under_a_layer_reach_its_upper_folder_and_the_layer_workspace_applies_them"
+
+[[claim]]
+id = "c17"
+text = "Rust's, Node's and Go's packs install through potion's install world and are kept whole"
+check = "command cargo build --release -p ampoule-belljar --bin ampoule-belljar-runner && cargo test -p ampoule-install --test install rusts_nodes_and_gos_packs_install_on_the_belljar_tier -- --ignored --exact"
+
+[[claim]]
+id = "c18"
+text = "A missing runner is sandbox_unavailable naming it, before anything is made"
+check = "test crates/ampoule-vm/tests/root.rs::a_missing_runner_is_sandbox_unavailable_naming_it"
+
+[[claim]]
+id = "c19"
+text = "A world runs sh, git and the userland's C toolchain with no guest image on the machine, rooted in potion's userland pack, whose image the receipt names"
+check = "test crates/ampoule-cli/tests/cli.rs::a_world_runs_sh_git_and_a_toolchain_with_no_guest_image"
+
+[[claim]]
+id = "c20"
+text = "A world rooted in an image takes its writes and removals in its root folder in overlayfs's form, reads the image and a pack in place, and sees the host's edits in a grant at the next command"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_world_rooted_in_an_image_keeps_its_changes_in_its_root_folder"
+
+[[claim]]
+id = "c21"
+text = "Before the removal, vm run of a write of 2,000 files into the project ended at least 50 % sooner on belljar than on the microVM"
+check = "measurement ampoule-tier-choice-userland wall_time auto-write microvm-write"
+bound = "{'min_gain_percent': 50}"
+
+[[claim]]
+id = "c22"
+text = "A pack that passed its check is read again only once its files change, and an image changed in place fails its next check"
+check = "test crates/ampoule-packs/tests/packs.rs::a_checked_pack_is_read_again_only_once_changed"
+
+[[claim]]
+id = "c23"
+text = "Before the removal, vm session on a kept copy, of a read of 2,000 files, ended at least 50 % sooner on belljar than on the microVM"
+check = "measurement ampoule-tier-choice-userland-kept wall_time auto-kept microvm-kept"
+bound = "{'min_gain_percent': 50}"
+
+[[claim]]
+id = "c24"
+text = "Its process tree's peak footprint was at least 35 % lower on belljar than on the microVM"
+check = "measurement ampoule-tier-choice-userland-kept tree_peak_footprint auto-kept microvm-kept"
+bound = "{'min_gain_percent': 35}"
+
+[[claim]]
+id = "c25"
+text = "Before the removal, vm run of a write of 2,000 files held a peak footprint at least 35 % lower on belljar than on the microVM"
+check = "measurement ampoule-tier-choice-userland peak_footprint_bytes auto-write microvm-write"
+bound = "{'min_gain_percent': 35}"
+
+[[claim]]
+id = "c27"
+text = "With no userland pack kept there is no root to fall back to, and an install world's sandbox writes potion's bootstrap root and never asks an install world"
+check = "test crates/ampoule-vm/tests/root.rs::no_userland_pack_is_no_root_and_an_install_root_writes_the_bootstrap"
+
+[[claim]]
+id = "c28"
+text = "On a fresh machine, with no guest image and no pack, ampoule vm run builds the userland from the bootstrap root and Rust's, Node's, Go's and Python's packs in worlds rooted in it, runs them as shared images, and a Rust project builds and runs"
+check = "command cargo build --workspace && cargo test -p ampoule-cli --test cli vm::a_fresh_machine_builds_every_pack_with_no_guest_image_and_a_rust_project_builds -- --ignored --exact"
+
+[[claim]]
+id = "c29"
+text = "No guest image, libkrun build, microVM machine, guest agent or image crate is left, and no crate depends on one"
+check = "test crates/ampoule-cli/tests/architecture.rs::no_guest_image_or_microvm_is_left"
++++
+# The VM sandbox runs every world on belljar, over potion's userland pack, and the microVM is removed
 
 ## Context
 
@@ -6,7 +139,7 @@ ampoule's VM sandbox had two tiers of its machine port: the microVM, a Linux gue
 
 All three now hold. belljar answers every system call the workloads make, a FIFO and a socket node, `mount`, a terminal's name, a layer of 4 GiB, an image over a base and shared images. Every world, the install world's included, roots in potion's userland pack, which holds a shell, coreutils, git, a C compiler and every command potion's plans run. The measurements below meet their bounds.
 
-## Decision
+## Current State
 
 ### One machine
 

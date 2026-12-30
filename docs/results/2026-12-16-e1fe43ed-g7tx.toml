@@ -1,30 +1,5 @@
-commit = "e1fe43ed0c97b7f9d8659a22ac3bf058291c91cf"
-date = 2026-12-16
-
-[[result]]
+date = "2026-12-16"
+rev = "e1fe43ed0c97b7f9d8659a22ac3bf058291c91cf"
+claim = "chrysopoet/ampoule/t5dg/c1"
 check = "test crates/ampoule-consumer/tests/consumer.rs::a_fork_past_the_count_or_the_processors_of_the_budget_is_refused"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-consumer/tests/consumer.rs::a_forks_memory_charge_starts_at_its_source_and_falls_to_what_forks_held"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-cli/tests/cli.rs::the_schema_lists_every_error_code_and_matches_its_snapshot"
-verdict = "pass"
-
-[[result]]
-check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-fork-hold --require-passed"
-verdict = "pass"
-
-[[result]]
-check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-fork-hold --require-median-at-most per_fork_mib=32"
-verdict = "pass"
-
-[[result]]
-check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-fork-hold --group budget-256 --require-median-at-most forks_mib=256"
-verdict = "pass"
-
-[[result]]
-check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-fork-hold --group limit --require-one-value stopped"
-verdict = "pass"
+status = "pass"

@@ -1,0 +1,6 @@
+date = "2026-12-15"
+rev = "e3e14402ce72efb69d7ffed4a78d031f509cc58c"
+claim = "chrysopoet/ampoule/nbn5/c15"
+check = "measurement ampoule-tiers exec_ms belljar-build microvm-build"
+status = "pass"
+note = "exec_ms gains 41.6%, the bound is 25%"

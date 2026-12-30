@@ -1,0 +1,5 @@
+date = "2026-12-17"
+rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
+claim = "chrysopoet/ampoule/6p5q/c5"
+check = "test crates/ampoule-policy/src/cargo_paths.rs::a_path_a_policy_cannot_hold_is_left_out_and_two_clashing_places_keep_one"
+status = "pass"

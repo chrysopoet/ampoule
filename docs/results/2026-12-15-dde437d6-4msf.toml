@@ -1,6 +1,0 @@
-commit = "dde437d6ca3808a167947895d918d813e1693b1d"
-date = 2026-12-15
-
-[[result]]
-check = "test crates/ampoule-image/tests/digest.rs::a_socket_in_the_tree_is_counted_as_a_node"
-verdict = "pass"

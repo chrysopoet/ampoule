@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "1d32447b1d74d686e93dc489335e24adb26fe266"
+claim = "chrysopoet/ampoule/nm3g/c5"
+check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-clone-swarm --group clones-1 --require-passed && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-clone-swarm --group clones-10 --require-passed && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-clone-swarm --group clones-50 --require-passed"
+status = "pass"

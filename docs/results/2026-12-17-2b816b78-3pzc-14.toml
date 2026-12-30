@@ -1,0 +1,5 @@
+date = "2026-12-17"
+rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
+claim = "chrysopoet/ampoule/6p5q/c10"
+check = "test crates/ampoule-policy/tests/policy.rs::a_backslash_in_a_host_path_is_written_escaped_and_reads_back"
+status = "pass"

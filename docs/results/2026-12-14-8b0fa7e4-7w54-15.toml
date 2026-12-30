@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "8b0fa7e48ed9e20d154533784a57d75de6c7d113"
+claim = "chrysopoet/ampoule/34ff/c15"
+check = "test crates/ampoule-install/tests/install.rs::names_that_differ_only_in_case_come_back_when_the_folder_tells_them_apart"
+status = "pass"

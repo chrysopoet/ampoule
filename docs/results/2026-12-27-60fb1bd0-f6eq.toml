@@ -1,18 +1,5 @@
-commit = "60fb1bd01fd5e903df6f065bfeecb25b542537ba"
-date = 2026-12-27
-
-[[result]]
+date = "2026-12-27"
+rev = "60fb1bd01fd5e903df6f065bfeecb25b542537ba"
+claim = "chrysopoet/ampoule/nm3g/c8"
 check = "test crates/ampoule-belljar/tests/machine.rs::writable_clones_have_private_workspace_changes"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-consumer/tests/consumer.rs::writable_swarm_and_adopted_changes_stay_in_each_clones_receipt"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-belljar/tests/machine.rs::a_swarm_starts_from_clones_of_a_running_world"
-verdict = "pass"
-
-[[result]]
-check = "test crates/ampoule-consumer/tests/consumer.rs::a_swarm_of_clones_of_a_kept_command_gives_each_clone_its_own_receipt"
-verdict = "pass"
+status = "pass"

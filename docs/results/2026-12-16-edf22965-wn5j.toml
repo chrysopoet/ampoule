@@ -1,6 +1,5 @@
-commit = "edf229653e0b1e33e1e65543decd4268c9d4e5b5"
-date = 2026-12-16
-
-[[result]]
+date = "2026-12-16"
+rev = "edf229653e0b1e33e1e65543decd4268c9d4e5b5"
+claim = "chrysopoet/ampoule/cz6e/c19"
 check = "test crates/ampoule-appsandbox/tests/confinement.rs::many_programs_of_many_profiles_start_and_stop_together_and_share_the_pools_containers"
-verdict = "pass"
+status = "pass"

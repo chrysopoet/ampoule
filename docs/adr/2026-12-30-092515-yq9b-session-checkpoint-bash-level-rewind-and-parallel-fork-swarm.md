@@ -1,4 +1,24 @@
-# ADR chrysopoet/ampoule/yq9b: Session checkpoint, bash-level rewind, and parallel fork/swarm CLI
++++
+id = "chrysopoet/ampoule/yq9b"
+area = "interfaces"
+needs = ["chrysopoet/ampoule/ebds", "chrysopoet/ampoule/nm3g"]
+
+[[claim]]
+id = "c1"
+text = "LayerWorkspace checkpoints snapshot overlay upper state (files, directories, symlinks, whiteouts), list checkpoints, and rewind atomically while preserving the checkpoint and refreshing mtimes."
+check = "test crates/ampoule-clone/src/layer.rs::checkpoints_save_list_and_rewind_bash_writes"
+
+[[claim]]
+id = "c2"
+text = "ampoule session checkpoint, checkpoints, rewind and run manage checkpoints on the current project's latest kept copy or an explicit ID, undo filesystem writes on rewind, and match ampoule schema."
+check = "test crates/ampoule-cli/tests/cli.rs::session_checkpoint_and_rewind_cli_match_schema"
+
+[[claim]]
+id = "c3"
+text = "ampoule fork, ampoule swarm and extended vm session JSONL ops validate inputs before workspace creation, publish schemas via ampoule schema, and match the schema snapshot."
+check = "test crates/ampoule-cli/tests/cli.rs::fork_swarm_and_session_protocol_match_schema"
++++
+# Session checkpoint, bash-level rewind, and parallel fork/swarm CLI
 
 ## Context
 
@@ -8,7 +28,7 @@ However, two differentiating Phase 3 capabilities remain inaccessible from the C
 1. **Session checkpoint and bash-level rewind:** Users and agents cannot snapshot a CoW session layer before risky shell commands and roll back arbitrary filesystem side effects (file edits, additions, deletions/whiteouts) in milliseconds.
 2. **Parallel fork and swarm CLI verbs:** Warm-world cloning (`Session::keep` + `Session::swarm` / `Session::fork`) is library-only (`chrysopoet/ampoule/swarm-command`), leaving no ergonomic CLI or JSONL session commands for branching a paused world across parallel inputs.
 
-## Decision
+## Current State
 
 1. **CoW layer checkpoints and bash-level rewind in `ampoule-sandbox` and `ampoule-clone`.**
    - `ampoule_sandbox::Workspace` gains `checkpoint(&self, name)`, `checkpoints(&self)`, and `rewind(&mut self, name)` with `CheckpointInfo` (`name`, `made`, `pending`) and `is_checkpoint_name` validation (`[A-Za-z0-9._-]`, 1–64 bytes, no `.` or `..`, no path separators).

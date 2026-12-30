@@ -1,0 +1,5 @@
+date = "2026-12-15"
+rev = "ed367fae6bdeef3909d387c54bf4ef48976f6c1e"
+claim = "chrysopoet/ampoule/nbn5/c30"
+check = "test crates/ampoule-belljar/tests/machine.rs::a_world_holds_its_commands_to_its_memory_and_tells_them_its_processors"
+status = "pass"

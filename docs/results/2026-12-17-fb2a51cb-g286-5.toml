@@ -1,0 +1,5 @@
+date = "2026-12-17"
+rev = "fb2a51cbacd2c977ad475418bcfae5a8089640a1"
+claim = "chrysopoet/ampoule/zkbg/c5"
+check = "test crates/ampoule-clone/src/layer.rs::dropping_seeds_removes_the_guests_writes_and_puts_back_nothing_of_the_callers_folder"
+status = "pass"

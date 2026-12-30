@@ -1,0 +1,5 @@
+date = "2026-12-17"
+rev = "fb2a51cbacd2c977ad475418bcfae5a8089640a1"
+claim = "chrysopoet/ampoule/zkbg/c6"
+check = "test crates/ampoule-vm/src/seeds.rs::a_seed_whose_image_differs_from_its_digest_is_refused"
+status = "pass"

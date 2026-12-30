@@ -1,4 +1,24 @@
-# ADR chrysopoet/ampoule/ku5f: Consolidate toolchain packs into ampoule-packs and pin Wave-1 Git tag dependencies
++++
+id = "chrysopoet/ampoule/ku5f"
+area = "design"
+needs = ["chrysopoet/ampoule/cz6e", "chrysopoet/ampoule/nbn5", "chrysopoet/ampoule/m8p3", "chrysopoet/ampoule/kk9u"]
+
+[[claim]]
+id = "c1"
+text = "Every crate in ampoule obeys the consolidated ADR kftc dependency rules with zero potion, external carboy, or sibling relative path dependencies."
+check = "test crates/ampoule-cli/tests/architecture.rs::no_potion_or_carboy_or_sibling_path_dependencies_are_left"
+
+[[claim]]
+id = "c2"
+text = "Consolidated ampoule-packs builds, locks, checks, and caches toolchain packs as read-only disk images."
+check = "test crates/ampoule-packs/tests/packs.rs::an_unlocked_pack_is_installed_kept_as_an_image_and_locked"
+
+[[claim]]
+id = "c3"
+text = "ampoule-carboy produces bit-identical images and EROFS sidecars using belljar-image, belljar-layer, and belljar-erofs from the pinned belljar v0.1.0 tag."
+check = "test crates/ampoule-carboy/tests/carboy.rs::the_producer_is_pinned_to_the_bytes_it_writes"
++++
+# Consolidate toolchain packs into ampoule-packs and pin Wave-1 Git tag dependencies
 
 Date: 2026-12-30
 
@@ -10,7 +30,7 @@ Date: 2026-12-30
 - `belljar` absorbed `carboy` as internal workspace crates (`belljar-image`, `belljar-layer`, `belljar-erofs`, `belljar-fsevents`) and tagged `v0.1.0` (`chrysopoet/belljar/hfk2`).
 - `potion` is retired as a standalone user-facing product name and absorbed into `ampoule` as `ampoule-packs` under ADR `chrysopoet/kftc` naming.
 
-## Decision
+## Current State
 
 1. **Consolidate `potion` and `ampoule-potion` into `crates/ampoule-packs`.**
    - `ampoule-packs` absorbs the core pack model, project-file detection, lockfile parser, registry host inference, and installer contract (`ampoule_packs::core`, with core types re-exported at the crate root), the host/filesystem/store adapters (`fs`, `host`, `store`), the pinned toolchain installers (`apk`, `rust`, `node`, `python`, `go`), test fakes behind `feature = "testkit"` (`testkit`), and the ampoule disk-image pack orchestration (`PackRef`, `Packs`, `ReadyPack`, `CaseFolder`, `bootstrap`, lock helpers).

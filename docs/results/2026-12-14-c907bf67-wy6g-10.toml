@@ -1,0 +1,5 @@
+date = "2026-12-14"
+rev = "c907bf67d61094c059fa716ef41d70ed7d6b9d20"
+claim = "chrysopoet/ampoule/34ff/c10"
+check = "test crates/ampoule-install/tests/install.rs::a_failing_program_gives_its_exit_code_and_applies_nothing"
+status = "pass"

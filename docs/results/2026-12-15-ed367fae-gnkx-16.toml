@@ -1,0 +1,6 @@
+date = "2026-12-15"
+rev = "ed367fae6bdeef3909d387c54bf4ef48976f6c1e"
+claim = "chrysopoet/ampoule/nbn5/c16"
+check = "measurement ampoule-tiers peak_footprint_mib belljar-build microvm-build"
+status = "pass"
+note = "peak_footprint_mib gains 54.5%, the bound is 30%"
