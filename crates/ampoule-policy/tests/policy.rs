@@ -956,3 +956,99 @@ fn a_relative_policy_path_is_refused_on_every_system() {
         );
     }
 }
+
+/// ADR ebds: inline `--allow-host` and `--secret` grants merge through spile validation, allow
+/// wildcards on hosts, refuse wildcards on secret bindings, deduplicate hosts, and read secret
+/// values from the caller's secret store only.
+#[test]
+fn inline_grants_merge_and_enforce_spile_rules() {
+    let mut file = ampoule_policy::default_file(4);
+    file.apply_inline_grants(
+        &[
+            "crates.io".into(),
+            "*.github.com".into(),
+            "crates.io".into(),
+        ],
+        &[(
+            "GITHUB_TOKEN".into(),
+            vec!["api.github.com".into(), "uploads.github.com".into()],
+        )],
+    )
+    .expect("valid inline grants");
+    let host_texts: Vec<String> = file.network.hosts().iter().map(|h| h.text()).collect();
+    assert_eq!(
+        host_texts,
+        [
+            "crates.io",
+            "*.github.com",
+            "api.github.com",
+            "uploads.github.com"
+        ]
+    );
+    assert_eq!(file.network.bindings().len(), 1);
+    assert_eq!(file.network.bindings()[0].name, "GITHUB_TOKEN");
+
+    // Secret values come from the secret store; a missing secret fails with secret_missing.
+    let missing = Policy::from_file(
+        file.clone(),
+        &Context {
+            home: Path::new("/home/u"),
+            secret: &|_| Ok(None),
+        },
+    );
+    assert_eq!(missing.unwrap_err().code(), ErrorCode::SecretMissing);
+
+    // With the store supplying the value, Policy::from_file succeeds and binds the secret.
+    let built = Policy::from_file(
+        file,
+        &Context {
+            home: Path::new("/home/u"),
+            secret: &|name| {
+                assert_eq!(name, "GITHUB_TOKEN");
+                Ok(Some(b"stored-token".to_vec()))
+            },
+        },
+    )
+    .expect("secret from store");
+    assert_eq!(built.rules.hosts().len(), 4);
+    assert_eq!(built.rules.bindings().len(), 1);
+
+    // Wildcards in secret bindings are refused as bad hosts.
+    let mut wildcard_secret = ampoule_policy::default_file(4);
+    let err = wildcard_secret
+        .apply_inline_grants(&[], &[("TOKEN".into(), vec!["*.github.com".into()])])
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::PolicyInvalid);
+
+    // Invalid secret names and invalid host rules are refused with policy_invalid.
+    let mut bad_name = ampoule_policy::default_file(4);
+    let err = bad_name
+        .apply_inline_grants(&[], &[("bad-name".into(), vec!["api.github.com".into()])])
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::PolicyInvalid);
+
+    let mut bad_host = ampoule_policy::default_file(4);
+    let err = bad_host
+        .apply_inline_grants(&["https://crates.io".into()], &[])
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::PolicyInvalid);
+
+    // Zero-config policy detects Rust, Go, Node and Python markers and honors detect_toolchains=false.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+    std::fs::write(dir.path().join("go.mod"), "module x\n\ngo 1.27.4\n").unwrap();
+    std::fs::write(dir.path().join("package.json"), "{}").unwrap();
+    std::fs::write(dir.path().join(".python-version"), "3.13.18\n").unwrap();
+    let (auto, detected) = ampoule_policy::zero_config_file(4, dir.path(), true);
+    assert!(auto.network.hosts().is_empty(), "offline by default");
+    assert!(detected.iter().any(|d| d.tool == "rust"));
+    assert!(detected.iter().any(|d| d.tool == "userland"));
+    assert!(detected.iter().any(|d| d.tool == "go"));
+    assert!(detected.iter().any(|d| d.tool == "node"));
+    assert!(detected.iter().any(|d| d.tool == "python"));
+    assert_eq!(auto.toolchains.len(), detected.len());
+
+    let (bare, empty) = ampoule_policy::zero_config_file(4, dir.path(), false);
+    assert!(bare.toolchains.is_empty());
+    assert!(empty.is_empty());
+}

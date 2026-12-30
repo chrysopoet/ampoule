@@ -3,7 +3,8 @@
 //! where kept copies are. This module reads the arguments, asks when it must, and prints.
 
 use std::io::{self, BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use ampoule_sandbox::{Change, Changeset, Conflicts, KeptCopies, KeptId, KeptInfo, Pending};
 use serde_json::{json, Value as Json};
@@ -201,6 +202,328 @@ fn answer(text: String, json: Json) -> Answer {
     }
 }
 
+fn apply_copy(
+    store: &ampoule_vm::LayerKept,
+    info: &KeptInfo,
+    paths: Vec<PathBuf>,
+    yes: bool,
+    review: crate::Review,
+) -> Result<Answer, CliError> {
+    let id = &info.id;
+    let listed = store.open(id)?.list()?;
+    let wanted = chosen(&listed, &paths)?;
+    if let Some(preview) = review_selection(&review, "apply", info, &paths, &listed, &wanted)? {
+        return Ok(preview);
+    }
+    if paths.is_empty() {
+        confirm(
+            &format!(
+                "apply all {} changes to {}",
+                wanted.len(),
+                info.source.display()
+            ),
+            id,
+            yes,
+        )?;
+    }
+    let selected = listed.only(&wanted);
+    let mut copy = store.open_reviewed(id, listed)?;
+    let applied = copy.apply(&selected)?;
+    let refused_json: Vec<Json> = applied
+        .refused
+        .iter()
+        .map(|refusal| {
+            json!({
+                "path": ampoule_sandbox::relative_text(&refusal.path),
+                "code": refusal.error.code().as_str(),
+                "message": refusal.error.to_string(),
+            })
+        })
+        .collect();
+    let refused_text: String = applied
+        .refused
+        .iter()
+        .map(|refusal| {
+            format!(
+                "! {}  {}\n",
+                refusal.path.display(),
+                refusal.error.code().as_str()
+            )
+        })
+        .collect();
+    let mut out = answer(
+        format!("{}{}", lines(&applied.written), refused_text),
+        json!({
+            "applied": ampoule_receipt::changeset_json(&applied.written),
+            "refused": refused_json,
+        }),
+    );
+    if !refused_json.is_empty() {
+        let inspect = format!("ampoule kept show {id}");
+        let status = if applied.written.is_empty() {
+            "refused"
+        } else {
+            "partial"
+        };
+        out.text.push_str(&format!(
+            "{status}: resolve the refused paths and inspect with `{inspect}` before retrying\n"
+        ));
+        out.json["status"] = json!(status);
+        out.json["remaining"] = json!(refused_json.iter().map(|r| &r["path"]).collect::<Vec<_>>());
+        out.json["inspect"] = json!(inspect);
+        out.exit = 2;
+    }
+    Ok(out)
+}
+
+fn discard_copy(
+    store: &ampoule_vm::LayerKept,
+    info: &KeptInfo,
+    paths: Vec<PathBuf>,
+    yes: bool,
+    review: crate::Review,
+) -> Result<Answer, CliError> {
+    let id = &info.id;
+    let listed = store.open(id)?.list()?;
+    let wanted = chosen(&listed, &paths)?;
+    if let Some(preview) = review_selection(&review, "discard", info, &paths, &listed, &wanted)? {
+        return Ok(preview);
+    }
+    // A bulk discard leaves a conflict for the person to name; a named one takes the caller's
+    // version.
+    let conflicts = if paths.is_empty() {
+        confirm(
+            &format!("discard all {} changes of the copy", wanted.len()),
+            id,
+            yes,
+        )?;
+        Conflicts::Skip
+    } else {
+        Conflicts::Take
+    };
+    let mut copy = store.open_reviewed(id, listed)?;
+    let discarded = copy.discard(&wanted, conflicts)?;
+    let skipped: Vec<String> = discarded
+        .skipped
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    let skipped_text: String = skipped
+        .iter()
+        .map(|path| {
+            format!("! {path}  changed on both sides; name it to take the source's version\n")
+        })
+        .collect();
+    let mut out = answer(
+        format!("{}{}", lines(&discarded.discarded), skipped_text),
+        json!({
+            "discarded": ampoule_receipt::changeset_json(&discarded.discarded),
+            "skipped": skipped,
+        }),
+    );
+    out.exit = if skipped.is_empty() { 0 } else { 2 };
+    Ok(out)
+}
+
+/// Resolves the project directory for top-level review verbs without creating any workspace.
+fn project_root(
+    locations: &ampoule_data::Locations,
+    workspace: Option<PathBuf>,
+) -> Result<PathBuf, CliError> {
+    let explicit = workspace.is_some();
+    let dir = crate::vm::project_dir(workspace)?;
+    if explicit {
+        return Ok(dir);
+    }
+    match locations.workspace_of(&dir) {
+        Ok(ws) => Ok(std::fs::canonicalize(&ws.dir).unwrap_or(ws.dir)),
+        Err(ampoule_data::DataError::NoWorkspace { .. }) => Ok(dir),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Modification time of a kept copy's state file, used to break same-second ties between kept
+/// copies created rapidly in tests or scripts.
+fn state_mtime(locations: &ampoule_data::Locations, id: &KeptId) -> Option<SystemTime> {
+    std::fs::metadata(locations.kept_dir().join(id.as_str()).join("state.json"))
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+}
+
+fn canonical_or_owned(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Resolves the kept copy targeted by top-level `diff`, `apply` or `discard`: an explicit `--id`,
+/// else a leading 32-hex kept ID in `paths` if it names an existing copy, else the most recent
+/// kept copy whose source matches the current project.
+fn resolve_target(
+    store: &impl KeptCopies,
+    locations: &ampoule_data::Locations,
+    explicit_id: Option<String>,
+    workspace: Option<PathBuf>,
+    mut paths: Vec<PathBuf>,
+) -> Result<(Option<KeptInfo>, Vec<PathBuf>, PathBuf), CliError> {
+    if let Some(raw) = explicit_id {
+        let id = id_of(&raw)?;
+        let info = info_of(store, &id)?;
+        let source = info.source.clone();
+        return Ok((Some(info), paths, source));
+    }
+    if let Some(first) = paths
+        .first()
+        .and_then(|p| p.to_str())
+        .and_then(KeptId::parse)
+    {
+        if let Ok(info) = store.info(&first) {
+            paths.remove(0);
+            let source = info.source.clone();
+            return Ok((Some(info), paths, source));
+        }
+    }
+    let project = project_root(locations, workspace)?;
+    let mut matching: Vec<KeptInfo> = store
+        .list()?
+        .into_iter()
+        .filter(|info| canonical_or_owned(&info.source) == project)
+        .collect();
+    matching.sort_by(|a, b| {
+        a.made
+            .cmp(&b.made)
+            .then_with(|| state_mtime(locations, &a.id).cmp(&state_mtime(locations, &b.id)))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    Ok((matching.pop(), paths, project))
+}
+
+fn cleanup_if_empty(store: &impl KeptCopies, id: &KeptId) {
+    if let Ok(copy) = store.open(id) {
+        if let Ok(listed) = copy.list() {
+            if listed.changeset.is_empty() {
+                let _ = store.delete(id);
+            }
+        }
+    }
+}
+
+/// Top-level `ampoule diff`: shows the pending changes of the latest kept copy for the project (or
+/// an explicit ID) as a unified Git patch, falling back to `+ / ~ / -` lines outside Git or with
+/// `--stat`.
+pub fn diff(
+    id: Option<String>,
+    workspace: Option<PathBuf>,
+    stat: bool,
+    paths: Vec<PathBuf>,
+) -> Result<Answer, CliError> {
+    let vm = ampoule_vm::Vm::here(std::sync::Arc::default())?;
+    let store = vm.kept();
+    let (target, paths, project) = resolve_target(&store, vm.locations(), id, workspace, paths)?;
+    let Some(info) = target else {
+        if !paths.is_empty() {
+            return Err(CliError::Usage(format!(
+                "no pending changes for {}; run `ampoule run -- <cmd>` first",
+                project.display()
+            )));
+        }
+        return Ok(answer(
+            "no pending changes\n".to_string(),
+            json!({
+                "id": null,
+                "source": project.display().to_string(),
+                "made": null,
+                "pending": 0,
+                "changeset": ampoule_receipt::changeset_json(&Changeset::default()),
+                "patch": null,
+            }),
+        ));
+    };
+    let copy = store.open(&info.id)?;
+    let listed = copy.list()?;
+    let wanted = chosen(&listed, &paths)?;
+    let patch = if stat || wanted.is_empty() {
+        None
+    } else {
+        let result = if paths.is_empty() {
+            copy.patch()
+        } else {
+            copy.patch_only(&wanted)
+        };
+        match result {
+            Ok(text) => Some(text),
+            Err(ampoule_sandbox::Error::NotARepository) => None,
+            Err(error) => return Err(error.into()),
+        }
+    };
+    let text = if let Some(patch_text) = patch.as_deref().filter(|p| !p.is_empty()) {
+        patch_text.to_string()
+    } else if !wanted.is_empty() {
+        lines(&wanted)
+    } else {
+        "no pending changes\n".to_string()
+    };
+    Ok(answer(
+        text,
+        json!({
+            "id": info.id.as_str(),
+            "source": info.source.display().to_string(),
+            "made": info.made,
+            "pending": wanted.len(),
+            "changeset": ampoule_receipt::changeset_json(&wanted),
+            "patch": patch,
+        }),
+    ))
+}
+
+/// Top-level `ampoule apply`: applies pending changes from the latest kept copy for the project (or
+/// an explicit ID) and removes the kept copy automatically when no pending changes remain.
+pub fn quick_apply(
+    id: Option<String>,
+    workspace: Option<PathBuf>,
+    paths: Vec<PathBuf>,
+    review: crate::Review,
+) -> Result<Answer, CliError> {
+    let vm = ampoule_vm::Vm::here(std::sync::Arc::default())?;
+    let store = vm.kept();
+    let (target, paths, project) = resolve_target(&store, vm.locations(), id, workspace, paths)?;
+    let Some(info) = target else {
+        return Err(CliError::Usage(format!(
+            "no pending changes for {}; run `ampoule run -- <cmd>` first",
+            project.display()
+        )));
+    };
+    let dry_run = review.dry_run;
+    let out = apply_copy(&store, &info, paths, true, review)?;
+    if out.exit == 0 && !dry_run {
+        cleanup_if_empty(&store, &info.id);
+    }
+    Ok(out)
+}
+
+/// Top-level `ampoule discard`: discards pending changes from the latest kept copy for the project
+/// (or an explicit ID) and removes the kept copy automatically when no pending changes remain.
+pub fn quick_discard(
+    id: Option<String>,
+    workspace: Option<PathBuf>,
+    paths: Vec<PathBuf>,
+    review: crate::Review,
+) -> Result<Answer, CliError> {
+    let vm = ampoule_vm::Vm::here(std::sync::Arc::default())?;
+    let store = vm.kept();
+    let (target, paths, project) = resolve_target(&store, vm.locations(), id, workspace, paths)?;
+    let Some(info) = target else {
+        return Err(CliError::Usage(format!(
+            "no pending changes for {}; run `ampoule run -- <cmd>` first",
+            project.display()
+        )));
+    };
+    let dry_run = review.dry_run;
+    let out = discard_copy(&store, &info, paths, true, review)?;
+    if out.exit == 0 && !dry_run {
+        cleanup_if_empty(&store, &info.id);
+    }
+    Ok(out)
+}
+
 /// Does what `action` says.
 pub fn run(action: Action) -> Result<Answer, CliError> {
     let store = ampoule_vm::Vm::here(std::sync::Arc::default())?.kept();
@@ -236,71 +559,7 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
         } => {
             let id = id_of(&id)?;
             let info = info_of(&store, &id)?;
-            let listed = store.open(&id)?.list()?;
-            let wanted = chosen(&listed, &paths)?;
-            if let Some(preview) =
-                review_selection(&review, "apply", &info, &paths, &listed, &wanted)?
-            {
-                return Ok(preview);
-            }
-            if paths.is_empty() {
-                confirm(
-                    &format!(
-                        "apply all {} changes to {}",
-                        wanted.len(),
-                        info.source.display()
-                    ),
-                    &id,
-                    yes,
-                )?;
-            }
-            let selected = listed.only(&wanted);
-            let mut copy = store.open_reviewed(&id, listed)?;
-            let applied = copy.apply(&selected)?;
-            let refused_json: Vec<Json> = applied
-                .refused
-                .iter()
-                .map(|refusal| {
-                    json!({
-                        "path": ampoule_sandbox::relative_text(&refusal.path),
-                        "code": refusal.error.code().as_str(),
-                        "message": refusal.error.to_string(),
-                    })
-                })
-                .collect();
-            let refused_text: String = applied
-                .refused
-                .iter()
-                .map(|refusal| {
-                    format!(
-                        "! {}  {}\n",
-                        refusal.path.display(),
-                        refusal.error.code().as_str()
-                    )
-                })
-                .collect();
-            let mut out = answer(
-                format!("{}{}", lines(&applied.written), refused_text),
-                json!({
-                    "applied": ampoule_receipt::changeset_json(&applied.written),
-                    "refused": refused_json,
-                }),
-            );
-            if !refused_json.is_empty() {
-                let inspect = format!("ampoule kept show {id}");
-                let status = if applied.written.is_empty() {
-                    "refused"
-                } else {
-                    "partial"
-                };
-                out.text.push_str(&format!("{status}: resolve the refused paths and inspect with `{inspect}` before retrying\n"));
-                out.json["status"] = json!(status);
-                out.json["remaining"] =
-                    json!(refused_json.iter().map(|r| &r["path"]).collect::<Vec<_>>());
-                out.json["inspect"] = json!(inspect);
-                out.exit = 2;
-            }
-            Ok(out)
+            apply_copy(&store, &info, paths, yes, review)
         }
         Action::Discard {
             id,
@@ -310,49 +569,7 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
         } => {
             let id = id_of(&id)?;
             let info = info_of(&store, &id)?;
-            let listed = store.open(&id)?.list()?;
-            let wanted = chosen(&listed, &paths)?;
-            if let Some(preview) =
-                review_selection(&review, "discard", &info, &paths, &listed, &wanted)?
-            {
-                return Ok(preview);
-            }
-            // A bulk discard leaves a conflict for the person to name; a named one takes the caller's
-            // version.
-            let conflicts = if paths.is_empty() {
-                confirm(
-                    &format!("discard all {} changes of the copy", wanted.len()),
-                    &id,
-                    yes,
-                )?;
-                Conflicts::Skip
-            } else {
-                Conflicts::Take
-            };
-            let mut copy = store.open_reviewed(&id, listed)?;
-            let discarded = copy.discard(&wanted, conflicts)?;
-            let skipped: Vec<String> = discarded
-                .skipped
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect();
-            let skipped_text: String = skipped
-                .iter()
-                .map(|path| {
-                    format!(
-                        "! {path}  changed on both sides; name it to take the source's version\n"
-                    )
-                })
-                .collect();
-            let mut out = answer(
-                format!("{}{}", lines(&discarded.discarded), skipped_text),
-                json!({
-                    "discarded": ampoule_receipt::changeset_json(&discarded.discarded),
-                    "skipped": skipped,
-                }),
-            );
-            out.exit = if skipped.is_empty() { 0 } else { 2 };
-            Ok(out)
+            discard_copy(&store, &info, paths, yes, review)
         }
         Action::Patch { id, paths, out } => {
             let id = id_of(&id)?;

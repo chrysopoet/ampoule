@@ -40,6 +40,8 @@ pub use secrets::{system_store, Secrets};
 pub use seeds::{MadeSeed, SeedInfo, Seeds};
 
 #[cfg(unix)]
+pub use ampoule_clone::LayerKept;
+#[cfg(unix)]
 pub use compose::{Event, Prepared, Vm, VmSession, ROOT_LOCK};
 
 /// What went wrong, with a code a caller matches. It names no flag and no command: a command adds

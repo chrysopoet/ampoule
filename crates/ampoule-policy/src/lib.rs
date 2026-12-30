@@ -26,7 +26,8 @@ use std::path::{Path, PathBuf};
 use ampoule_packs::PackRef;
 use ampoule_sandbox::GUEST_PATH_PATTERN as GUEST_PATH;
 use ampoule_sandbox::{
-    Access, EgressRules, Error, Grant, NetworkSection, PolicyProblem, Secret, DEFAULT_PROXY_PORT,
+    Access, EgressRules, Error, Grant, Host, HostRule, NetworkSection, PolicyProblem, Secret,
+    SecretBinding, DEFAULT_PROXY_PORT,
 };
 use serde::Deserialize;
 
@@ -69,6 +70,63 @@ pub struct PolicyFile {
     /// Unix sockets of the host the guest may reach, each at a loopback port.
     #[serde(default)]
     pub sockets: Vec<SocketEntry>,
+}
+
+impl PolicyFile {
+    /// Merges inline host rules and host-bound secret references into this policy's network
+    /// section, checking every name and host against spile's rules. Each secret entry names a
+    /// secret (whose value is read later from the secret store, never given here) and the exact
+    /// hosts it may be sent to; those exact hosts are added to the allowed hosts list if absent.
+    /// Wildcards are permitted in `allow_hosts` and refused in `secrets`.
+    pub fn apply_inline_grants(
+        &mut self,
+        allow_hosts: &[String],
+        secrets: &[(String, Vec<String>)],
+    ) -> Result<(), Error> {
+        if allow_hosts.is_empty() && secrets.is_empty() {
+            return Ok(());
+        }
+        let mut hosts = self.network.hosts().to_vec();
+        for text in allow_hosts {
+            let rule = HostRule::new(text)?;
+            if !hosts.contains(&rule) {
+                hosts.push(rule);
+            }
+        }
+        let mut bindings = self.network.bindings().to_vec();
+        for (name, raw_hosts) in secrets {
+            if raw_hosts.is_empty() {
+                return Err(Error::PolicyInvalid(PolicyProblem::Syntax(format!(
+                    "secret '{name}' must bind to at least one host"
+                ))));
+            }
+            let mut parsed_hosts = Vec::with_capacity(raw_hosts.len());
+            for text in raw_hosts {
+                let host = Host::new(text)?;
+                let rule = HostRule::Name(host.clone());
+                if !hosts.contains(&rule) {
+                    hosts.push(rule);
+                }
+                if !parsed_hosts.contains(&host) {
+                    parsed_hosts.push(host);
+                }
+            }
+            if let Some(existing) = bindings.iter_mut().find(|b| b.name == *name) {
+                for host in parsed_hosts {
+                    if !existing.hosts.contains(&host) {
+                        existing.hosts.push(host);
+                    }
+                }
+            } else {
+                bindings.push(SecretBinding {
+                    name: name.clone(),
+                    hosts: parsed_hosts,
+                });
+            }
+        }
+        self.network = NetworkSection::new(hosts, bindings)?;
+        Ok(())
+    }
 }
 
 /// A Unix socket of the host, and the guest's port it is reached at.
@@ -528,6 +586,23 @@ pub fn default_file(processors: usize) -> PolicyFile {
         proxy_port: None,
         sockets: vec![],
     }
+}
+
+/// The zero-config policy for `project`: the offline [`default_file`] plus any toolchains
+/// auto-detected by [`detect`] when `detect_toolchains` is true.
+pub fn zero_config_file(
+    processors: usize,
+    project: &Path,
+    detect_toolchains: bool,
+) -> (PolicyFile, Vec<Detected>) {
+    let mut file = default_file(processors);
+    let detected = if detect_toolchains {
+        detect(project)
+    } else {
+        Vec::new()
+    };
+    file.toolchains = detected.iter().map(Detected::reference).collect();
+    (file, detected)
 }
 
 /// A folder as the policy means it: absolute, or `~/` followed by a path under the home directory.

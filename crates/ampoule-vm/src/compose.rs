@@ -238,9 +238,17 @@ impl Vm {
         source: &Source,
         progress: &dyn Fn(Event<'_>),
     ) -> Result<Vec<ReadyPack>, VmError> {
+        self.ensure_packs_with_lock(refs, source.lock(), progress)
+    }
+
+    fn ensure_packs_with_lock(
+        &self,
+        refs: &[PackRef],
+        lock: Option<PathBuf>,
+        progress: &dyn Fn(Event<'_>),
+    ) -> Result<Vec<ReadyPack>, VmError> {
         let packs =
             Packs::new(self.locations().toolchains_dir()).with_interrupt(self.interrupted.clone());
-        let lock = source.lock();
         let world = self
             .install_world
             .as_deref()
@@ -326,7 +334,14 @@ impl Vm {
         // Its first seal sets up what a seal needs. That runs beside the world's boot, so the
         // receipt at the end does not wait for it.
         std::thread::spawn(move || key.warm());
-        let mut ready = self.ensure_packs(&packs, source, progress)?;
+        let lock = match source.lock() {
+            Some(path) => Some(path),
+            None if matches!(source, Source::Default) && !packs.is_empty() => Some(
+                ampoule_packs::lock_path(&self.locations().policy_file(&workspace)?),
+            ),
+            None => None,
+        };
+        let mut ready = self.ensure_packs_with_lock(&packs, lock, progress)?;
         let root_image = match root {
             Root::Pack(pack) => {
                 let image = RootImage {

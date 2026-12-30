@@ -44,6 +44,8 @@ pub fn document() -> Json {
             },
         },
         "outputs": {
+            "run": run_output(),
+            "diff": diff_output(),
             "vm_run": vm_run_output(),
             "vm_session_event": crate::session::events_schema(vm_run_output()),
             "receipt_verify": { "type": "object", "required": ["valid", "public_key", "this_users_key"], "additionalProperties": false,
@@ -201,6 +203,42 @@ fn seed_schemas() -> Vec<(&'static str, Json)> {
             "properties": {"deleted": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}),
         ),
     ]
+}
+
+/// The `--json` output of zero-config `ampoule run`: the same signed document as `vm run`, plus
+/// the kept copy ID when changes were kept for `ampoule diff`, `ampoule apply` and `ampoule
+/// discard`.
+fn run_output() -> Json {
+    let mut doc = vm_run_output();
+    doc["required"]
+        .as_array_mut()
+        .expect("vm_run required list")
+        .push(json!("kept"));
+    doc["properties"]["kept"] = json!({
+        "type": ["string", "null"],
+        "pattern": "^[0-9a-f]{32}$",
+        "description": "The kept copy ID when pending changes (or --keep) were kept for `ampoule diff`, `ampoule apply` and `ampoule discard`; null when --apply ran or no changes were kept."
+    });
+    doc
+}
+
+/// The `--json` output of `ampoule diff`: the latest (or named) kept copy's changeset and unified
+/// Git patch when the project is a Git repository.
+fn diff_output() -> Json {
+    json!({
+        "type": "object",
+        "required": ["id", "source", "made", "pending", "changeset", "patch"],
+        "additionalProperties": false,
+        "description": "Pending changes of the latest kept copy for the project (or an explicit ID), with a unified Git patch when available.",
+        "properties": {
+            "id": {"type": ["string", "null"], "pattern": "^[0-9a-f]{32}$", "description": "The kept copy ID, or null when no pending copy exists for the project."},
+            "source": {"type": "string", "description": "The project folder the copy was made from."},
+            "made": {"type": ["integer", "null"], "minimum": 0, "description": "When the copy was kept, in seconds since the Unix epoch, or null when none exists."},
+            "pending": {"type": "integer", "minimum": 0, "description": "How many changes are selected."},
+            "changeset": {"$ref": "#/$defs/changeset"},
+            "patch": {"type": ["string", "null"], "description": "Unified Git patch against the copy's base commit, or null with --stat, outside Git, or with no pending changes."}
+        }
+    })
 }
 
 /// The `--json` output of `vm run`: the outcome, the changes, the receipt,

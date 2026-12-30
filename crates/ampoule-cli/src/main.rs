@@ -40,10 +40,11 @@ const EXIT_OUTPUT_CLOSED: u8 = 141;
 const START_HERE: &str =
     "Start here: ampoule runs a program confined, in one of two sandboxes, with only what is granted:
 
-  ampoule vm run --workspace . -- sh -c ls
+  ampoule run -- sh -c ls
       the VM sandbox: a Linux world in a process VM over a copy of the project: the strongest
-      isolation, the changes as a diff, the network only to named hosts; no GPU; macOS on Apple
-      silicon. With no policy on a terminal, the default: the workspace alone, no host
+      isolation, zero-config workspace and toolchain detection, review writes with `ampoule diff`,
+      `ampoule apply` and `ampoule discard`, network only to named hosts; no GPU; macOS on Apple
+      silicon
   ampoule native run --folder tools --gpu -- convert
       the native sandbox: the system's own sandbox: the machine's own programs and the GPU, files
       read in place, no network out
@@ -67,6 +68,98 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Run a command in a copy-on-write VM world with zero configuration: detects the Git root,
+    /// initializes workspace storage silently, auto-detects Rust, Go, Node and Python toolchains
+    /// when no policy file exists, and keeps pending writes for `ampoule diff`, `ampoule apply`
+    /// and `ampoule discard` unless `--apply` is given.
+    Run {
+        /// The project folder. Without it, the current directory (or its enclosing Git root).
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+        /// Policy file, in TOML. Without it, the workspace policy if present, else an offline
+        /// zero-config policy with auto-detected toolchains.
+        #[arg(long, value_name = "FILE")]
+        policy: Option<PathBuf>,
+        /// Allow outbound HTTP/HTTPS requests to this host or wildcard (for example `crates.io` or
+        /// `*.github.com`). Repeat for several.
+        #[arg(long = "allow-host", value_name = "HOST")]
+        allow_hosts: Vec<String>,
+        /// Bind a workspace secret from the system keychain to one or more exact hosts, as
+        /// `NAME=HOST[,HOST...]`. The secret's value is never passed on the command line.
+        #[arg(long = "secret", value_name = "NAME=HOST[,...]")]
+        secrets: Vec<String>,
+        /// Skip automatic Rust, Go, Node and Python toolchain detection when no policy file is
+        /// used.
+        #[arg(long)]
+        no_detect: bool,
+        /// Stop the command, and everything in the guest, after this long: a number with ms, s, m
+        /// or h. Without it, there is no limit.
+        #[arg(long, value_parser = parse_duration)]
+        timeout: Option<Duration>,
+        /// Apply the copy's changes to the project immediately instead of keeping them for review.
+        #[arg(long)]
+        apply: bool,
+        /// Keep the copy even when the command produced no reviewable changes.
+        #[arg(long)]
+        keep: bool,
+        /// Show the workspace's seed DIGEST at PATH, relative to the project, read only. Repeat
+        /// for several.
+        #[arg(long = "seed", value_name = "PATH=DIGEST")]
+        seeds: Vec<String>,
+        /// The command, then its arguments, after --. It runs with no shell.
+        #[arg(required = true, last = true, value_name = "PROGRAM")]
+        argv: Vec<OsString>,
+    },
+    /// Show pending changes from the latest kept copy of the current project (or a named kept
+    /// copy) as a unified Git patch, or as a `+ / ~ / -` summary outside Git or with `--stat`.
+    Diff {
+        /// Kept copy ID. Without it, uses the latest kept copy for the current project.
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        /// The project folder. Without it, the current directory (or its enclosing Git root).
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+        /// Show only the `+ / ~ / -` path summary instead of a unified patch.
+        #[arg(long)]
+        stat: bool,
+        /// Optional kept copy ID (when `--id` is omitted) and/or relative paths to filter.
+        paths: Vec<PathBuf>,
+    },
+    /// Write pending changes from the latest kept copy of the current project (or a named kept
+    /// copy) to the project, refusing paths changed on the host meanwhile (exit 2). Removes the
+    /// kept copy automatically when no pending changes remain.
+    Apply {
+        #[command(flatten)]
+        review: Review,
+        /// Kept copy ID. Without it, uses the latest kept copy for the current project.
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        /// The project folder. Without it, the current directory (or its enclosing Git root).
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+        /// Apply without asking (accepted for compatibility with `kept apply`).
+        #[arg(long)]
+        yes: bool,
+        /// Optional kept copy ID (when `--id` is omitted) and/or relative paths to apply.
+        paths: Vec<PathBuf>,
+    },
+    /// Discard pending changes from the latest kept copy of the current project (or a named kept
+    /// copy). Removes the kept copy automatically when no pending changes remain.
+    Discard {
+        #[command(flatten)]
+        review: Review,
+        /// Kept copy ID. Without it, uses the latest kept copy for the current project.
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        /// The project folder. Without it, the current directory (or its enclosing Git root).
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+        /// Discard without asking (accepted for compatibility with `kept discard`).
+        #[arg(long)]
+        yes: bool,
+        /// Optional kept copy ID (when `--id` is omitted) and/or relative paths to discard.
+        paths: Vec<PathBuf>,
+    },
     /// Inspect local run prerequisites without starting a program, installing packs or creating a workspace.
     Ready {
         /// Check native or vm.
@@ -625,6 +718,121 @@ fn interrupt_flag() -> Arc<AtomicBool> {
 
 fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
     match command {
+        Command::Run {
+            workspace,
+            policy,
+            allow_hosts,
+            secrets,
+            no_detect,
+            timeout,
+            apply,
+            keep,
+            seeds,
+            argv,
+        } => {
+            #[cfg(unix)]
+            {
+                vm::quick_run(
+                    vm::QuickRunArgs {
+                        workspace,
+                        policy,
+                        allow_hosts,
+                        secrets,
+                        no_detect,
+                        timeout,
+                        apply,
+                        keep,
+                        seeds,
+                        argv,
+                    },
+                    interrupt_flag(),
+                    as_json,
+                )
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (
+                    workspace,
+                    policy,
+                    allow_hosts,
+                    secrets,
+                    no_detect,
+                    timeout,
+                    apply,
+                    keep,
+                    seeds,
+                    argv,
+                    as_json,
+                );
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
+                    },
+                ))
+            }
+        }
+        Command::Diff {
+            id,
+            workspace,
+            stat,
+            paths,
+        } => {
+            #[cfg(unix)]
+            {
+                kept::diff(id, workspace, stat, paths)
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (id, workspace, stat, paths);
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
+                    },
+                ))
+            }
+        }
+        Command::Apply {
+            review,
+            id,
+            workspace,
+            yes: _,
+            paths,
+        } => {
+            #[cfg(unix)]
+            {
+                kept::quick_apply(id, workspace, paths, review)
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (review, id, workspace, paths);
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
+                    },
+                ))
+            }
+        }
+        Command::Discard {
+            review,
+            id,
+            workspace,
+            yes: _,
+            paths,
+        } => {
+            #[cfg(unix)]
+            {
+                kept::quick_discard(id, workspace, paths, review)
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (review, id, workspace, paths);
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
+                    },
+                ))
+            }
+        }
         Command::Ready {
             backend,
             dir,

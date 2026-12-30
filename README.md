@@ -67,7 +67,15 @@ ampoule: the program could make a socket in its own folder without --socket: thi
 
 ## Check and review runs
 
-Use `ampoule ready native` or `ampoule ready vm --dir .` to check local prerequisites. The [run and review guide](docs/runs.md) shows how to handle a nonzero guest exit, keep a copy, bind a preview with `--expect` and retry partial changes.
+In any Git repository on Apple silicon, run a command offline in a CoW world with zero configuration and review its writes before applying them:
+
+```sh
+ampoule run -- sh -c 'echo hello > greeting.txt'
+ampoule diff
+ampoule apply    # or: ampoule discard
+```
+
+Grant temporary network hosts or host-bound secrets inline with `--allow-host HOST` and `--secret NAME=HOST`, and verify any run's signature with `ampoule --json run -- <cmd> | ampoule receipt verify`. Use `ampoule ready native` or `ampoule ready vm --dir .` to check prerequisites. The [run and review guide](docs/runs.md) covers policies, kept sessions, `--expect` previews and partial applies.
 
 ## Explore further
 

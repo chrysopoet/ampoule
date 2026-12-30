@@ -389,6 +389,56 @@
     }
   },
   "outputs": {
+    "diff": {
+      "additionalProperties": false,
+      "description": "Pending changes of the latest kept copy for the project (or an explicit ID), with a unified Git patch when available.",
+      "properties": {
+        "changeset": {
+          "$ref": "#/$defs/changeset"
+        },
+        "id": {
+          "description": "The kept copy ID, or null when no pending copy exists for the project.",
+          "pattern": "^[0-9a-f]{32}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "made": {
+          "description": "When the copy was kept, in seconds since the Unix epoch, or null when none exists.",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "patch": {
+          "description": "Unified Git patch against the copy's base commit, or null with --stat, outside Git, or with no pending changes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pending": {
+          "description": "How many changes are selected.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "description": "The project folder the copy was made from.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "made",
+        "pending",
+        "changeset",
+        "patch"
+      ],
+      "type": "object"
+    },
     "error": {
       "$ref": "#/$defs/error"
     },
@@ -1125,6 +1175,477 @@
         "valid",
         "public_key",
         "this_users_key"
+      ],
+      "type": "object"
+    },
+    "run": {
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "changeset": {
+          "$ref": "#/$defs/changeset"
+        },
+        "kept": {
+          "description": "The kept copy ID when pending changes (or --keep) were kept for `ampoule diff`, `ampoule apply` and `ampoule discard`; null when --apply ran or no changes were kept.",
+          "pattern": "^[0-9a-f]{32}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "additionalProperties": false,
+          "properties": {
+            "exit": {
+              "description": "How the command ended: {code}, {signal}, {timed_out: true}, {not_started: reason}."
+            },
+            "stderr": {
+              "type": "string"
+            },
+            "stdout": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "exit",
+            "stdout",
+            "stderr",
+            "truncated"
+          ],
+          "type": "object"
+        },
+        "policy_line": {
+          "description": "The policy's hosts line with every host the run refused added, to put in place of the policy's; null when it refused none a line can allow.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "receipt": {
+          "additionalProperties": false,
+          "properties": {
+            "applied": {
+              "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order.",
+              "items": {
+                "$ref": "#/$defs/change"
+              },
+              "type": "array"
+            },
+            "bindings": {
+              "type": "array"
+            },
+            "changeset": {
+              "type": "object"
+            },
+            "checks": {
+              "type": "object"
+            },
+            "clone_of": {
+              "description": "For a clone of a swarm, the SHA-256 of the kept state it went on from; null for a run or a sandbox session.",
+              "pattern": "^[0-9a-f]{64}$",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "commands": {
+              "description": "Every command, in order.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "argv": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "exit": {
+                    "description": "How it ended: {code}, {signal}, {timed_out: true}, {interrupted: true}, {not_started: reason}."
+                  }
+                },
+                "required": [
+                  "argv",
+                  "exit"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "decisions": {
+              "additionalProperties": false,
+              "description": "The boundary log: every network decision of the run, in order, as a touchmark chain sealed with the key that signed the receipt. Each event's link is the SHA-512 of the link before it (64 zero bytes for the first) and the event's canonical bytes; `head` is the last link, and the seal signs `count` and `head`. `receipt verify` checks it before the signature, and names the first decision that differs.",
+              "properties": {
+                "count": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "events": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "event": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "address": {
+                            "description": "The address it connected to.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "allowed_by": {
+                            "description": "The policy's entry that allowed the host: a name or a pattern.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "host": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "port": {
+                            "maximum": 65535,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "substitutions": {
+                            "description": "How many placeholders were replaced by a secret's value.",
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "host",
+                          "port",
+                          "path",
+                          "allowed",
+                          "allowed_by",
+                          "address",
+                          "substitutions"
+                        ],
+                        "type": "object"
+                      },
+                      "link": {
+                        "pattern": "^[0-9a-f]{128}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "event",
+                      "link"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "form": {
+                  "const": "touchmark-chain-1"
+                },
+                "head": {
+                  "pattern": "^[0-9a-f]{128}$",
+                  "type": "string"
+                },
+                "seal": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "algorithm": {
+                      "const": "id-MLDSA65-Ed25519-SHA512"
+                    },
+                    "public_key": {
+                      "pattern": "^[0-9a-f]{3968}$",
+                      "type": "string"
+                    },
+                    "value": {
+                      "pattern": "^[0-9a-f]{6746}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "algorithm",
+                    "public_key",
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "form",
+                "events",
+                "count",
+                "head",
+                "seal"
+              ],
+              "type": "object"
+            },
+            "discarded": {
+              "description": "The paths discarded in the copy during the session, in order.",
+              "items": {
+                "$ref": "#/$defs/change"
+              },
+              "type": "array"
+            },
+            "grants": {
+              "description": "The folders the guest had, the workspace first, each a live share.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "access": {
+                    "enum": [
+                      "ro",
+                      "rw"
+                    ]
+                  },
+                  "guest": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "host",
+                  "guest",
+                  "access"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "hosts": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "ignored": {
+              "additionalProperties": false,
+              "description": "How many changes were left out of the review, and not applied: the project's ignore files cover them, and the policy's review list does not name them.",
+              "properties": {
+                "added": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "changed": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "deleted": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "added",
+                "changed",
+                "deleted"
+              ],
+              "type": "object"
+            },
+            "image_digest": {
+              "description": "The SHA-256 of the root image the world ran over: potion's userland pack.",
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "policy": {
+              "description": "Where the policy was read from: a file given with --policy, standard input, the workspace's policy, or the default.",
+              "enum": [
+                "file",
+                "standard_input",
+                "workspace",
+                "default",
+                null
+              ]
+            },
+            "ports": {
+              "description": "The host ports the guest could reach.",
+              "items": {
+                "maximum": 65535,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "seeds": {
+              "description": "The seeds the guest was shown, each read only at its path; what the guest wrote there was never applied.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "description": "The SHA-256 of the seed's image, checked before the world started.",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "Where the guest saw it, relative to the project.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "digest"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "sockets": {
+              "description": "The host sockets the guest could reach, each at its port.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "maximum": 65535,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "path",
+                  "port"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "toolchains": {
+              "description": "The toolchain packs the guest mounted, each as a read-only disk.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "description": "potion's digest of the pack, which the lock names.",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "image_digest": {
+                    "description": "The SHA-256 of the pack's disk image, which the guest ran.",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "tool": {
+                    "description": "The kind of the pack, as potion names it.",
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "version",
+                  "digest",
+                  "image_digest"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "signature": {
+          "additionalProperties": false,
+          "description": "The signature of the receipt's canonical bytes with the user's key, Ed25519 and ML-DSA-65 together; `receipt verify` checks it, and both parts must verify.",
+          "properties": {
+            "algorithm": {
+              "const": "id-MLDSA65-Ed25519-SHA512"
+            },
+            "public_key": {
+              "description": "The ML-DSA-65 public key, then the Ed25519 public key, in hex.",
+              "pattern": "^[0-9a-f]{3968}$",
+              "type": "string"
+            },
+            "value": {
+              "description": "The ML-DSA-65 signature, then the Ed25519 signature, in hex.",
+              "pattern": "^[0-9a-f]{6746}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "algorithm",
+            "public_key",
+            "value"
+          ],
+          "type": "object"
+        },
+        "usage": {
+          "additionalProperties": false,
+          "description": "The memory the world held, from its boot until it was stopped, read from the process that holds it. Not in the receipt.",
+          "properties": {
+            "group_peak_footprint_bytes": {
+              "description": "macOS: the sum of the lifetime peak footprints of its group's processes at the stop. Null elsewhere.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "group_peak_memory_bytes": {
+              "description": "Linux and Windows: the sum of the peak resident memory of its group's processes at the stop. Null on macOS.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "peak_footprint_bytes": {
+              "description": "macOS: its lifetime peak physical footprint, which counts the guest's memory that resident memory leaves out. Null elsewhere.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "peak_memory_bytes": {
+              "description": "The largest resident memory of the process that holds the world. Null when the system no longer gives it once that process has ended.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "world_peak_memory_bytes": {
+              "description": "The most memory the world itself held at once over its commands, apart from the process that holds it, as belljar reports it.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "peak_memory_bytes",
+            "peak_footprint_bytes",
+            "group_peak_memory_bytes",
+            "group_peak_footprint_bytes",
+            "world_peak_memory_bytes"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "outcome",
+        "changeset",
+        "receipt",
+        "signature",
+        "applied",
+        "policy_line",
+        "usage",
+        "kept"
       ],
       "type": "object"
     },
