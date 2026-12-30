@@ -123,7 +123,9 @@ impl CliError {
                 | SandboxError::WorkspaceTooLarge { .. }
                 | SandboxError::SeedNotFound { .. }
                 | SandboxError::SeedPathShown { .. }
-                | SandboxError::SeedSourceMissing { .. } => 2,
+                | SandboxError::SeedSourceMissing { .. }
+                | SandboxError::CheckpointInvalid { .. }
+                | SandboxError::CheckpointUnknown { .. } => 2,
                 // A seed's image that no longer has its digest is a store that changed under it.
                 _ => 1,
             },
@@ -199,6 +201,10 @@ impl fmt::Display for CliError {
             Self::Sandbox(error @ SandboxError::SeedPathShown { .. }) => write!(
                 f,
                 "{error}; give the seed at a path the project has nothing at, or list the path in `skip` in the policy"
+            ),
+            Self::Sandbox(error @ SandboxError::CheckpointUnknown { .. }) => write!(
+                f,
+                "{error}; `ampoule session checkpoints` lists saved checkpoints"
             ),
             Self::Sandbox(error) => write!(f, "{error}"),
             Self::Data(DataError::NoWorkspace { dir }) => write!(

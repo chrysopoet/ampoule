@@ -160,6 +160,88 @@ enum Command {
         /// Optional kept copy ID (when `--id` is omitted) and/or relative paths to discard.
         paths: Vec<PathBuf>,
     },
+    /// Checkpoint, rewind, and continue copy-on-write VM sessions: save named filesystem
+    /// checkpoints, undo bash writes back to any checkpoint, or run another command in the kept
+    /// session layer.
+    Session {
+        #[command(subcommand)]
+        command: SessionCommand,
+    },
+    /// Fan out parallel clones from a single warm VM world: runs PROGRAM until it waits on
+    /// standard input, keeps its memory and filesystem state, and clones it concurrently across
+    /// every `--input` / `--inputs-file` value with signed per-clone receipts.
+    Swarm {
+        /// The project folder. Without it, the current directory (or its enclosing Git root).
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+        /// Policy file, in TOML. Without it, the workspace policy if present, else an offline
+        /// zero-config policy with auto-detected toolchains.
+        #[arg(long, value_name = "FILE")]
+        policy: Option<PathBuf>,
+        /// Allow outbound HTTP/HTTPS requests to this host or wildcard. Repeat for several.
+        #[arg(long = "allow-host", value_name = "HOST")]
+        allow_hosts: Vec<String>,
+        /// Bind a workspace secret from the system keychain to exact hosts (`NAME=HOST[,...]`).
+        #[arg(long = "secret", value_name = "NAME=HOST[,...]")]
+        secrets: Vec<String>,
+        /// Skip automatic toolchain detection when no policy file is used.
+        #[arg(long)]
+        no_detect: bool,
+        /// Give each clone a private writable overlay layer and record its changeset in its
+        /// receipt (read-only by default).
+        #[arg(long)]
+        writable: bool,
+        /// Time limit for the warm setup and each clone: a number with ms, s, m or h.
+        #[arg(long, value_parser = parse_duration)]
+        timeout: Option<Duration>,
+        /// Input passed to one clone's standard input. Repeat for parallel clones.
+        #[arg(long = "input", value_name = "TEXT")]
+        inputs: Vec<String>,
+        /// Read one clone input per non-empty line from FILE.
+        #[arg(long, value_name = "FILE")]
+        inputs_file: Option<PathBuf>,
+        /// The command to warm up and clone, then its arguments, after --. Runs with no shell.
+        #[arg(required = true, last = true, value_name = "PROGRAM")]
+        argv: Vec<OsString>,
+    },
+    /// Speculatively fork a warm VM world on a predicted `--call` and adopt it against `--actual`
+    /// (defaults to `--call`), returning the clone's signed receipt on a match or the miss reason.
+    Fork {
+        /// The project folder. Without it, the current directory (or its enclosing Git root).
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+        /// Policy file, in TOML. Without it, the workspace policy if present, else an offline
+        /// zero-config policy with auto-detected toolchains.
+        #[arg(long, value_name = "FILE")]
+        policy: Option<PathBuf>,
+        /// Allow outbound HTTP/HTTPS requests to this host or wildcard. Repeat for several.
+        #[arg(long = "allow-host", value_name = "HOST")]
+        allow_hosts: Vec<String>,
+        /// Bind a workspace secret from the system keychain to exact hosts (`NAME=HOST[,...]`).
+        #[arg(long = "secret", value_name = "NAME=HOST[,...]")]
+        secrets: Vec<String>,
+        /// Skip automatic toolchain detection when no policy file is used.
+        #[arg(long)]
+        no_detect: bool,
+        /// Give the fork a private writable overlay layer and record its changeset in its receipt.
+        #[arg(long)]
+        writable: bool,
+        /// Time limit for the warm setup and fork: a number with ms, s, m or h.
+        #[arg(long, value_parser = parse_duration)]
+        timeout: Option<Duration>,
+        /// Scheduling priority of the speculative fork: `background` (default) or `utility`.
+        #[arg(long, default_value = "background", value_parser = ["background", "utility"])]
+        priority: String,
+        /// Predicted call passed to the speculative fork's standard input.
+        #[arg(long, value_name = "TEXT")]
+        call: String,
+        /// Actual call passed to adopt the fork; defaults to `--call` for a matched adoption.
+        #[arg(long, value_name = "TEXT")]
+        actual: Option<String>,
+        /// The command to warm up and fork, then its arguments, after --. Runs with no shell.
+        #[arg(required = true, last = true, value_name = "PROGRAM")]
+        argv: Vec<OsString>,
+    },
     /// Inspect local run prerequisites without starting a program, installing packs or creating a workspace.
     Ready {
         /// Check native or vm.
@@ -240,6 +322,72 @@ struct Review {
     /// Require the same operation and selection as a saved --json --dry-run result.
     #[arg(long, value_name = "FILE")]
     expect: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum SessionCommand {
+    /// Save a named copy-on-write checkpoint of the latest kept copy (or `--id`) so subsequent
+    /// bash filesystem writes can be undone with `ampoule session rewind`.
+    Checkpoint {
+        /// Checkpoint name: 1 to 64 ASCII letters, digits, `.`, `_` or `-` (not `.` or `..`).
+        name: String,
+        /// Kept copy ID. Without it, uses the latest kept copy for the current project.
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        /// The project folder. Without it, the current directory (or its enclosing Git root).
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+    },
+    /// List checkpoints saved on the latest kept copy (or `--id`).
+    Checkpoints {
+        /// Kept copy ID. Without it, uses the latest kept copy for the current project.
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        /// The project folder. Without it, the current directory (or its enclosing Git root).
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+    },
+    /// Rewind the latest kept copy (or `--id`) to a saved checkpoint, undoing all filesystem
+    /// writes made after it. The checkpoint itself stays saved for repeated rewinds.
+    Rewind {
+        /// Name of the saved checkpoint to restore.
+        name: String,
+        /// Kept copy ID. Without it, uses the latest kept copy for the current project.
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        /// The project folder. Without it, the current directory (or its enclosing Git root).
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+    },
+    /// Run a command inside the current project's latest kept copy (or `--id`, or a fresh kept
+    /// copy if none exists), keeping the copy for subsequent checkpoints, rewinds, and review.
+    Run {
+        /// Kept copy ID to continue. Without it, continues the latest kept copy for the project.
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        /// The project folder. Without it, the current directory (or its enclosing Git root).
+        #[arg(long, value_name = "DIR")]
+        workspace: Option<PathBuf>,
+        /// Policy file, in TOML. Without it, the workspace policy if present, else an offline
+        /// zero-config policy with auto-detected toolchains.
+        #[arg(long, value_name = "FILE")]
+        policy: Option<PathBuf>,
+        /// Allow outbound HTTP/HTTPS requests to this host or wildcard. Repeat for several.
+        #[arg(long = "allow-host", value_name = "HOST")]
+        allow_hosts: Vec<String>,
+        /// Bind a workspace secret from the system keychain to exact hosts (`NAME=HOST[,...]`).
+        #[arg(long = "secret", value_name = "NAME=HOST[,...]")]
+        secrets: Vec<String>,
+        /// Skip automatic toolchain detection when no policy file is used.
+        #[arg(long)]
+        no_detect: bool,
+        /// Stop the command after this long: a number with ms, s, m or h.
+        #[arg(long, value_parser = parse_duration)]
+        timeout: Option<Duration>,
+        /// The command, then its arguments, after --. It runs with no shell.
+        #[arg(required = true, last = true, value_name = "PROGRAM")]
+        argv: Vec<OsString>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -826,6 +974,168 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             #[cfg(not(unix))]
             {
                 let _ = (review, id, workspace, paths);
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
+                    },
+                ))
+            }
+        }
+        Command::Session { command } => {
+            #[cfg(unix)]
+            {
+                match command {
+                    SessionCommand::Checkpoint {
+                        name,
+                        id,
+                        workspace,
+                    } => kept::session_checkpoint(name, id, workspace),
+                    SessionCommand::Checkpoints { id, workspace } => {
+                        kept::session_checkpoints(id, workspace)
+                    }
+                    SessionCommand::Rewind {
+                        name,
+                        id,
+                        workspace,
+                    } => kept::session_rewind(name, id, workspace),
+                    SessionCommand::Run {
+                        id,
+                        workspace,
+                        policy,
+                        allow_hosts,
+                        secrets,
+                        no_detect,
+                        timeout,
+                        argv,
+                    } => vm::session_run(
+                        id,
+                        vm::ZeroConfigVmArgs {
+                            workspace,
+                            policy,
+                            allow_hosts,
+                            secrets,
+                            no_detect,
+                            timeout,
+                            argv,
+                        },
+                        interrupt_flag(),
+                        as_json,
+                    ),
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (command, as_json);
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
+                    },
+                ))
+            }
+        }
+        Command::Swarm {
+            workspace,
+            policy,
+            allow_hosts,
+            secrets,
+            no_detect,
+            writable,
+            timeout,
+            inputs,
+            inputs_file,
+            argv,
+        } => {
+            #[cfg(unix)]
+            {
+                vm::swarm_cmd(
+                    vm::ZeroConfigVmArgs {
+                        workspace,
+                        policy,
+                        allow_hosts,
+                        secrets,
+                        no_detect,
+                        timeout,
+                        argv,
+                    },
+                    writable,
+                    inputs,
+                    inputs_file,
+                    interrupt_flag(),
+                )
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (
+                    workspace,
+                    policy,
+                    allow_hosts,
+                    secrets,
+                    no_detect,
+                    writable,
+                    timeout,
+                    inputs,
+                    inputs_file,
+                    argv,
+                );
+                Err(CliError::Sandbox(
+                    ampoule_sandbox::Error::SandboxUnsupported {
+                        reason: "the VM sandbox is Unix only so far (ADR p34v)",
+                    },
+                ))
+            }
+        }
+        Command::Fork {
+            workspace,
+            policy,
+            allow_hosts,
+            secrets,
+            no_detect,
+            writable,
+            timeout,
+            priority,
+            call,
+            actual,
+            argv,
+        } => {
+            #[cfg(unix)]
+            {
+                let priority = if priority == "utility" {
+                    ampoule_sandbox::ClonePriority::Utility
+                } else {
+                    ampoule_sandbox::ClonePriority::Background
+                };
+                vm::fork_cmd(
+                    vm::ZeroConfigVmArgs {
+                        workspace,
+                        policy,
+                        allow_hosts,
+                        secrets,
+                        no_detect,
+                        timeout,
+                        argv,
+                    },
+                    writable,
+                    call,
+                    actual,
+                    priority,
+                    interrupt_flag(),
+                )
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (
+                    workspace,
+                    policy,
+                    allow_hosts,
+                    secrets,
+                    no_detect,
+                    writable,
+                    timeout,
+                    priority,
+                    call,
+                    actual,
+                    argv,
+                );
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR p34v)",

@@ -54,8 +54,9 @@ pub use native::{
 };
 pub use view::{Heavy, Hide, Unseen};
 pub use workspace::{
-    Applied, Changes, ChangesLog, Cloner, Conflicts, Discarded, KeptCopies, KeptId, KeptInfo,
-    Layer, Pending, Refusal, Workspace, LAYER_UPPER, LAYER_WORK,
+    is_checkpoint_name, Applied, Changes, ChangesLog, CheckpointInfo, Cloner, Conflicts, Discarded,
+    KeptCopies, KeptId, KeptInfo, Layer, Pending, Refusal, Workspace, CHECKPOINT_NAME_PATTERN,
+    LAYER_UPPER, LAYER_WORK,
 };
 
 pub use receipt::{

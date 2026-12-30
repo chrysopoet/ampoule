@@ -114,6 +114,7 @@ dependencies = [
  "ampoule-sandbox",
  "ampoule-secrets",
  "ampoule-testkit",
+ "ampoule-upper",
  "ampoule-vm",
  "clap",
  "ctrlc",

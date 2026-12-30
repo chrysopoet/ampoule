@@ -6,10 +6,10 @@ use std::path::PathBuf;
 
 use crate::fork::Forks;
 use crate::{
-    boot_checked, Adoption, Applied, Changes, Changeset, CloneCommand, CloneSource, Cloner,
-    CommandRecord, Decision, Egress, EgressRules, Error, ForkBudget, ForkId, ForkRequest, Grant,
-    GrantRecord, Guest, GuestCommand, GuestOutcome, GuestReport, IgnoreRules, KeepOutcome, Machine,
-    Receipt, Relay, Usage, Workspace, World,
+    boot_checked, Adoption, Applied, Changes, Changeset, CheckpointInfo, CloneCommand, CloneSource,
+    Cloner, CommandRecord, Decision, Egress, EgressRules, Error, ForkBudget, ForkId, ForkRequest,
+    Grant, GrantRecord, Guest, GuestCommand, GuestOutcome, GuestReport, IgnoreRules, KeepOutcome,
+    Machine, Receipt, Relay, Usage, Workspace, World,
 };
 
 #[cfg(feature = "start-profile")]
@@ -491,6 +491,29 @@ impl Session {
             .as_ref()
             .map(|open| open.workspace.clone())
             .ok_or_else(ended)
+    }
+
+    /// Saves a named checkpoint of the session's current workspace layer so a later
+    /// [`Session::rewind`] can undo subsequent bash writes.
+    pub fn checkpoint(&self, name: &str) -> Result<CheckpointInfo, Error> {
+        self.changes()?.checkpoint(name)
+    }
+
+    /// Lists every checkpoint saved on the session's workspace layer, in name order.
+    pub fn checkpoints(&self) -> Result<Vec<CheckpointInfo>, Error> {
+        self.changes()?.checkpoints()
+    }
+
+    /// Rewinds the session's workspace layer to the named checkpoint, undoing all filesystem
+    /// writes made since it was saved and discarding any speculative forks or warm-world sources
+    /// kept before the rewind.
+    pub fn rewind(&mut self, name: &str) -> Result<CheckpointInfo, Error> {
+        self.check_relay()?;
+        let workspace = self.changes()?;
+        let info = workspace.rewind(name)?;
+        self.forks.discard_all();
+        self.forks.invalidate_sources();
+        Ok(info)
     }
 
     /// Runs `command` on a terminal of `rows` and `cols`, as [`Session::exec`] runs one

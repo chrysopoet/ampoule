@@ -43,6 +43,7 @@ rustix = { version = "1", features = ["termios", "std"] }
 toml = "0.8"
 # A test makes a kept copy the way a sandbox session leaves one.
 ampoule-clone = { path = "../ampoule-clone" }
+ampoule-upper = { path = "../ampoule-upper" }
 ampoule-receipt = { path = "../ampoule-receipt" }
 ampoule-testkit = { path = "../ampoule-testkit" }
 jsonschema = "0.64"

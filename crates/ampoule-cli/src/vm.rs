@@ -3,6 +3,7 @@
 //! workspace, asking on a terminal, and prints; the composition is `ampoule-vm`'s, and
 //! the rules are in the libraries (`ampoule-sandbox`, `ampoule-policy`, `ampoule-data`).
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead, IsTerminal, Read, Write};
@@ -10,17 +11,20 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ampoule_data::Workspace;
 use ampoule_policy::{parse, PolicyFile, Source};
-use ampoule_sandbox::{Decision, GuestCommand, GuestExit, OutputSink, Receipt, Stream};
+use ampoule_sandbox::{
+    Adoption, CloneCommand, CloneEnd, ClonePriority, CloneSource, Decision, ForkId, ForkRequest,
+    GuestCommand, GuestExit, KeepOutcome, OutputSink, Receipt, Stream,
+};
 use ampoule_vm::{Event, Prepared, Vm};
 use serde_json::{json, Value as Json};
 
 use crate::error::CliError;
 use crate::output::Answer;
-use crate::session::{output_event, parse_line, refused_event, Utf8Pieces};
+use crate::session::{error_event, output_event, parse_line, refused_event, Line, Utf8Pieces};
 
 /// What the command was given.
 pub struct Args {
@@ -455,6 +459,429 @@ pub fn quick_run(
     })
 }
 
+/// Shared zero-config options for `session run`, `swarm`, and `fork`.
+pub struct ZeroConfigVmArgs {
+    pub workspace: Option<PathBuf>,
+    pub policy: Option<PathBuf>,
+    pub allow_hosts: Vec<String>,
+    pub secrets: Vec<String>,
+    pub no_detect: bool,
+    pub timeout: Option<Duration>,
+    pub argv: Vec<OsString>,
+}
+
+struct PreparedZeroConfig {
+    vm: Vm,
+    project: PathBuf,
+    guest_dir: Option<String>,
+    prepared: Prepared,
+}
+
+fn prepare_zero_config(
+    args: &ZeroConfigVmArgs,
+    interrupted: Arc<AtomicBool>,
+) -> Result<PreparedZeroConfig, CliError> {
+    let secret_grants = parse_secret_grants(&args.secrets)?;
+    let start_dir = project_dir(args.workspace.clone())?;
+    let explicit_policy = match &args.policy {
+        Some(path) => {
+            let mut file = parse(&read_policy(path)?)?;
+            file.apply_inline_grants(&args.allow_hosts, &secret_grants)?;
+            Some((Source::File(path.clone()), file))
+        }
+        None => {
+            let mut probe = ampoule_policy::default_file(1);
+            probe.apply_inline_grants(&args.allow_hosts, &secret_grants)?;
+            None
+        }
+    };
+    let vm = here(interrupted)?;
+    let (workspace, created) = vm.locations().locate_or_create_workspace(&start_dir)?;
+    if created {
+        say_created(&workspace);
+    }
+    let (project, guest_dir) = if args.workspace.is_some() {
+        (start_dir, None)
+    } else {
+        let root = fs::canonicalize(&workspace.dir).unwrap_or_else(|_| workspace.dir.clone());
+        let dir = guest_subdir(&root, &start_dir);
+        (root, dir)
+    };
+    let (source, file, detected) = match explicit_policy {
+        Some((source, file)) => (source, file, Vec::new()),
+        None => match vm.workspace_policy(&project).filter(|p| p.is_file()) {
+            Some(path) => {
+                let mut file = parse(&read_policy(&path)?)?;
+                file.apply_inline_grants(&args.allow_hosts, &secret_grants)?;
+                (Source::Workspace(path), file, Vec::new())
+            }
+            None => {
+                let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
+                let (mut file, detected) =
+                    ampoule_policy::zero_config_file(processors, &project, !args.no_detect);
+                file.apply_inline_grants(&args.allow_hosts, &secret_grants)?;
+                (Source::Default, file, detected)
+            }
+        },
+    };
+    if !detected.is_empty() {
+        let list: Vec<String> = detected
+            .iter()
+            .map(ampoule_policy::Detected::reference)
+            .collect();
+        let _ = writeln!(
+            io::stderr(),
+            "ampoule: auto-detected toolchains: {}",
+            list.join(", ")
+        );
+    }
+    vm.packs(&file)?;
+    let prepared = vm.prepare(&project, file, &source, &progress)?;
+    Ok(PreparedZeroConfig {
+        vm,
+        project,
+        guest_dir,
+        prepared,
+    })
+}
+
+/// `ampoule session run`: runs another command inside the current project's latest kept copy (or
+/// an explicit `--id`, or a fresh kept copy if none exists yet), keeping the copy for subsequent
+/// checkpoints, rewinds, commands, `ampoule diff`, `ampoule apply` and `ampoule discard`.
+pub fn session_run(
+    id: Option<String>,
+    args: ZeroConfigVmArgs,
+    interrupted: Arc<AtomicBool>,
+    as_json: bool,
+) -> Result<Answer, CliError> {
+    if let Some(raw) = &id {
+        let probe = ampoule_vm::Vm::here(interrupted.clone())?;
+        let start_dir = project_dir(args.workspace.clone())?;
+        let _ = crate::kept::latest_kept_for(
+            &probe.kept(),
+            probe.locations(),
+            Some(raw.clone()),
+            &start_dir,
+        )?;
+    }
+    let PreparedZeroConfig {
+        vm,
+        project,
+        guest_dir,
+        mut prepared,
+    } = prepare_zero_config(&args, interrupted.clone())?;
+    let existing = crate::kept::latest_kept_for(&vm.kept(), vm.locations(), id, &project)?;
+    if existing.is_none() {
+        prepared.keep_copy();
+    }
+    let command = GuestCommand {
+        argv: args.argv,
+        dir: guest_dir,
+        timeout: args.timeout,
+        interrupted: Some(interrupted),
+        output: (!as_json).then(passthrough),
+        ..GuestCommand::default()
+    };
+    let rules = prepared.request().rules.clone();
+    let mut session = match &existing {
+        Some(info) => vm.open_kept(&info.id, prepared)?,
+        None => vm.open(prepared)?,
+    };
+    let outcome = session.session().exec(command)?;
+    let run = session.finish()?;
+    if matches!(outcome.exit, GuestExit::Interrupted) {
+        return Err(CliError::Supervisor(sequester::Error::Interrupted));
+    }
+    let kept_id = run.keep()?.to_string();
+    let line = policy_line(&rules, &run.receipt.decisions);
+    let mut report = format!(
+        "ampoule: {}; changes: {}; kept {} (checkpoint with `ampoule session checkpoint`, review with `ampoule diff`); {}\n",
+        ended(&outcome.exit),
+        changes(&run.receipt),
+        kept_id,
+        usage_text(&run.usage)
+    );
+    if let Some(line) = &line {
+        report.push_str(&format!(
+            "ampoule: requests to hosts the policy does not allow were refused; pass --allow-host or put this line in the policy: {line}\n"
+        ));
+    }
+    let mut json = document(Some(&outcome), &run, false, &vm)?;
+    json["policy_line"] = json!(line);
+    json["kept"] = json!(kept_id);
+    Ok(Answer {
+        exit: 0,
+        text: String::new(),
+        report: Some(report),
+        json,
+    })
+}
+
+fn outcome_json(outcome: &ampoule_sandbox::GuestOutcome) -> Json {
+    json!({
+        "exit": ampoule_receipt::exit_json(&outcome.exit),
+        "stdout": String::from_utf8_lossy(&outcome.stdout),
+        "stderr": String::from_utf8_lossy(&outcome.stderr),
+        "truncated": outcome.truncated,
+    })
+}
+
+fn clone_fields_json(vm: &Vm, end: &CloneEnd) -> Result<(Json, Json, Json, Json, Json), CliError> {
+    let receipt = vm.receipt_json(&end.receipt)?;
+    let signature = vm.sign(&receipt)?;
+    let changeset = receipt["changeset"].clone();
+    Ok((
+        outcome_json(&end.outcome),
+        usage_json(&end.usage),
+        changeset,
+        receipt,
+        signature,
+    ))
+}
+
+fn swarm_clones_json(
+    vm: &Vm,
+    inputs: &[String],
+    results: Vec<Result<CloneEnd, ampoule_sandbox::Error>>,
+) -> Result<(Vec<Json>, String), CliError> {
+    let mut clones = Vec::with_capacity(results.len());
+    let mut text = String::new();
+    for (index, (input, result)) in inputs.iter().zip(results).enumerate() {
+        match result {
+            Ok(end) => {
+                let stdout = String::from_utf8_lossy(&end.outcome.stdout);
+                let (outcome, usage, changeset, receipt, signature) = clone_fields_json(vm, &end)?;
+                text.push_str(&format!(
+                    "[{index}] {}  {}\n",
+                    ended(&end.outcome.exit),
+                    stdout.trim_end_matches('\n')
+                ));
+                clones.push(json!({
+                    "index": index,
+                    "input": input,
+                    "outcome": outcome,
+                    "usage": usage,
+                    "changeset": changeset,
+                    "receipt": receipt,
+                    "signature": signature,
+                }));
+            }
+            Err(error) => {
+                let cli = CliError::Sandbox(error);
+                text.push_str(&format!("[{index}] error ({}): {cli}\n", cli.code()));
+                clones.push(json!({
+                    "index": index,
+                    "input": input,
+                    "error": {
+                        "code": cli.code(),
+                        "message": cli.to_string(),
+                    },
+                }));
+            }
+        }
+    }
+    Ok((clones, text))
+}
+
+/// `ampoule swarm`: boots one warm VM world until the command reads standard input, then fans out
+/// parallel clones — one per `--input` / `--inputs-file` entry — returning each clone's outcome,
+/// usage, changeset and signed receipt.
+pub fn swarm_cmd(
+    args: ZeroConfigVmArgs,
+    writable: bool,
+    mut inputs: Vec<String>,
+    inputs_file: Option<PathBuf>,
+    interrupted: Arc<AtomicBool>,
+) -> Result<Answer, CliError> {
+    if let Some(path) = inputs_file {
+        let content = fs::read_to_string(&path).map_err(|error| {
+            CliError::Usage(format!(
+                "cannot read --inputs-file {}: {error}",
+                path.display()
+            ))
+        })?;
+        for line in content.lines() {
+            if !line.is_empty() {
+                inputs.push(line.to_string());
+            }
+        }
+    }
+    if inputs.is_empty() {
+        return Err(CliError::Usage(
+            "give at least one --input TEXT or --inputs-file FILE".to_string(),
+        ));
+    }
+    let started = Instant::now();
+    let PreparedZeroConfig {
+        vm,
+        guest_dir,
+        prepared,
+        ..
+    } = prepare_zero_config(&args, interrupted.clone())?;
+    let warm = GuestCommand {
+        argv: args.argv,
+        dir: guest_dir,
+        timeout: args.timeout,
+        interrupted: Some(interrupted.clone()),
+        ..GuestCommand::default()
+    };
+    let mut opened = vm.open(prepared)?;
+    let kept = if writable {
+        opened.session().keep_writable(warm)?
+    } else {
+        opened.session().keep(warm)?
+    };
+    let KeepOutcome::Kept(source) = kept else {
+        let _ = opened.finish();
+        return Err(CliError::Usage(
+            "the command exited before reading standard input, so no warm world could be kept for cloning"
+                .to_string(),
+        ));
+    };
+    let clone_cmds: Vec<CloneCommand> = inputs
+        .iter()
+        .map(|input| CloneCommand {
+            input: input.as_bytes().to_vec(),
+            timeout: args.timeout,
+            interrupted: Some(interrupted.clone()),
+            priority: ClonePriority::Utility,
+        })
+        .collect();
+    let results = opened.session().swarm(&source, clone_cmds)?;
+    let _ = opened.finish()?;
+    let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let (clones, text) = swarm_clones_json(&vm, &inputs, results)?;
+    let report = format!(
+        "ampoule: swarm ran {} clones from {} ({:.1} MiB warm state, {}ms)\n",
+        clones.len(),
+        &source.digest[..12],
+        source.memory as f64 / 1048576.0,
+        elapsed_ms
+    );
+    Ok(Answer {
+        exit: 0,
+        text,
+        report: Some(report),
+        json: json!({
+            "source_digest": source.digest,
+            "kept_memory_bytes": source.memory,
+            "writable": writable,
+            "elapsed_ms": elapsed_ms,
+            "clones": clones,
+        }),
+    })
+}
+
+/// `ampoule fork`: boots one warm VM world, speculatively forks it on `--call`, and adopts it
+/// against `--actual` (which defaults to `--call`), demonstrating hit/miss adoption with signed
+/// receipts.
+pub fn fork_cmd(
+    args: ZeroConfigVmArgs,
+    writable: bool,
+    call: String,
+    actual: Option<String>,
+    priority: ClonePriority,
+    interrupted: Arc<AtomicBool>,
+) -> Result<Answer, CliError> {
+    let started = Instant::now();
+    let PreparedZeroConfig {
+        vm,
+        guest_dir,
+        prepared,
+        ..
+    } = prepare_zero_config(&args, interrupted.clone())?;
+    let warm = GuestCommand {
+        argv: args.argv,
+        dir: guest_dir,
+        timeout: args.timeout,
+        interrupted: Some(interrupted.clone()),
+        ..GuestCommand::default()
+    };
+    let mut opened = vm.open(prepared)?;
+    let kept = if writable {
+        opened.session().keep_writable(warm)?
+    } else {
+        opened.session().keep(warm)?
+    };
+    let KeepOutcome::Kept(source) = kept else {
+        let _ = opened.finish();
+        return Err(CliError::Usage(
+            "the command exited before reading standard input, so no warm world could be kept for forking"
+                .to_string(),
+        ));
+    };
+    let fork_id = opened.session().fork(
+        &source,
+        ForkRequest {
+            call: call.as_bytes().to_vec(),
+            timeout: args.timeout,
+            priority,
+        },
+    )?;
+    let actual_call = actual.unwrap_or(call);
+    let adoption = opened.session().adopt(fork_id, actual_call.as_bytes())?;
+    let _ = opened.finish()?;
+    let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    match adoption {
+        Adoption::Matched(end) => {
+            let text = String::from_utf8_lossy(&end.outcome.stdout).into_owned();
+            let (outcome, usage, changeset, receipt, signature) = clone_fields_json(&vm, &end)?;
+            let report = format!(
+                "ampoule: fork {} matched ({}, {}ms)\n",
+                fork_id.number(),
+                ended(&end.outcome.exit),
+                elapsed_ms
+            );
+            Ok(Answer {
+                exit: 0,
+                text,
+                report: Some(report),
+                json: json!({
+                    "source_digest": source.digest,
+                    "kept_memory_bytes": source.memory,
+                    "writable": writable,
+                    "fork": fork_id.number(),
+                    "matched": true,
+                    "reason": null,
+                    "elapsed_ms": elapsed_ms,
+                    "outcome": outcome,
+                    "usage": usage,
+                    "changeset": changeset,
+                    "receipt": receipt,
+                    "signature": signature,
+                }),
+            })
+        }
+        Adoption::Missed(miss) => {
+            let report = format!(
+                "ampoule: fork {} missed ({}, {}ms)\n",
+                fork_id.number(),
+                miss.as_str(),
+                elapsed_ms
+            );
+            Ok(Answer {
+                exit: 0,
+                text: String::new(),
+                report: Some(report),
+                json: json!({
+                    "source_digest": source.digest,
+                    "kept_memory_bytes": source.memory,
+                    "writable": writable,
+                    "fork": fork_id.number(),
+                    "matched": false,
+                    "reason": miss.as_str(),
+                    "elapsed_ms": elapsed_ms,
+                    "outcome": null,
+                    "usage": null,
+                    "changeset": null,
+                    "receipt": null,
+                    "signature": null,
+                }),
+            })
+        }
+    }
+}
+
 /// Runs the command. `interrupted` is the flag Ctrl-C sets.
 pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<Answer, CliError> {
     let seeds = parse_seeds(&args.seeds)?;
@@ -651,12 +1078,14 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
         let session = opened.session();
         let mut number = 0usize;
         let mut line_number = 0usize;
+        let mut kept_sources: HashMap<String, CloneSource> = HashMap::new();
+        let mut fork_ids: HashMap<u64, ForkId> = HashMap::new();
         loop {
             if flag.load(Ordering::SeqCst) {
                 // The session is dropped, which deletes it.
                 return Err(CliError::Supervisor(sequester::Error::Interrupted));
             }
-            let line = match incoming.recv_timeout(LINE_POLL) {
+            let raw = match incoming.recv_timeout(LINE_POLL) {
                 Ok(line) => line.map_err(|error| {
                     CliError::Usage(format!("standard input cannot be read ({error})"))
                 })?,
@@ -664,55 +1093,367 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             };
             line_number += 1;
-            if line.trim().is_empty() {
+            if raw.trim().is_empty() {
                 continue;
             }
-            let line = match parse_line(&line) {
+            let parsed = match parse_line(&raw) {
                 Ok(line) => line,
                 Err(message) => {
                     emit(&out, &refused_event(line_number, &message))?;
                     continue;
                 }
             };
-            let pieces = Arc::new(Mutex::new([Utf8Pieces::default(), Utf8Pieces::default()]));
-            let (sink_out, sink_pieces) = (out.clone(), pieces.clone());
-            let command = GuestCommand {
-                argv: line.argv,
-                dir: line.dir,
-                env: line.env,
-                timeout: line.timeout,
-                interrupted: Some(flag.clone()),
-                output: Some(OutputSink::new(move |stream, data| {
-                    let text = sink_pieces.lock().unwrap_or_else(|p| p.into_inner())
-                        [stream_index(stream)]
-                    .push(data);
-                    if !text.is_empty() {
-                        let _ = emit(&sink_out, &output_event(number, stream, &text));
+            match parsed {
+                Line::Exec(line) => {
+                    let pieces =
+                        Arc::new(Mutex::new([Utf8Pieces::default(), Utf8Pieces::default()]));
+                    let (sink_out, sink_pieces) = (out.clone(), pieces.clone());
+                    let command = GuestCommand {
+                        argv: line.argv,
+                        dir: line.dir,
+                        env: line.env,
+                        timeout: line.timeout,
+                        interrupted: Some(flag.clone()),
+                        output: Some(OutputSink::new(move |stream, data| {
+                            let text = sink_pieces.lock().unwrap_or_else(|p| p.into_inner())
+                                [stream_index(stream)]
+                            .push(data);
+                            if !text.is_empty() {
+                                let _ = emit(&sink_out, &output_event(number, stream, &text));
+                            }
+                        })),
+                    };
+                    let before = session.decisions().len();
+                    let outcome = session.exec(command)?;
+                    let line = policy_line(&rules, &session.decisions()[before..]);
+                    if matches!(outcome.exit, GuestExit::Interrupted) {
+                        return Err(CliError::Supervisor(sequester::Error::Interrupted));
                     }
-                })),
-            };
-            let before = session.decisions().len();
-            let outcome = session.exec(command)?;
-            let line = policy_line(&rules, &session.decisions()[before..]);
-            if matches!(outcome.exit, GuestExit::Interrupted) {
-                return Err(CliError::Supervisor(sequester::Error::Interrupted));
-            }
-            for stream in [Stream::Stdout, Stream::Stderr] {
-                let rest =
-                    pieces.lock().unwrap_or_else(|p| p.into_inner())[stream_index(stream)].finish();
-                if !rest.is_empty() {
-                    emit(&out, &output_event(number, stream, &rest))?;
+                    for stream in [Stream::Stdout, Stream::Stderr] {
+                        let rest = pieces.lock().unwrap_or_else(|p| p.into_inner())
+                            [stream_index(stream)]
+                        .finish();
+                        if !rest.is_empty() {
+                            emit(&out, &output_event(number, stream, &rest))?;
+                        }
+                    }
+                    let exited = json!({
+                        "event": "exited",
+                        "command": number,
+                        "exit": ampoule_receipt::exit_json(&outcome.exit),
+                        "truncated": outcome.truncated,
+                        "policy_line": line,
+                    });
+                    emit(&out, &exited)?;
+                    number += 1;
+                }
+                Line::Checkpoint { name } => match session.checkpoint(&name) {
+                    Ok(info) => {
+                        emit(
+                            &out,
+                            &json!({
+                                "event": "checkpointed",
+                                "name": info.name,
+                                "made": info.made,
+                                "pending": info.pending,
+                            }),
+                        )?;
+                    }
+                    Err(error) => {
+                        let cli = CliError::Sandbox(error);
+                        emit(
+                            &out,
+                            &error_event(line_number, cli.code(), &cli.to_string()),
+                        )?;
+                    }
+                },
+                Line::Checkpoints => match session.checkpoints() {
+                    Ok(list) => {
+                        let rows: Vec<Json> = list
+                            .into_iter()
+                            .map(|cp| {
+                                json!({
+                                    "name": cp.name,
+                                    "made": cp.made,
+                                    "pending": cp.pending,
+                                })
+                            })
+                            .collect();
+                        emit(
+                            &out,
+                            &json!({
+                                "event": "checkpoints",
+                                "checkpoints": rows,
+                            }),
+                        )?;
+                    }
+                    Err(error) => {
+                        let cli = CliError::Sandbox(error);
+                        emit(
+                            &out,
+                            &error_event(line_number, cli.code(), &cli.to_string()),
+                        )?;
+                    }
+                },
+                Line::Rewind { name } => match session.rewind(&name) {
+                    Ok(info) => {
+                        kept_sources.clear();
+                        fork_ids.clear();
+                        emit(
+                            &out,
+                            &json!({
+                                "event": "rewound",
+                                "name": info.name,
+                                "made": info.made,
+                                "pending": info.pending,
+                            }),
+                        )?;
+                    }
+                    Err(error) => {
+                        let cli = CliError::Sandbox(error);
+                        emit(
+                            &out,
+                            &error_event(line_number, cli.code(), &cli.to_string()),
+                        )?;
+                    }
+                },
+                Line::Keep { command, writable } => {
+                    let guest_cmd = GuestCommand {
+                        argv: command.argv,
+                        dir: command.dir,
+                        env: command.env,
+                        timeout: command.timeout,
+                        interrupted: Some(flag.clone()),
+                        output: None,
+                    };
+                    let kept = if writable {
+                        session.keep_writable(guest_cmd)
+                    } else {
+                        session.keep(guest_cmd)
+                    };
+                    match kept {
+                        Ok(KeepOutcome::Kept(source)) => {
+                            let digest = source.digest.clone();
+                            let memory = source.memory;
+                            kept_sources.insert(digest.clone(), source);
+                            emit(
+                                &out,
+                                &json!({
+                                    "event": "kept",
+                                    "digest": digest,
+                                    "memory_bytes": memory,
+                                    "writable": writable,
+                                }),
+                            )?;
+                        }
+                        Ok(KeepOutcome::Ended(_)) => {
+                            emit(
+                                &out,
+                                &error_event(
+                                    line_number,
+                                    "usage",
+                                    "command exited before reading standard input",
+                                ),
+                            )?;
+                        }
+                        Err(error @ ampoule_sandbox::Error::TierUnsupported { .. }) => {
+                            let cli = CliError::Sandbox(error);
+                            emit(
+                                &out,
+                                &error_event(line_number, cli.code(), &cli.to_string()),
+                            )?;
+                        }
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+                Line::Swarm {
+                    source,
+                    inputs,
+                    timeout,
+                } => {
+                    let Some(kept) = kept_sources.get(&source).cloned() else {
+                        let cli =
+                            CliError::Sandbox(ampoule_sandbox::Error::ForkStale { digest: source });
+                        emit(
+                            &out,
+                            &error_event(line_number, cli.code(), &cli.to_string()),
+                        )?;
+                        continue;
+                    };
+                    let cmds: Vec<CloneCommand> = inputs
+                        .iter()
+                        .map(|input| CloneCommand {
+                            input: input.as_bytes().to_vec(),
+                            timeout,
+                            interrupted: Some(flag.clone()),
+                            priority: ClonePriority::Utility,
+                        })
+                        .collect();
+                    match session.swarm(&kept, cmds) {
+                        Ok(results) => {
+                            let (clones, _) = swarm_clones_json(&vm, &inputs, results)?;
+                            emit(
+                                &out,
+                                &json!({
+                                    "event": "swarm",
+                                    "source_digest": source,
+                                    "clones": clones,
+                                }),
+                            )?;
+                        }
+                        Err(
+                            error @ (ampoule_sandbox::Error::ForkStale { .. }
+                            | ampoule_sandbox::Error::ForkBudgetExceeded { .. }
+                            | ampoule_sandbox::Error::TierUnsupported { .. }),
+                        ) => {
+                            let cli = CliError::Sandbox(error);
+                            emit(
+                                &out,
+                                &error_event(line_number, cli.code(), &cli.to_string()),
+                            )?;
+                        }
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+                Line::Fork {
+                    source,
+                    call,
+                    timeout,
+                    priority,
+                } => {
+                    let Some(kept) = kept_sources.get(&source).cloned() else {
+                        let cli =
+                            CliError::Sandbox(ampoule_sandbox::Error::ForkStale { digest: source });
+                        emit(
+                            &out,
+                            &error_event(line_number, cli.code(), &cli.to_string()),
+                        )?;
+                        continue;
+                    };
+                    match session.fork(
+                        &kept,
+                        ForkRequest {
+                            call: call.as_bytes().to_vec(),
+                            timeout,
+                            priority,
+                        },
+                    ) {
+                        Ok(id) => {
+                            fork_ids.insert(id.number(), id);
+                            emit(
+                                &out,
+                                &json!({
+                                    "event": "forked",
+                                    "fork": id.number(),
+                                    "source_digest": source,
+                                }),
+                            )?;
+                        }
+                        Err(error) => {
+                            let cli = CliError::Sandbox(error);
+                            emit(
+                                &out,
+                                &error_event(line_number, cli.code(), &cli.to_string()),
+                            )?;
+                        }
+                    }
+                }
+                Line::Adopt { fork, call } => {
+                    let Some(id) = fork_ids.remove(&fork) else {
+                        let cli = CliError::Sandbox(ampoule_sandbox::Error::ForkUnknown { fork });
+                        emit(
+                            &out,
+                            &error_event(line_number, cli.code(), &cli.to_string()),
+                        )?;
+                        continue;
+                    };
+                    match session.adopt(id, call.as_bytes()) {
+                        Ok(Adoption::Matched(end)) => {
+                            let (outcome, usage, changeset, receipt, signature) =
+                                clone_fields_json(&vm, &end)?;
+                            emit(
+                                &out,
+                                &json!({
+                                    "event": "adopted",
+                                    "fork": fork,
+                                    "matched": true,
+                                    "reason": null,
+                                    "outcome": outcome,
+                                    "usage": usage,
+                                    "changeset": changeset,
+                                    "receipt": receipt,
+                                    "signature": signature,
+                                }),
+                            )?;
+                        }
+                        Ok(Adoption::Missed(miss)) => {
+                            emit(
+                                &out,
+                                &json!({
+                                    "event": "adopted",
+                                    "fork": fork,
+                                    "matched": false,
+                                    "reason": miss.as_str(),
+                                    "outcome": null,
+                                    "usage": null,
+                                    "changeset": null,
+                                    "receipt": null,
+                                    "signature": null,
+                                }),
+                            )?;
+                        }
+                        Err(error) => {
+                            let cli = CliError::Sandbox(error);
+                            emit(
+                                &out,
+                                &error_event(line_number, cli.code(), &cli.to_string()),
+                            )?;
+                        }
+                    }
+                }
+                Line::DiscardForks { forks } => {
+                    let mut ids = Vec::with_capacity(forks.len());
+                    let mut missing = None;
+                    for num in &forks {
+                        match fork_ids.get(num).copied() {
+                            Some(id) => ids.push(id),
+                            None => {
+                                missing = Some(*num);
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(fork) = missing {
+                        let cli = CliError::Sandbox(ampoule_sandbox::Error::ForkUnknown { fork });
+                        emit(
+                            &out,
+                            &error_event(line_number, cli.code(), &cli.to_string()),
+                        )?;
+                        continue;
+                    }
+                    match session.discard(&ids) {
+                        Ok(()) => {
+                            for num in &forks {
+                                fork_ids.remove(num);
+                            }
+                            emit(
+                                &out,
+                                &json!({
+                                    "event": "forks_discarded",
+                                    "forks": forks,
+                                }),
+                            )?;
+                        }
+                        Err(error) => {
+                            let cli = CliError::Sandbox(error);
+                            emit(
+                                &out,
+                                &error_event(line_number, cli.code(), &cli.to_string()),
+                            )?;
+                        }
+                    }
                 }
             }
-            let exited = json!({
-                "event": "exited",
-                "command": number,
-                "exit": ampoule_receipt::exit_json(&outcome.exit),
-                "truncated": outcome.truncated,
-                "policy_line": line,
-            });
-            emit(&out, &exited)?;
-            number += 1;
         }
         let mut run = opened.finish()?;
         // Each path is written on its own: a refused one is named and the command exits 2.

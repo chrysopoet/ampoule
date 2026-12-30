@@ -64,6 +64,8 @@ codes! {
     SeedChanged => "seed_changed", Error::SeedChanged { digest: "a".repeat(64), found: "b".repeat(64) };
     SeedPathShown => "seed_path_shown", Error::SeedPathShown { path: "src".to_string() };
     SeedSourceMissing => "seed_source_missing", Error::SeedSourceMissing { path: "target".to_string() };
+    CheckpointInvalid => "checkpoint_invalid", Error::CheckpointInvalid { name: "../bad".to_string() };
+    CheckpointUnknown => "checkpoint_unknown", Error::CheckpointUnknown { name: "before-edit".to_string() };
 }
 
 /// What a sandbox session's fork budget bounds ([`crate::ForkBudget`], ADR t5dg).
@@ -382,6 +384,17 @@ pub enum Error {
         /// The path, relative to the copy.
         path: String,
     },
+    /// A checkpoint name that is not 1 to 64 ASCII letters, digits, `.`, `_` and `-`, or is `.`
+    /// or `..`. Nothing was written.
+    CheckpointInvalid {
+        /// The name asked for.
+        name: String,
+    },
+    /// No checkpoint with this name exists on the copy. Nothing was changed.
+    CheckpointUnknown {
+        /// The name asked for.
+        name: String,
+    },
 }
 
 impl Error {
@@ -420,6 +433,8 @@ impl Error {
             Error::SeedChanged { .. } => ErrorCode::SeedChanged,
             Error::SeedPathShown { .. } => ErrorCode::SeedPathShown,
             Error::SeedSourceMissing { .. } => ErrorCode::SeedSourceMissing,
+            Error::CheckpointInvalid { .. } => ErrorCode::CheckpointInvalid,
+            Error::CheckpointUnknown { .. } => ErrorCode::CheckpointUnknown,
         }
     }
 }
@@ -552,6 +567,14 @@ impl fmt::Display for Error {
                 f,
                 "the kept copy has no folder of its own at {path} to make a seed of"
             ),
+            Error::CheckpointInvalid { name } => write!(
+                f,
+                "'{name}' is not a valid checkpoint name: use 1 to 64 ASCII letters, digits, '.', '_' or '-' (not '.' or '..')"
+            ),
+            Error::CheckpointUnknown { name } => write!(
+                f,
+                "there is no checkpoint '{name}' on this copy"
+            ),
         }
     }
 }
@@ -590,7 +613,9 @@ impl std::error::Error for Error {
             | Error::SeedNotFound { .. }
             | Error::SeedChanged { .. }
             | Error::SeedPathShown { .. }
-            | Error::SeedSourceMissing { .. } => None,
+            | Error::SeedSourceMissing { .. }
+            | Error::CheckpointInvalid { .. }
+            | Error::CheckpointUnknown { .. } => None,
         }
     }
 }
