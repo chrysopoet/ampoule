@@ -203,6 +203,7 @@ fn call(cwd: &str, cmd: &str) -> ampoule_hook::HookCall {
         cwd: PathBuf::from(cwd),
         command: cmd.into(),
         tool_input: input,
+        protocol: ampoule_hook::HookProtocol::Standard,
     }
 }
 
@@ -307,6 +308,34 @@ fn hook_input_parsing_and_rewrite_preserve_extra_tool_input_fields() {
     assert!(rewritten.contains("'/bin/ampoule-hook' run --dir '/repo' -- "));
     assert!(rewritten.contains("cd a && cargo test"));
     assert_eq!(parse_hook_input(r#"{"tool_name":"Read"}"#).unwrap(), None);
+}
+
+#[test]
+fn camel_case_hook_input_parses_rewrites_and_skips_daemons() {
+    let parsed = parse_hook_input(
+        r#"{"hookEventName":"PreToolUse","cwd":"/repo","toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"cargo test && cargo clippy"}}}"#,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(parsed.protocol, ampoule_hook::HookProtocol::CamelCase);
+    let answer = hook_answer(&parsed, Path::new("/bin/ampoule-hook"), "cargo test");
+    assert_eq!(answer["decision"], json!("allow"));
+    let rewritten = answer["overwrite"]["CommandLine"].as_str().unwrap();
+    assert!(rewritten.contains("'/bin/ampoule-hook' run --dir '/repo' -- "));
+    assert!(rewritten.contains("cargo test && cargo clippy"));
+
+    // Non-shell tool and daemon run_command are ignored.
+    assert_eq!(
+        parse_hook_input(r#"{"cwd":"/repo","toolCall":{"name":"read_file","args":{}}}"#).unwrap(),
+        None
+    );
+    assert_eq!(
+        parse_hook_input(
+            r#"{"cwd":"/repo","toolCall":{"name":"run_command","args":{"CommandLine":"npm run dev","IsDaemon":true}}}"#
+        )
+        .unwrap(),
+        None
+    );
 }
 
 #[test]

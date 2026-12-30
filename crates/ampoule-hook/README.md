@@ -4,7 +4,7 @@ Coding-agent integration for [ampoule](../../README.md): routes agent builds, te
 
 ## Capabilities
 
-- **PreToolUse Bash hook (`ampoule-hook hook`)**: parses compound POSIX shell pipelines (`&&`, `||`, `|`, `|&`, `;`, redirections, heredocs, `cd`, subshells, `VAR=VAL` prefixes and `env`/`timeout`/`time` wrappers), claims matching commands inside Git repositories (with zero-config offline support by default, or `require_policy = true`), and forwards unclaimed or excluded commands to `--then`.
+- **PreToolUse shell hook (`ampoule-hook hook`)**: supports both standard (`tool_name`/`tool_input`) and camelCase protojson (`toolCall.name == "run_command"` / `overwrite.CommandLine`, skipping `IsDaemon: true`) hook payloads; parses compound POSIX shell pipelines (`&&`, `||`, `|`, `|&`, `;`, redirections, heredocs, `cd`, subshells, `VAR=VAL` prefixes and `env`/`timeout`/`time` wrappers), walks up to the repository root for `.ampoule/hook.toml` (with optional `--default-config FILE` fallback), claims matching commands inside Git repositories (with zero-config offline support by default, or `require_policy = true`), and forwards unclaimed or excluded commands to `--then`.
 - **Automatic multi-language read-only build seeds (`ampoule-hook run`, `ampoule exec`)**:
   - **Rust** (`Cargo.lock`): stubs every `.rs` / `build.rs` file (zero project code runs during fill), populates `.ampoule-seed/cargo` (`CARGO_HOME`) and compiled external crate units in `target/debug/build/<crate>`, and exports `CARGO_NET_OFFLINE=true` on warm runs.
   - **Go** (`go.mod` + `go.sum`): copies only module files (zero `.go` sources), runs `go mod download && go mod verify` into `.ampoule-seed/go`, and exports `GOMODCACHE`, `GOCACHE`, `GOPATH`, `GOPROXY=off` and `GOSUMDB=off`.

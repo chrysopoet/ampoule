@@ -321,24 +321,78 @@ fn longest_prefix(prefixes: &[Vec<String>], words: &[&str]) -> Option<String> {
         .map(|kind| kind.join(" "))
 }
 
-/// A Bash tool call as delivered to a `PreToolUse` hook on stdin.
+/// Wire format of a `PreToolUse` hook payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HookProtocol {
+    /// Snake-case `tool_name`/`tool_input` input with `hookSpecificOutput.updatedInput` output.
+    #[default]
+    Standard,
+    /// CamelCase `toolCall`/`args.CommandLine` input with `decision`/`overwrite` output.
+    CamelCase,
+}
+
+/// A shell tool call as delivered to a `PreToolUse` hook on stdin.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HookCall {
     /// Working directory of the command.
     pub cwd: PathBuf,
     /// Command line string.
     pub command: String,
-    /// Full `tool_input` object preserved when rewriting `command`.
+    /// Full `tool_input` object preserved when rewriting `command` in [`HookProtocol::Standard`].
     pub tool_input: Map<String, Value>,
+    /// Wire protocol detected from the incoming hook payload.
+    pub protocol: HookProtocol,
 }
 
-/// Parses a `PreToolUse` hook JSON payload. Returns `Ok(None)` for non-Bash tools.
+/// Parses a `PreToolUse` hook JSON payload (either `tool_name`/`tool_input` or camelCase
+/// `toolCall`/`args.CommandLine`). Returns `Ok(None)` for non-shell tools or daemon calls.
 pub fn parse_hook_input(text: &str) -> Result<Option<HookCall>, Error> {
     let value: Value =
         serde_json::from_str(text).map_err(|e| Error::HookInputInvalid(e.to_string()))?;
     let object = value
         .as_object()
         .ok_or_else(|| Error::HookInputInvalid("not a JSON object".into()))?;
+    if let Some(tool_call_value) = object.get("toolCall") {
+        let tool_call = tool_call_value
+            .as_object()
+            .ok_or_else(|| Error::HookInputInvalid("toolCall is not an object".into()))?;
+        if tool_call.get("name").and_then(Value::as_str) != Some("run_command") {
+            return Ok(None);
+        }
+        let args = match tool_call.get("args") {
+            Some(Value::Object(map)) => map,
+            _ => {
+                return Err(Error::HookInputInvalid(
+                    "toolCall.args is not an object".into(),
+                ))
+            }
+        };
+        if args.get("IsDaemon").and_then(Value::as_bool) == Some(true) {
+            return Ok(None);
+        }
+        let command = match args.get("CommandLine") {
+            Some(Value::String(c)) => c.clone(),
+            _ => {
+                return Err(Error::HookInputInvalid(
+                    "toolCall.args.CommandLine is not a string".into(),
+                ))
+            }
+        };
+        let cwd = match object.get("cwd") {
+            Some(Value::String(c)) if Path::new(c).is_absolute() => PathBuf::from(c),
+            _ => {
+                return Err(Error::HookInputInvalid(
+                    "cwd is not an absolute path".into(),
+                ))
+            }
+        };
+        return Ok(Some(HookCall {
+            cwd,
+            command,
+            tool_input: Map::new(),
+            protocol: HookProtocol::CamelCase,
+        }));
+    }
     if object.get("tool_name").and_then(Value::as_str) != Some("Bash") {
         return Ok(None);
     }
@@ -370,6 +424,7 @@ pub fn parse_hook_input(text: &str) -> Result<Option<HookCall>, Error> {
         cwd,
         command,
         tool_input,
+        protocol: HookProtocol::Standard,
     }))
 }
 
@@ -670,18 +725,30 @@ pub fn hook_answer(call: &HookCall, exe: &Path, kind: &str) -> Value {
         shell_quote(&call.cwd.to_string_lossy()),
         shell_quote(&call.command)
     );
-    let mut input = call.tool_input.clone();
-    input.insert("command".into(), Value::String(command));
-    json!({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "allow",
-            "permissionDecisionReason": format!(
-                "`{kind}` runs in ampoule's VM sandbox; its writes come back as a reviewable patch"
-            ),
-            "updatedInput": Value::Object(input),
+    let reason = format!(
+        "`{kind}` runs in ampoule's VM sandbox; its writes come back as a reviewable patch"
+    );
+    match call.protocol {
+        HookProtocol::Standard => {
+            let mut input = call.tool_input.clone();
+            input.insert("command".into(), Value::String(command));
+            json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "allow",
+                    "permissionDecisionReason": reason,
+                    "updatedInput": Value::Object(input),
+                }
+            })
         }
-    })
+        HookProtocol::CamelCase => json!({
+            "decision": "allow",
+            "reason": reason,
+            "overwrite": {
+                "CommandLine": command,
+            }
+        }),
+    }
 }
 
 /// Maps host directory `dir` inside `root` to its guest `/work/...` path (`None` for `/work`).
@@ -1298,34 +1365,75 @@ pub fn schema() -> Value {
                 }
             },
             "hook": {
-                "description": "PreToolUse hook JSON on stdin of `ampoule-hook hook`.",
-                "type": "object",
-                "required": ["tool_name"],
-                "properties": {
-                    "tool_name": {"type": "string"},
-                    "cwd": {"type": "string"},
-                    "tool_input": {"type": "object", "properties": {"command": {"type": "string"}}}
-                }
+                "description": "PreToolUse hook JSON on stdin of `ampoule-hook hook` (standard or camelCase protojson).",
+                "oneOf": [
+                    {
+                        "type": "object",
+                        "required": ["tool_name"],
+                        "properties": {
+                            "tool_name": {"type": "string"},
+                            "cwd": {"type": "string"},
+                            "tool_input": {"type": "object", "properties": {"command": {"type": "string"}}}
+                        }
+                    },
+                    {
+                        "type": "object",
+                        "required": ["toolCall"],
+                        "properties": {
+                            "cwd": {"type": "string"},
+                            "toolCall": {
+                                "type": "object",
+                                "required": ["name", "args"],
+                                "properties": {
+                                    "name": {"type": "string"},
+                                    "args": {"type": "object", "properties": {"CommandLine": {"type": "string"}, "IsDaemon": {"type": "boolean"}}}
+                                }
+                            }
+                        }
+                    }
+                ]
             }
         },
         "outputs": {
             "hook": {
                 "description": "`ampoule-hook hook` rewrite answer for a claimed command.",
-                "type": "object",
-                "required": ["hookSpecificOutput"],
-                "properties": {
-                    "hookSpecificOutput": {
+                "oneOf": [
+                    {
                         "type": "object",
                         "additionalProperties": false,
-                        "required": ["hookEventName", "permissionDecision", "permissionDecisionReason", "updatedInput"],
+                        "required": ["hookSpecificOutput"],
                         "properties": {
-                            "hookEventName": {"const": "PreToolUse"},
-                            "permissionDecision": {"const": "allow"},
-                            "permissionDecisionReason": {"type": "string"},
-                            "updatedInput": {"type": "object", "required": ["command"]}
+                            "hookSpecificOutput": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["hookEventName", "permissionDecision", "permissionDecisionReason", "updatedInput"],
+                                "properties": {
+                                    "hookEventName": {"const": "PreToolUse"},
+                                    "permissionDecision": {"const": "allow"},
+                                    "permissionDecisionReason": {"type": "string"},
+                                    "updatedInput": {"type": "object", "required": ["command"]}
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["decision", "reason", "overwrite"],
+                        "properties": {
+                            "decision": {"const": "allow"},
+                            "reason": {"type": "string"},
+                            "overwrite": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["CommandLine"],
+                                "properties": {
+                                    "CommandLine": {"type": "string"}
+                                }
+                            }
                         }
                     }
-                }
+                ]
             },
             "run": {
                 "description": "`ampoule-hook run --json` and `ampoule exec --json` output.",
