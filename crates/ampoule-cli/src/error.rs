@@ -45,6 +45,8 @@ pub enum CliError {
     /// only, as the VM sandbox is, but its code is in the schema on every system.
     #[cfg_attr(not(unix), allow(dead_code))]
     PolicyExists(std::path::PathBuf),
+    /// Coding-agent runner (`ampoule exec`) failure. Its code is `ampoule-hook`'s.
+    Hook(ampoule_hook::Error),
 }
 
 #[cfg(test)]
@@ -53,7 +55,7 @@ fn not_started(kind: io::ErrorKind) -> CliError {
 }
 
 error_codes! {
-    CliError wrapping (CliError::Sandbox(_) | CliError::Data(_) | CliError::Receipt(_) | CliError::Toolchain(_) | CliError::Secrets(_));
+    CliError wrapping (CliError::Sandbox(_) | CliError::Data(_) | CliError::Receipt(_) | CliError::Toolchain(_) | CliError::Secrets(_) | CliError::Hook(_));
     CliError::Usage(_) | CliError::Supervisor(Error::NoProgram) => "usage", CliError::Usage("x".into());
     CliError::Supervisor(Error::NotStarted { reason: NotStarted::NotFound, .. }) => "program_not_found", not_started(io::ErrorKind::NotFound);
     CliError::Supervisor(Error::NotStarted { reason: NotStarted::NotAllowed, .. }) => "program_not_allowed", not_started(io::ErrorKind::PermissionDenied);
@@ -71,6 +73,7 @@ pub fn all_codes() -> Vec<&'static str> {
     codes.extend(ampoule_receipt::Error::CODES);
     codes.extend(ampoule_secrets::SecretError::CODES);
     codes.extend(ampoule_packs::PackError::CODES);
+    codes.extend(ampoule_hook::Error::CODES);
     // The sandbox's `interrupted` is the same outcome as the command's, so it is listed once.
     let mut unique: Vec<&'static str> = Vec::with_capacity(codes.len());
     for code in codes {
@@ -90,6 +93,7 @@ impl CliError {
             CliError::Receipt(error) => error.code(),
             CliError::Toolchain(error) => error.code(),
             CliError::Secrets(error) => error.code(),
+            CliError::Hook(error) => error.code(),
             _ => self.row_code().expect("every table variant has a row"),
         }
     }
@@ -159,6 +163,17 @@ impl CliError {
                 | ampoule_packs::PackError::NoInstallWorld { .. },
             ) => 2,
             Self::Toolchain(_) => 1,
+            Self::Hook(error) => match error {
+                ampoule_hook::Error::Usage(_)
+                | ampoule_hook::Error::ConfigInvalid { .. }
+                | ampoule_hook::Error::HookInputInvalid(_)
+                | ampoule_hook::Error::NotARepository { .. }
+                | ampoule_hook::Error::NoWorkspace { .. }
+                | ampoule_hook::Error::NoPolicy { .. } => 2,
+                ampoule_hook::Error::AmpouleUnavailable(_)
+                | ampoule_hook::Error::SandboxFailed { .. }
+                | ampoule_hook::Error::Io { .. } => ampoule_hook::EXIT_SANDBOX_FAILED as u8,
+            },
         }
     }
 }
@@ -237,6 +252,7 @@ impl fmt::Display for CliError {
                 "{error}; remove the folder named, or the pack's row in the lock, to build the pack again"
             ),
             Self::Toolchain(error) => write!(f, "{error}"),
+            Self::Hook(error) => write!(f, "{error}"),
         }
     }
 }
@@ -262,6 +278,12 @@ impl From<ampoule_packs::PackError> for CliError {
 impl From<DataError> for CliError {
     fn from(error: DataError) -> Self {
         Self::Data(error)
+    }
+}
+
+impl From<ampoule_hook::Error> for CliError {
+    fn from(error: ampoule_hook::Error) -> Self {
+        Self::Hook(error)
     }
 }
 

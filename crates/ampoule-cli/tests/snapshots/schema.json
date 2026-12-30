@@ -117,7 +117,13 @@
                 "toolchain_mismatch",
                 "toolchain_lock_invalid",
                 "toolchain_case_unavailable",
-                "toolchain_store_failed"
+                "toolchain_store_failed",
+                "config_invalid",
+                "hook_input_invalid",
+                "no_policy",
+                "ampoule_unavailable",
+                "sandbox_failed",
+                "io"
               ]
             },
             "message": {
@@ -648,6 +654,127 @@
     },
     "error": {
       "$ref": "#/$defs/error"
+    },
+    "exec": {
+      "additionalProperties": false,
+      "description": "`ampoule-hook run --json` and `ampoule exec --json` output.",
+      "properties": {
+        "changes": {
+          "additionalProperties": false,
+          "properties": {
+            "added": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "changed": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "deleted": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "added",
+            "changed",
+            "deleted"
+          ],
+          "type": "object"
+        },
+        "exit": {
+          "type": "object"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "ignored": {
+          "additionalProperties": false,
+          "properties": {
+            "added": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "changed": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "deleted": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "added",
+            "changed",
+            "deleted"
+          ],
+          "type": "object"
+        },
+        "patch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policy_line": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "receipt": {
+          "type": "string"
+        },
+        "seeds": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "digests": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "language": {
+                "enum": [
+                  "rust",
+                  "go",
+                  "node",
+                  "python"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "used",
+                  "made",
+                  "fill_failed"
+                ]
+              }
+            },
+            "required": [
+              "language",
+              "status"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "exit",
+        "exit_code",
+        "patch",
+        "receipt",
+        "changes",
+        "ignored",
+        "policy_line",
+        "seeds"
+      ],
+      "type": "object"
     },
     "fork": {
       "additionalProperties": false,

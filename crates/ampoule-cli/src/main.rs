@@ -3,6 +3,7 @@
 //! of the principles: `--json` for scripts, errors with stable codes, and the exit codes they name.
 
 mod error;
+mod exec;
 #[cfg(unix)]
 mod kept;
 mod native;
@@ -109,6 +110,32 @@ enum Command {
         /// The command, then its arguments, after --. It runs with no shell.
         #[arg(required = true, last = true, value_name = "PROGRAM")]
         argv: Vec<OsString>,
+    },
+    /// Run a simple or compound shell command for a coding agent inside ampoule's VM sandbox, with
+    /// automatic read-only build seeds (Rust, Go, Node, Python), optional output condensation and a
+    /// reviewable git patch.
+    Exec {
+        /// Working directory inside a Git repository. Defaults to the current directory.
+        #[arg(long, value_name = "DIR")]
+        dir: Option<PathBuf>,
+        /// Allow outbound HTTP/HTTPS requests to this host or wildcard. Repeat for several.
+        #[arg(long = "allow-host", value_name = "HOST")]
+        allow_hosts: Vec<String>,
+        /// Disable automatic read-only build seeds.
+        #[arg(long)]
+        no_seed: bool,
+        /// Disable optional `condenser` output condensation.
+        #[arg(long)]
+        no_condense: bool,
+        /// Require an existing workspace policy instead of zero-config offline mode.
+        #[arg(long)]
+        require_policy: bool,
+        /// Directory for patches, receipts and seed failure markers.
+        #[arg(long, value_name = "DIR")]
+        data_dir: Option<PathBuf>,
+        /// Shell command (simple or compound) after --, executed via `sh -c`.
+        #[arg(required = true, last = true, value_name = "COMMAND")]
+        command: Vec<String>,
     },
     /// Show pending changes from the latest kept copy of the current project (or a named kept
     /// copy) as a unified Git patch, or as a `+ / ~ / -` summary outside Git or with `--stat`.
@@ -702,6 +729,12 @@ enum VmCommand {
         /// potion's userland as the root. Standard input carries the commands.
         #[arg(long, value_name = "FILE")]
         policy: Option<PathBuf>,
+        /// Allow outbound HTTP/HTTPS requests to this host or wildcard. Repeat for several.
+        #[arg(long = "allow-host", value_name = "HOST")]
+        allow_hosts: Vec<String>,
+        /// Auto-detect Rust, Go, Node and Python toolchains when no policy file is present.
+        #[arg(long)]
+        auto_detect: bool,
         /// Apply the changes of every command to the project at the end of input. A file they touched
         /// that changed in the project meanwhile is left out and named (exit code 2); the others are applied.
         #[arg(long)]
@@ -919,6 +952,26 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                 ))
             }
         }
+        Command::Exec {
+            dir,
+            allow_hosts,
+            no_seed,
+            no_condense,
+            require_policy,
+            data_dir,
+            command,
+        } => exec::run(
+            exec::Args {
+                dir,
+                allow_hosts,
+                no_seed,
+                no_condense,
+                require_policy,
+                data_dir,
+                command,
+            },
+            as_json,
+        ),
         Command::Diff {
             id,
             workspace,
@@ -1203,6 +1256,8 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     workspace,
                     init,
                     policy,
+                    allow_hosts,
+                    auto_detect,
                     apply,
                     keep,
                     kept,
@@ -1216,6 +1271,8 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                         workspace,
                         init,
                         policy,
+                        allow_hosts,
+                        auto_detect,
                         apply,
                         keep,
                         kept,
@@ -1226,7 +1283,17 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             }
             #[cfg(not(unix))]
             {
-                let _ = (workspace, init, policy, apply, keep, kept, seeds);
+                let _ = (
+                    workspace,
+                    init,
+                    policy,
+                    allow_hosts,
+                    auto_detect,
+                    apply,
+                    keep,
+                    kept,
+                    seeds,
+                );
                 Err(CliError::Sandbox(
                     ampoule_sandbox::Error::SandboxUnsupported {
                         reason: "the VM sandbox is Unix only so far (ADR p34v)",

@@ -291,9 +291,11 @@ fn the_schema_lists_every_error_code_and_matches_its_snapshot() {
     // folder a world cannot hold, the seeds' four: `seed_not_found`, `seed_changed`,
     // `seed_path_shown` and `seed_source_missing`, and the checkpoints' two: `checkpoint_invalid`
     // and `checkpoint_unknown`), the locations' two, the receipt's seven (four of its boundary
-    // log), the secret store's two and the toolchains' eight, plus `policy_exists`.
+    // log), the secret store's two, the toolchains' eight, `policy_exists`, and `ampoule-hook`'s
+    // six unique codes (`config_invalid`, `hook_input_invalid`, `no_policy`,
+    // `ampoule_unavailable`, `sandbox_failed`, `io`).
     // The sandbox's and the toolchains' `interrupted` is the command's, listed once.
-    assert_eq!(codes, 59);
+    assert_eq!(codes, 65);
 }
 
 /// `ampoule vm run`. The refusals need no machine; the real run is opt-in below.
@@ -4394,6 +4396,89 @@ fn fork_swarm_and_session_protocol_match_schema() {
     for event in &events {
         assert_matches("vm_session_event", event);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn exec_runs_compound_command_through_ampoule_hook_and_matches_schema() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["config", "user.email", "test@example.com"],
+        &["config", "user.name", "Test"],
+    ] {
+        assert!(Command::new("git")
+            .current_dir(&repo)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    }
+    fs::write(repo.join("README.md"), "hi\n").unwrap();
+    assert!(Command::new("git")
+        .current_dir(&repo)
+        .args(["add", "README.md"])
+        .status()
+        .unwrap()
+        .success());
+    assert!(Command::new("git")
+        .current_dir(&repo)
+        .args(["commit", "-q", "-m", "init"])
+        .status()
+        .unwrap()
+        .success());
+
+    let fake = tmp.path().join("fake-ampoule");
+    fs::write(
+        &fake,
+        r#"#!/bin/sh
+set -eu
+if [ "$1" = "--json" ]; then shift; fi
+case "$1 $2" in
+  "policy path") printf '{"path":"/fake/policy.toml","exists":false}\n' ;;
+  "seed list") printf '{"seeds":[]}\n' ;;
+  "vm session")
+    read -r _line
+    printf '{"event":"output","command":0,"stream":"stdout","text":"from exec\\n"}\n'
+    printf '{"event":"exited","command":0,"exit":{"code":0}}\n'
+    printf '{"event":"finished","applied":false,"kept":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","policy_line":null,"changeset":{"added":[],"changed":[],"deleted":[]},"receipt":{"ignored":{"added":0,"changed":0,"deleted":0}},"signature":{"alg":"hybrid"}}\n'
+    ;;
+  "kept delete") printf '{"deleted":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}\n' ;;
+  *) exit 2 ;;
+esac
+"#,
+    )
+    .unwrap();
+    let mut perms = fs::metadata(&fake).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&fake, perms).unwrap();
+
+    let data_dir = tmp.path().join("data");
+    let out = Command::new(env!("CARGO_BIN_EXE_ampoule"))
+        .args([
+            "--json",
+            "exec",
+            "--dir",
+            repo.to_str().unwrap(),
+            "--data-dir",
+            data_dir.to_str().unwrap(),
+            "--no-seed",
+            "--no-condense",
+            "--",
+            "echo hi && true",
+        ])
+        .env("AMPOULE_HOOK_AMPOULE", &fake)
+        .env("AMPOULE_HOOK_CONDENSER", "off")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    let value: Json = serde_json::from_slice(&out.stdout).unwrap();
+    assert_matches("exec", &value);
+    assert_eq!(value["exit_code"], 0);
 }
 
 /// Off Unix the VM sandbox and the native sandbox are not available yet (ADR p34v): a

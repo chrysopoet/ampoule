@@ -1,0 +1,553 @@
+//! The real system adapter of [`Host`]: `git`, `ampoule`, optional `condenser` and the filesystem.
+//!
+//! Reads `ampoule --json` output and translates it into domain events without embedding policy or
+//! seed rules.
+
+use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde_json::{json, Value};
+
+use crate::{
+    filter_patch, Counts, Error, Exit, Finished, Host, PolicyState, Seed, SeedRequest,
+    SessionEvent, SessionRequest, Stream,
+};
+
+/// The real host system adapter.
+#[derive(Debug, Clone)]
+pub struct System {
+    /// Path to the `ampoule` executable.
+    pub ampoule: PathBuf,
+    /// Path to the optional `condenser` executable, or `None` to leave output unmodified.
+    pub condenser: Option<PathBuf>,
+}
+
+impl System {
+    fn ampoule(&self) -> Command {
+        let mut command = Command::new(&self.ampoule);
+        command.arg("--json");
+        command
+    }
+
+    fn ampoule_json(&self, args: &[&str]) -> Result<Value, Error> {
+        let out = self
+            .ampoule()
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::inherit())
+            .output()
+            .map_err(|e| Error::AmpouleUnavailable(format!("{}: {e}", self.ampoule.display())))?;
+        let value: Value =
+            serde_json::from_slice(&out.stdout).map_err(|e| Error::SandboxFailed {
+                code: None,
+                detail: format!("ampoule {} printed no JSON: {e}", args.join(" ")),
+            })?;
+        if let Some(error) = value.get("error") {
+            return Err(ampoule_error(error));
+        }
+        if !out.status.success() {
+            return Err(Error::SandboxFailed {
+                code: None,
+                detail: format!("ampoule {} ended with {}", args.join(" "), out.status),
+            });
+        }
+        Ok(value)
+    }
+}
+
+fn ampoule_error(error: &Value) -> Error {
+    Error::SandboxFailed {
+        code: error
+            .get("code")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        detail: error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("no message")
+            .to_string(),
+    }
+}
+
+impl Host for System {
+    fn git_root(&self, dir: &Path) -> Option<PathBuf> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["rev-parse", "--show-toplevel"])
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        let text = String::from_utf8(out.stdout).ok()?;
+        (out.status.success() && !text.trim().is_empty()).then(|| PathBuf::from(text.trim()))
+    }
+
+    fn policy(&self, root: &Path) -> Result<PolicyState, Error> {
+        let root = root.to_string_lossy();
+        match self.ampoule_json(&["policy", "path", "--workspace", &root]) {
+            Ok(value) => parse_policy_path(&value),
+            Err(Error::SandboxFailed { code: Some(c), .. }) if c == "no_workspace" => {
+                Ok(PolicyState::NoWorkspace)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn session(
+        &self,
+        request: &SessionRequest,
+        event: &mut dyn FnMut(SessionEvent),
+    ) -> Result<(), Error> {
+        let mut cmd = self.ampoule();
+        cmd.args(["vm", "session", "--keep"]);
+        if request.init {
+            cmd.arg("--init");
+            if request.policy.is_none() {
+                cmd.arg("--auto-detect");
+            }
+        }
+        cmd.arg("--workspace").arg(&request.root);
+        if let Some(policy) = &request.policy {
+            cmd.arg("--policy").arg(policy);
+        }
+        for host in &request.allow_hosts {
+            cmd.args(["--allow-host", host]);
+        }
+        for seed in &request.seeds {
+            cmd.args(["--seed", &format!("{}={}", seed.path, seed.digest)]);
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|e| Error::AmpouleUnavailable(format!("{}: {e}", self.ampoule.display())))?;
+        let mut line = json!({"argv": request.argv});
+        if let Some(dir) = &request.dir {
+            line["dir"] = Value::String(dir.clone());
+        }
+        {
+            let mut stdin = child.stdin.take().expect("stdin is piped");
+            writeln!(stdin, "{line}").map_err(|e| Error::SandboxFailed {
+                code: None,
+                detail: format!("the command could not be given to ampoule: {e}"),
+            })?;
+        }
+        let stdout = child.stdout.take().expect("stdout is piped");
+        let mut failure = None;
+        for line in BufReader::new(stdout).lines() {
+            let line = line.map_err(|e| Error::SandboxFailed {
+                code: None,
+                detail: format!("ampoule's output could not be read: {e}"),
+            })?;
+            match parse_event(&line) {
+                Ok(Some(e)) => event(e),
+                Ok(None) => {}
+                Err(e) => failure = Some(e),
+            }
+        }
+        let status = child.wait().map_err(|e| Error::SandboxFailed {
+            code: None,
+            detail: format!("ampoule could not be waited for: {e}"),
+        })?;
+        match failure {
+            Some(e) => Err(e),
+            None if !status.success() => Err(Error::SandboxFailed {
+                code: None,
+                detail: format!("ampoule vm session ended with {status}"),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    fn patch(
+        &self,
+        kept: &str,
+        out: &Path,
+        paths: &BTreeSet<String>,
+    ) -> Result<BTreeSet<String>, Error> {
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| io(parent, e))?;
+        }
+        let mut child = Command::new(&self.ampoule)
+            .args(["kept", "patch", kept])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|e| Error::AmpouleUnavailable(format!("{}: {e}", self.ampoule.display())))?;
+        let file = std::fs::File::create(out).map_err(|e| io(out, e))?;
+        let mut writer = std::io::BufWriter::new(file);
+        let mut reader = BufReader::new(child.stdout.take().expect("stdout is piped"));
+        let missing = filter_patch(&mut reader, &mut writer, paths)
+            .and_then(|missing| writer.flush().map(|()| missing))
+            .map_err(|e| io(out, e))?;
+        let status = child.wait().map_err(|e| Error::SandboxFailed {
+            code: None,
+            detail: format!("ampoule could not be waited for: {e}"),
+        })?;
+        if !status.success() {
+            return Err(Error::SandboxFailed {
+                code: None,
+                detail: format!("ampoule kept patch {kept} ended with {status}"),
+            });
+        }
+        Ok(missing)
+    }
+
+    fn delete_kept(&self, kept: &str) -> Result<(), Error> {
+        self.ampoule_json(&["kept", "delete", kept, "--yes"])
+            .map(drop)
+    }
+
+    fn condense(&self, command: &str, output: &str, full: &Path) -> Option<String> {
+        let condenser = self.condenser.as_ref()?;
+        let mut child = Command::new(condenser)
+            .args(["filter", "--command", command, "--full-output"])
+            .arg(full)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let mut stdin = child.stdin.take()?;
+        let text = output.to_string();
+        let writer = std::thread::spawn(move || stdin.write_all(text.as_bytes()));
+        let out = child.wait_with_output().ok()?;
+        let _ = writer.join();
+        (out.status.success()).then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    fn write(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| io(parent, e))?;
+        }
+        std::fs::write(path, bytes).map_err(|e| io(path, e))
+    }
+
+    fn read(&self, path: &Path) -> Result<Option<Vec<u8>>, Error> {
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(io(path, e)),
+        }
+    }
+
+    fn repository_files(&self, root: &Path) -> Result<Vec<String>, Error> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args([
+                "ls-files",
+                "-z",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+            ])
+            .stdin(Stdio::null())
+            .stderr(Stdio::inherit())
+            .output()
+            .map_err(|e| io(root, e))?;
+        if !out.status.success() {
+            return Err(Error::Io {
+                path: root.display().to_string(),
+                detail: format!("git ls-files ended with {}", out.status),
+            });
+        }
+        Ok(out
+            .stdout
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+            .filter_map(|p| String::from_utf8(p.to_vec()).ok())
+            .collect())
+    }
+
+    fn seeds(&self, root: &Path) -> Result<Vec<Seed>, Error> {
+        let root = root.to_string_lossy();
+        match self.ampoule_json(&["seed", "list", "--workspace", &root]) {
+            Ok(value) => parse_seeds(&value),
+            Err(Error::SandboxFailed { code: Some(c), .. }) if c == "no_workspace" => {
+                Ok(Vec::new())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn make_seed(&self, request: &SeedRequest) -> Result<Seed, Error> {
+        let mut args = vec![
+            "seed",
+            "make",
+            "--kept",
+            &request.kept,
+            "--path",
+            &request.path,
+            "--label",
+            &request.label,
+        ];
+        for part in &request.only {
+            args.extend(["--only", part]);
+        }
+        parse_seed(&self.ampoule_json(&args)?).ok_or_else(|| Error::SandboxFailed {
+            code: None,
+            detail: "ampoule seed make printed an unknown shape".into(),
+        })
+    }
+
+    fn delete_seed(&self, root: &Path, digest: &str) -> Result<(), Error> {
+        let root = root.to_string_lossy();
+        self.ampoule_json(&["seed", "delete", digest, "--workspace", &root, "--yes"])
+            .map(drop)
+    }
+}
+
+fn parse_seed(value: &Value) -> Option<Seed> {
+    Some(Seed {
+        digest: value.get("digest")?.as_str()?.to_string(),
+        label: value.get("label")?.as_str()?.to_string(),
+    })
+}
+
+/// Parses `ampoule seed list --json`.
+pub fn parse_seeds(value: &Value) -> Result<Vec<Seed>, Error> {
+    let bad = || Error::SandboxFailed {
+        code: None,
+        detail: format!("ampoule seed list printed an unknown shape: {value}"),
+    };
+    value
+        .get("seeds")
+        .and_then(Value::as_array)
+        .ok_or_else(bad)?
+        .iter()
+        .map(|s| parse_seed(s).ok_or_else(bad))
+        .collect()
+}
+
+fn io(path: &Path, e: std::io::Error) -> Error {
+    Error::Io {
+        path: path.display().to_string(),
+        detail: e.to_string(),
+    }
+}
+
+/// Parses `ampoule policy path --json`.
+pub fn parse_policy_path(value: &Value) -> Result<PolicyState, Error> {
+    let bad = || Error::SandboxFailed {
+        code: None,
+        detail: format!("ampoule policy path printed an unknown shape: {value}"),
+    };
+    let path = PathBuf::from(value.get("path").and_then(Value::as_str).ok_or_else(bad)?);
+    match value
+        .get("exists")
+        .and_then(Value::as_bool)
+        .ok_or_else(bad)?
+    {
+        true => Ok(PolicyState::Present(path)),
+        false => Ok(PolicyState::Absent(path)),
+    }
+}
+
+/// Parses one JSONL event from `ampoule vm session`.
+pub fn parse_event(line: &str) -> Result<Option<SessionEvent>, Error> {
+    let bad = |what: &str| Error::SandboxFailed {
+        code: None,
+        detail: format!("ampoule printed {what}: {line}"),
+    };
+    let value: Value = serde_json::from_str(line).map_err(|_| bad("a line that is not JSON"))?;
+    if let Some(error) = value.get("error").filter(|_| value.get("event").is_none()) {
+        return Err(ampoule_error(error));
+    }
+    match value.get("event").and_then(Value::as_str) {
+        Some("output") => {
+            let stream = match value.get("stream").and_then(Value::as_str) {
+                Some("stdout") => Stream::Stdout,
+                Some("stderr") => Stream::Stderr,
+                _ => return Err(bad("an output event with no stream")),
+            };
+            let text = value
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad("an output event with no text"))?;
+            Ok(Some(SessionEvent::Output(stream, text.to_string())))
+        }
+        Some("exited") => Ok(Some(SessionEvent::Exited(
+            parse_exit(value.get("exit")).ok_or_else(|| bad("an unknown exit"))?,
+        ))),
+        Some("refused") => Err(match value.get("error") {
+            Some(error) => ampoule_error(error),
+            None => bad("a refused command"),
+        }),
+        Some("finished") => {
+            let receipt = value
+                .get("receipt")
+                .ok_or_else(|| bad("a finished event with no receipt"))?;
+            let changes = value
+                .get("changeset")
+                .ok_or_else(|| bad("a finished event with no changeset"))?;
+            let length = |key: &str| {
+                changes
+                    .get(key)
+                    .and_then(Value::as_array)
+                    .map_or(0, |a| a.len() as u64)
+            };
+            let mut paths = BTreeSet::new();
+            for key in ["added", "changed", "deleted"] {
+                for change in changes
+                    .get(key)
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    let path = change
+                        .get("path")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| bad("a change with no path"))?;
+                    if change.get("kind").and_then(Value::as_str) != Some("directory") {
+                        paths.insert(path.to_string());
+                    }
+                }
+            }
+            let ignored = receipt.get("ignored");
+            let count = |key: &str| {
+                ignored
+                    .and_then(|i| i.get(key))
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+            };
+            Ok(Some(SessionEvent::Finished(Finished {
+                kept: value
+                    .get("kept")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                changes: Counts {
+                    added: length("added"),
+                    changed: length("changed"),
+                    deleted: length("deleted"),
+                },
+                paths,
+                ignored: Counts {
+                    added: count("added"),
+                    changed: count("changed"),
+                    deleted: count("deleted"),
+                },
+                policy_line: value
+                    .get("policy_line")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                receipt: json!({"receipt": receipt, "signature": value.get("signature")})
+                    .to_string(),
+            })))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn parse_exit(exit: Option<&Value>) -> Option<Exit> {
+    let exit = exit?;
+    if let Some(code) = exit.get("code").and_then(Value::as_i64) {
+        return Some(Exit::Code(code as i32));
+    }
+    if let Some(signal) = exit.get("signal").and_then(Value::as_i64) {
+        return Some(Exit::Signal(signal as i32));
+    }
+    if exit.get("timed_out").is_some() || exit.get("interrupted").is_some() {
+        return Some(Exit::TimedOut);
+    }
+    exit.get("not_started")
+        .map(|r| Exit::NotStarted(r.as_str().map_or_else(|| r.to_string(), str::to_string)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_output_and_exit_events() {
+        assert_eq!(
+            parse_event(r#"{"event":"output","command":0,"stream":"stderr","text":"hi\n"}"#)
+                .unwrap(),
+            Some(SessionEvent::Output(Stream::Stderr, "hi\n".into()))
+        );
+        assert_eq!(
+            parse_event(r#"{"event":"exited","command":0,"exit":{"code":3}}"#).unwrap(),
+            Some(SessionEvent::Exited(Exit::Code(3)))
+        );
+        assert_eq!(
+            parse_event(r#"{"event":"exited","command":0,"exit":{"timed_out":true}}"#).unwrap(),
+            Some(SessionEvent::Exited(Exit::TimedOut))
+        );
+        assert_eq!(
+            parse_event(
+                r#"{"event":"exited","command":0,"exit":{"not_started":"no such program"}}"#
+            )
+            .unwrap(),
+            Some(SessionEvent::Exited(Exit::NotStarted(
+                "no such program".into()
+            )))
+        );
+    }
+
+    #[test]
+    fn reads_the_finished_event() {
+        let line = r#"{"event":"finished","applied":false,"kept":"0123456789abcdef0123456789abcdef","policy_line":"hosts = [\"a.io\"]","changeset":{"added":[{"path":"a"}],"changed":[],"deleted":[{"path":"b"},{"path":"c"}]},"receipt":{"ignored":{"added":5,"changed":0,"deleted":1}},"signature":{"algorithm":"ed25519+ml-dsa-65"}}"#;
+        let Some(SessionEvent::Finished(f)) = parse_event(line).unwrap() else {
+            panic!("not finished")
+        };
+        assert_eq!(f.kept.as_deref(), Some("0123456789abcdef0123456789abcdef"));
+        assert_eq!(
+            f.changes,
+            Counts {
+                added: 1,
+                changed: 0,
+                deleted: 2
+            }
+        );
+        assert_eq!(
+            f.ignored,
+            Counts {
+                added: 5,
+                changed: 0,
+                deleted: 1
+            }
+        );
+        assert_eq!(f.policy_line.as_deref(), Some("hosts = [\"a.io\"]"));
+        assert!(f.receipt.contains("signature"));
+    }
+
+    #[test]
+    fn an_error_line_and_a_refused_command_are_sandbox_failures() {
+        let e = parse_event(r#"{"error":{"code":"runner_refused","message":"stale runner"}}"#)
+            .unwrap_err();
+        assert_eq!(e.code(), "sandbox_failed");
+        assert_eq!(
+            e,
+            Error::SandboxFailed {
+                code: Some("runner_refused".into()),
+                detail: "stale runner".into()
+            }
+        );
+        let e = parse_event(
+            r#"{"event":"refused","line":1,"error":{"code":"usage","message":"bad dir"}}"#,
+        )
+        .unwrap_err();
+        assert_eq!(e.code(), "sandbox_failed");
+        assert_eq!(
+            parse_event("not json").unwrap_err().code(),
+            "sandbox_failed"
+        );
+    }
+
+    #[test]
+    fn reads_the_policy_path() {
+        assert_eq!(
+            parse_policy_path(&json!({"exists": true, "path": "/p.toml"})).unwrap(),
+            PolicyState::Present("/p.toml".into())
+        );
+        assert_eq!(
+            parse_policy_path(&json!({"exists": false, "path": "/p.toml"})).unwrap(),
+            PolicyState::Absent("/p.toml".into())
+        );
+        assert!(parse_policy_path(&json!({"path": "/p.toml"})).is_err());
+    }
+}

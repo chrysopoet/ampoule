@@ -1,0 +1,327 @@
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use ampoule_hook::Error;
+use serde_json::{json, Value};
+
+fn bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_ampoule-hook"))
+}
+
+fn init_git_repo(dir: &Path) {
+    for args in [
+        &["init", "-q"][..],
+        &["config", "user.email", "test@example.com"],
+        &["config", "user.name", "Test"],
+    ] {
+        let s = Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .status()
+            .expect("git");
+        assert!(s.success());
+    }
+    fs::write(dir.join("README.md"), "hello\n").unwrap();
+    let s = Command::new("git")
+        .current_dir(dir)
+        .args(["add", "README.md"])
+        .status()
+        .unwrap();
+    assert!(s.success());
+    let s = Command::new("git")
+        .current_dir(dir)
+        .args(["commit", "-q", "-m", "init"])
+        .status()
+        .unwrap();
+    assert!(s.success());
+}
+
+fn write_fake_ampoule(dir: &Path, exit_code: i32) -> PathBuf {
+    let script = dir.join("fake-ampoule");
+    let body = format!(
+        r#"#!/bin/sh
+set -eu
+if [ "$1" = "--json" ]; then shift; fi
+case "$1 $2" in
+  "policy path")
+    printf '{{"path":"/fake/policy.toml","exists":false}}\n'
+    ;;
+  "seed list")
+    printf '{{"seeds":[]}}\n'
+    ;;
+  "vm session")
+    read -r _line
+    printf '{{"event":"output","command":0,"stream":"stdout","text":"ok from fake vm\\n"}}\n'
+    printf '{{"event":"exited","command":0,"exit":{{"code":{exit_code}}}}}\n'
+    printf '{{"event":"finished","applied":false,"kept":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","policy_line":null,"changeset":{{"added":[{{"path":"out.txt","kind":"file"}}],"changed":[],"deleted":[]}},"receipt":{{"ignored":{{"added":0,"changed":0,"deleted":0}}}},"signature":{{"alg":"hybrid"}}}}\n'
+    ;;
+  "kept patch")
+    printf 'diff --git a/out.txt b/out.txt\n--- /dev/null\n+++ b/out.txt\n@@ -0,0 +1 @@\n+hello\n'
+    ;;
+  "kept delete")
+    printf '{{"deleted":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}\n'
+    ;;
+  *)
+    printf '{{"error":{{"code":"usage","message":"unexpected args"}}}}\n'
+    exit 2
+    ;;
+esac
+"#
+    );
+    fs::write(&script, body).unwrap();
+    let mut perms = fs::metadata(&script).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&script, perms).unwrap();
+    script
+}
+
+fn load_schema() -> Value {
+    let out = Command::new(bin()).arg("schema").output().unwrap();
+    assert!(out.status.success());
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn schema_covers_every_error_code_and_is_valid_json_schema() {
+    let doc = load_schema();
+    let codes = doc["outputs"]["error"]["properties"]["error"]["properties"]["code"]["enum"]
+        .as_array()
+        .unwrap();
+    for example in Error::examples() {
+        assert!(
+            codes.iter().any(|c| c.as_str() == Some(example.code())),
+            "missing code {}",
+            example.code()
+        );
+    }
+    for key in ["hook", "run", "install", "error"] {
+        jsonschema::validator_for(&doc["outputs"][key])
+            .unwrap_or_else(|e| panic!("invalid output schema `{key}`: {e}"));
+    }
+}
+
+#[test]
+fn hook_claims_compound_commands_and_falls_back_to_then() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    init_git_repo(&repo);
+    let fake_ampoule = write_fake_ampoule(tmp.path(), 0);
+
+    // Config in .ampoule/hook.toml
+    fs::create_dir_all(repo.join(".ampoule")).unwrap();
+    fs::write(
+        repo.join(".ampoule/hook.toml"),
+        "commands = [\"cargo\"]\nexclude = [\"cargo publish\"]\n",
+    )
+    .unwrap();
+
+    let payload = json!({
+        "tool_name": "Bash",
+        "cwd": repo.canonicalize().unwrap().display().to_string(),
+        "tool_input": {"command": "cd . && cargo test | head -n 5"}
+    })
+    .to_string();
+    let mut child = Command::new(bin())
+        .arg("hook")
+        .env("AMPOULE_HOOK_AMPOULE", &fake_ampoule)
+        .env("AMPOULE_PROJECT_DIR", &repo)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(payload.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let schema = load_schema();
+    jsonschema::validate(&schema["outputs"]["hook"], &answer).unwrap();
+    assert!(answer["hookSpecificOutput"]["updatedInput"]["command"]
+        .as_str()
+        .unwrap()
+        .contains("cd . && cargo test | head -n 5"));
+
+    // Excluded command passes to --then.
+    let excluded = json!({
+        "tool_name": "Bash",
+        "cwd": repo.canonicalize().unwrap().display().to_string(),
+        "tool_input": {"command": "cargo publish"}
+    })
+    .to_string();
+    let mut child = Command::new(bin())
+        .args(["hook", "--then", "sh", "-c", "echo passed-through"])
+        .env("AMPOULE_HOOK_AMPOULE", &fake_ampoule)
+        .env("AMPOULE_PROJECT_DIR", &repo)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(excluded.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "passed-through"
+    );
+}
+
+#[test]
+fn run_json_produces_schema_valid_report_and_patch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    init_git_repo(&repo);
+    let fake_ampoule = write_fake_ampoule(tmp.path(), 0);
+
+    let out = Command::new(bin())
+        .args([
+            "run",
+            "--dir",
+            repo.to_str().unwrap(),
+            "--no-seed",
+            "--no-condense",
+            "--json",
+            "--",
+            "echo hi && true",
+        ])
+        .env("HOME", tmp.path())
+        .env("AMPOULE_HOOK_AMPOULE", &fake_ampoule)
+        .env("AMPOULE_HOOK_CONDENSER", "off")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let schema = load_schema();
+    jsonschema::validate(&schema["outputs"]["run"], &report).unwrap();
+    let patch_path = PathBuf::from(report["patch"].as_str().unwrap());
+    assert!(patch_path.is_file());
+    assert!(fs::read_to_string(&patch_path).unwrap().contains("+hello"));
+}
+
+#[test]
+fn install_and_uninstall_round_trip_and_match_schema() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let settings = project.join(".agent/settings.json");
+    let schema = load_schema();
+
+    // Dry-run does not create files.
+    let dry = Command::new(bin())
+        .args([
+            "install",
+            "--project",
+            project.to_str().unwrap(),
+            "--settings",
+            settings.to_str().unwrap(),
+            "--dry-run",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(dry.status.success());
+    let dry_json: Value = serde_json::from_slice(&dry.stdout).unwrap();
+    jsonschema::validate(&schema["outputs"]["install"], &dry_json).unwrap();
+    assert_eq!(dry_json["dry_run"], true);
+    assert!(!settings.exists());
+
+    // Live install writes settings and default .ampoule/hook.toml.
+    let live = Command::new(bin())
+        .args([
+            "install",
+            "--project",
+            project.to_str().unwrap(),
+            "--settings",
+            settings.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(live.status.success());
+    let live_json: Value = serde_json::from_slice(&live.stdout).unwrap();
+    jsonschema::validate(&schema["outputs"]["install"], &live_json).unwrap();
+    assert!(settings.is_file());
+    assert!(project.join(".ampoule/hook.toml").is_file());
+
+    // Uninstall removes the hook entry cleanly.
+    let removed = Command::new(bin())
+        .args([
+            "uninstall",
+            "--project",
+            project.to_str().unwrap(),
+            "--settings",
+            settings.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(removed.status.success());
+    let rem_json: Value = serde_json::from_slice(&removed.stdout).unwrap();
+    jsonschema::validate(&schema["outputs"]["install"], &rem_json).unwrap();
+    assert_eq!(rem_json["installed"], false);
+    assert_eq!(rem_json["settings_changed"], true);
+}
+
+#[test]
+fn mcp_subcommand_serves_initialize_and_status_over_stdio() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    init_git_repo(&repo);
+    let fake_ampoule = write_fake_ampoule(tmp.path(), 0);
+
+    let mut child = Command::new(bin())
+        .args(["mcp", "--dir", repo.to_str().unwrap(), "--no-seed"])
+        .env("HOME", tmp.path())
+        .env("AMPOULE_HOOK_AMPOULE", &fake_ampoule)
+        .env("AMPOULE_HOOK_CONDENSER", "off")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        writeln!(
+            stdin,
+            "{}",
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})
+        )
+        .unwrap();
+        writeln!(
+            stdin,
+            "{}",
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sandbox_status","arguments":{}}})
+        )
+        .unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let lines: Vec<Value> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["result"]["serverInfo"]["name"], "ampoule-hook");
+    assert_eq!(
+        lines[1]["result"]["structuredContent"]["policy"]["state"],
+        "absent"
+    );
+}

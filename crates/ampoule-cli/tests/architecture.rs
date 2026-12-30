@@ -130,6 +130,10 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-vm",
             "ampoule-packs",
         ],
+        // ADR xrt9: coding-agent PreToolUse hook, compound shell runner, multi-language seeds and
+        // MCP server; operates on ampoule through its public CLI boundary, so it takes no internal
+        // ampoule crate.
+        "ampoule-hook" => &[],
         "ampoule-cli" => &[
             "sequester",
             "sequester-process",
@@ -143,6 +147,7 @@ fn allowed(crate_name: &str) -> &'static [&'static str] {
             "ampoule-secrets",
             "ampoule-packs",
             "ampoule-install",
+            "ampoule-hook",
         ],
         other => panic!("crate '{other}' has no dependency rule; add one with its ADR"),
     }
@@ -198,7 +203,7 @@ fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 22, "every crate in crates/ must have a rule");
+    assert_eq!(checked, 23, "every crate in crates/ must have a rule");
 }
 
 /// Whether a source file uses `unsafe` code, as a block, a function or an implementation.
