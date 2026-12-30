@@ -13,8 +13,8 @@ workspace = true
 
 [dev-dependencies]
 ampoule-belljar = { path = "../ampoule-belljar" }
-sequester = { path = "../../../../sequester/src/crates/sequester" }
-sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
+sequester.workspace = true
+sequester-process.workspace = true
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-clone = { path = "../ampoule-clone" }
 ampoule-relay = { path = "../ampoule-relay" }

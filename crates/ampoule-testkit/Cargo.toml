@@ -10,8 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-sequester = { path = "../../../../sequester/src/crates/sequester" }
-sequester-testkit = { path = "../../../../sequester/src/crates/sequester-testkit" }
+sequester.workspace = true
+sequester-testkit.workspace = true
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-secrets = { path = "../ampoule-secrets" }
 potion-apk = { path = "../../../../potion/src/crates/potion-apk" }

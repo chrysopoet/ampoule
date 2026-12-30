@@ -17,8 +17,8 @@ path = "src/main.rs"
 start-profile = ["ampoule-sandbox/start-profile"]
 
 [dependencies]
-sequester = { path = "../../../../sequester/src/crates/sequester" }
-sequester-process = { path = "../../../../sequester/src/crates/sequester-process" }
+sequester.workspace = true
+sequester-process.workspace = true
 ampoule-sandbox = { path = "../ampoule-sandbox" }
 ampoule-policy = { path = "../ampoule-policy" }
 ampoule-data = { path = "../ampoule-data" }
@@ -48,5 +48,5 @@ ampoule-receipt = { path = "../ampoule-receipt" }
 ampoule-testkit = { path = "../ampoule-testkit" }
 jsonschema = "0.64"
 tempfile = "3"
-workroom = { path = "../../../../workroom/src/crates/workroom" }
-workroom-fs = { path = "../../../../workroom/src/crates/workroom-fs" }
+workroom.workspace = true
+workroom-fs.workspace = true

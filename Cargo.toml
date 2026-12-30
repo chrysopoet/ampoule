@@ -34,6 +34,17 @@ publish = false
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }
 serde_json = "1"
+workroom = { git = "https://github.com/chrysopoet/workroom", tag = "v0.1.0" }
+workroom-fs = { git = "https://github.com/chrysopoet/workroom", tag = "v0.1.0" }
+workroom-prompt = { git = "https://github.com/chrysopoet/workroom", tag = "v0.1.0" }
+sequester = { git = "https://github.com/chrysopoet/sequester", tag = "v0.1.0" }
+sequester-process = { git = "https://github.com/chrysopoet/sequester", tag = "v0.1.0" }
+sequester-testkit = { git = "https://github.com/chrysopoet/sequester", tag = "v0.1.0" }
+touchmark = { git = "https://github.com/chrysopoet/touchmark", tag = "v0.1.0" }
+touchmark-aws-lc = { git = "https://github.com/chrysopoet/touchmark", tag = "v0.1.0" }
+spile = { git = "https://github.com/chrysopoet/spile", tag = "v0.1.0" }
+spile-relay = { git = "https://github.com/chrysopoet/spile", tag = "v0.1.0" }
+spile-toml = { git = "https://github.com/chrysopoet/spile", tag = "v0.1.0" }
 
 [workspace.lints.rust]
 unused_must_use = "warn"

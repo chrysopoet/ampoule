@@ -10,9 +10,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-workroom = { path = "../../../../workroom/src/crates/workroom" }
-workroom-fs = { path = "../../../../workroom/src/crates/workroom-fs" }
-workroom-prompt = { path = "../../../../workroom/src/crates/workroom-prompt" }
+workroom.workspace = true
+workroom-fs.workspace = true
+workroom-prompt.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
