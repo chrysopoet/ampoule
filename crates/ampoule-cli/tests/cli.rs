@@ -2575,7 +2575,7 @@ mod receipt {
 
     /// A run's document signed with a key of the test's own, in a fake store, as `vm run --json`
     /// would print it.
-    fn signed_document() -> Json {
+    pub(super) fn signed_document() -> Json {
         let store = ampoule_testkit::FakeSecretStore::default();
         let key = ampoule_receipt::ReceiptKey::load_or_create(&store, "test/receipt-key").unwrap();
         let decisions: Vec<ampoule_sandbox::Decision> =
@@ -3678,6 +3678,367 @@ mod workspace_policy {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn zero_config_run_auto_provisions_workspace_and_detects_toolchains() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(scratch.path()).unwrap();
+    let project = home.join("repo");
+    let subdir = project.join("src");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    fs::create_dir_all(&subdir).unwrap();
+    fs::write(project.join("Cargo.toml"), "[package]\nname = \"probe\"\n").unwrap();
+    fs::write(project.join("go.mod"), "module example.com/probe\n").unwrap();
+    fs::write(project.join("package.json"), "{\"name\":\"probe\"}\n").unwrap();
+    fs::write(project.join(".python-version"), "3.13\n").unwrap();
+
+    // Place ampoule in an isolated bin folder with no runner and no workroom CLI on PATH.
+    let bin = home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let ampoule_bin = bin.join("ampoule");
+    fs::copy(env!("CARGO_BIN_EXE_ampoule"), &ampoule_bin).unwrap();
+
+    let run_in = |cwd: &Path, args: &[&str], stdin_text: Option<&str>| {
+        let mut cmd = Command::new(&ampoule_bin);
+        cmd.args(args)
+            .current_dir(cwd)
+            .env("HOME", &home)
+            .env("PATH", &bin)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if stdin_text.is_some() {
+            cmd.stdin(Stdio::piped());
+        } else {
+            cmd.stdin(Stdio::null());
+        }
+        let mut child = {
+            let mut spawned = None;
+            for _ in 0..100 {
+                match cmd.spawn() {
+                    Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    other => {
+                        spawned = Some(other.unwrap());
+                        break;
+                    }
+                }
+            }
+            spawned.expect("the copy of the binary stayed busy")
+        };
+        if let Some(text) = stdin_text {
+            use std::io::Write;
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(text.as_bytes())
+                .unwrap();
+        }
+        child.wait_with_output().unwrap()
+    };
+
+    let (expected_code, expected_exit) = if cfg!(all(target_os = "macos", target_arch = "aarch64"))
+    {
+        ("sandbox_unavailable", 1)
+    } else {
+        ("sandbox_unsupported", 2)
+    };
+
+    // Invalid inline grants fail before creating any workspace.
+    let bad_host = run_in(
+        &subdir,
+        &["--json", "run", "--allow-host", "bad host", "--", "true"],
+        None,
+    );
+    assert_eq!(json_error(&bad_host, 2), "policy_invalid");
+    let bad_secret_wild = run_in(
+        &subdir,
+        &[
+            "--json",
+            "run",
+            "--secret",
+            "TOKEN=*.example.com",
+            "--",
+            "true",
+        ],
+        None,
+    );
+    assert_eq!(json_error(&bad_secret_wild, 2), "policy_invalid");
+    let bad_secret_syntax = run_in(
+        &subdir,
+        &["--json", "run", "--secret", "MISSING_EQUALS", "--", "true"],
+        None,
+    );
+    assert_eq!(json_error(&bad_secret_syntax, 2), "usage");
+    assert!(
+        !home.join(".chrysopoet/workspaces").exists(),
+        "invalid grants must not create a workspace"
+    );
+
+    // Zero-config run from a subdirectory with invalid TOML on stdin: silently creates the
+    // workspace at the Git root, ignores stdin as policy, and auto-detects all four toolchains.
+    let first = run_in(
+        &subdir,
+        &[
+            "--json",
+            "run",
+            "--allow-host",
+            "api.example.com",
+            "--secret",
+            "API_KEY=api.example.com",
+            "--",
+            "true",
+        ],
+        Some("not = [valid policy toml"),
+    );
+    assert_eq!(
+        first.status.code(),
+        Some(expected_exit),
+        "{}",
+        stderr(&first)
+    );
+    assert!(first.stdout.is_empty());
+    let err = stderr(&first);
+    let first_err: Json = serde_json::from_str(err.lines().last().unwrap()).unwrap();
+    assert_matches("error", &first_err);
+    assert_eq!(first_err["error"]["code"], expected_code);
+    assert!(err.contains("created workspace"), "{err}");
+    assert!(err.contains("auto-detected toolchains:"), "{err}");
+    for prefix in ["rust@", "go@", "node@", "python@"] {
+        assert!(err.contains(prefix), "missing {prefix} in stderr: {err}");
+    }
+
+    // Verify workroom created the workspace at the Git root, not at `src/`.
+    let located = ampoule_data::Locations::at(home.clone(), home.clone())
+        .workspace_of(&subdir)
+        .expect("workspace must exist after zero-config run");
+    assert_eq!(fs::canonicalize(&located.dir).unwrap(), project);
+
+    // A second run reuses the workspace and respects `--no-detect`.
+    let second = run_in(
+        &subdir,
+        &["--json", "run", "--no-detect", "--", "true"],
+        None,
+    );
+    assert_eq!(json_error(&second, expected_exit), expected_code);
+    let err = stderr(&second);
+    assert!(!err.contains("created workspace"), "{err}");
+    assert!(!err.contains("auto-detected toolchains:"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn zero_config_diff_apply_discard_and_receipt_verify_match_schema() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(scratch.path()).unwrap();
+    let project = home.join("repo");
+    let subdir = project.join("sub");
+    fs::create_dir_all(&subdir).unwrap();
+    fs::write(project.join("notes.txt"), "before\n").unwrap();
+
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&project)
+            .env("HOME", &home)
+            .args([
+                "-c",
+                "user.name=fixture",
+                "-c",
+                "user.email=t@example.invalid",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", stderr(&out));
+    };
+    git(&["init", "-q"]);
+    git(&["add", "notes.txt"]);
+    git(&["commit", "-q", "-m", "initial"]);
+
+    // Initialize the workspace at the Git root so commands run from `sub/` resolve to `project`.
+    ampoule_data::Locations::at(home.clone(), home.clone())
+        .locate_or_create_workspace(&project)
+        .unwrap();
+
+    let run_in = |cwd: &Path, args: &[&str], stdin_text: Option<&str>| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_ampoule"));
+        cmd.args(args)
+            .current_dir(cwd)
+            .env("HOME", &home)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if stdin_text.is_some() {
+            cmd.stdin(Stdio::piped());
+        } else {
+            cmd.stdin(Stdio::null());
+        }
+        let mut child = cmd.spawn().unwrap();
+        if let Some(text) = stdin_text {
+            use std::io::Write;
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(text.as_bytes())
+                .unwrap();
+        }
+        child.wait_with_output().unwrap()
+    };
+
+    let make_kept = |notes: &str, add_doc: bool| -> String {
+        use ampoule_sandbox::Cloner;
+        let kept = home.join(".chrysopoet/ampoule/kept");
+        let mut copy = ampoule_clone::LayerCloner::new(home.join("copies"))
+            .with_kept(&kept)
+            .clone_workspace(&project)
+            .unwrap();
+        fs::write(copy.root().join("notes.txt"), notes).unwrap();
+        if add_doc {
+            fs::create_dir_all(copy.root().join("docs")).unwrap();
+            fs::write(copy.root().join("docs/a.md"), "a\n").unwrap();
+        }
+        copy.keep().unwrap().to_string()
+    };
+
+    // With no kept copies, `ampoule diff` succeeds cleanly and matches `outputs.diff`.
+    let empty_json = run_in(&subdir, &["--json", "diff"], None);
+    assert!(empty_json.status.success(), "{}", stderr(&empty_json));
+    let empty_doc: Json = serde_json::from_slice(&empty_json.stdout).unwrap();
+    assert_matches("diff", &empty_doc);
+    assert!(empty_doc["id"].is_null());
+    assert_eq!(empty_doc["pending"], 0);
+    assert!(empty_doc["patch"].is_null());
+    let empty_text = run_in(&subdir, &["diff"], None);
+    assert!(empty_text.status.success(), "{}", stderr(&empty_text));
+    assert_eq!(stdout(&empty_text), "no pending changes\n");
+
+    // Create a kept copy and inspect it from a subdirectory via `ampoule diff`.
+    let first_id = make_kept("after\n", true);
+    let diff_out = run_in(&subdir, &["--json", "diff"], None);
+    assert!(diff_out.status.success(), "{}", stderr(&diff_out));
+    let diff_doc: Json = serde_json::from_slice(&diff_out.stdout).unwrap();
+    assert_matches("diff", &diff_doc);
+    assert_eq!(diff_doc["id"], first_id.as_str());
+    assert_eq!(diff_doc["pending"], 3);
+    let patch = diff_doc["patch"].as_str().unwrap();
+    assert!(patch.contains("+after"), "{patch}");
+    assert!(patch.contains("+a"), "{patch}");
+
+    let diff_stat = run_in(&subdir, &["--json", "diff", "--stat"], None);
+    assert!(diff_stat.status.success(), "{}", stderr(&diff_stat));
+    let stat_doc: Json = serde_json::from_slice(&diff_stat.stdout).unwrap();
+    assert_matches("diff", &stat_doc);
+    assert!(stat_doc["patch"].is_null());
+    let stat_text = run_in(&subdir, &["diff", "--stat"], None);
+    assert_eq!(stdout(&stat_text), "+ docs/\n+ docs/a.md\n~ notes.txt\n");
+
+    let diff_one = run_in(&subdir, &["--json", "diff", "notes.txt"], None);
+    let one_doc: Json = serde_json::from_slice(&diff_one.stdout).unwrap();
+    assert_matches("diff", &one_doc);
+    assert_eq!(one_doc["pending"], 1);
+
+    // Preview + partial `ampoule apply` keeps the copy while `notes.txt` remains pending.
+    let preview = run_in(&subdir, &["--json", "apply", "docs", "--dry-run"], None);
+    assert!(preview.status.success(), "{}", stderr(&preview));
+    let preview_doc: Json = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_matches("kept_preview", &preview_doc);
+    assert!(!project.join("docs/a.md").exists());
+    let preview_file = home.join("preview.json");
+    fs::write(&preview_file, &preview.stdout).unwrap();
+
+    let applied_docs = run_in(
+        &subdir,
+        &[
+            "--json",
+            "apply",
+            "docs",
+            "--expect",
+            preview_file.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert!(applied_docs.status.success(), "{}", stderr(&applied_docs));
+    let applied_doc: Json = serde_json::from_slice(&applied_docs.stdout).unwrap();
+    assert_matches("kept_apply", &applied_doc);
+    assert_eq!(
+        fs::read_to_string(project.join("docs/a.md")).unwrap(),
+        "a\n"
+    );
+    assert_eq!(
+        fs::read_to_string(project.join("notes.txt")).unwrap(),
+        "before\n"
+    );
+
+    // Host change causes `ampoule apply` to refuse with exit 2 and keep host contents intact.
+    fs::write(project.join("notes.txt"), "conflict\n").unwrap();
+    let refused = run_in(&subdir, &["--json", "apply"], None);
+    assert_eq!(refused.status.code(), Some(2), "{}", stderr(&refused));
+    let refused_doc: Json = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_matches("kept_apply", &refused_doc);
+    assert_eq!(refused_doc["status"], "refused");
+    assert_eq!(refused_doc["refused"][0]["code"], "workspace_changed");
+    assert_eq!(
+        fs::read_to_string(project.join("notes.txt")).unwrap(),
+        "conflict\n"
+    );
+
+    // Named `ampoule discard` drops the conflicted change and cleans up the now-empty copy.
+    let discarded = run_in(&subdir, &["--json", "discard", "notes.txt"], None);
+    assert!(discarded.status.success(), "{}", stderr(&discarded));
+    let discarded_doc: Json = serde_json::from_slice(&discarded.stdout).unwrap();
+    assert_matches("kept_discard", &discarded_doc);
+    let after_discard = run_in(&subdir, &["--json", "diff"], None);
+    let after_doc: Json = serde_json::from_slice(&after_discard.stdout).unwrap();
+    assert!(after_doc["id"].is_null());
+    assert_eq!(after_doc["pending"], 0);
+
+    // Explicit ID targeting with two copies: applying copy1 writes v1 and cleans up copy1 only.
+    let copy1 = make_kept("v1\n", false);
+    let copy2 = make_kept("v2\n", false);
+    let explicit_diff = run_in(&subdir, &["--json", "diff", &copy1], None);
+    let explicit_doc: Json = serde_json::from_slice(&explicit_diff.stdout).unwrap();
+    assert_eq!(explicit_doc["id"], copy1.as_str());
+    assert!(explicit_doc["patch"].as_str().unwrap().contains("+v1"));
+
+    let applied_v1 = run_in(&subdir, &["--json", "apply", &copy1], None);
+    assert!(applied_v1.status.success(), "{}", stderr(&applied_v1));
+    assert_eq!(
+        fs::read_to_string(project.join("notes.txt")).unwrap(),
+        "v1\n"
+    );
+
+    // copy2 remains and has a conflict against v1; bulk discard skips (exit 2), named discard cleans up.
+    let skipped = run_in(&subdir, &["--json", "discard"], None);
+    assert_eq!(skipped.status.code(), Some(2), "{}", stderr(&skipped));
+    let cleaned = run_in(&subdir, &["--json", "discard", &copy2, "notes.txt"], None);
+    assert!(cleaned.status.success(), "{}", stderr(&cleaned));
+    let final_diff = run_in(&subdir, &["--json", "diff"], None);
+    let final_doc: Json = serde_json::from_slice(&final_diff.stdout).unwrap();
+    assert!(final_doc["id"].is_null());
+
+    // `outputs.run` documents (with kept ID or null) match schema and verify with `ampoule-receipt`.
+    let mut run_doc = receipt::signed_document();
+    run_doc["kept"] = serde_json::json!(first_id);
+    assert_matches("run", &run_doc);
+    let verified = ampoule_receipt::verify(&run_doc).unwrap();
+    assert!(!verified.public_key.is_empty());
+
+    let mut run_doc_null = run_doc.clone();
+    run_doc_null["kept"] = serde_json::Value::Null;
+    assert_matches("run", &run_doc_null);
+
+    // Tampered `outputs.run` document fails `ampoule receipt verify` with exit 3 before any keychain read.
+    let mut tampered = run_doc;
+    tampered["receipt"]["commands"][0]["exit"] = serde_json::json!({"code": 9});
+    let verify_bad = run_in(
+        &subdir,
+        &["--json", "receipt", "verify"],
+        Some(&tampered.to_string()),
+    );
+    assert_eq!(json_error(&verify_bad, 3), "receipt_invalid");
+}
+
 /// Off Unix the VM sandbox and the native sandbox are not available yet (ADR p34v): a
 /// command that needs one refuses with `sandbox_unsupported` and says so, before it reads any
 /// argument. These run on Windows, under Wine in the crosscheck.
@@ -3713,6 +4074,12 @@ mod off_unix {
             "ampoule.toml",
             "go",
         ]);
+        assert_eq!(error["error"]["code"], "sandbox_unsupported");
+    }
+
+    #[test]
+    fn top_level_run_refuses_with_sandbox_unsupported() {
+        let error = refused(&["--json", "run", "--", "true"]);
         assert_eq!(error["error"]["code"], "sandbox_unsupported");
     }
 }

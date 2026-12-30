@@ -1,5 +1,18 @@
 # Running and reviewing a project
 
+## Zero-config run and review
+
+In any Git repository with no policy file and no `workroom` CLI installed, `ampoule run` finds the repository root, initializes project storage silently, auto-detects Rust, Go, Node and Python toolchains, runs offline over a copy-on-write clone, and keeps pending changes for review:
+
+```sh
+ampoule --json run -- sh -c 'echo reviewed > review.txt' | tee /tmp/run.json | ampoule receipt verify
+ampoule diff
+ampoule apply --dry-run --json > "$HOME/ampoule-review.json"
+ampoule apply --expect "$HOME/ampoule-review.json"
+```
+
+Pass `--allow-host HOST` (repeatable) and `--secret NAME=HOST[,HOST...]` (repeatable; secret values stay in the Keychain) for one-off grants without editing a policy file. Use `ampoule diff --stat` for a path summary, `ampoule discard` to drop pending changes, or `--apply` on `ampoule run` to apply directly. When all pending changes are applied or discarded, the kept copy is cleaned up automatically. All full `vm`, `kept`, `policy`, `seed`, `secret`, `toolchain` and `receipt` subcommands remain available for multi-project workflows.
+
 ## Check a run before launching
 
 Run `ampoule ready native --dir .` or `ampoule ready vm --dir . --policy policy.toml --json`. Inspection returns 0 even when prerequisites are missing. Check `ready` and `next`. The report checks platform, helper, directory, VM registration and cached pack metadata. A missing pack may be installed on first use. Inspection skips installation, guest execution, key access, runtime permission checks and image verification. Without an explicit VM policy it checks the workspace policy or defaults. For piped automation pass the same file to both commands.

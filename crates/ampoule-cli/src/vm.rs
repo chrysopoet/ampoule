@@ -235,6 +235,226 @@ pub fn here(interrupted: Arc<AtomicBool>) -> Result<Vm, CliError> {
     Ok(Vm::here(interrupted)?.with_install_world(Box::new(world)))
 }
 
+/// What `ampoule run` (zero-config VM run) was given.
+pub struct QuickRunArgs {
+    /// The project folder, or `None` for the current directory (or its enclosing Git root).
+    pub workspace: Option<PathBuf>,
+    /// The policy file, or `None` for the workspace policy or an auto-detected offline default.
+    pub policy: Option<PathBuf>,
+    /// Inline allowed hosts (`--allow-host`).
+    pub allow_hosts: Vec<String>,
+    /// Inline host-bound secrets (`--secret NAME=HOST[,HOST...]`).
+    pub secrets: Vec<String>,
+    /// Skip automatic toolchain detection when no policy file is used.
+    pub no_detect: bool,
+    /// The command's time limit.
+    pub timeout: Option<Duration>,
+    /// Whether to apply the copy's changes immediately instead of keeping them for review.
+    pub apply: bool,
+    /// Whether to keep the copy even when no reviewable changes were produced.
+    pub keep: bool,
+    /// The seeds, each `PATH=DIGEST` as given.
+    pub seeds: Vec<String>,
+    /// The command and its arguments.
+    pub argv: Vec<OsString>,
+}
+
+/// Parses `--secret NAME=HOST[,HOST...]` flags into `(name, hosts)` pairs before any workspace is
+/// created. Secret values are never accepted on the command line.
+pub(crate) fn parse_secret_grants(
+    given: &[String],
+) -> Result<Vec<(String, Vec<String>)>, CliError> {
+    given
+        .iter()
+        .map(|text| {
+            let (name, raw_hosts) = text.split_once('=').ok_or_else(|| {
+                CliError::Usage(format!(
+                    "--secret '{text}' must be NAME=HOST[,HOST...]; store the value with `ampoule secret set NAME`"
+                ))
+            })?;
+            if name.is_empty() {
+                return Err(CliError::Usage(format!(
+                    "--secret '{text}' has an empty secret name; use NAME=HOST[,HOST...]"
+                )));
+            }
+            let hosts: Vec<String> = raw_hosts.split(',').map(str::to_string).collect();
+            if hosts.is_empty() || hosts.iter().any(String::is_empty) {
+                return Err(CliError::Usage(format!(
+                    "--secret '{text}' must bind to one or more exact hosts: NAME=HOST[,HOST...]"
+                )));
+            }
+            Ok((name.to_string(), hosts))
+        })
+        .collect()
+}
+
+/// Computes the guest working directory when a zero-config run starts from a subdirectory of the
+/// project's Git root.
+fn guest_subdir(root: &Path, start: &Path) -> Option<String> {
+    let rel = start.strip_prefix(root).ok()?;
+    let mut parts = Vec::new();
+    for component in rel.components() {
+        if let std::path::Component::Normal(part) = component {
+            parts.push(part.to_str()?);
+        } else {
+            return None;
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "{}/{}",
+            ampoule_sandbox::WORKSPACE_GUEST_PATH,
+            parts.join("/")
+        ))
+    }
+}
+
+/// Runs a command with zero configuration: auto-detects the Git root, silently initializes the
+/// workspace via workroom's `locate_or_create`, auto-detects toolchains via `ampoule-packs` when
+/// no policy file exists, merges inline `--allow-host` / `--secret` grants, and keeps pending
+/// changes so `ampoule diff`, `ampoule apply` and `ampoule discard` work end to end.
+pub fn quick_run(
+    args: QuickRunArgs,
+    interrupted: Arc<AtomicBool>,
+    as_json: bool,
+) -> Result<Answer, CliError> {
+    let seeds = parse_seeds(&args.seeds)?;
+    let secret_grants = parse_secret_grants(&args.secrets)?;
+    let start_dir = project_dir(args.workspace.clone())?;
+
+    // Validate explicit policy and inline grants before creating any workspace.
+    let explicit_policy = match &args.policy {
+        Some(path) => {
+            let mut file = parse(&read_policy(path)?)?;
+            file.apply_inline_grants(&args.allow_hosts, &secret_grants)?;
+            Some((Source::File(path.clone()), file))
+        }
+        None => {
+            let mut probe = ampoule_policy::default_file(1);
+            probe.apply_inline_grants(&args.allow_hosts, &secret_grants)?;
+            None
+        }
+    };
+
+    let vm = here(interrupted.clone())?;
+    let (workspace, created) = vm.locations().locate_or_create_workspace(&start_dir)?;
+    if created {
+        say_created(&workspace);
+    }
+
+    let (project, guest_dir) = if args.workspace.is_some() {
+        (start_dir, None)
+    } else {
+        let root = fs::canonicalize(&workspace.dir).unwrap_or_else(|_| workspace.dir.clone());
+        let dir = guest_subdir(&root, &start_dir);
+        (root, dir)
+    };
+
+    let (source, file, detected) = match explicit_policy {
+        Some((source, file)) => (source, file, Vec::new()),
+        None => match vm.workspace_policy(&project).filter(|p| p.is_file()) {
+            Some(path) => {
+                let mut file = parse(&read_policy(&path)?)?;
+                file.apply_inline_grants(&args.allow_hosts, &secret_grants)?;
+                (Source::Workspace(path), file, Vec::new())
+            }
+            None => {
+                let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
+                let (mut file, detected) =
+                    ampoule_policy::zero_config_file(processors, &project, !args.no_detect);
+                file.apply_inline_grants(&args.allow_hosts, &secret_grants)?;
+                (Source::Default, file, detected)
+            }
+        },
+    };
+
+    if !detected.is_empty() {
+        let list: Vec<String> = detected
+            .iter()
+            .map(ampoule_policy::Detected::reference)
+            .collect();
+        let _ = writeln!(
+            io::stderr(),
+            "ampoule: auto-detected toolchains: {}",
+            list.join(", ")
+        );
+    }
+
+    // Validate toolchain references before preparing the VM.
+    vm.packs(&file)?;
+    let mut prepared = vm.prepare(&project, file, &source, &progress)?;
+    for (path, digest) in seeds {
+        prepared.add_seed(path, digest);
+    }
+    if !args.apply {
+        prepared.keep_copy();
+    }
+
+    let command = GuestCommand {
+        argv: args.argv,
+        dir: guest_dir,
+        timeout: args.timeout,
+        interrupted: Some(interrupted.clone()),
+        output: (!as_json).then(passthrough),
+        ..GuestCommand::default()
+    };
+    let rules = prepared.request().rules.clone();
+    let mut session = vm.open(prepared)?;
+    let outcome = session.session().exec(command)?;
+    let mut run = session.finish()?;
+    if matches!(outcome.exit, GuestExit::Interrupted) {
+        return Err(CliError::Supervisor(sequester::Error::Interrupted));
+    }
+
+    let refused = if args.apply {
+        apply_run(&mut run)?
+    } else {
+        Vec::new()
+    };
+    let applied = args.apply && refused.is_empty();
+    let kept_id = if !args.apply && (args.keep || !run.receipt.changeset.is_empty()) {
+        Some(run.keep()?.to_string())
+    } else {
+        None
+    };
+
+    let line = policy_line(&rules, &run.receipt.decisions);
+    let disposition = if let Some(id) = &kept_id {
+        format!("kept {id} (review with `ampoule diff`, `ampoule apply`, `ampoule discard`)")
+    } else if applied {
+        "applied to the project".to_string()
+    } else if !refused.is_empty() {
+        "applied in part".to_string()
+    } else {
+        "no changes".to_string()
+    };
+    let mut report = format!(
+        "ampoule: {}; changes: {}; {}; {}\n",
+        ended(&outcome.exit),
+        changes(&run.receipt),
+        disposition,
+        usage_text(&run.usage)
+    );
+    if let Some(line) = &line {
+        report.push_str(&format!(
+            "ampoule: requests to hosts the policy does not allow were refused; pass --allow-host or put this line in the policy: {line}\n"
+        ));
+    }
+    report.push_str(&refused_line(&refused));
+
+    let mut json = document(Some(&outcome), &run, applied, &vm)?;
+    json["policy_line"] = json!(line);
+    json["kept"] = json!(kept_id);
+    Ok(Answer {
+        exit: refusal_exit(&refused),
+        text: String::new(),
+        report: Some(report),
+        json,
+    })
+}
+
 /// Runs the command. `interrupted` is the flag Ctrl-C sets.
 pub fn run(args: Args, interrupted: Arc<AtomicBool>, as_json: bool) -> Result<Answer, CliError> {
     let seeds = parse_seeds(&args.seeds)?;
