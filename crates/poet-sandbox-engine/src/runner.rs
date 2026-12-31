@@ -933,16 +933,17 @@ impl WorldState {
             Ok(ready) => ready,
             Err(answer) => return Ok(Some(answer)),
         };
-        // A clone's runner is given one image, so a kept world's image is whole, with every
-        // file's bytes in it.
-        self.pack_with(false)?;
+        // Keep shared references to root/toolchain/seed pack images so kept worlds and clones
+        // map pack bytes directly from the host page cache instead of duplicating them on disk.
+        self.pack_with(true)?;
         self.kept += 1;
         let number = self.kept;
         let (state, image) = kept_files(&self.args.scratch, number);
         fs::hard_link(&self.image_path, &image).map_err(|e| failed("keeping the image", e))?;
         let cancel = Cancel::new();
         watch_connection(connection, &cancel)?;
-        let mut world = ready.world(&image, None, &[]).cancelled_by(&cancel);
+        let shared = self.mapped_shared();
+        let mut world = ready.world(&image, None, &shared).cancelled_by(&cancel);
         let layer = state.with_extension("layer");
         if writable {
             world = world.layer(&layer);
@@ -1167,11 +1168,14 @@ pub fn serve_clone(args: CloneArgs, platform: &mut dyn Platform) -> Result<(), F
                 };
                 let cancel = Cancel::new();
                 watch_connection(&connection, &cancel)?;
-                let world = world
+                let mut world = world
                     .image(&args.image)
                     .input(input)
                     .cancelled_by(&cancel)
                     .priority(priority_of(args.priority));
+                for path in &args.shared {
+                    world = world.shared(path);
+                }
                 match platform.run(&world) {
                     Ok(outcome) => {
                         let mut stdout = outcome.output;

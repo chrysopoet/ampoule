@@ -258,10 +258,17 @@ impl poet_vm::Platform for FakePlatform {
             assert_eq!(world.checked, Some(poet_vm::Checked::from_words([42; 7])));
             assert_eq!(fs::read(state).unwrap(), b"state");
             let image = world.image.as_ref().expect("a clone has its image");
+            let shared_refs: Vec<&Path> = world.shared.iter().map(PathBuf::as_path).collect();
+            let mapped = poet_vm_layer::MappedImage::open_with(image, None, &shared_refs)
+                .expect("clone image opens with its shared images");
+            let _ = mapped.image();
             let mut output = b"got:".to_vec();
             output.extend_from_slice(&world.input);
             output.extend_from_slice(image.file_name().unwrap().as_encoded_bytes());
             output.extend_from_slice(format!(":{:?}", world.priority).as_bytes());
+            if !world.shared.is_empty() {
+                output.extend_from_slice(format!(":shared={}", world.shared.len()).as_bytes());
+            }
             return Ok(outcome(0, output));
         }
         // The program is started at the path the runner found, with the command's own words.
@@ -848,6 +855,7 @@ fn a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_
         socket: clone_socket.clone(),
         state,
         image: image.clone(),
+        shared: vec![],
         priority: ClonePriority::Background,
     };
     std::thread::spawn(move || poet_sandbox_engine::runner::serve_clone(args, &mut FakePlatform));
@@ -869,5 +877,117 @@ fn a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_
     let mut expected = b"got:task".to_vec();
     expected.extend_from_slice(image.file_name().unwrap().as_encoded_bytes());
     expected.extend_from_slice(b":Background");
+    assert_eq!(stdout_of(answer), expected);
+}
+
+/// Keeping a world that mounts a read-only disk pack leaves the pack's bytes in the pack image
+/// instead of copying them into `kept-N.img`, and the clone runner receives `--shared` so clones
+/// map the same pack read-only.
+#[test]
+fn a_kept_world_with_a_disk_pack_shares_the_pack_with_its_clone() {
+    use poet_sandbox_engine::protocol::{kept_files, write_asked, Asked, CloneArgs, DiskArg};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (root, pack_dir, scratch) = (
+        dir.path().join("root"),
+        dir.path().join("pack"),
+        dir.path().join("s"),
+    );
+    executable(&root.join("bin/wait"));
+    fs::create_dir_all(&pack_dir).unwrap();
+    fs::create_dir_all(&scratch).unwrap();
+    let payload = vec![0x5a_u8; 4 << 20];
+    fs::write(pack_dir.join("blob.bin"), &payload).unwrap();
+    let pack_img = dir.path().join("pack.img");
+    poet_vm_layer::snapshot(&poet_vm_layer::DirSource::new(&pack_dir), &pack_img).unwrap();
+
+    let socket = dir.path().join("a.sock");
+    let args = RunnerArgs {
+        socket: socket.clone(),
+        scratch: scratch.clone(),
+        root,
+        root_image: None,
+        grants: vec![],
+        disks: vec![DiskArg {
+            image: pack_img.clone(),
+            guest: "/pack".into(),
+        }],
+        relay: None,
+        proxy_port: 27631,
+        ports: vec![],
+        overlay: None,
+        memory_mib: None,
+        cpus: None,
+    };
+    let shared_for_clone = args.shared_paths();
+    assert_eq!(shared_for_clone, vec![pack_img.clone()]);
+    std::thread::spawn(move || poet_sandbox_engine::runner::serve(args, &mut FakePlatform));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while UnixStream::connect(&socket).is_err() {
+        assert!(Instant::now() < deadline, "runner did not open its socket");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let mut stream = UnixStream::connect(&socket).unwrap();
+    write_asked(
+        &mut stream,
+        &Asked::Keep(RunRequest {
+            argv: vec![b"wait".to_vec()],
+            dir: None,
+            env: vec![],
+        }),
+    )
+    .unwrap();
+    let answer = read_frame(&mut stream, ANSWER_LIMIT)
+        .unwrap()
+        .map(|frame| Answer::decode(&frame).unwrap());
+    let Some(Answer::Kept {
+        number, checked, ..
+    }) = answer
+    else {
+        panic!("expected Kept, got {answer:?}");
+    };
+    let (state, image) = kept_files(&scratch, number);
+    let kept_len = fs::metadata(&image).unwrap().len();
+    assert!(
+        kept_len < (1 << 20),
+        "kept image ({kept_len} bytes) must reference shared pack instead of copying 4 MiB"
+    );
+    let mapped = poet_vm_layer::MappedImage::open_with(&image, None, &[pack_img.as_path()])
+        .expect("kept image opens with shared pack");
+    let entry = mapped
+        .image()
+        .find(b"pack/blob.bin")
+        .unwrap()
+        .expect("pack/blob.bin present");
+    assert_eq!(mapped.image().content(&entry).unwrap().len(), payload.len());
+
+    let clone_socket = dir.path().join("c.sock");
+    let clone_args = CloneArgs {
+        socket: clone_socket.clone(),
+        state,
+        image: image.clone(),
+        shared: shared_for_clone,
+        priority: ClonePriority::Normal,
+    };
+    std::thread::spawn(move || {
+        poet_sandbox_engine::runner::serve_clone(clone_args, &mut FakePlatform)
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while UnixStream::connect(&clone_socket).is_err() {
+        assert!(
+            Instant::now() < deadline,
+            "clone runner did not open its socket"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut stream = UnixStream::connect(&clone_socket).unwrap();
+    write_asked(&mut stream, &Asked::CheckedClone(checked, b"pack".to_vec())).unwrap();
+    let answer = read_frame(&mut stream, ANSWER_LIMIT)
+        .unwrap()
+        .map(|frame| Answer::decode(&frame).unwrap());
+    let mut expected = b"got:pack".to_vec();
+    expected.extend_from_slice(image.file_name().unwrap().as_encoded_bytes());
+    expected.extend_from_slice(b":Normal:shared=1");
     assert_eq!(stdout_of(answer), expected);
 }

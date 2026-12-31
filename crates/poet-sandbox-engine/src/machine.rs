@@ -139,11 +139,13 @@ impl Machine for BelljarMachine {
             source,
         })?;
         let args = RunnerArgs::for_world(world, socket.clone(), scratch.clone());
+        let shared = args.shared_paths();
         let service = self.starter.start(args.to_command_line(), &socket)?;
         Ok(Box::new(BelljarGuest {
             service,
             socket,
             scratch,
+            shared,
             world_peak: None,
             identities: Default::default(),
             starter: self.starter.clone(),
@@ -341,6 +343,8 @@ struct BelljarGuest {
     socket: PathBuf,
     /// The runner's scratch folder, where it keeps worlds for clones.
     scratch: PathBuf,
+    /// The shared images (root image, disks, seeds) in order, passed to clone runners.
+    shared: Vec<PathBuf>,
     /// Only files written by this guest can carry a prior check to its clones.
     identities: std::collections::BTreeMap<PathBuf, ([u64; 7], bool)>,
     /// The most memory a world of this guest held at once, over its commands.
@@ -464,12 +468,18 @@ fn exit_of(end: End, lost: impl FnOnce(String) -> Error) -> Result<GuestExit, Er
 
 /// Read only workspace metadata after the runner has stopped. No path in the layer
 /// is opened on the host. A clone's private folder goes away after this read.
-fn clone_changes(image: &Path, layer: &Path) -> io::Result<poet_sandbox::Changeset> {
+fn clone_changes(
+    image: &Path,
+    shared: &[PathBuf],
+    layer: &Path,
+) -> io::Result<poet_sandbox::Changeset> {
     use poet_sandbox::{Change, Changeset, Kind};
     use poet_vm_image::layer::{Change as Edit, LayerView};
 
     let invalid = |e: &dyn std::fmt::Display| io::Error::other(e.to_string());
-    let mapped = poet_vm_layer::MappedImage::open(image).map_err(|e| invalid(&e))?;
+    let shared_refs: Vec<&Path> = shared.iter().map(PathBuf::as_path).collect();
+    let mapped = poet_vm_layer::MappedImage::open_with(image, None, &shared_refs)
+        .map_err(|e| invalid(&e))?;
     let image = mapped.image();
     let file = std::fs::File::open(layer)?;
     // SAFETY: this file belongs to this clone's private scratch directory.
@@ -532,6 +542,7 @@ struct BelljarClone {
     stream: UnixStream,
     watch: CommandWatch,
     image: Option<PathBuf>,
+    shared: Vec<PathBuf>,
     folder: TempDir,
 }
 
@@ -590,7 +601,7 @@ impl CloneRun for BelljarClone {
         let usage = stopped?;
         let changes = match (&self.image, outcome.exit) {
             (Some(image), GuestExit::Code(_)) => {
-                clone_changes(image, &self.folder.path().join("clone.layer"))
+                clone_changes(image, &self.shared, &self.folder.path().join("clone.layer"))
                     .map_err(Error::GuestLost)?
             }
             _ => Default::default(),
@@ -737,6 +748,7 @@ impl Guest for BelljarGuest {
             socket: socket.clone(),
             state: source.state.clone(),
             image: source.image.clone(),
+            shared: self.shared.clone(),
             priority: command.priority,
         };
         let mut service = self.starter.start(args.to_command_line(), &socket)?;
@@ -775,6 +787,7 @@ impl Guest for BelljarGuest {
                 .get(&source.state)
                 .filter(|(_, writable)| *writable)
                 .map(|_| source.image.clone()),
+            shared: self.shared.clone(),
             folder,
         }))
     }
