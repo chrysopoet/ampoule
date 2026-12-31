@@ -119,6 +119,9 @@ pub struct SeedPlan {
     pub mark_key: String,
     /// Guest shell script executed during a cold fill session.
     pub fill_script: String,
+    /// Hosts granted ONLY during isolated manifest-only zero-config seed fill sessions
+    /// (official registries plus any pinned `git+https://` hosts from `Cargo.lock`).
+    pub fill_hosts: Vec<String>,
     /// Seed images created from the fill session and mounted on warm runs.
     pub artifacts: Vec<SeedArtifact>,
     /// Environment variables exported with `${VAR:-default}` on warm runs.
@@ -497,6 +500,14 @@ fn read_key_files<E>(
     Ok(out)
 }
 
+fn default_fill_hosts(language: Language) -> Vec<String> {
+    language
+        .registry_hosts()
+        .iter()
+        .map(|h| (*h).to_string())
+        .collect()
+}
+
 fn plan_rust<E>(
     root: &Path,
     repo_files: &[String],
@@ -506,10 +517,19 @@ fn plan_rust<E>(
     let Some(lock) = read(&root.join("Cargo.lock"))? else {
         return Ok(None);
     };
-    let packages = match std::str::from_utf8(&lock).ok().and_then(cargo_packages) {
+    let Ok(lock_str) = std::str::from_utf8(&lock) else {
+        return Ok(None);
+    };
+    let packages = match cargo_packages(lock_str) {
         Some(p) if !p.is_empty() => p,
         _ => return Ok(None),
     };
+    let mut fill_hosts = default_fill_hosts(Language::Rust);
+    for host in cargo_git_hosts(lock_str) {
+        if !fill_hosts.contains(&host) {
+            fill_hosts.push(host);
+        }
+    }
     let files = read_key_files(root, &rust_key_files(repo_files), read)?;
     let k = key(Language::Rust, &lock, &files, policy_lock);
     let pkg_prefix = label_prefix(root, Language::Rust, "pkg");
@@ -533,6 +553,7 @@ fn plan_rust<E>(
         mark_key: label(root, Language::Rust, "fill", &k),
         key: k,
         fill_script: RUST_FILL_SCRIPT.into(),
+        fill_hosts,
         artifacts,
         env_defaults: vec![
             ("CARGO_HOME".into(), format!("/work/{RUST_CARGO_HOME_PATH}")),
@@ -565,6 +586,7 @@ fn plan_go<E>(
         mark_key: label(root, Language::Go, "fill", &k),
         key: k.clone(),
         fill_script: GO_FILL_SCRIPT.into(),
+        fill_hosts: default_fill_hosts(Language::Go),
         artifacts: vec![SeedArtifact {
             path: GO_SEED_PATH.into(),
             only: Vec::new(),
@@ -632,6 +654,7 @@ fn plan_node<E>(
         mark_key: label(root, Language::Node, "fill", &k),
         key: k,
         fill_script: script.into(),
+        fill_hosts: default_fill_hosts(Language::Node),
         artifacts,
         env_defaults: vec![
             (
@@ -677,6 +700,7 @@ fn plan_python<E>(
         mark_key: label(root, Language::Python, "fill", &k),
         key: k.clone(),
         fill_script: PYTHON_FILL_SCRIPT.into(),
+        fill_hosts: default_fill_hosts(Language::Python),
         artifacts: vec![SeedArtifact {
             path: PYTHON_SEED_PATH.into(),
             only: Vec::new(),
@@ -755,6 +779,86 @@ pub fn cargo_packages(lock: &str) -> Option<BTreeSet<String>> {
         };
     }
     Some(sourced.difference(&local).cloned().collect())
+}
+
+/// Extracts validated plain DNS hostnames from pinned `git+https://` package sources in
+/// `Cargo.lock`, sorted and deduplicated.
+///
+/// Only `git+https://` sources are considered; registry sources (`registry+https://`,
+/// `sparse+https://`), non-HTTPS git schemes, IP literals, single-label hosts and malformed
+/// authorities are ignored.
+pub fn cargo_git_hosts(lock: &str) -> Vec<String> {
+    let Ok(table) = lock.parse::<toml::Table>() else {
+        return Vec::new();
+    };
+    let Some(list) = table.get("package").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut hosts = BTreeSet::new();
+    for package in list {
+        let Some(source) = package
+            .as_table()
+            .and_then(|t| t.get("source"))
+            .and_then(|v| v.as_str())
+        else {
+            continue;
+        };
+        if let Some(host) = parse_git_https_host(source) {
+            hosts.insert(host);
+        }
+    }
+    hosts.into_iter().collect()
+}
+
+fn parse_git_https_host(source: &str) -> Option<String> {
+    let rest = source.strip_prefix("git+https://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() {
+        return None;
+    }
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    if host_port.starts_with('[') {
+        return None;
+    }
+    let host = match host_port.split_once(':') {
+        Some((h, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => h,
+        Some(_) => return None,
+        None => host_port,
+    };
+    let lower = host.to_ascii_lowercase();
+    if is_plain_dns_host(&lower) {
+        Some(lower)
+    } else {
+        None
+    }
+}
+
+fn is_plain_dns_host(host: &str) -> bool {
+    if host.is_empty() || host.len() > 253 || !host.contains('.') {
+        return false;
+    }
+    let mut last_label = "";
+    for label in host.split('.') {
+        if label.is_empty() || label.len() > 63 {
+            return false;
+        }
+        let bytes = label.as_bytes();
+        if !(bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+            || !(bytes[bytes.len() - 1].is_ascii_lowercase()
+                || bytes[bytes.len() - 1].is_ascii_digit())
+        {
+            return false;
+        }
+        if !bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+        {
+            return false;
+        }
+        last_label = label;
+    }
+    // Reject IPv4 literals and purely numeric TLDs.
+    last_label.bytes().any(|b| b.is_ascii_lowercase())
 }
 
 fn is_plain_name(name: &str) -> bool {
@@ -837,5 +941,81 @@ mod tests {
         assert!(wrapped.contains("export CARGO_NET_OFFLINE=\"${CARGO_NET_OFFLINE:-true}\"; "));
         assert!(wrapped.contains("export PATH='/work/.ampoule-seed/python/venv/bin':\"$PATH\"; "));
         assert!(wrapped.ends_with("cargo test"));
+    }
+
+    #[test]
+    fn cargo_git_hosts_extracts_validated_https_hosts_only() {
+        let lock = r#"
+version = 4
+
+[[package]]
+name = "local-crate"
+version = "0.1.0"
+
+[[package]]
+name = "serde"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "sparse-crate"
+version = "1.0.0"
+source = "sparse+https://index.crates.io/"
+
+[[package]]
+name = "sequester"
+version = "0.1.0"
+source = "git+https://GitHub.com/chrysopoet/sequester?tag=v0.1.0#abcdef"
+
+[[package]]
+name = "sequester-dup"
+version = "0.1.0"
+source = "git+https://github.com/chrysopoet/other#123456"
+
+[[package]]
+name = "gitlab-crate"
+version = "0.2.0"
+source = "git+https://token@git.example.org:443/team/repo.git?rev=deadbeef#deadbeef"
+
+[[package]]
+name = "ssh-crate"
+version = "0.1.0"
+source = "git+ssh://git@ssh.example.org/team/repo.git#111"
+
+[[package]]
+name = "http-crate"
+version = "0.1.0"
+source = "git+http://insecure.example.org/team/repo.git#222"
+
+[[package]]
+name = "ip-crate"
+version = "0.1.0"
+source = "git+https://169.254.169.254/latest/meta-data#333"
+
+[[package]]
+name = "ipv6-crate"
+version = "0.1.0"
+source = "git+https://[::1]/repo#444"
+
+[[package]]
+name = "localhost-crate"
+version = "0.1.0"
+source = "git+https://localhost/repo#555"
+
+[[package]]
+name = "bad-port-crate"
+version = "0.1.0"
+source = "git+https://bad.example.org:notaport/repo#666"
+
+[[package]]
+name = "bad-label-crate"
+version = "0.1.0"
+source = "git+https://-bad.example.org/repo#777"
+"#;
+        assert_eq!(
+            cargo_git_hosts(lock),
+            vec!["git.example.org".to_string(), "github.com".to_string()]
+        );
+        assert!(cargo_git_hosts("not valid toml = = =").is_empty());
     }
 }
