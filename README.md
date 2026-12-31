@@ -37,7 +37,7 @@ brew install chrysopoet/tap/ampoule
 Download `ampoule-<version>-aarch64-apple-darwin.tar.gz` and `SHA256SUMS` from GitHub Releases, verify the checksum, extract to a prefix, and add its `bin/` directory to `PATH` (its helpers live in `libexec/` with the `com.apple.security.hypervisor` entitlement already signed):
 
 ```sh
-tar -xzf ampoule-0.1.4-aarch64-apple-darwin.tar.gz -C ~/.local --strip-components=1
+tar -xzf ampoule-0.1.5-aarch64-apple-darwin.tar.gz -C ~/.local --strip-components=1
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
