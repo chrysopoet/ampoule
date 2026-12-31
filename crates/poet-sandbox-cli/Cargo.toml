@@ -21,34 +21,34 @@ start-profile = ["poet-sandbox/start-profile"]
 [dependencies]
 poet-proc.workspace = true
 poet-proc-process.workspace = true
-poet-sandbox = { version = "0.2.0", path = "../poet-sandbox" }
-poet-sandbox-policy = { version = "0.2.0", path = "../poet-sandbox-policy" }
-poet-sandbox-data = { version = "0.2.0", path = "../poet-sandbox-data" }
-poet-sandbox-appsandbox = { version = "0.2.0", path = "../poet-sandbox-appsandbox" }
-poet-sandbox-landlock = { version = "0.2.0", path = "../poet-sandbox-landlock" }
-poet-sandbox-receipt = { version = "0.2.0", path = "../poet-sandbox-receipt" }
-poet-sandbox-secrets = { version = "0.2.0", path = "../poet-sandbox-secrets" }
-poet-sandbox-packs = { version = "0.2.0", path = "../poet-sandbox-packs" }
-poet-sandbox-hook = { version = "0.2.0", path = "../poet-sandbox-hook" }
+poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
+poet-sandbox-policy = { version = "0.2.1", path = "../poet-sandbox-policy" }
+poet-sandbox-data = { version = "0.2.1", path = "../poet-sandbox-data" }
+poet-sandbox-appsandbox = { version = "0.2.1", path = "../poet-sandbox-appsandbox" }
+poet-sandbox-landlock = { version = "0.2.1", path = "../poet-sandbox-landlock" }
+poet-sandbox-receipt = { version = "0.2.1", path = "../poet-sandbox-receipt" }
+poet-sandbox-secrets = { version = "0.2.1", path = "../poet-sandbox-secrets" }
+poet-sandbox-packs = { version = "0.2.1", path = "../poet-sandbox-packs" }
+poet-sandbox-hook = { version = "0.2.1", path = "../poet-sandbox-hook" }
 clap.workspace = true
 ctrlc = { version = "3", features = ["termination"] }
 serde_json.workspace = true
 
-poet-sandbox-vm = { version = "0.2.0", path = "../poet-sandbox-vm" }
+poet-sandbox-vm = { version = "0.2.1", path = "../poet-sandbox-vm" }
 
 # The command runs the VM sandbox only where it exists (Unix, ADR cz6e); its composition is
 # `poet-sandbox-vm`'s, with `poet-sandbox-install`'s install world for the packs.
 [target.'cfg(unix)'.dependencies]
-poet-sandbox-install = { version = "0.2.0", path = "../poet-sandbox-install" }
+poet-sandbox-install = { version = "0.2.1", path = "../poet-sandbox-install" }
 rustix = { version = "1", features = ["termios", "std"] }
 
 [dev-dependencies]
 toml = "0.8"
 # A test makes a kept copy the way a sandbox session leaves one.
-poet-sandbox-clone = { version = "0.2.0", path = "../poet-sandbox-clone" }
-poet-sandbox-upper = { version = "0.2.0", path = "../poet-sandbox-upper" }
-poet-sandbox-receipt = { version = "0.2.0", path = "../poet-sandbox-receipt" }
-poet-sandbox-testkit = { version = "0.2.0", path = "../poet-sandbox-testkit" }
+poet-sandbox-clone = { version = "0.2.1", path = "../poet-sandbox-clone" }
+poet-sandbox-upper = { version = "0.2.1", path = "../poet-sandbox-upper" }
+poet-sandbox-receipt = { version = "0.2.1", path = "../poet-sandbox-receipt" }
+poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }
 jsonschema = "0.64"
 tempfile = "3"
 poet-workspace.workspace = true

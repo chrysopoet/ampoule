@@ -35,7 +35,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 rust-version = "1.89"
 publish = true
@@ -56,12 +56,12 @@ poet-seal-aws-lc = { git = "https://github.com/chrysopoet/seal", tag = "v0.2.0" 
 poet-proxy = { git = "https://github.com/chrysopoet/proxy", tag = "v0.2.0" }
 poet-proxy-relay = { git = "https://github.com/chrysopoet/proxy", tag = "v0.2.0" }
 poet-proxy-toml = { git = "https://github.com/chrysopoet/proxy", tag = "v0.2.0" }
-poet-vm = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.0" }
-poet-vm-hvf = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.0" }
-poet-vm-image = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.0" }
-poet-vm-layer = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.0" }
-poet-vm-erofs = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.0" }
-poet-vm-testkit = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.0" }
+poet-vm = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.1" }
+poet-vm-hvf = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.1" }
+poet-vm-image = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.1" }
+poet-vm-layer = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.1" }
+poet-vm-erofs = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.1" }
+poet-vm-testkit = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.1" }
 
 [workspace.lints.rust]
 unused_must_use = "warn"

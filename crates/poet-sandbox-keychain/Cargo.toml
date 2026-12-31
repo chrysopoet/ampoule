@@ -14,7 +14,7 @@ workspace = true
 # The adapter is macOS only: the crate is empty on other systems, whose stores are adapters of
 # their own.
 [target.'cfg(target_os = "macos")'.dependencies]
-poet-sandbox-secrets = { version = "0.2.0", path = "../poet-sandbox-secrets" }
+poet-sandbox-secrets = { version = "0.2.1", path = "../poet-sandbox-secrets" }
 # The Keychain's own API, without the TLS features this crate does not use.
 security-framework = { version = "3", default-features = false }
 # Both come with security-framework already: its status codes, and the user's record (the login
@@ -23,4 +23,4 @@ security-framework-sys = { version = "2", default-features = false }
 libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-poet-sandbox-testkit = { version = "0.2.0", path = "../poet-sandbox-testkit" }
+poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }

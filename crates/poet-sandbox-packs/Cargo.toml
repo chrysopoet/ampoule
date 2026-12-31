@@ -16,7 +16,7 @@ workspace = true
 testkit = []
 
 [dependencies]
-poet-sandbox = { version = "0.2.0", path = "../poet-sandbox" }
+poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
 poet-vm-image.workspace = true
 poet-vm-layer.workspace = true
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
@@ -26,9 +26,9 @@ tar = { version = "0.4", default-features = false }
 toml = { version = "0.8", default-features = false, features = ["parse"] }
 
 [dev-dependencies]
-poet-sandbox-image = { version = "0.2.0", path = "../poet-sandbox-image" }
-poet-sandbox-packs = { version = "0.2.0", path = ".", features = ["testkit"] }
-poet-sandbox-testkit = { version = "0.2.0", path = "../poet-sandbox-testkit" }
+poet-sandbox-image = { version = "0.2.1", path = "../poet-sandbox-image" }
+poet-sandbox-packs = { version = "0.2.1", path = ".", features = ["testkit"] }
+poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }
 poet-vm-testkit.workspace = true
 proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"

@@ -14,8 +14,8 @@ workspace = true
 [dependencies]
 poet-proc.workspace = true
 poet-proc-testkit.workspace = true
-poet-sandbox = { version = "0.2.0", path = "../poet-sandbox" }
-poet-sandbox-secrets = { version = "0.2.0", path = "../poet-sandbox-secrets" }
-poet-sandbox-packs = { version = "0.2.0", path = "../poet-sandbox-packs" }
+poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
+poet-sandbox-secrets = { version = "0.2.1", path = "../poet-sandbox-secrets" }
+poet-sandbox-packs = { version = "0.2.1", path = "../poet-sandbox-packs" }
 sha2 = { version = "0.11", default-features = false }
 tempfile = "3"
