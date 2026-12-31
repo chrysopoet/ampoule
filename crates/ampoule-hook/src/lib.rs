@@ -1115,9 +1115,9 @@ fn fill_plan(
 ) -> Result<Vec<Seed>, Error> {
     let mut allow_hosts = request.allow_hosts.clone();
     if policy.is_none() {
-        for reg in plan.language.registry_hosts() {
-            if !allow_hosts.iter().any(|h| h == reg) {
-                allow_hosts.push((*reg).to_string());
+        for host in &plan.fill_hosts {
+            if !allow_hosts.iter().any(|h| h == host) {
+                allow_hosts.push(host.clone());
             }
         }
     }

@@ -689,3 +689,101 @@ fn leading_cd_resolves_nested_repos_absolute_paths_and_subdirectories() {
     assert_eq!(sub_session.dir.as_deref(), Some("/work/crates/sub"));
     assert_eq!(sub_session.argv, vec!["sh", "-c", "cargo test"]);
 }
+
+#[test]
+fn rust_zero_config_fill_allows_pinned_git_https_hosts_only_during_fill() {
+    let lock = r#"
+version = 4
+
+[[package]]
+name = "demo"
+version = "0.1.0"
+
+[[package]]
+name = "serde"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "sequester"
+version = "0.1.0"
+source = "git+https://github.com/chrysopoet/sequester?tag=v0.1.0#abcdef0123456789"
+"#;
+    let host = FakeHost::repo("/repo")
+        .with_policy(PolicyState::NoWorkspace)
+        .with_repo_files(&["Cargo.toml", "Cargo.lock"])
+        .with_file("/repo/Cargo.toml", "[package]\nname = \"demo\"\n")
+        .with_file("/repo/Cargo.lock", lock);
+
+    let req = RunRequest {
+        dir: PathBuf::from("/repo"),
+        command: "cargo test".into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: true,
+        allow_hosts: vec![],
+        zero_config: true,
+    };
+
+    // Cold run: fill session gets crates.io + github.com; user command session stays offline.
+    let first = run(&host, &req, &mut |_, _| {}).unwrap();
+    assert!(matches!(
+        first.seeds.as_slice(),
+        [e] if e.language == Language::Rust && matches!(e.status, SeedStatus::Made { .. })
+    ));
+    {
+        let sessions = host.sessions.borrow();
+        assert_eq!(sessions.len(), 2);
+        assert_eq!(
+            sessions[0].allow_hosts,
+            vec!["index.crates.io", "static.crates.io", "github.com"]
+        );
+        assert!(sessions[1].allow_hosts.is_empty());
+    }
+
+    // Warm run: zero fill sessions, user session stays offline.
+    let second = run(&host, &req, &mut |_, _| {}).unwrap();
+    assert!(matches!(
+        second.seeds.as_slice(),
+        [e] if e.language == Language::Rust && matches!(e.status, SeedStatus::Used { .. })
+    ));
+    let sessions = host.sessions.borrow();
+    assert_eq!(sessions.len(), 3);
+    assert!(sessions[2].allow_hosts.is_empty());
+}
+
+#[test]
+fn explicit_policy_does_not_receive_auto_rust_git_hosts() {
+    let lock = r#"
+version = 4
+
+[[package]]
+name = "sequester"
+version = "0.1.0"
+source = "git+https://github.com/chrysopoet/sequester?tag=v0.1.0#abcdef0123456789"
+"#;
+    let mut host = FakeHost::repo("/repo")
+        .with_repo_files(&["Cargo.toml", "Cargo.lock"])
+        .with_file("/repo/Cargo.toml", "[package]\nname = \"demo\"\n")
+        .with_file("/repo/Cargo.lock", lock);
+    host.policy = Some(PolicyState::Present(PathBuf::from("/ws/policy.toml")));
+
+    let req = RunRequest {
+        dir: PathBuf::from("/repo"),
+        command: "cargo test".into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: true,
+        allow_hosts: vec![],
+        zero_config: false,
+    };
+    let report = run(&host, &req, &mut |_, _| {}).unwrap();
+    assert!(matches!(
+        report.seeds.as_slice(),
+        [e] if e.language == Language::Rust && matches!(e.status, SeedStatus::Made { .. })
+    ));
+    let sessions = host.sessions.borrow();
+    assert_eq!(sessions.len(), 2);
+    assert!(sessions[0].allow_hosts.is_empty());
+    assert!(sessions[1].allow_hosts.is_empty());
+}
