@@ -23,6 +23,8 @@ struct FakeHost {
     deleted_kept: RefCell<Vec<String>>,
     deleted_seeds: RefCell<Vec<String>>,
     fail_fill_for: RefCell<BTreeSet<String>>,
+    fill_policy_line: RefCell<Option<String>>,
+    session_error: RefCell<Option<Error>>,
     run_exit: RefCell<Exit>,
     run_changes: RefCell<(Counts, BTreeSet<String>, Counts)>,
     run_policy_line: RefCell<Option<String>>,
@@ -45,6 +47,8 @@ impl FakeHost {
             deleted_kept: RefCell::new(Vec::new()),
             deleted_seeds: RefCell::new(Vec::new()),
             fail_fill_for: RefCell::new(BTreeSet::new()),
+            fill_policy_line: RefCell::new(None),
+            session_error: RefCell::new(None),
             run_exit: RefCell::new(Exit::Code(0)),
             run_changes: RefCell::new((Counts::default(), BTreeSet::new(), Counts::default())),
             run_policy_line: RefCell::new(None),
@@ -109,6 +113,9 @@ impl Host for FakeHost {
         event: &mut dyn FnMut(SessionEvent),
     ) -> Result<(), Error> {
         self.sessions.borrow_mut().push(request.clone());
+        if let Some(err) = self.session_error.borrow().clone() {
+            return Err(err);
+        }
         let mut n = self.counter.borrow_mut();
         *n += 1;
         let kept_id = format!("{:032x}", *n);
@@ -136,7 +143,7 @@ impl Host for FakeHost {
                 changes: Counts::default(),
                 paths: BTreeSet::new(),
                 ignored: Counts::default(),
-                policy_line: None,
+                policy_line: self.fill_policy_line.borrow().clone(),
                 receipt: r#"{"receipt":{},"signature":{}}"#.into(),
             }));
             return Ok(());
@@ -786,4 +793,266 @@ source = "git+https://github.com/chrysopoet/sequester?tag=v0.1.0#abcdef012345678
     assert_eq!(sessions.len(), 2);
     assert!(sessions[0].allow_hosts.is_empty());
     assert!(sessions[1].allow_hosts.is_empty());
+}
+
+#[test]
+fn guest_absent_helpers_and_wrappers_pass_through_to_host() {
+    let cfg = Config::parse("hook.toml", r#"commands = ["cargo test", "cargo clippy"]"#).unwrap();
+    let host = FakeHost::repo("/repo");
+
+    for cmd in [
+        "which ledgerbook && cargo test",
+        "time cargo test",
+        "builtin echo hi && cargo test",
+        "[[ -f Cargo.toml ]] && cargo test",
+        "cargo test -- --format=json | jq .",
+        "shasum Cargo.lock && cargo test",
+    ] {
+        assert_eq!(
+            decide(&cfg, &call("/repo", cmd), &host),
+            Verdict::Pass(Pass::NotNamed),
+            "expected Pass(NotNamed) for guest-absent helper in `{cmd}`"
+        );
+    }
+}
+
+#[test]
+fn manifest_path_and_project_dir_flags_resolve_nested_repos_and_rewrite_for_guest() {
+    let cfg = Config::parse(
+        "hook.toml",
+        r#"commands = ["cargo test", "cargo clippy", "go test", "npm test", "uv run"]"#,
+    )
+    .unwrap();
+    let host = FakeHost::repo("/parent")
+        .with_policy(PolicyState::NoWorkspace)
+        .with_dir("/parent", Some("/parent"))
+        .with_dir("/parent/repos/cr8work/src", Some("/parent/repos/cr8work/src"))
+        .with_dir("/parent/repos/graft/src", Some("/parent/repos/graft/src"))
+        .with_dir(
+            "/parent/repos/graft/src/integration",
+            Some("/parent/repos/graft/src"),
+        )
+        .with_dir("/parent/repos/mygo", Some("/parent/repos/mygo"))
+        .with_dir("/parent/repos/mynode", Some("/parent/repos/mynode"))
+        .with_dir("/parent/repos/mypy", Some("/parent/repos/mypy"))
+        .with_dir("/tmp/not-a-repo", None)
+        .with_repo_files(&["Cargo.toml", "Cargo.lock"])
+        .with_file(
+            "/parent/repos/cr8work/src/Cargo.toml",
+            "[package]\nname = \"cr8work\"\n",
+        )
+        .with_file(
+            "/parent/repos/cr8work/src/Cargo.lock",
+            "version = 4\n[[package]]\nname = \"clap\"\nversion = \"4.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+        );
+
+    // 1. Relative `--manifest-path` to nested repo root resolves to nested repo and mounts its seed.
+    assert_eq!(
+        decide(
+            &cfg,
+            &call(
+                "/parent",
+                "cargo test --manifest-path repos/cr8work/src/Cargo.toml --locked --offline | tail -n 10"
+            ),
+            &host
+        ),
+        Verdict::Claim {
+            kind: "cargo test".into(),
+            root: PathBuf::from("/parent/repos/cr8work/src"),
+        }
+    );
+    let req = RunRequest {
+        dir: PathBuf::from("/parent"),
+        command: "cargo test --manifest-path repos/cr8work/src/Cargo.toml --locked --offline"
+            .into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: true,
+        allow_hosts: vec![],
+        zero_config: true,
+    };
+    let report = run(&host, &req, &mut |_, _| {}).unwrap();
+    assert!(matches!(
+        report.seeds.as_slice(),
+        [e] if e.language == Language::Rust && matches!(e.status, SeedStatus::Made { .. })
+    ));
+    let sessions = host.sessions.borrow();
+    let run_session = sessions.last().unwrap();
+    assert_eq!(run_session.root, PathBuf::from("/parent/repos/cr8work/src"));
+    assert_eq!(run_session.dir, None);
+    assert!(
+        run_session.argv[2]
+            .ends_with("cargo test --manifest-path /work/Cargo.toml --locked --offline"),
+        "unexpected guest script: {}",
+        run_session.argv[2]
+    );
+    drop(sessions);
+
+    // 2. Nested repo subdir + `=` form + absolute host path rewrite cleanly to `/work/...`.
+    let sub_req = RunRequest {
+        dir: PathBuf::from("/parent"),
+        command:
+            "cargo test --offline --manifest-path=/parent/repos/graft/src/integration/Cargo.toml"
+                .into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: false,
+        allow_hosts: vec![],
+        zero_config: true,
+    };
+    run(&host, &sub_req, &mut |_, _| {}).unwrap();
+    let sessions = host.sessions.borrow();
+    let sub_session = sessions.last().unwrap();
+    assert_eq!(sub_session.root, PathBuf::from("/parent/repos/graft/src"));
+    assert_eq!(sub_session.dir, None);
+    assert_eq!(
+        sub_session.argv,
+        vec![
+            "sh",
+            "-c",
+            "cargo test --offline --manifest-path=/work/integration/Cargo.toml"
+        ]
+    );
+    drop(sessions);
+
+    // 3. Go `-C`, npm `--prefix`, and uv `--project` resolve to their nested repos too.
+    assert_eq!(
+        decide(&cfg, &call("/parent", "go test -C repos/mygo ./..."), &host),
+        Verdict::Claim {
+            kind: "go test".into(),
+            root: PathBuf::from("/parent/repos/mygo"),
+        }
+    );
+    assert_eq!(
+        decide(
+            &cfg,
+            &call("/parent", "npm test --prefix repos/mynode"),
+            &host
+        ),
+        Verdict::Claim {
+            kind: "npm test".into(),
+            root: PathBuf::from("/parent/repos/mynode"),
+        }
+    );
+    assert_eq!(
+        decide(
+            &cfg,
+            &call("/parent", "uv run --project repos/mypy pytest"),
+            &host
+        ),
+        Verdict::Claim {
+            kind: "uv run".into(),
+            root: PathBuf::from("/parent/repos/mypy"),
+        }
+    );
+
+    // 4. Compound command targeting two distinct nested repos passes through cleanly.
+    assert_eq!(
+        decide(
+            &cfg,
+            &call(
+                "/parent",
+                "cargo test --manifest-path repos/cr8work/src/Cargo.toml && cargo test --manifest-path repos/graft/src/integration/Cargo.toml"
+            ),
+            &host
+        ),
+        Verdict::Pass(Pass::MultipleRepositories)
+    );
+
+    // 5. Mixing a nested `--manifest-path` with an implicit outer-repo command passes through.
+    assert_eq!(
+        decide(
+            &cfg,
+            &call(
+                "/parent",
+                "cargo test --manifest-path repos/cr8work/src/Cargo.toml && cargo clippy"
+            ),
+            &host
+        ),
+        Verdict::Pass(Pass::MultipleRepositories)
+    );
+
+    // 6. `--manifest-path` pointing outside any Git repository passes through.
+    assert_eq!(
+        decide(
+            &cfg,
+            &call(
+                "/parent",
+                "cargo test --manifest-path /tmp/not-a-repo/Cargo.toml"
+            ),
+            &host
+        ),
+        Verdict::Pass(Pass::NotInRepository)
+    );
+}
+
+#[test]
+fn failed_seed_fill_surfaces_refused_hosts_policy_hint() {
+    let mut host = FakeHost::repo("/repo")
+        .with_repo_files(&["Cargo.toml", "Cargo.lock"])
+        .with_file("/repo/Cargo.toml", "[package]\nname = \"demo\"\n")
+        .with_file(
+            "/repo/Cargo.lock",
+            "version = 4\n[[package]]\nname = \"ledgerbook\"\nversion = \"0.1.0\"\nsource = \"git+https://github.com/chrysopoet/ledgerbook?tag=v0.1.0#abcdef\"\n",
+        );
+    host.policy = Some(PolicyState::Present(PathBuf::from("/ws/policy.toml")));
+    host.fail_fill_for
+        .borrow_mut()
+        .insert("ampoule-seed-rust".into());
+    *host.fill_policy_line.borrow_mut() =
+        Some(r#"hosts = ["index.crates.io", "static.crates.io", "github.com"]"#.into());
+
+    let req = RunRequest {
+        dir: PathBuf::from("/repo"),
+        command: "cargo test".into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: true,
+        allow_hosts: vec![],
+        zero_config: false,
+    };
+    let report = run(&host, &req, &mut |_, _| {}).unwrap();
+    let Some(SeedStatus::FillFailed { reason }) = report.seeds.first().map(|s| &s.status) else {
+        panic!("expected FillFailed, got {:?}", report.seeds);
+    };
+    assert!(
+        reason.contains(r#"hosts = ["index.crates.io", "static.crates.io", "github.com"]"#),
+        "expected policy_line hint in fill failure reason, got: {reason}"
+    );
+}
+
+#[test]
+fn transient_sandbox_unavailable_does_not_write_failed_seed_marker() {
+    let host = FakeHost::repo("/repo")
+        .with_repo_files(&["Cargo.toml", "Cargo.lock"])
+        .with_file("/repo/Cargo.toml", "[package]\nname = \"demo\"\n")
+        .with_file(
+            "/repo/Cargo.lock",
+            "version = 4\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+        );
+    *host.session_error.borrow_mut() = Some(Error::SandboxFailed {
+        code: Some("sandbox_unavailable".into()),
+        detail: "missing hypervisor entitlement".into(),
+    });
+
+    let req = RunRequest {
+        dir: PathBuf::from("/repo"),
+        command: "cargo test".into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: true,
+        allow_hosts: vec![],
+        zero_config: false,
+    };
+    let err = run(&host, &req, &mut |_, _| {}).unwrap_err();
+    assert_eq!(err.code(), "sandbox_failed");
+    assert!(
+        !host
+            .files
+            .borrow()
+            .keys()
+            .any(|p| p.to_string_lossy().ends_with(".failed")),
+        "sandbox_unavailable must not leave a permanent .failed seed marker: {:?}",
+        host.files.borrow().keys().collect::<Vec<_>>()
+    );
 }
