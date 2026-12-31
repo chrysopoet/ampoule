@@ -56,12 +56,14 @@ pub fn run(args: Args, as_json: bool) -> Result<Answer, CliError> {
         .unwrap_or_else(|| PathBuf::from("poet-sandbox"));
     let condenser = find_program(
         &[
+            "POET_SANDBOX_HOOK_FILTER",
             "POET_SANDBOX_HOOK_CONDENSER",
             "AMPOULE_HOOK_CONDENSER",
             "SANDBOXED_CONDENSER",
         ],
-        "condenser",
-    );
+        "poet-filter",
+    )
+    .or_else(|| find_program(&[], "condenser"));
     let system = System { sandbox, condenser };
     let request = RunRequest {
         dir,

@@ -1,5 +1,5 @@
-//! The `ampoule-hook` command: coding-agent PreToolUse hook, compound shell runner with automatic
-//! multi-language read-only build seeds, hook installer and MCP stdio server.
+//! The `poet-sandbox-hook` command: coding-agent PreToolUse hook, compound shell runner with
+//! automatic multi-language read-only build seeds, hook installer and MCP stdio server.
 
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -17,28 +17,28 @@ use poet_sandbox_hook::{
 use serde_json::json;
 
 const HELP: &str = "\
-Routes coding-agent builds, tests and compound shell commands into ampoule's Linux VM sandbox,
+Routes coding-agent builds, tests and compound shell commands into poet-sandbox's Linux VM sandbox,
 with automatic read-only build seeds (Rust, Go, Node, Python) and reviewable patch output.
 
-Usage: ampoule-hook <COMMAND>
+Usage: poet-sandbox-hook <COMMAND>
 
 Commands:
   hook [--config FILE] [--default-config FILE] [--then PROGRAM ARGS...]
       Coding-agent PreToolUse hook for Bash and camelCase `run_command` tools. Reads hook JSON on
       stdin. Claims matching simple or compound shell commands (&&, |, ;, redirects, cd) inside
-      Git repositories and rewrites them to `ampoule-hook run` with allow. Unclaimed commands pass
+      Git repositories and rewrites them to `poet-sandbox-hook run` with allow. Unclaimed commands pass
       to `--then` or untouched (`{}` for camelCase payloads).
-      [config: --config, AMPOULE_HOOK_CONFIG, SANDBOXED_CONFIG, .ampoule/hook.toml, --default-config]
+      [config: --config, POET_SANDBOX_HOOK_CONFIG, AMPOULE_HOOK_CONFIG, SANDBOXED_CONFIG, .poet-sandbox/hook.toml, .ampoule/hook.toml, --default-config]
   run [--dir DIR] [--allow-host HOST]... [--no-seed] [--no-condense] [--require-policy] [--json] -- COMMAND...
-      Runs a simple or compound shell command via `sh -c` in an isolated ampoule VM session over
+      Runs a simple or compound shell command via `sh -c` in an isolated poet-sandbox VM session over
       the Git repository of DIR (default: current directory). Automatically mounts read-only build
-      seeds for Rust, Go, Node and Python, pipes output through condenser when on PATH, and returns
+      seeds for Rust, Go, Node and Python, pipes output through poet-filter when on PATH, and returns
       reviewable writes as a git patch. Exit 125 on sandbox/runner errors.
   install [--settings FILE] [--config FILE] [--project DIR] [--then PROGRAM ARGS...] [--dry-run] [--json]
-      Installs `ampoule-hook hook` as a Bash PreToolUse hook in an agent's JSON settings file and
-      writes a default `.ampoule/hook.toml` if missing. Preserves all unrelated settings and hooks.
+      Installs `poet-sandbox-hook hook` as a Bash PreToolUse hook in an agent's JSON settings file and
+      writes a default `.poet-sandbox/hook.toml` if missing. Preserves all unrelated settings and hooks.
   uninstall [--settings FILE] [--project DIR] [--dry-run] [--json]
-      Removes `ampoule-hook` entries from an agent's JSON settings file.
+      Removes `poet-sandbox-hook` (and legacy `ampoule-hook`) entries from an agent's JSON settings file.
   mcp [--dir DIR] [--no-seed] [--no-condense]
       Runs a Model Context Protocol (MCP) JSON-RPC 2.0 stdio server exposing `sandbox_exec`,
       `sandbox_status` and `sandbox_read_patch` for local and remote coding agents.
@@ -46,13 +46,13 @@ Commands:
       Prints the JSON Schema of config, hook protocol, run output, install output, MCP tools and
       every error code.
 
-Settings: AMPOULE_HOOK_AMPOULE / SANDBOXED_AMPOULE (default: ampoule on PATH),
-AMPOULE_HOOK_CONDENSER / SANDBOXED_CONDENSER (default: condenser on PATH; `off` to disable).
+Settings: POET_SANDBOX_HOOK_SANDBOX / AMPOULE_HOOK_AMPOULE / SANDBOXED_AMPOULE (default: poet-sandbox on PATH),
+POET_SANDBOX_HOOK_FILTER / AMPOULE_HOOK_CONDENSER / SANDBOXED_CONDENSER (default: poet-filter on PATH; `off` to disable).
 
 Start here:
-  ampoule-hook install --settings .agent/settings.json --dry-run
-  ampoule-hook run -- \"cd crates/foo && cargo test | tail -n 20\"
-  ampoule-hook mcp
+  poet-sandbox-hook install --settings .agent/settings.json --dry-run
+  poet-sandbox-hook run -- \"cd crates/foo && cargo test | tail -n 20\"
+  poet-sandbox-hook mcp
 ";
 
 fn main() -> ExitCode {
@@ -86,7 +86,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("-V" | "--version") => {
-            println!("ampoule-hook {}", env!("CARGO_PKG_VERSION"));
+            println!("poet-sandbox-hook {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
         Some(other) => usage(&format!(

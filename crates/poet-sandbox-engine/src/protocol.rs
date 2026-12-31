@@ -20,7 +20,7 @@ use poet_sandbox_wire::{
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 13;
+pub const PROTOCOL: u32 = 14;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -194,7 +194,7 @@ pub fn help() -> String {
          \x20                              [--skip-ignored] [--seed IMAGE PATH]...]\n\
          \x20                             [--memory-mib MIB] [--cpus N]\n\
          \x20      poet-sandbox-vm-runner --protocol {PROTOCOL} --socket PATH --clone STATE --image IMAGE\n\
-         \x20                             [--priority normal|utility|background]\n\
+         \x20                             [--shared IMAGE]... [--priority normal|utility|background]\n\
          \n\
          It packs the root folder, each grant at its guest path, and the contents of each disk's\n\
          carboy image IMAGE at its guest path, read-only, into one carboy image in DIR, whose files\n\
@@ -344,6 +344,21 @@ impl RunnerArgs {
             memory_mib: Some(world.memory_mib),
             cpus: Some(world.cpus),
         }
+    }
+
+    /// The shared images a world's image takes files from, in their order: the root image, then
+    /// each disk's, then each seed's.
+    pub fn shared_paths(&self) -> Vec<PathBuf> {
+        self.root_image
+            .iter()
+            .chain(self.disks.iter().map(|disk| &disk.image))
+            .chain(
+                self.overlay
+                    .iter()
+                    .flat_map(|overlay| overlay.seeds.iter().map(|seed| &seed.image)),
+            )
+            .cloned()
+            .collect()
     }
 
     /// The words of the command line, `--protocol` first.
@@ -602,6 +617,8 @@ pub struct CloneArgs {
     pub state: PathBuf,
     /// The carboy image the world was kept with.
     pub image: PathBuf,
+    /// Shared pack/root/seed images referenced by `image`, in its order.
+    pub shared: Vec<PathBuf>,
     /// How the clone's processors stand against other work on the machine.
     pub priority: ClonePriority,
 }
@@ -609,7 +626,7 @@ pub struct CloneArgs {
 impl CloneArgs {
     /// The words of the command line, `--protocol` first.
     pub fn to_command_line(&self) -> Vec<std::ffi::OsString> {
-        vec![
+        let mut words: Vec<std::ffi::OsString> = vec![
             "--protocol".into(),
             PROTOCOL.to_string().into(),
             "--socket".into(),
@@ -620,7 +637,12 @@ impl CloneArgs {
             self.image.clone().into(),
             "--priority".into(),
             self.priority.as_str().into(),
-        ]
+        ];
+        for path in &self.shared {
+            words.push("--shared".into());
+            words.push(path.clone().into());
+        }
+        words
     }
 }
 
@@ -640,12 +662,17 @@ impl RunnerLine {
             return RunnerArgs::parse(words).map(|args| RunnerLine::World(Box::new(args)));
         }
         let (mut socket, mut state, mut image) = (None, None, None);
+        let mut shared = Vec::new();
         let mut priority = None;
         let mut pairs = words.chunks(2);
         for pair in &mut pairs {
             let [flag, value] = pair else {
                 return Err("a flag without its value".to_string());
             };
+            if flag == "--shared" {
+                shared.push(PathBuf::from(value));
+                continue;
+            }
             if flag == "--priority" {
                 let named = value
                     .to_str()
@@ -675,6 +702,7 @@ impl RunnerLine {
             socket: socket.ok_or("no --socket")?,
             state: state.ok_or("no --clone")?,
             image: image.ok_or("no --image")?,
+            shared,
             priority: priority.unwrap_or_default(),
         }))
     }
@@ -1177,6 +1205,7 @@ mod tests {
             socket: "/tmp/c.sock".into(),
             state: "/tmp/s/kept-1.state".into(),
             image: "/tmp/s/kept-1.img".into(),
+            shared: vec!["/packs/root.img".into(), "/packs/rust.img".into()],
             priority: ClonePriority::Background,
         };
         let words = args.to_command_line();

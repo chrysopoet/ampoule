@@ -1753,6 +1753,8 @@ dependencies = [
  "poet-seal",
  "poet-seal-aws-lc",
  "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
 ]
 
 [[package]]

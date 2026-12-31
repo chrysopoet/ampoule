@@ -10,6 +10,8 @@
 #![warn(missing_docs)]
 
 mod key;
+pub mod portable;
+pub mod read_set;
 
 pub use key::ReceiptKey;
 pub use poet_seal::{canonical, ALGORITHM, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
