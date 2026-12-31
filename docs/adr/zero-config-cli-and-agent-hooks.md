@@ -1,37 +1,37 @@
 +++
-id = "chrysopoet/ampoule/zero-config-cli-and-agent-hooks"
+id = "chrysopoet/sandbox/zero-config-cli-and-agent-hooks"
 area = "interfaces"
-needs = ["chrysopoet/ampoule/workspace-visibility-and-seeds", "chrysopoet/ampoule/swarms-forks-and-checkpoints"]
+needs = ["chrysopoet/sandbox/workspace-visibility-and-seeds", "chrysopoet/sandbox/swarms-forks-and-checkpoints"]
 
 [[claim]]
 id = "c1"
-text = "ampoule-policy merges inline host rules and host-bound secret bindings through spile validation, rejecting wildcards on secrets and never accepting secret values in policy inputs."
-check = "test crates/ampoule-policy/tests/policy.rs::inline_grants_merge_and_enforce_spile_rules"
+text = "poet-sandbox-policy merges inline host rules and host-bound secret bindings through poet-proxy validation, rejecting wildcards on secrets and never accepting secret values in policy inputs."
+check = "test crates/poet-sandbox-policy/tests/policy.rs::inline_grants_merge_and_enforce_spile_rules"
 
 [[claim]]
 id = "c2"
-text = "ampoule run silently locates or creates the project workspace at the detected Git root via workroom, auto-detects Rust/Go/Node/Python toolchains via ampoule-packs, and ignores stdin as policy."
-check = "test crates/ampoule-cli/tests/cli.rs::zero_config_run_auto_provisions_workspace_and_detects_toolchains"
+text = "poet-sandbox run silently locates or creates the project workspace at the detected Git root via poet-workspace, auto-detects Rust/Go/Node/Python toolchains via poet-sandbox-packs, and ignores stdin as policy."
+check = "test crates/poet-sandbox-cli/tests/cli.rs::zero_config_run_auto_provisions_workspace_and_detects_toolchains"
 
 [[claim]]
 id = "c3"
-text = "ampoule diff, ampoule apply, ampoule discard and ampoule receipt verify resolve the current project's latest kept copy or an explicit ID, enforce preview/conflict rules, clean up empty copies, and match ampoule schema."
-check = "test crates/ampoule-cli/tests/cli.rs::zero_config_diff_apply_discard_and_receipt_verify_match_schema"
+text = "poet-sandbox diff, poet-sandbox apply, poet-sandbox discard and poet-sandbox receipt verify resolve the current project's latest kept copy or an explicit ID, enforce preview/conflict rules, clean up empty copies, and match poet-sandbox schema."
+check = "test crates/poet-sandbox-cli/tests/cli.rs::zero_config_diff_apply_discard_and_receipt_verify_match_schema"
 
 [[claim]]
 id = "c4"
-text = "ampoule-hook parses compound POSIX shell pipelines, enforces exclude and zero-config vs require_policy rules, and preserves extra tool_input fields on PreToolUse rewrites."
-check = "test crates/ampoule-hook/tests/rules.rs::compound_shell_commands_are_claimed_when_all_segments_are_allowed_or_neutral"
+text = "poet-sandbox-hook parses compound POSIX shell pipelines, enforces exclude and zero-config vs require_policy rules, and preserves extra tool_input fields on PreToolUse rewrites."
+check = "test crates/poet-sandbox-hook/tests/rules.rs::compound_shell_commands_are_claimed_when_all_segments_are_allowed_or_neutral"
 
 [[claim]]
 id = "c5"
 text = "Automatic read-only build seeds support Rust, Go, Node and Python in single or compound commands, building strictly from isolated manifest-only skeletons with zero project code executed."
-check = "test crates/ampoule-hook/tests/seed_scripts.rs::rust_skeleton_stubs_every_rs_and_build_rs_and_keeps_manifests"
+check = "test crates/poet-sandbox-hook/tests/seed_scripts.rs::rust_skeleton_stubs_every_rs_and_build_rs_and_keeps_manifests"
 
 [[claim]]
 id = "c6"
-text = "ampoule-hook install/uninstall idempotently manage agent JSON settings, ampoule-hook mcp serves JSON-RPC 2.0 with path-confined patch reads, and ampoule exec matches ampoule schema."
-check = "test crates/ampoule-hook/tests/mcp.rs::full_mcp_lifecycle_and_patch_confinement"
+text = "poet-sandbox-hook install/uninstall idempotently manage agent JSON settings, poet-sandbox-hook mcp serves JSON-RPC 2.0 with path-confined patch reads, and poet-sandbox exec matches poet-sandbox schema."
+check = "test crates/poet-sandbox-hook/tests/mcp.rs::full_mcp_lifecycle_and_patch_confinement"
 +++
 
 # Zero-Config CLI, Inline Grants, Compound Shell Hooks, and MCP Server

@@ -1,0 +1,26 @@
+# The ADR on the size of a folder a world is shown: what the check before a VM start costs,
+# over a project of 50,000 small files in 500 folders, whose ignored `target/` (tagged as a cache,
+# with 20,000 more files) is not walked.
+#
+# Run from poet-sandbox's root, with these set:
+#   AMP_WEIGH    the built example: target/release/examples/weigh
+#   AMP_PROJECT  the project folder: a .gitignore of `target/`, the files, and the tagged target/
+#   ledgerbook spec run crates/poet-sandbox/measurements/weigh/weigh.toml
+spec = 1
+measurement = "poet-sandbox-weigh"
+command = ["sh", "-c", '"$AMP_WEIGH" "$AMP_PROJECT"']
+timeout = "1m"
+repeat = 15
+warmup = 3
+observe = [
+  { name = "weigh_ms", pointer = "/weigh_ms", unit = "ms", better = "lower" },
+  { name = "fits", pointer = "/fits", kind = "flag", equals = true },
+]
+conditions_from = { poet_sandbox = ["git", "rev-parse", "--short", "HEAD"], uptime = ["uptime"] }
+
+[conditions]
+machine = "Apple M5 Pro, 15 cores, 24 GiB, macOS 27.2.1"
+files = "50000"
+
+[[cell]]
+name = "files-50000"

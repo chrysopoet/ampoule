@@ -1,0 +1,34 @@
+[package]
+name = "poet-sandbox-landlock"
+description = "The native sandbox of poet-sandbox on Linux: Landlock for files, TCP and scopes, and seccomp for the sockets Landlock does not cover."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+poet-proc.workspace = true
+poet-sandbox = { version = "0.2.0", path = "../poet-sandbox" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+seccompiler = "0.5"
+libc = "0.2"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["process"] }
+
+[dev-dependencies]
+poet-proc-testkit.workspace = true
+poet-proc-process.workspace = true
+poet-sandbox-testkit = { version = "0.2.0", path = "../poet-sandbox-testkit" }
+tempfile = "3"
+
+[[example]]
+name = "probe"
+path = "tests/support/probe.rs"

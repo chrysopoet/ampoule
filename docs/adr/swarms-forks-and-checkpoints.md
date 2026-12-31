@@ -1,37 +1,37 @@
 +++
-id = "chrysopoet/ampoule/swarms-forks-and-checkpoints"
+id = "chrysopoet/sandbox/swarms-forks-and-checkpoints"
 area = "design"
-needs = ["chrysopoet/ampoule/belljar-runner-and-packs"]
+needs = ["chrysopoet/sandbox/belljar-runner-and-packs"]
 
 [[claim]]
 id = "c1"
-text = "A paused command is kept on the belljar tier and fanned out into parallel read-only or writable clones, each with its own input, private changeset, and signed receipt."
-check = "test crates/ampoule-consumer/tests/consumer.rs::writable_swarm_and_adopted_changes_stay_in_each_clones_receipt"
+text = "A paused command is kept on the poet-vm tier and fanned out into parallel read-only or writable clones, each with its own input, private changeset, and signed receipt."
+check = "test crates/poet-sandbox-consumer/tests/consumer.rs::writable_swarm_and_adopted_changes_stay_in_each_clones_receipt"
 
 [[claim]]
 id = "c2"
 text = "After refusing a busy sibling, the guest keeps parked futex/sleep workers and resumes them independently in read-only and writable clones."
-check = "test crates/ampoule-belljar/tests/machine.rs::clones_resume_parked_workers_in_both_workspace_modes"
+check = "test crates/poet-sandbox-engine/tests/machine.rs::clones_resume_parked_workers_in_both_workspace_modes"
 
 [[claim]]
 id = "c3"
 text = "Speculative session forks adopt results only on exact byte-for-byte call matches from the current turn, stop missed or stale forks without blocking the caller, and run at background priority by default."
-check = "test crates/ampoule-consumer/tests/consumer.rs::a_fork_is_adopted_only_for_the_exact_call_it_predicted"
+check = "test crates/poet-sandbox-consumer/tests/consumer.rs::a_fork_is_adopted_only_for_the_exact_call_it_predicted"
 
 [[claim]]
 id = "c4"
 text = "Fork budgets enforce fork count, processor, and learned peak-memory limits before launching a clone, reporting fork_budget_exceeded with resource details."
-check = "test crates/ampoule-consumer/tests/consumer.rs::a_fork_past_the_count_or_the_processors_of_the_budget_is_refused"
+check = "test crates/poet-sandbox-consumer/tests/consumer.rs::a_fork_past_the_count_or_the_processors_of_the_budget_is_refused"
 
 [[claim]]
 id = "c5"
 text = "LayerWorkspace checkpoints snapshot overlay upper state, list checkpoints, and rewind atomically while preserving the checkpoint and refreshing mtimes."
-check = "test crates/ampoule-clone/src/layer.rs::checkpoints_save_list_and_rewind_bash_writes"
+check = "test crates/poet-sandbox-clone/src/layer.rs::checkpoints_save_list_and_rewind_bash_writes"
 
 [[claim]]
 id = "c6"
-text = "ampoule session checkpoint/checkpoints/rewind/run, ampoule swarm, ampoule fork, and extended vm session JSONL ops match ampoule schema."
-check = "test crates/ampoule-cli/tests/cli.rs::fork_swarm_and_session_protocol_match_schema"
+text = "poet-sandbox session checkpoint/checkpoints/rewind/run, poet-sandbox swarm, poet-sandbox fork, and extended vm session JSONL ops match poet-sandbox schema."
+check = "test crates/poet-sandbox-cli/tests/cli.rs::fork_swarm_and_session_protocol_match_schema"
 +++
 
 # Warm-World Swarms, Speculative Session Forks, Budgets, and CoW Checkpoints

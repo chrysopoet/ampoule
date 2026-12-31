@@ -1,0 +1,23 @@
+[package]
+name = "poet-sandbox-image"
+description = "The disk adapter of poet-sandbox: writes a folder as a snapshot image and the EROFS sidecar, the same bytes for the same folder."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+poet-sandbox = { version = "0.2.0", path = "../poet-sandbox" }
+poet-vm-image.workspace = true
+poet-vm-layer.workspace = true
+poet-vm-erofs.workspace = true
+sha2 = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+poet-sandbox-testkit = { version = "0.2.0", path = "../poet-sandbox-testkit" }
+tempfile = "3"

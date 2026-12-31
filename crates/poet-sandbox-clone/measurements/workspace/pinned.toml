@@ -1,0 +1,25 @@
+spec = 1
+measurement = "poet-sandbox-pinned-workspace"
+group = "{adapter}-{build}"
+command = ["sh", "-ec", 'exec "$V/{build}" "{adapter}"']
+repeat = 7
+warmup = 0
+order = "interleaved"
+timeout = "90s"
+observe = [
+  { name = "clone", pointer = "/clone", unit = "us", better = "lower" },
+  { name = "list", pointer = "/list", unit = "us", better = "lower" },
+  { name = "apply", pointer = "/apply", unit = "us", better = "lower" },
+  { name = "passed", pointer = "/passed", kind = "flag", equals = true },
+]
+[grid]
+adapter = ["layer", "disk"]
+build = ["before", "after"]
+[conditions]
+item = "chrysopoet/poet-sandbox/workspace-pinned-evaluation"
+fixture = "poet-vm-image 182da393b4982ac13b14f204e6fc1f28c12e04f2 plus cargo vendor on APFS"
+input = "7cd382443631431d250abac13a6eed9dd0a2442aeaa49b70fe52bf30150de8d0"
+output = "bb099bdf40d863130ebc7b688a989514286986fdb8a16240a8d4e6cb1d546542"
+[conditions_from]
+baseline = ["sh", "-ec", 'shasum -a 256 < "$V/before"']
+candidate = ["sh", "-ec", 'shasum -a 256 < "$V/after"']

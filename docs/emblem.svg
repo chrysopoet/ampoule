@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="poet-sandbox ampoule vial emblem">
+  <rect width="120" height="120" rx="22" fill="#141418"/>
+  <rect x="6" y="6" width="108" height="108" rx="18" fill="none" stroke="#D4AF37" stroke-width="1.5" stroke-opacity="0.35"/>
+  <!-- Sealed glass ampoule vial -->
+  <path d="M54 20 L60 12 L66 20 L66 36 C66 42 78 52 80 66 C82 82 74 96 60 96 C46 96 38 82 40 66 C42 52 54 42 54 36 Z" fill="none" stroke="#D4AF37" stroke-width="3" stroke-linejoin="round"/>
+  <!-- Neck score ring -->
+  <line x1="51" y1="31" x2="69" y2="31" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- Glowing liquid fill inside sealed chamber -->
+  <path d="M44 70 C49 67 55 72 60 70 C65 68 71 67 76 70 C76 82 70 91 60 91 C50 91 44 82 44 70 Z" fill="#D4AF37" fill-opacity="0.28" stroke="#D4AF37" stroke-width="1.8"/>
+  <!-- Spark / isolation point -->
+  <circle cx="60" cy="56" r="3" fill="#D4AF37"/>
+  <circle cx="53" cy="79" r="2" fill="#D4AF37" fill-opacity="0.8"/>
+  <circle cx="66" cy="82" r="1.5" fill="#D4AF37" fill-opacity="0.8"/>
+</svg>

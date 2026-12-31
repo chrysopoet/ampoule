@@ -1,47 +1,47 @@
 +++
-id = "chrysopoet/ampoule/belljar-runner-and-packs"
+id = "chrysopoet/sandbox/belljar-runner-and-packs"
 area = "design"
-needs = ["chrysopoet/ampoule/sandbox-architecture"]
+needs = ["chrysopoet/sandbox/sandbox-architecture"]
 
 [[claim]]
 id = "c1"
-text = "Every crate in ampoule obeys consolidated workspace dependency rules with zero legacy potion, external carboy, or sibling relative path dependencies."
-check = "test crates/ampoule-cli/tests/architecture.rs::no_potion_or_carboy_or_sibling_path_dependencies_are_left"
+text = "Every crate in poet-sandbox obeys consolidated workspace dependency rules with zero legacy potion, external carboy, or sibling relative path dependencies."
+check = "test crates/poet-sandbox-cli/tests/architecture.rs::no_potion_or_carboy_or_sibling_path_dependencies_are_left"
 
 [[claim]]
 id = "c2"
 text = "No guest image, libkrun build, microVM machine, guest agent, legacy image crate, or standalone erofs writer remains."
-check = "test crates/ampoule-cli/tests/architecture.rs::no_guest_image_or_microvm_is_left"
+check = "test crates/poet-sandbox-cli/tests/architecture.rs::no_guest_image_or_microvm_is_left"
 
 [[claim]]
 id = "c3"
-text = "Every case of the machine contract passes on the belljar tier, including read-only grants, streaming output, overlays, and terminals."
-check = "test crates/ampoule-belljar/tests/machine.rs::the_machine_contract_passes_for_the_belljar_tier"
+text = "Every case of the machine contract passes on the poet-vm tier, including read-only grants, streaming output, overlays, and terminals."
+check = "test crates/poet-sandbox-engine/tests/machine.rs::the_machine_contract_passes_for_the_belljar_tier"
 
 [[claim]]
 id = "c4"
 text = "Runner protocol mismatches, usage refusals, missing platforms, and unsigned Apple silicon runners each produce distinct typed errors with clear entitlement diagnostics."
-check = "test crates/ampoule-belljar/tests/runner.rs::runner_signature_diagnosis"
+check = "test crates/poet-sandbox-engine/tests/runner.rs::runner_signature_diagnosis"
 
 [[claim]]
 id = "c5"
-text = "Consolidated ampoule-packs builds, locks, verifies by stamp/mtime, and caches toolchain packs as read-only disk images without a hand-maintained catalog."
-check = "test crates/ampoule-packs/tests/packs.rs::an_unlocked_pack_is_installed_kept_as_an_image_and_locked"
+text = "Consolidated poet-sandbox-packs builds, locks, verifies by stamp/mtime, and caches toolchain packs as read-only disk images without a hand-maintained catalog."
+check = "test crates/poet-sandbox-packs/tests/packs.rs::an_unlocked_pack_is_installed_kept_as_an_image_and_locked"
 
 [[claim]]
 id = "c6"
-text = "ampoule-carboy produces deterministic bit-identical images and EROFS sidecars pinned by producer version using belljar-image, belljar-layer, and belljar-erofs."
-check = "test crates/ampoule-carboy/tests/carboy.rs::the_producer_is_pinned_to_the_bytes_it_writes"
+text = "poet-sandbox-image produces deterministic bit-identical images and EROFS sidecars pinned by producer version using poet-vm-image, poet-vm-layer, and poet-vm-erofs."
+check = "test crates/poet-sandbox-image/tests/carboy.rs::the_producer_is_pinned_to_the_bytes_it_writes"
 
 [[claim]]
 id = "c7"
 text = "A copy read with the shared directory walk matches the workspace contract model of generated edits and keeps no duplicate walker."
-check = "test crates/ampoule-clone/tests/contract.rs::a_copy_read_with_carboys_walk_matches_the_model_of_generated_edits"
+check = "test crates/poet-sandbox-clone/tests/contract.rs::a_copy_read_with_carboys_walk_matches_the_model_of_generated_edits"
 
 [[claim]]
 id = "c8"
 text = "Warming the receipt key in parallel with world boot preserves signature verification and identical public keys."
-check = "test crates/ampoule-receipt/tests/receipt.rs::a_warmed_key_signs_a_receipt_that_verifies_and_has_the_same_public_key"
+check = "test crates/poet-sandbox-receipt/tests/receipt.rs::a_warmed_key_signs_a_receipt_that_verifies_and_has_the_same_public_key"
 +++
 
 # Belljar Process-VM Runner, Consolidated Toolchain Packs, and Single-Clone Builds

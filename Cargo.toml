@@ -1,29 +1,29 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/ampoule-testkit",
-    "crates/ampoule-install",
-    "crates/ampoule-consumer",
-    "crates/ampoule-vm",
-    "crates/ampoule-cli",
-    "crates/ampoule-sandbox",
-    "crates/ampoule-clone",
-    "crates/ampoule-upper",
-    "crates/ampoule-wire",
-    "crates/ampoule-channel",
-    "crates/ampoule-data",
-    "crates/ampoule-policy",
-    "crates/ampoule-belljar",
-    "crates/ampoule-relay",
-    "crates/ampoule-appsandbox",
-    "crates/ampoule-landlock",
-    "crates/ampoule-receipt",
-    "crates/ampoule-packs",
-    "crates/ampoule-download",
-    "crates/ampoule-carboy",
-    "crates/ampoule-secrets",
-    "crates/ampoule-keychain",
-    "crates/ampoule-hook",
+    "crates/poet-sandbox-testkit",
+    "crates/poet-sandbox-install",
+    "crates/poet-sandbox-consumer",
+    "crates/poet-sandbox-vm",
+    "crates/poet-sandbox-cli",
+    "crates/poet-sandbox",
+    "crates/poet-sandbox-clone",
+    "crates/poet-sandbox-upper",
+    "crates/poet-sandbox-wire",
+    "crates/poet-sandbox-channel",
+    "crates/poet-sandbox-data",
+    "crates/poet-sandbox-policy",
+    "crates/poet-sandbox-engine",
+    "crates/poet-sandbox-relay",
+    "crates/poet-sandbox-appsandbox",
+    "crates/poet-sandbox-landlock",
+    "crates/poet-sandbox-receipt",
+    "crates/poet-sandbox-packs",
+    "crates/poet-sandbox-download",
+    "crates/poet-sandbox-image",
+    "crates/poet-sandbox-secrets",
+    "crates/poet-sandbox-keychain",
+    "crates/poet-sandbox-hook",
 ]
 exclude = [
     "measurements/ampoule/adr-0036/erofs-walk",
@@ -35,33 +35,33 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.89"
 publish = true
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/chrysopoet/ampoule"
+repository = "https://github.com/chrysopoet/sandbox"
 
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }
 serde_json = "1"
-workroom = { git = "https://github.com/chrysopoet/workroom", tag = "v0.1.0" }
-workroom-fs = { git = "https://github.com/chrysopoet/workroom", tag = "v0.1.0" }
-workroom-prompt = { git = "https://github.com/chrysopoet/workroom", tag = "v0.1.0" }
-sequester = { git = "https://github.com/chrysopoet/sequester", tag = "v0.1.0" }
-sequester-process = { git = "https://github.com/chrysopoet/sequester", tag = "v0.1.0" }
-sequester-testkit = { git = "https://github.com/chrysopoet/sequester", tag = "v0.1.0" }
-touchmark = { git = "https://github.com/chrysopoet/touchmark", tag = "v0.1.0" }
-touchmark-aws-lc = { git = "https://github.com/chrysopoet/touchmark", tag = "v0.1.0" }
-spile = { git = "https://github.com/chrysopoet/spile", tag = "v0.1.0" }
-spile-relay = { git = "https://github.com/chrysopoet/spile", tag = "v0.1.0" }
-spile-toml = { git = "https://github.com/chrysopoet/spile", tag = "v0.1.0" }
-belljar = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.1" }
-belljar-hvf = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.1" }
-belljar-image = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.1" }
-belljar-layer = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.1" }
-belljar-erofs = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.1" }
-belljar-testkit = { git = "https://github.com/chrysopoet/belljar", tag = "v0.1.1" }
+poet-workspace = { git = "https://github.com/chrysopoet/workspace", tag = "v0.2.0" }
+poet-workspace-fs = { git = "https://github.com/chrysopoet/workspace", tag = "v0.2.0" }
+poet-workspace-prompt = { git = "https://github.com/chrysopoet/workspace", tag = "v0.2.0" }
+poet-proc = { git = "https://github.com/chrysopoet/proc", tag = "v0.2.0" }
+poet-proc-process = { git = "https://github.com/chrysopoet/proc", tag = "v0.2.0" }
+poet-proc-testkit = { git = "https://github.com/chrysopoet/proc", tag = "v0.2.0" }
+poet-seal = { git = "https://github.com/chrysopoet/seal", tag = "v0.2.0" }
+poet-seal-aws-lc = { git = "https://github.com/chrysopoet/seal", tag = "v0.2.0" }
+poet-proxy = { git = "https://github.com/chrysopoet/proxy", tag = "v0.2.0" }
+poet-proxy-relay = { git = "https://github.com/chrysopoet/proxy", tag = "v0.2.0" }
+poet-proxy-toml = { git = "https://github.com/chrysopoet/proxy", tag = "v0.2.0" }
+poet-vm = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.0" }
+poet-vm-hvf = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.0" }
+poet-vm-image = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.0" }
+poet-vm-layer = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.0" }
+poet-vm-erofs = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.0" }
+poet-vm-testkit = { git = "https://github.com/chrysopoet/vm", tag = "v0.2.0" }
 
 [workspace.lints.rust]
 unused_must_use = "warn"

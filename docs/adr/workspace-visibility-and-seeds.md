@@ -1,37 +1,37 @@
 +++
-id = "chrysopoet/ampoule/workspace-visibility-and-seeds"
+id = "chrysopoet/sandbox/workspace-visibility-and-seeds"
 area = "design"
-needs = ["chrysopoet/ampoule/belljar-runner-and-packs"]
+needs = ["chrysopoet/sandbox/belljar-runner-and-packs"]
 
 [[claim]]
 id = "c1"
 text = "Regenerable caches and tagged cache folders are hidden by default, review patterns expose caches, and skip patterns override review."
-check = "test crates/ampoule-sandbox/src/view.rs::a_review_pattern_does_not_show_a_skipped_path"
+check = "test crates/poet-sandbox/src/view.rs::a_review_pattern_does_not_show_a_skipped_path"
 
 [[claim]]
 id = "c2"
-text = "Belljar overlay composition hides caches and skipped paths of the lower folder while showing what the guest writes at a hidden path."
-check = "test crates/ampoule-belljar/src/compose.rs::an_overlay_does_not_show_a_cache_or_a_skipped_path_of_the_lower_folder"
+text = "poet-vm overlay composition hides caches and skipped paths of the lower folder while showing what the guest writes at a hidden path."
+check = "test crates/poet-sandbox-engine/src/compose.rs::an_overlay_does_not_show_a_cache_or_a_skipped_path_of_the_lower_folder"
 
 [[claim]]
 id = "c3"
 text = "Folders exceeding the world image size limit are refused before VM launch with workspace_too_large naming the largest entries, excluding hidden and skipped paths."
-check = "test crates/ampoule-belljar/tests/too_large.rs::a_folder_past_the_image_names_what_to_skip_and_starts_nothing"
+check = "test crates/poet-sandbox-engine/tests/too_large.rs::a_folder_past_the_image_names_what_to_skip_and_starts_nothing"
 
 [[claim]]
 id = "c4"
 text = "policy init parses Cargo.toml manifests without running cargo and proposes commented-out read-only grants for external path dependencies at their workspace roots."
-check = "test crates/ampoule-policy/tests/policy.rs::a_path_dependency_is_proposed_as_a_read_only_grant_but_not_granted"
+check = "test crates/poet-sandbox-policy/tests/policy.rs::a_path_dependency_is_proposed_as_a_read_only_grant_but_not_granted"
 
 [[claim]]
 id = "c5"
 text = "A read-only seed image mounts under a hidden cache path copy-on-write, is verified by SHA-256, is refused over shown paths, and is excluded from kept patches and applies."
-check = "test crates/ampoule-consumer/tests/seeds.rs::a_seed_at_a_path_the_guest_is_shown_is_refused_and_leaves_no_copy"
+check = "test crates/poet-sandbox-consumer/tests/seeds.rs::a_seed_at_a_path_the_guest_is_shown_is_refused_and_leaves_no_copy"
 
 [[claim]]
 id = "c6"
 text = "seed make captures only explicitly requested paths without following symlinks, and seed list/delete report typed refusal codes."
-check = "test crates/ampoule-cli/tests/cli.rs::a_seed_is_made_listed_and_deleted_and_each_refusal_has_its_code"
+check = "test crates/poet-sandbox-cli/tests/cli.rs::a_seed_is_made_listed_and_deleted_and_each_refusal_has_its_code"
 +++
 
 # Workspace Visibility, Size Pre-Flight, Path-Dependency Grants, and Read-Only Build Seeds

@@ -27,7 +27,7 @@ jobs:
         with:
           targets: aarch64-apple-darwin,aarch64-unknown-none-softfloat
 
-      - name: Install lld for belljar sentry
+      - name: Install lld for poet-vm sentry
         run: brew install lld
 
       - name: Import Developer ID certificate (when configured)
@@ -37,7 +37,7 @@ jobs:
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
         run: |
-          KEYCHAIN_PATH="$RUNNER_TEMP/ampoule-release.keychain-db"
+          KEYCHAIN_PATH="$RUNNER_TEMP/poet-sandbox-release.keychain-db"
           KEYCHAIN_PASS="$(openssl rand -hex 16)"
           security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
@@ -49,8 +49,8 @@ jobs:
 
       - name: Build, sign and package macOS ARM64 archive
         env:
-          AMPOULE_SIGN_IDENTITY: ${{ secrets.APPLE_DEVELOPER_ID || '-' }}
-          BELLJAR_LLD: /opt/homebrew/opt/lld/bin/ld.lld
+          POET_SANDBOX_SIGN_IDENTITY: ${{ secrets.APPLE_DEVELOPER_ID || '-' }}
+          POET_VM_LLD: /opt/homebrew/opt/lld/bin/ld.lld
         run: |
           VER="${{ inputs.tag }}"
           VER="${VER#v}"
@@ -58,7 +58,7 @@ jobs:
 
       - name: Verify archive signatures and entitlements
         run: |
-          ARCHIVE="$(ls dist/ampoule-*-aarch64-apple-darwin.tar.gz)"
+          ARCHIVE="$(ls dist/poet-sandbox-*-aarch64-apple-darwin.tar.gz)"
           tar -tzf "$ARCHIVE"
           shasum -a 256 -c dist/SHA256SUMS --ignore-missing || (cd dist && shasum -a 256 -c SHA256SUMS)
 
@@ -67,11 +67,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ inputs.tag }}"
-          ARCHIVE="$(ls dist/ampoule-*-aarch64-apple-darwin.tar.gz)"
+          ARCHIVE="$(ls dist/poet-sandbox-*-aarch64-apple-darwin.tar.gz)"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ARCHIVE" dist/SHA256SUMS dist/Formula/ampoule.rb --clobber
+            gh release upload "$TAG" "$ARCHIVE" dist/SHA256SUMS dist/Formula/poet-sandbox.rb --clobber
           else
-            gh release create "$TAG" "$ARCHIVE" dist/SHA256SUMS dist/Formula/ampoule.rb \
-              --title "ampoule $TAG" \
-              --notes "macOS ARM64 release binaries (`ampoule`, `ampoule-hook`, `ampoule-belljar-runner`, `ampoule-cell`) with embedded \`com.apple.security.hypervisor\` entitlement and SHA-256 checksums."
+            gh release create "$TAG" "$ARCHIVE" dist/SHA256SUMS dist/Formula/poet-sandbox.rb \
+              --title "poet-sandbox $TAG" \
+              --notes "macOS ARM64 release binaries (\`poet-sandbox\`, \`poet-sandbox-hook\`, \`poet-sandbox-vm-runner\`, \`poet-sandbox-cell\`) with embedded \`com.apple.security.hypervisor\` entitlement and SHA-256 checksums."
           fi

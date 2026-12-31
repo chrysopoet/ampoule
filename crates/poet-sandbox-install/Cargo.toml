@@ -1,0 +1,43 @@
+[package]
+name = "poet-sandbox-install"
+description = "The pack install world on poet-sandbox's VM sandbox: runs a pack's installer in a VM that reaches only the installer's hosts, and gives back what it wrote."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+# The VM sandbox is Unix only, so the adapter that uses it is too.
+[target.'cfg(unix)'.dependencies]
+poet-sandbox-packs = { version = "0.2.0", path = "../poet-sandbox-packs" }
+poet-sandbox-data = { version = "0.2.0", path = "../poet-sandbox-data" }
+poet-sandbox-policy = { version = "0.2.0", path = "../poet-sandbox-policy" }
+poet-sandbox = { version = "0.2.0", path = "../poet-sandbox" }
+poet-sandbox-vm = { version = "0.2.0", path = "../poet-sandbox-vm" }
+
+[dev-dependencies]
+poet-sandbox-data = { version = "0.2.0", path = "../poet-sandbox-data" }
+poet-sandbox-image = { version = "0.2.0", path = "../poet-sandbox-image" }
+poet-sandbox-testkit = { version = "0.2.0", path = "../poet-sandbox-testkit" }
+poet-sandbox-packs = { version = "0.2.0", path = "../poet-sandbox-packs" }
+tempfile = "3"
+
+[[example]]
+name = "install"
+path = "measurements/installation/install.rs"
+
+[[example]]
+name = "packs"
+path = "measurements/installation/packs.rs"
+
+[[example]]
+name = "install-pair"
+path = "measurements/installation/install-pair.rs"
+
+[[example]]
+name = "first-userland"
+path = "measurements/installation/first-userland.rs"

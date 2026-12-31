@@ -1,0 +1,42 @@
+[package]
+name = "poet-sandbox-clone"
+description = "The workspace adapter of poet-sandbox: copies a folder, cloning on a file system that can, and reads what changed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+poet-sandbox-upper = { version = "0.2.0", path = "../poet-sandbox-upper" }
+poet-sandbox = { version = "0.2.0", path = "../poet-sandbox" }
+poet-vm-image.workspace = true
+poet-vm-layer.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+poet-sandbox-testkit = { version = "0.2.0", path = "../poet-sandbox-testkit" }
+
+[[example]]
+name = "apply-go"
+path = "measurements/workspace/apply-go.rs"
+
+[[example]]
+name = "changeset"
+path = "measurements/workspace/changeset.rs"
+
+[[example]]
+name = "workspace"
+path = "measurements/workspace/workspace.rs"
+
+[[example]]
+name = "pinned"
+path = "measurements/workspace/pinned.rs"

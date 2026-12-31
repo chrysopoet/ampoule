@@ -1,41 +1,41 @@
 +++
-id = "chrysopoet/ampoule/sandbox-architecture"
+id = "chrysopoet/sandbox/sandbox-architecture"
 area = "product"
 
 [[claim]]
 id = "c1"
-text = "The policy network section is parsed and validated by spile, rejecting oversized hostnames and invalid bindings before querying the secret store."
-check = "test crates/ampoule-policy/tests/policy.rs::the_network_section_is_the_one_spile_reads_and_refuses"
+text = "The policy network section is parsed and validated by poet-proxy, rejecting oversized hostnames and invalid bindings before querying the secret store."
+check = "test crates/poet-sandbox-policy/tests/policy.rs::the_network_section_is_the_one_spile_reads_and_refuses"
 
 [[claim]]
 id = "c2"
 text = "The receipt boundary log chains each network decision in order and fails verification at the first altered index."
-check = "test crates/ampoule-receipt/tests/receipt.rs::a_changed_decision_fails_the_receipts_check_at_its_index"
+check = "test crates/poet-sandbox-receipt/tests/receipt.rs::a_changed_decision_fails_the_receipts_check_at_its_index"
 
 [[claim]]
 id = "c3"
 text = "Wire frames and policy files pass deterministic property tests with exact parser-to-schema equivalence and zero panics on random input."
-check = "test crates/ampoule-policy/tests/properties.rs::the_schema_accepts_exactly_the_files_the_product_accepts"
+check = "test crates/poet-sandbox-policy/tests/properties.rs::the_schema_accepts_exactly_the_files_the_product_accepts"
 
 [[claim]]
 id = "c4"
 text = "Policy paths, relative receipt paths, symlinks, shared-read applies, and kept-layer lifecycle behave consistently across operating systems."
-check = "test crates/ampoule-sandbox/src/changeset.rs::a_relative_path_is_named_with_slashes_on_every_system"
+check = "test crates/poet-sandbox/src/changeset.rs::a_relative_path_is_named_with_slashes_on_every_system"
 
 [[claim]]
 id = "c5"
 text = "A typed channel over a granted host socket delivers whole ordered frames without interleaving, enforces limits, and supports cancellation."
-check = "test crates/ampoule-channel/tests/channel.rs::messages_arrive_whole_and_in_order_both_ways"
+check = "test crates/poet-sandbox-channel/tests/channel.rs::messages_arrive_whole_and_in_order_both_ways"
 
 [[claim]]
 id = "c6"
 text = "Install worlds run toolchain plans restricted to exact declared hosts, apply writes only on exit 0, and clean up temporary workspaces."
-check = "test crates/ampoule-install/tests/network.rs::each_potion_plan_reaches_its_own_hosts_and_no_other"
+check = "test crates/poet-sandbox-install/tests/network.rs::each_potion_plan_reaches_its_own_hosts_and_no_other"
 
 [[claim]]
 id = "c7"
 text = "Native App Sandbox confinement isolates concurrent profiles into empty containers sharing the helper pool."
-check = "test crates/ampoule-appsandbox/tests/confinement.rs::many_programs_of_many_profiles_start_and_stop_together_and_share_the_pools_containers"
+check = "test crates/poet-sandbox-appsandbox/tests/confinement.rs::many_programs_of_many_profiles_start_and_stop_together_and_share_the_pools_containers"
 +++
 
 # Sandbox Architecture, Policy, Receipts, Channels, and Cross-Platform Contracts

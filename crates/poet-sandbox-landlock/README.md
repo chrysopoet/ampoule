@@ -1,0 +1,35 @@
+# poet-sandbox-landlock
+
+The native sandbox on Linux ([ADR cz6e](../../docs/adr/sandbox-architecture.md)): `Landlock` implements the core's `Confiner` port with the helper `poet-sandbox-confine`, which confines itself with Landlock and seccomp and then becomes the program. It withholds the GPU unless the request grants it, and a socket unless the request names one. The program works in its run's folder, which is owner-only, as is the folder of runs. On other systems every start is `sandbox_unsupported`.
+
+Depends on `poet-proc` (the supervisor — the helper starts through the `Program` port) and [`poet-sandbox`](../poet-sandbox/README.md); on Linux also on `landlock`, `seccompiler` and `libc`. It must not depend on another adapter.
+
+## Interface
+
+| Item | Is |
+|---|---|
+| `Landlock::new(program, helper, runs, sockets)` | A confiner that starts `helper` through `program`, with each run's folder under `runs` (`~/.chrysopoet/poet-sandbox/native-runs`) and the links to sockets in `sockets` (`~/.chrysopoet/poet-sandbox/sockets`) |
+| `Landlock::policy(request, run)` | What the helper is told to allow for a request |
+| `gpu_devices()` | The GPU's devices on this machine: `/dev/dri`, `/dev/kfd` and `/dev/nvidia*`, those that exist |
+| `helper::Policy` | The helper's command line, read (`parse`) and written (`to_args`) |
+| `poet-sandbox-confine` | `poet-sandbox-confine [--require-abi N] [--exec PATH]... [--read PATH]... [--write PATH]... [--device PATH]... [--listen] [--socket] -- PROGRAM [ARGS...]`. Exit 125 unless every restriction is in force |
+
+## What a program may do
+
+Before a start, the program's folder is checked by the core's `check_in_place` for the user's id.
+
+| Access | Allowed |
+|---|---|
+| Read and execute | The program's folder; `/usr`, `/lib`, `/lib64`, `/bin`, `/sbin` |
+| Read | `/etc`, `/proc/self`, each file of the request (in place), each `read_only` folder |
+| Read and write | The run's folder (`0700`, the program's working folder): `files/` (a link to each file, which `{files}` names) and `home/` (its `HOME` and `TMPDIR`). A Unix socket can be made in it only with `socket`, which `{socket}` names; the caller connects through the link `sockets/<run>.sock`. Landlock grants by folder, so with `socket` a socket can be made anywhere in the run's folder |
+| Devices | `/dev/null`, `/dev/zero`, `/dev/random`, `/dev/urandom`; with `gpu`, also the GPU's where they exist |
+| TCP | No connect. Bind only with `listen`, on any port |
+| Refused by seccomp | UDP and raw sockets of the internet families, packet sockets, `io_uring_setup` |
+| Scoped to the sandbox | Abstract Unix sockets, signals |
+
+Landlock is a hard requirement at ABI 6 (Linux 6.12): an older kernel gets a refusal, never an unconfined program.
+
+## Tests
+
+`tests/confinement.rs` runs on Linux with the crate's `probe` example as the program: what it reads and writes, TCP, UDP and listening, a socket made only with `socket` and the runs' folders owner-only, the GPU's devices with and without `gpu` (where the machine has one that opens; the unit test checks the grants everywhere), the refusal of a helper that cannot have the Landlock it needs, and the native contract of [`poet-sandbox-testkit`](../poet-sandbox-testkit/README.md). They run in the container of the cross-system check, which has Landlock.

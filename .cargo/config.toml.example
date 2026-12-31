@@ -1,29 +1,29 @@
 # Copy to .cargo/config.toml (gitignored) for live side-by-side development against local sibling checkouts.
 # Keep .cargo/config.toml untracked so standalone clones always resolve the pinned Git tags in Cargo.toml.
 
-[patch."https://github.com/chrysopoet/workroom"]
-workroom = { path = "../../workroom/src/crates/workroom" }
-workroom-fs = { path = "../../workroom/src/crates/workroom-fs" }
-workroom-prompt = { path = "../../workroom/src/crates/workroom-prompt" }
+[patch."https://github.com/chrysopoet/workspace"]
+poet-workspace = { path = "../../workspace/src/crates/poet-workspace" }
+poet-workspace-fs = { path = "../../workspace/src/crates/poet-workspace-fs" }
+poet-workspace-prompt = { path = "../../workspace/src/crates/poet-workspace-prompt" }
 
-[patch."https://github.com/chrysopoet/sequester"]
-sequester = { path = "../../sequester/src/crates/sequester" }
-sequester-process = { path = "../../sequester/src/crates/sequester-process" }
-sequester-testkit = { path = "../../sequester/src/crates/sequester-testkit" }
+[patch."https://github.com/chrysopoet/proc"]
+poet-proc = { path = "../../proc/src/crates/poet-proc" }
+poet-proc-process = { path = "../../proc/src/crates/poet-proc-process" }
+poet-proc-testkit = { path = "../../proc/src/crates/poet-proc-testkit" }
 
-[patch."https://github.com/chrysopoet/touchmark"]
-touchmark = { path = "../../touchmark/src/crates/touchmark" }
-touchmark-aws-lc = { path = "../../touchmark/src/crates/touchmark-aws-lc" }
+[patch."https://github.com/chrysopoet/seal"]
+poet-seal = { path = "../../seal/src/crates/poet-seal" }
+poet-seal-aws-lc = { path = "../../seal/src/crates/poet-seal-aws-lc" }
 
-[patch."https://github.com/chrysopoet/spile"]
-spile = { path = "../../spile/src/crates/spile" }
-spile-relay = { path = "../../spile/src/crates/spile-relay" }
-spile-toml = { path = "../../spile/src/crates/spile-toml" }
+[patch."https://github.com/chrysopoet/proxy"]
+poet-proxy = { path = "../../proxy/src/crates/poet-proxy" }
+poet-proxy-relay = { path = "../../proxy/src/crates/poet-proxy-relay" }
+poet-proxy-toml = { path = "../../proxy/src/crates/poet-proxy-toml" }
 
-[patch."https://github.com/chrysopoet/belljar"]
-belljar = { path = "../../belljar/src/crates/belljar" }
-belljar-hvf = { path = "../../belljar/src/crates/belljar-hvf" }
-belljar-image = { path = "../../belljar/src/crates/belljar-image" }
-belljar-layer = { path = "../../belljar/src/crates/belljar-layer" }
-belljar-erofs = { path = "../../belljar/src/crates/belljar-erofs" }
-belljar-testkit = { path = "../../belljar/src/crates/belljar-testkit" }
+[patch."https://github.com/chrysopoet/vm"]
+poet-vm = { path = "../../vm/src/crates/poet-vm" }
+poet-vm-hvf = { path = "../../vm/src/crates/poet-vm-hvf" }
+poet-vm-image = { path = "../../vm/src/crates/poet-vm-image" }
+poet-vm-layer = { path = "../../vm/src/crates/poet-vm-layer" }
+poet-vm-erofs = { path = "../../vm/src/crates/poet-vm-erofs" }
+poet-vm-testkit = { path = "../../vm/src/crates/poet-vm-testkit" }

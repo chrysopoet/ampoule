@@ -1,0 +1,29 @@
+[package]
+name = "poet-sandbox-relay"
+description = "The relay of poet-sandbox: the Egress port over poet-proxy's relay, and the links to the host's loopback ports and sockets."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(unix)'.dependencies]
+poet-sandbox = { version = "0.2.0", path = "../poet-sandbox" }
+# The relay itself.
+poet-proxy-relay.workspace = true
+tempfile = "3"
+
+[features]
+# Lets tests reach a stand-in server on this machine, through `RelayEgress::with_local_resolver`, which
+# does not check the address. The product never enables it.
+test-stand-ins = ["poet-proxy-relay/test-stand-ins"]
+
+[dev-dependencies]
+# This crate's own tests use the feature above.
+poet-sandbox-relay = { version = "0.2.0", path = ".", features = ["test-stand-ins"] }
+poet-sandbox-testkit = { version = "0.2.0", path = "../poet-sandbox-testkit" }
+tempfile = "3"
