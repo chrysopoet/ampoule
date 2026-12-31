@@ -650,3 +650,113 @@ esac
         "expected guest-rewritten manifest path in log:\n{logged}"
     );
 }
+
+#[test]
+fn hook_honors_poet_sandbox_hook_config_and_run_passes_detect_dir_and_toolchain() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    let sub = repo.join("measurements/triage");
+    fs::create_dir_all(&sub).unwrap();
+    fs::write(sub.join("Cargo.toml"), "[package]\nname = \"triage\"\n").unwrap();
+    init_git_repo(&repo);
+    let canon_sub = fs::canonicalize(&sub).unwrap();
+    let cfg_file = tmp.path().join("custom-hook.toml");
+    fs::write(&cfg_file, "commands = [\"cargo test\"]\n").unwrap();
+
+    let log_file = tmp.path().join("detect.log");
+    let fake_sandbox = tmp.path().join("fake-poet-sandbox-detect");
+    fs::write(
+        &fake_sandbox,
+        format!(
+            r#"#!/bin/sh
+set -eu
+if [ "$1" = "--json" ]; then shift; fi
+case "$1 $2" in
+  "policy path")
+    printf '{{"path":"/fake/policy.toml","exists":false}}\n'
+    ;;
+  "seed list")
+    printf '{{"seeds":[]}}\n'
+    ;;
+  "vm session")
+    printf 'ARGS:%s\n' "$*" >> '{}'
+    read -r _line
+    printf '{{"event":"output","command":0,"stream":"stdout","text":"ok\\n"}}\n'
+    printf '{{"event":"exited","command":0,"exit":{{"code":0}}}}\n'
+    printf '{{"event":"finished","applied":false,"kept":"dddddddddddddddddddddddddddddddd","policy_line":null,"changeset":{{"added":[],"changed":[],"deleted":[]}},"receipt":{{"ignored":{{"added":0,"changed":0,"deleted":0}}}},"signature":{{"alg":"hybrid"}}}}\n'
+    ;;
+  "kept delete")
+    printf '{{"deleted":"dddddddddddddddddddddddddddddddd"}}\n'
+    ;;
+  *)
+    printf '{{"error":{{"code":"usage","message":"unexpected args"}}}}\n'
+    exit 2
+    ;;
+esac
+"#,
+            log_file.display()
+        ),
+    )
+    .unwrap();
+    let mut perms = fs::metadata(&fake_sandbox).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&fake_sandbox, perms).unwrap();
+
+    // 1. `POET_SANDBOX_HOOK_CONFIG` is honored by `poet-sandbox-hook hook`.
+    let payload = json!({
+        "tool_name": "Bash",
+        "cwd": repo.canonicalize().unwrap().display().to_string(),
+        "tool_input": {"command": "cargo test --manifest-path measurements/triage/Cargo.toml"}
+    });
+    let mut hook_cmd = Command::new(bin())
+        .arg("hook")
+        .env("POET_SANDBOX_HOOK_CONFIG", &cfg_file)
+        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    hook_cmd
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(payload.to_string().as_bytes())
+        .unwrap();
+    let out = hook_cmd.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(answer["hookSpecificOutput"]["updatedInput"]["command"]
+        .as_str()
+        .unwrap()
+        .contains("measurements/triage/Cargo.toml"));
+
+    // 2. `poet-sandbox-hook run` passes `--detect-dir <sub_dir>` and `--toolchain rust`.
+    let run_out = Command::new(bin())
+        .args([
+            "run",
+            "--dir",
+            repo.to_str().unwrap(),
+            "--no-condense",
+            "--json",
+            "--",
+            "cargo test --manifest-path measurements/triage/Cargo.toml",
+        ])
+        .env("HOME", tmp.path())
+        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
+        .output()
+        .unwrap();
+    assert!(
+        run_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&run_out.stderr)
+    );
+    let logged = fs::read_to_string(&log_file).unwrap();
+    assert!(
+        logged.contains(&format!("--detect-dir {}", canon_sub.display())),
+        "expected --detect-dir in log:\n{logged}"
+    );
+    assert!(
+        logged.contains("--toolchain rust"),
+        "expected --toolchain rust in log:\n{logged}"
+    );
+}

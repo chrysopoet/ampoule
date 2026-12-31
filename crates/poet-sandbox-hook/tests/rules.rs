@@ -23,6 +23,7 @@ struct FakeHost {
     deleted_kept: RefCell<Vec<String>>,
     deleted_seeds: RefCell<Vec<String>>,
     fail_fill_for: RefCell<BTreeSet<String>>,
+    fill_stderr: RefCell<String>,
     fill_policy_line: RefCell<Option<String>>,
     session_error: RefCell<Option<Error>>,
     run_exit: RefCell<Exit>,
@@ -47,6 +48,7 @@ impl FakeHost {
             deleted_kept: RefCell::new(Vec::new()),
             deleted_seeds: RefCell::new(Vec::new()),
             fail_fill_for: RefCell::new(BTreeSet::new()),
+            fill_stderr: RefCell::new("fill error: offline\n".into()),
             fill_policy_line: RefCell::new(None),
             session_error: RefCell::new(None),
             run_exit: RefCell::new(Exit::Code(0)),
@@ -131,7 +133,7 @@ impl Host for FakeHost {
             if should_fail {
                 event(SessionEvent::Output(
                     Stream::Stderr,
-                    "fill error: offline\n".into(),
+                    self.fill_stderr.borrow().clone(),
                 ));
                 event(SessionEvent::Exited(Exit::Code(1)));
             } else {
@@ -1053,5 +1055,154 @@ fn transient_sandbox_unavailable_does_not_write_failed_seed_marker() {
             .any(|p| p.to_string_lossy().ends_with(".failed")),
         "sandbox_unavailable must not leave a permanent .failed seed marker: {:?}",
         host.files.borrow().keys().collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn zero_config_subdir_and_manifest_path_propagate_detect_dirs_toolchains_and_jobs_guard() {
+    let host = FakeHost::repo("/repo")
+        .with_policy(PolicyState::NoWorkspace)
+        .with_repo_files(&["measurements/triage/Cargo.toml"])
+        .with_dir("/repo", Some("/repo"))
+        .with_dir("/repo/measurements/triage", Some("/repo"));
+
+    // 1. `--manifest-path` into a subdirectory of a root-manifestless repo.
+    let req = RunRequest {
+        dir: PathBuf::from("/repo"),
+        command: "cargo test --offline --manifest-path measurements/triage/Cargo.toml".into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: true,
+        allow_hosts: vec![],
+        zero_config: true,
+    };
+    run(&host, &req, &mut |_, _| {}).unwrap();
+    {
+        let sessions = host.sessions.borrow();
+        let s = sessions.last().unwrap();
+        assert_eq!(s.root, PathBuf::from("/repo"));
+        assert_eq!(
+            s.detect_dirs,
+            vec![PathBuf::from("/repo/measurements/triage")]
+        );
+        assert_eq!(s.toolchains, vec!["rust"]);
+        assert!(
+            s.argv[2].contains("CARGO_BUILD_JOBS") && s.argv[2].contains("/proc/meminfo"),
+            "expected memory-aware CARGO_BUILD_JOBS guard in {}",
+            s.argv[2]
+        );
+    }
+
+    // 2. Leading `cd` into a subdirectory of the same repo.
+    let cd_req = RunRequest {
+        dir: PathBuf::from("/repo"),
+        command: "cd measurements/triage && cargo test".into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: true,
+        allow_hosts: vec![],
+        zero_config: true,
+    };
+    run(&host, &cd_req, &mut |_, _| {}).unwrap();
+    let sessions = host.sessions.borrow();
+    let s = sessions.last().unwrap();
+    assert_eq!(s.dir.as_deref(), Some("/work/measurements/triage"));
+    assert_eq!(
+        s.detect_dirs,
+        vec![PathBuf::from("/repo/measurements/triage")]
+    );
+    assert_eq!(s.toolchains, vec!["rust"]);
+}
+
+#[test]
+fn editing_policy_toml_retries_previously_failed_seed_fill() {
+    let host = FakeHost::repo("/repo")
+        .with_repo_files(&["Cargo.toml", "Cargo.lock"])
+        .with_file("/repo/Cargo.toml", "[package]\nname = \"demo\"\n")
+        .with_file(
+            "/repo/Cargo.lock",
+            "version = 4\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+        )
+        .with_file("/ws/policy.toml", "memory_mib = 2048\ncpus = 4\n");
+    host.fail_fill_for
+        .borrow_mut()
+        .insert("poet-sandbox-seed-rust".into());
+
+    let req = RunRequest {
+        dir: PathBuf::from("/repo"),
+        command: "cargo test".into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: true,
+        allow_hosts: vec![],
+        zero_config: false,
+    };
+
+    // First attempt fails and caches a `.failed` marker scoped to the policy bytes.
+    let first = run(&host, &req, &mut |_, _| {}).unwrap();
+    assert!(matches!(
+        first.seeds.as_slice(),
+        [e] if matches!(e.status, SeedStatus::FillFailed { .. })
+    ));
+    let sessions_after_first = host.sessions.borrow().len();
+    assert_eq!(sessions_after_first, 2);
+
+    // Second attempt with the same policy skips retrying the fill.
+    let second = run(&host, &req, &mut |_, _| {}).unwrap();
+    assert!(matches!(
+        second.seeds.as_slice(),
+        [e] if matches!(e.status, SeedStatus::FillFailed { ref reason } if reason.contains("an earlier rust seed fill"))
+    ));
+    assert_eq!(host.sessions.borrow().len(), sessions_after_first + 1);
+
+    // Editing policy.toml (e.g. uncommenting hosts) invalidates the failure marker and retries.
+    host.fail_fill_for.borrow_mut().clear();
+    host.files.borrow_mut().insert(
+        PathBuf::from("/ws/policy.toml"),
+        b"memory_mib = 4096\ncpus = 4\nhosts = [\"index.crates.io\", \"static.crates.io\"]\n"
+            .to_vec(),
+    );
+    let third = run(&host, &req, &mut |_, _| {}).unwrap();
+    assert!(
+        matches!(
+            third.seeds.as_slice(),
+            [e] if matches!(e.status, SeedStatus::Made { .. })
+        ),
+        "expected retry to succeed after policy.toml changed, got {:?}",
+        third.seeds
+    );
+}
+
+#[test]
+fn out_of_sync_cargo_lock_fill_failure_surfaces_actionable_hint() {
+    let host = FakeHost::repo("/repo")
+        .with_repo_files(&["Cargo.toml", "Cargo.lock"])
+        .with_file("/repo/Cargo.toml", "[package]\nname = \"demo\"\n")
+        .with_file(
+            "/repo/Cargo.lock",
+            "version = 4\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+        );
+    host.fail_fill_for
+        .borrow_mut()
+        .insert("poet-sandbox-seed-rust".into());
+    *host.fill_stderr.borrow_mut() =
+        "error: cannot update the lock file /tmp/poet-sandbox-seed-rust/Cargo.lock because --locked was passed to prevent this\n".into();
+
+    let req = RunRequest {
+        dir: PathBuf::from("/repo"),
+        command: "cargo test".into(),
+        data_dir: PathBuf::from("/data"),
+        condense: false,
+        use_seeds: true,
+        allow_hosts: vec![],
+        zero_config: false,
+    };
+    let report = run(&host, &req, &mut |_, _| {}).unwrap();
+    let Some(SeedStatus::FillFailed { reason }) = report.seeds.first().map(|s| &s.status) else {
+        panic!("expected FillFailed, got {:?}", report.seeds);
+    };
+    assert!(
+        reason.contains("Cargo.lock is out of sync with Cargo.toml"),
+        "expected lockfile sync hint, got: {reason}"
     );
 }

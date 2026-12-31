@@ -351,7 +351,7 @@ pub fn quick_run(
     }
 
     let (project, guest_dir) = if args.workspace.is_some() {
-        (start_dir, None)
+        (start_dir.clone(), None)
     } else {
         let root = fs::canonicalize(&workspace.dir).unwrap_or_else(|_| workspace.dir.clone());
         let dir = guest_subdir(&root, &start_dir);
@@ -368,8 +368,11 @@ pub fn quick_run(
             }
             None => {
                 let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
-                let (mut file, detected) =
-                    poet_sandbox_policy::zero_config_file(processors, &project, !args.no_detect);
+                let (mut file, detected) = poet_sandbox_policy::zero_config_file_in_dirs(
+                    processors,
+                    &[start_dir.as_path(), project.as_path()],
+                    !args.no_detect,
+                );
                 file.apply_inline_grants(&args.allow_hosts, &secret_grants)?;
                 (Source::Default, file, detected)
             }
@@ -503,7 +506,7 @@ fn prepare_zero_config(
         say_created(&workspace);
     }
     let (project, guest_dir) = if args.workspace.is_some() {
-        (start_dir, None)
+        (start_dir.clone(), None)
     } else {
         let root = fs::canonicalize(&workspace.dir).unwrap_or_else(|_| workspace.dir.clone());
         let dir = guest_subdir(&root, &start_dir);
@@ -519,8 +522,11 @@ fn prepare_zero_config(
             }
             None => {
                 let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
-                let (mut file, detected) =
-                    poet_sandbox_policy::zero_config_file(processors, &project, !args.no_detect);
+                let (mut file, detected) = poet_sandbox_policy::zero_config_file_in_dirs(
+                    processors,
+                    &[start_dir.as_path(), project.as_path()],
+                    !args.no_detect,
+                );
                 file.apply_inline_grants(&args.allow_hosts, &secret_grants)?;
                 (Source::Default, file, detected)
             }
@@ -1018,6 +1024,10 @@ pub struct SessionArgs {
     pub allow_hosts: Vec<String>,
     /// Auto-detect project toolchains when no policy file is present.
     pub auto_detect: bool,
+    /// Additional directories to scan for toolchain manifests before `workspace`.
+    pub detect_dirs: Vec<PathBuf>,
+    /// Additional toolchains (`KIND` or `KIND@VERSION`) ensured when no policy file is present.
+    pub toolchains: Vec<String>,
     /// Whether to apply the changes at the end.
     pub apply: bool,
     /// Whether to keep the copy at the end.
@@ -1060,15 +1070,18 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
         None => None,
     };
     let (source, mut file) = if args.policy.is_none()
-        && args.auto_detect
+        && (args.auto_detect || !args.toolchains.is_empty())
         && vm
             .workspace_policy(&args.workspace)
             .filter(|p| p.is_file())
             .is_none()
     {
         let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let (file, detected) =
-            poet_sandbox_policy::zero_config_file(processors, &args.workspace, true);
+        let mut dirs: Vec<&Path> = args.detect_dirs.iter().map(PathBuf::as_path).collect();
+        dirs.push(args.workspace.as_path());
+        let (mut file, mut detected) =
+            poet_sandbox_policy::zero_config_file_in_dirs(processors, &dirs, args.auto_detect);
+        poet_sandbox_policy::ensure_toolchains(&mut file, &mut detected, &args.toolchains)?;
         if !detected.is_empty() {
             let list: Vec<String> = detected
                 .iter()

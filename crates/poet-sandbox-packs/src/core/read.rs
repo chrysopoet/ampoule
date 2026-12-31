@@ -91,7 +91,10 @@ fn tool_versions(kind: Kind, text: &str) -> Option<Pin> {
 /// The pin in the bytes of a marker file of one kind.
 fn own_pin(name: &str, bytes: &[u8]) -> Pin {
     let Ok(text) = std::str::from_utf8(bytes) else {
-        return if name == "Cargo.toml" {
+        return if matches!(
+            name,
+            "Cargo.toml" | "uv.lock" | "requirements.txt" | "requirements-dev.txt"
+        ) {
             Pin::Unpinned
         } else {
             Pin::Unparsed

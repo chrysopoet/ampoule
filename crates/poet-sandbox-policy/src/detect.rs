@@ -6,9 +6,12 @@
 
 #[cfg(test)]
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use poet_sandbox_packs::Kind;
+use poet_sandbox::{Error, PolicyProblem};
+use poet_sandbox_packs::{Kind, PackRef};
+
+use crate::PolicyFile;
 
 /// The version a policy names for a kind when the project pins none: an exact version the pack
 /// installer builds. They are the versions this build's tests and measurements ran.
@@ -75,6 +78,107 @@ pub fn detect(folder: &Path) -> Vec<Detected> {
         }
     }
     found
+}
+
+/// The toolchains used across `folders`, checked in priority order and merged by tool kind so the
+/// first folder declaring a toolchain wins (for example, a subdirectory's `rust-toolchain.toml` or
+/// `Cargo.toml` before the repository root). Duplicate folders are scanned once.
+pub fn detect_in_dirs(folders: &[&Path]) -> Vec<Detected> {
+    let mut seen_dirs: Vec<PathBuf> = Vec::with_capacity(folders.len());
+    let mut found: Vec<Detected> = Vec::new();
+    for &folder in folders {
+        let key = folder.to_path_buf();
+        if seen_dirs.contains(&key) {
+            continue;
+        }
+        seen_dirs.push(key);
+        for item in detect(folder) {
+            if !found.iter().any(|existing| existing.tool == item.tool) {
+                found.push(item);
+            }
+        }
+    }
+    found
+}
+
+fn kind_by_name(name: &str) -> Option<Kind> {
+    Kind::ALL.into_iter().find(|k| k.name() == name)
+}
+
+/// Ensures every toolchain in `extra` is present in `file.toolchains` (and recorded in `detected`).
+///
+/// Each entry is either:
+/// - a bare kind name (`rust`, `node`, `go`, `python`, `userland`), which adds that kind at its
+///   [`default_version`] only when `file.toolchains` does not already include that kind, or
+/// - an exact pack reference `KIND@VERSION`, which replaces any existing entry for that kind.
+///
+/// Adding `rust` also ensures `userland` (at its default version) is present so Rust can link.
+pub fn ensure_toolchains(
+    file: &mut PolicyFile,
+    detected: &mut Vec<Detected>,
+    extra: &[String],
+) -> Result<(), Error> {
+    for raw in extra {
+        let spec = raw.trim();
+        let (kind, version, explicit_pin) = if spec.contains('@') {
+            let parsed = PackRef::parse(spec)
+                .map_err(|_| Error::PolicyInvalid(PolicyProblem::BadToolchain(raw.clone())))?;
+            (parsed.kind, parsed.version, true)
+        } else if let Some(kind) = kind_by_name(spec) {
+            (kind, default_version(kind).to_string(), false)
+        } else {
+            return Err(Error::PolicyInvalid(PolicyProblem::BadToolchain(
+                raw.clone(),
+            )));
+        };
+        add_or_replace_toolchain(file, detected, kind, version, explicit_pin);
+        if kind == Kind::Rust {
+            add_or_replace_toolchain(
+                file,
+                detected,
+                Kind::Userland,
+                default_version(Kind::Userland).to_string(),
+                false,
+            );
+        }
+    }
+    Ok(())
+}
+
+fn add_or_replace_toolchain(
+    file: &mut PolicyFile,
+    detected: &mut Vec<Detected>,
+    kind: Kind,
+    version: String,
+    replace_existing: bool,
+) {
+    let prefix = format!("{}@", kind.name());
+    let reference = format!("{prefix}{version}");
+    if let Some(pos) = file.toolchains.iter().position(|t| t.starts_with(&prefix)) {
+        if !replace_existing {
+            return;
+        }
+        file.toolchains[pos] = reference;
+        if let Some(entry) = detected.iter_mut().find(|d| d.tool == kind.name()) {
+            entry.version = version;
+            entry.pinned = true;
+        } else {
+            detected.push(Detected {
+                tool: kind.name().to_string(),
+                version,
+                file: "cli".to_string(),
+                pinned: true,
+            });
+        }
+        return;
+    }
+    file.toolchains.push(reference);
+    detected.push(Detected {
+        tool: kind.name().to_string(),
+        version,
+        file: "cli".to_string(),
+        pinned: replace_existing,
+    });
 }
 
 #[cfg(test)]
@@ -180,5 +284,69 @@ mod tests {
             let text = format!("{}@{version}", kind.name());
             poet_sandbox_packs::PackRef::parse(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
         }
+    }
+
+    #[test]
+    fn detect_in_dirs_merges_subdir_before_root_without_duplicates() {
+        let root = project(&[
+            ("package.json", "{}"),
+            ("rust-toolchain.toml", "[toolchain]\nchannel = \"1.90.0\"\n"),
+        ]);
+        let sub = root.path().join("measurements/bench");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("Cargo.toml"), "[package]\nname = \"bench\"\n").unwrap();
+        fs::write(
+            sub.join("rust-toolchain.toml"),
+            "[toolchain]\nchannel = \"1.95.0\"\n",
+        )
+        .unwrap();
+
+        // Subdir pin wins for rust, while root contributes node.
+        let found = detect_in_dirs(&[sub.as_path(), root.path(), sub.as_path()]);
+        assert_eq!(refs(&found), ["rust@1.95.0", &userland(), "node@26.14.0"]);
+    }
+
+    #[test]
+    fn detect_in_dirs_finds_rust_in_subdir_when_root_has_no_manifest() {
+        let root = project(&[("README.md", "# workspace\n")]);
+        let sub = root.path().join("measurements/triage");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("Cargo.toml"), "[package]\nname = \"triage\"\n").unwrap();
+
+        assert!(detect(root.path()).is_empty());
+        let found = detect_in_dirs(&[sub.as_path(), root.path()]);
+        assert_eq!(refs(&found), ["rust@1.100.1", &userland()]);
+    }
+
+    #[test]
+    fn ensure_toolchains_adds_missing_kinds_preserves_pins_and_rejects_unknown() {
+        let dir = project(&[("rust-toolchain.toml", "[toolchain]\nchannel = \"1.92.0\"\n")]);
+        let (mut file, mut detected) = crate::zero_config_file(4, dir.path(), true);
+
+        // Bare `rust` keeps the pinned 1.92.0; bare `python` adds default python.
+        ensure_toolchains(&mut file, &mut detected, &["rust".into(), "python".into()]).unwrap();
+        assert_eq!(
+            file.toolchains,
+            ["rust@1.92.0", &userland(), "python@3.13.18"]
+        );
+
+        // Exact `python@3.12.4` overrides the auto-added default.
+        ensure_toolchains(&mut file, &mut detected, &["python@3.12.4".into()]).unwrap();
+        assert_eq!(
+            file.toolchains,
+            ["rust@1.92.0", &userland(), "python@3.12.4"]
+        );
+
+        // Bare `rust` on an empty policy brings userland too.
+        let mut empty = crate::default_file(4);
+        let mut empty_detected = Vec::new();
+        ensure_toolchains(&mut empty, &mut empty_detected, &["rust".into()]).unwrap();
+        assert_eq!(empty.toolchains, ["rust@1.100.1", &userland()]);
+
+        // Unknown toolchain name is refused.
+        assert!(ensure_toolchains(&mut empty, &mut empty_detected, &["ruby".into()]).is_err());
+        assert!(
+            ensure_toolchains(&mut empty, &mut empty_detected, &["rust@latest".into()]).is_err()
+        );
     }
 }

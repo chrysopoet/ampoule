@@ -740,6 +740,14 @@ enum VmCommand {
         /// Auto-detect Rust, Go, Node and Python toolchains when no policy file is present.
         #[arg(long)]
         auto_detect: bool,
+        /// Additional directories to scan for toolchain manifests when `--auto-detect` is used.
+        /// Repeat for several; checked in order before `--workspace`.
+        #[arg(long = "detect-dir", value_name = "DIR")]
+        detect_dirs: Vec<PathBuf>,
+        /// Ensure this toolchain is mounted when no policy file is present (`KIND` or
+        /// `KIND@VERSION`). Repeat for several.
+        #[arg(long = "toolchain", value_name = "TOOL")]
+        toolchains: Vec<String>,
         /// Apply the changes of every command to the project at the end of input. A file they touched
         /// that changed in the project meanwhile is left out and named (exit code 2); the others are applied.
         #[arg(long)]
@@ -1247,6 +1255,8 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     policy,
                     allow_hosts,
                     auto_detect,
+                    detect_dirs,
+                    toolchains,
                     apply,
                     keep,
                     kept,
@@ -1262,6 +1272,8 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                         policy,
                         allow_hosts,
                         auto_detect,
+                        detect_dirs,
+                        toolchains,
                         apply,
                         keep,
                         kept,
@@ -1278,6 +1290,8 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     policy,
                     allow_hosts,
                     auto_detect,
+                    detect_dirs,
+                    toolchains,
                     apply,
                     keep,
                     kept,

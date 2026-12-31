@@ -71,6 +71,31 @@ fn nothing_without_a_marker() {
 }
 
 #[test]
+fn requirements_and_uv_lock_detect_python_after_pyproject() {
+    assert_eq!(
+        summary(&needs(&Project::with(&[(
+            "requirements.txt",
+            "pytest==8.3.0\n"
+        )]))),
+        [("python", Pin::Unpinned, "requirements.txt")]
+    );
+    assert_eq!(
+        summary(&needs(&Project::with(&[("uv.lock", "version = 1\n")]))),
+        [("python", Pin::Unpinned, "uv.lock")]
+    );
+    assert_eq!(
+        summary(&needs(&Project::with(&[
+            (
+                "pyproject.toml",
+                "[project]\nrequires-python = \"==3.12.4\"\n"
+            ),
+            ("requirements.txt", "pytest==8.3.0\n"),
+        ]))),
+        [("python", Pin::Exact("3.12.4".into()), "pyproject.toml")]
+    );
+}
+
+#[test]
 fn the_first_rust_marker_wins_and_gives_the_pin() {
     let p = Project::with(&[
         ("Cargo.toml", ""),
