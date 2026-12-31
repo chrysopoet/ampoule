@@ -14,21 +14,21 @@ workspace = true
 [dependencies]
 
 [dev-dependencies]
-poet-sandbox-engine = { version = "0.2.0", path = "../poet-sandbox-engine" }
+poet-sandbox-engine = { version = "0.2.1", path = "../poet-sandbox-engine" }
 poet-proc.workspace = true
 poet-proc-process.workspace = true
-poet-sandbox = { version = "0.2.0", path = "../poet-sandbox" }
-poet-sandbox-clone = { version = "0.2.0", path = "../poet-sandbox-clone" }
-poet-sandbox-relay = { version = "0.2.0", path = "../poet-sandbox-relay" }
-poet-sandbox-packs = { version = "0.2.0", path = "../poet-sandbox-packs", features = ["testkit"] }
-poet-sandbox-image = { version = "0.2.0", path = "../poet-sandbox-image" }
-poet-sandbox-vm = { version = "0.2.0", path = "../poet-sandbox-vm" }
-poet-sandbox-policy = { version = "0.2.0", path = "../poet-sandbox-policy" }
-poet-sandbox-data = { version = "0.2.0", path = "../poet-sandbox-data" }
-poet-sandbox-receipt = { version = "0.2.0", path = "../poet-sandbox-receipt" }
+poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
+poet-sandbox-clone = { version = "0.2.1", path = "../poet-sandbox-clone" }
+poet-sandbox-relay = { version = "0.2.1", path = "../poet-sandbox-relay" }
+poet-sandbox-packs = { version = "0.2.1", path = "../poet-sandbox-packs", features = ["testkit"] }
+poet-sandbox-image = { version = "0.2.1", path = "../poet-sandbox-image" }
+poet-sandbox-vm = { version = "0.2.1", path = "../poet-sandbox-vm" }
+poet-sandbox-policy = { version = "0.2.1", path = "../poet-sandbox-policy" }
+poet-sandbox-data = { version = "0.2.1", path = "../poet-sandbox-data" }
+poet-sandbox-receipt = { version = "0.2.1", path = "../poet-sandbox-receipt" }
 serde_json.workspace = true
 flate2 = "1"
 sha2 = { version = "0.11", default-features = false }
 tar = "0.4"
 tempfile = "3"
-poet-sandbox-testkit = { version = "0.2.0", path = "../poet-sandbox-testkit" }
+poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }

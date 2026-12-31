@@ -14,7 +14,7 @@ workspace = true
 
 [dependencies]
 poet-proc.workspace = true
-poet-sandbox = { version = "0.2.0", path = "../poet-sandbox" }
+poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
 sha2 = { version = "0.11", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
@@ -23,5 +23,5 @@ rustix = { version = "1", default-features = false, features = ["process"] }
 [dev-dependencies]
 poet-proc-testkit.workspace = true
 poet-proc-process.workspace = true
-poet-sandbox-testkit = { version = "0.2.0", path = "../poet-sandbox-testkit" }
+poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }
 tempfile = "3"

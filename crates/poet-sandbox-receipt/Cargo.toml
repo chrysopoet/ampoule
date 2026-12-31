@@ -13,8 +13,8 @@ workspace = true
 
 [dependencies]
 poet-proc.workspace = true
-poet-sandbox = { version = "0.2.0", path = "../poet-sandbox" }
-poet-sandbox-secrets = { version = "0.2.0", path = "../poet-sandbox-secrets" }
+poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
+poet-sandbox-secrets = { version = "0.2.1", path = "../poet-sandbox-secrets" }
 serde_json.workspace = true
 sha2 = { version = "0.11", default-features = false }
 # Canonical JSON and the Ed25519 and ML-DSA-65 signature.
@@ -22,5 +22,5 @@ poet-seal.workspace = true
 poet-seal-aws-lc.workspace = true
 
 [dev-dependencies]
-poet-sandbox-testkit = { version = "0.2.0", path = "../poet-sandbox-testkit" }
+poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }
 tempfile = "3"
