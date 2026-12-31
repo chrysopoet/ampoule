@@ -1,6 +1,6 @@
-# poet-sandbox
+![sandbox — Give agents room to run within bounds.](docs/banner.png)
 
-<img src="docs/emblem.svg" width="56" alt="poet-sandbox emblem" align="right">
+# poet-sandbox
 
 Local hardware-isolated sandbox for AI coding agents on Apple silicon. Runs untrusted commands in a no-guest-kernel Linux process VM over a copy-on-write snapshot of a project (or under the host OS sandbox), keeping every write for review as a diff, enforcing default-deny egress with Keychain secret substitution, and sealing each run with a signed receipt.
 
