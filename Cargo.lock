@@ -39,7 +39,7 @@ checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
 name = "ampoule-appsandbox"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-sandbox",
  "ampoule-testkit",
@@ -53,7 +53,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-belljar"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-clone",
  "ampoule-receipt",
@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-carboy"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-sandbox",
  "ampoule-testkit",
@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-channel"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-wire",
  "proptest",
@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-cli"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-appsandbox",
  "ampoule-clone",
@@ -132,7 +132,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-clone"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-sandbox",
  "ampoule-testkit",
@@ -146,7 +146,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-consumer"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-belljar",
  "ampoule-carboy",
@@ -170,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-data"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "tempfile",
  "workroom",
@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-download"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-packs",
  "ampoule-testkit",
@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-hook"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "jsonschema",
  "proptest",
@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-install"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-carboy",
  "ampoule-data",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-keychain"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-secrets",
  "ampoule-testkit",
@@ -228,7 +228,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-landlock"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-sandbox",
  "ampoule-testkit",
@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-packs"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-carboy",
  "ampoule-packs",
@@ -264,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-policy"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-packs",
  "ampoule-sandbox",
@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-receipt"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-sandbox",
  "ampoule-secrets",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-relay"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-relay",
  "ampoule-sandbox",
@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-sandbox"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "proptest",
  "sequester",
@@ -313,11 +313,11 @@ dependencies = [
 
 [[package]]
 name = "ampoule-secrets"
-version = "0.1.3"
+version = "0.1.4"
 
 [[package]]
 name = "ampoule-testkit"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-packs",
  "ampoule-sandbox",
@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-upper"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "libc",
  "tempfile",
@@ -338,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-vm"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ampoule-belljar",
  "ampoule-carboy",
@@ -362,7 +362,7 @@ dependencies = [
 
 [[package]]
 name = "ampoule-wire"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "proptest",
 ]
