@@ -16,7 +16,9 @@ pub mod feedback;
 pub mod preflight;
 mod propose;
 pub use cargo_paths::{cargo_grants, CargoGrants, ProposedGrant};
-pub use detect::{default_version, detect, Detected, DEFAULT_VERSIONS};
+pub use detect::{
+    default_version, detect, detect_in_dirs, ensure_toolchains, Detected, DEFAULT_VERSIONS,
+};
 pub use propose::{
     git_remote, propose, remote_of_config, GitRemote, HostReason, Proposal, ProposedHost,
     ProposedSecret, Transport, GIT_TOKEN,
@@ -346,7 +348,7 @@ pub fn toolchains_of(list: &[String]) -> Result<Vec<PackRef>, Error> {
 }
 
 /// The memory of the default policy's guest, in MiB.
-pub const DEFAULT_MEMORY_MIB: u32 = 2048;
+pub const DEFAULT_MEMORY_MIB: u32 = 4096;
 /// Where a run's policy comes from, as a caller finds it: the file it was given, a
 /// policy on standard input, the workspace's own, or the default.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -595,9 +597,19 @@ pub fn zero_config_file(
     project: &Path,
     detect_toolchains: bool,
 ) -> (PolicyFile, Vec<Detected>) {
+    zero_config_file_in_dirs(processors, &[project], detect_toolchains)
+}
+
+/// The zero-config policy scanning `folders` in priority order via [`detect_in_dirs`] when
+/// `detect_toolchains` is true.
+pub fn zero_config_file_in_dirs(
+    processors: usize,
+    folders: &[&Path],
+    detect_toolchains: bool,
+) -> (PolicyFile, Vec<Detected>) {
     let mut file = default_file(processors);
     let detected = if detect_toolchains {
-        detect(project)
+        detect_in_dirs(folders)
     } else {
         Vec::new()
     };

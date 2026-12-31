@@ -130,6 +130,10 @@ pub struct SeedPlan {
     pub prepend_paths: Vec<String>,
 }
 
+/// POSIX shell snippet capping `CARGO_BUILD_JOBS` from `/proc/meminfo` (1 job per 768 MiB,
+/// minimum 1) when unset so multi-vCPU guests with modest memory do not trigger Linux OOM kills.
+pub const RUST_JOBS_GUARD: &str = "if [ -z \"${CARGO_BUILD_JOBS:-}\" ] && [ -r /proc/meminfo ]; then while read -r _k _v _; do if [ \"$_k\" = \"MemTotal:\" ]; then case $_v in ''|*[!0-9]*) ;; *) _j=$((_v / 786432)); [ \"$_j\" -lt 1 ] && _j=1; export CARGO_BUILD_JOBS=\"$_j\" ;; esac; break; fi; done </proc/meminfo; fi";
+
 /// The guest fill script for Rust (`Cargo.lock`).
 ///
 /// Copies only manifests, `Cargo.lock` and toolchain files into a skeleton outside `/work`,
@@ -153,6 +157,19 @@ cd "$skel" || exit 1
 mkdir -p /work/.poet-sandbox-seed/cargo /work/target || exit 1
 export CARGO_HOME=/work/.poet-sandbox-seed/cargo
 export CARGO_TARGET_DIR=/work/target
+if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ -r /proc/meminfo ]; then
+  while read -r _k _v _; do
+    if [ "$_k" = "MemTotal:" ]; then
+      case $_v in ''|*[!0-9]*) ;; *)
+        _j=$((_v / 786432))
+        [ "$_j" -lt 1 ] && _j=1
+        export CARGO_BUILD_JOBS="$_j"
+        ;;
+      esac
+      break
+    fi
+  done </proc/meminfo
+fi
 cargo fetch --locked --quiet || exit 1
 cargo build --tests --locked --keep-going --quiet
 cargo build --locked --keep-going --quiet
@@ -470,6 +487,36 @@ pub fn label_prefix(root: &Path, language: Language, role: &str) -> String {
     format!("{}-{role}-{:016x}-", language.name(), hash.finish() as u64)
 }
 
+/// Failure-marker stem scoped to a plan plus the active `policy.toml` bytes and inline
+/// `--allow-host` overrides so editing the policy or allowing a host retries a previously failed
+/// fill automatically without invalidating already-built seeds.
+pub fn failure_mark_key(
+    plan: &SeedPlan,
+    policy_bytes: Option<&[u8]>,
+    allow_hosts: &[String],
+) -> String {
+    if policy_bytes.is_none() && allow_hosts.is_empty() {
+        return plan.mark_key.clone();
+    }
+    let mut hash = Fnv128::new();
+    hash.part(plan.mark_key.as_bytes());
+    match policy_bytes {
+        Some(bytes) => {
+            hash.part(b"policy.toml");
+            hash.part(bytes);
+        }
+        None => hash.part(b"no policy.toml"),
+    }
+    let mut hosts: Vec<&str> = allow_hosts.iter().map(String::as_str).collect();
+    hosts.sort_unstable();
+    hosts.dedup();
+    for host in hosts {
+        hash.part(b"allow-host");
+        hash.part(host.as_bytes());
+    }
+    format!("{}-{:016x}", plan.mark_key, hash.finish() as u64)
+}
+
 /// Full deterministic seed label for `(root, language, role, key)`.
 pub fn label(root: &Path, language: Language, role: &str, key: &str) -> String {
     format!("{}{key}", label_prefix(root, language, role))
@@ -740,7 +787,18 @@ pub fn wrap_command_with_env(
     env_defaults: &[(String, String)],
     prepend_paths: &[String],
 ) -> String {
-    if env_defaults.is_empty() && prepend_paths.is_empty() {
+    wrap_command_with_prelude(command, env_defaults, prepend_paths, &[])
+}
+
+/// Prepends default environment exports, `PATH` entries and optional POSIX shell preludes (such as
+/// [`RUST_JOBS_GUARD`]) before `command`.
+pub fn wrap_command_with_prelude(
+    command: &str,
+    env_defaults: &[(String, String)],
+    prepend_paths: &[String],
+    preludes: &[String],
+) -> String {
+    if env_defaults.is_empty() && prepend_paths.is_empty() && preludes.is_empty() {
         return command.to_string();
     }
     let mut prefix = String::new();
@@ -753,6 +811,12 @@ pub fn wrap_command_with_env(
     if !prepend_paths.is_empty() {
         let joined = prepend_paths.join(":");
         prefix.push_str(&format!("export PATH={}:\"$PATH\"; ", shell_quote(&joined)));
+    }
+    for prelude in preludes {
+        if !prelude.is_empty() {
+            prefix.push_str(prelude);
+            prefix.push_str("; ");
+        }
     }
     prefix.push_str(command);
     prefix

@@ -569,6 +569,11 @@ pub struct SessionRequest {
     pub init: bool,
     /// Additional allowed outbound hosts (`--allow-host`).
     pub allow_hosts: Vec<String>,
+    /// Additional host directories scanned for toolchain manifests in zero-config mode
+    /// (`--detect-dir`).
+    pub detect_dirs: Vec<PathBuf>,
+    /// Toolchains ensured in zero-config mode when no manifest declares them (`--toolchain`).
+    pub toolchains: Vec<String>,
     /// Command argv passed to the guest (`["sh", "-c", ...]`).
     pub argv: Vec<String>,
     /// Guest working directory, or `None` for `/work`.
@@ -717,6 +722,9 @@ pub enum TargetResolution {
         dir: PathBuf,
         /// Enclosing Git repository root, if `dir` is inside a repository.
         root: Option<PathBuf>,
+        /// Subdirectories inside `root` (from explicit `--manifest-path`/`-C`/`--prefix`/etc.
+        /// flags or a subdirectory `cwd`) scanned before `root` for toolchain auto-detection.
+        detect_dirs: Vec<PathBuf>,
         /// Command string ready for guest execution, with resolved nested or absolute host target
         /// paths rewritten to `/work/...`.
         guest_command: String,
@@ -736,18 +744,24 @@ pub fn resolve_command_target(host: &dyn Host, dir: &Path, command: &str) -> Tar
     let segments = match shell::extract_target_paths(&cd_cmd) {
         Ok(segs) => segs,
         Err(_) => {
+            let root = host.git_root(&cd_dir);
+            let detect_dirs = subdir_detect_dirs(root.as_deref(), &cd_dir);
             return TargetResolution::Single {
-                root: host.git_root(&cd_dir),
+                root,
                 dir: cd_dir,
+                detect_dirs,
                 guest_command: cd_cmd,
             };
         }
     };
 
     if segments.iter().all(|s| s.targets.is_empty()) {
+        let root = host.git_root(&cd_dir);
+        let detect_dirs = subdir_detect_dirs(root.as_deref(), &cd_dir);
         return TargetResolution::Single {
-            root: host.git_root(&cd_dir),
+            root,
             dir: cd_dir,
+            detect_dirs,
             guest_command: cd_cmd,
         };
     }
@@ -804,9 +818,12 @@ pub fn resolve_command_target(host: &dyn Host, dir: &Path, command: &str) -> Tar
     }
 
     if resolved_args.is_empty() {
+        let root = host.git_root(&cd_dir);
+        let detect_dirs = subdir_detect_dirs(root.as_deref(), &cd_dir);
         return TargetResolution::Single {
-            root: host.git_root(&cd_dir),
+            root,
             dir: cd_dir,
+            detect_dirs,
             guest_command: cd_cmd,
         };
     }
@@ -833,8 +850,12 @@ pub fn resolve_command_target(host: &dyn Host, dir: &Path, command: &str) -> Tar
         cd_dir
     };
 
+    let mut detect_dirs = Vec::new();
     let mut replacements = Vec::new();
     for (arg, canon_dir, file_name) in resolved_args {
+        if canon_dir != target_root && !detect_dirs.contains(&canon_dir) {
+            detect_dirs.push(canon_dir.clone());
+        }
         if switched_root || Path::new(&arg.value).is_absolute() {
             let guest_parent = guest_dir(&target_root, &canon_dir)
                 .ok()
@@ -851,11 +872,22 @@ pub fn resolve_command_target(host: &dyn Host, dir: &Path, command: &str) -> Tar
             ));
         }
     }
+    if new_dir != target_root && !detect_dirs.contains(&new_dir) {
+        detect_dirs.push(new_dir.clone());
+    }
 
     TargetResolution::Single {
         dir: new_dir,
         root: Some(target_root),
+        detect_dirs,
         guest_command: shell::rewrite_spans(&cd_cmd, &replacements),
+    }
+}
+
+fn subdir_detect_dirs(root: Option<&Path>, dir: &Path) -> Vec<PathBuf> {
+    match root {
+        Some(r) if dir != r => vec![dir.to_path_buf()],
+        _ => Vec::new(),
     }
 }
 
@@ -1020,13 +1052,14 @@ pub fn run(
     request: &RunRequest,
     output: &mut dyn FnMut(Stream, &str),
 ) -> Result<RunReport, Error> {
-    let (effective_dir, effective_command, root) =
+    let (effective_dir, effective_command, root, detect_dirs) =
         match resolve_command_target(host, &request.dir, &request.command) {
             TargetResolution::Single {
                 dir,
                 root: Some(root),
+                detect_dirs,
                 guest_command,
-            } => (dir, guest_command, root),
+            } => (dir, guest_command, root, detect_dirs),
             TargetResolution::Single {
                 dir, root: None, ..
             } => {
@@ -1039,7 +1072,8 @@ pub fn run(
                 let root = host.git_root(&dir).ok_or_else(|| Error::NotARepository {
                     dir: dir.display().to_string(),
                 })?;
-                (dir, cmd, root)
+                let detect_dirs = subdir_detect_dirs(Some(&root), &dir);
+                (dir, cmd, root, detect_dirs)
             }
         };
     let policy = match host.policy(&root)? {
@@ -1064,11 +1098,16 @@ pub fn run(
         }
     };
     let dir = guest_dir(&root, &effective_dir)?;
+    let toolchains: Vec<String> = seed::languages_for_command(&effective_command)
+        .into_iter()
+        .map(|lang| lang.name().to_string())
+        .collect();
     let prepared_seeds = if request.use_seeds {
         prepare_seeds(
             host,
             &root,
             policy.as_deref(),
+            &detect_dirs,
             request,
             &effective_command,
             output,
@@ -1076,16 +1115,19 @@ pub fn run(
     } else {
         PreparedSeeds::default()
     };
-    let guest_script = seed::wrap_command_with_env(
+    let guest_script = seed::wrap_command_with_prelude(
         &effective_command,
         &prepared_seeds.env_defaults,
         &prepared_seeds.prepend_paths,
+        &prepared_seeds.preludes,
     );
     let session = SessionRequest {
         root: root.clone(),
         policy,
         init: request.zero_config,
         allow_hosts: request.allow_hosts.clone(),
+        detect_dirs,
+        toolchains,
         argv: vec!["sh".into(), "-c".into(), guest_script],
         dir,
         seeds: prepared_seeds.mounts,
@@ -1161,6 +1203,7 @@ struct PreparedSeeds {
     mounts: Vec<SeedMount>,
     env_defaults: Vec<(String, String)>,
     prepend_paths: Vec<String>,
+    preludes: Vec<String>,
     entries: Vec<SeedEntry>,
 }
 
@@ -1169,6 +1212,7 @@ fn prepare_seeds(
     host: &dyn Host,
     root: &Path,
     policy: Option<&Path>,
+    detect_dirs: &[PathBuf],
     request: &RunRequest,
     command: &str,
     output: &mut dyn FnMut(Stream, &str),
@@ -1178,12 +1222,19 @@ fn prepare_seeds(
         return Ok(PreparedSeeds::default());
     }
     let repo_files = host.repository_files(root)?;
+    let policy_bytes = match policy {
+        Some(p) => host.read(p)?,
+        None => None,
+    };
     let policy_lock = match policy {
         Some(p) => host.read(&p.with_file_name("policy.lock"))?,
         None => None,
     };
     let mut existing_seeds = host.seeds(root)?;
     let mut prepared = PreparedSeeds::default();
+    if languages.contains(&seed::Language::Rust) {
+        prepared.preludes.push(seed::RUST_JOBS_GUARD.to_string());
+    }
 
     for language in languages {
         let Some(plan) =
@@ -1223,11 +1274,13 @@ fn prepare_seeds(
             continue;
         }
 
-        // Skip filling if an earlier fill for this exact key already failed.
+        // Skip filling if an earlier fill for this exact key + policy state already failed.
+        let mark_stem =
+            seed::failure_mark_key(&plan, policy_bytes.as_deref(), &request.allow_hosts);
         let mark = request
             .data_dir
             .join("seeds")
-            .join(format!("{}.failed", plan.mark_key));
+            .join(format!("{mark_stem}.failed"));
         if host.read(&mark)?.is_some() {
             prepared.entries.push(SeedEntry {
                 language,
@@ -1249,7 +1302,7 @@ fn prepare_seeds(
                 language.name()
             ),
         );
-        match fill_plan(host, root, policy, request, &plan) {
+        match fill_plan(host, root, policy, detect_dirs, request, &plan) {
             Ok(created) => {
                 for artifact in &plan.artifacts {
                     for old in existing_seeds.iter().filter(|s| {
@@ -1300,6 +1353,7 @@ fn fill_plan(
     host: &dyn Host,
     root: &Path,
     policy: Option<&Path>,
+    detect_dirs: &[PathBuf],
     request: &RunRequest,
     plan: &seed::SeedPlan,
 ) -> Result<Vec<Seed>, Error> {
@@ -1316,6 +1370,8 @@ fn fill_plan(
         policy: policy.map(Path::to_path_buf),
         init: request.zero_config,
         allow_hosts,
+        detect_dirs: detect_dirs.to_vec(),
+        toolchains: vec![plan.language.name().to_string()],
         argv: vec!["sh".into(), "-c".into(), plan.fill_script.clone()],
         dir: None,
         seeds: Vec::new(),
@@ -1365,10 +1421,17 @@ fn fill_plan(
                     ),
                     None => String::new(),
                 };
+                let lock_hint = if plan.language == seed::Language::Rust
+                    && gathered.contains("cannot update the lock file")
+                {
+                    "; Cargo.lock is out of sync with Cargo.toml (update Cargo.lock before seeding)"
+                } else {
+                    ""
+                };
                 Err(Error::SandboxFailed {
                     code: None,
                     detail: format!(
-                        "the {} fill script ended with exit code {}{policy_hint}; its output is in {}",
+                        "the {} fill script ended with exit code {}{policy_hint}{lock_hint}; its output is in {}",
                         plan.language.name(),
                         other.map_or(EXIT_SANDBOX_FAILED, |e| e.code()),
                         full.display()

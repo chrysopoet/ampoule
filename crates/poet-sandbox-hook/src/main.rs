@@ -166,7 +166,8 @@ fn is_camel_case_input(text: &str) -> bool {
 }
 
 fn hook_command(args: &[String]) -> ExitCode {
-    let mut config_path = std::env::var_os("AMPOULE_HOOK_CONFIG")
+    let mut config_path = std::env::var_os("POET_SANDBOX_HOOK_CONFIG")
+        .or_else(|| std::env::var_os("AMPOULE_HOOK_CONFIG"))
         .or_else(|| std::env::var_os("SANDBOXED_CONFIG"))
         .map(PathBuf::from);
     let mut default_config_path: Option<PathBuf> = None;
@@ -201,13 +202,13 @@ fn hook_command(args: &[String]) -> ExitCode {
     }
     let mut input = String::new();
     if let Err(e) = io::stdin().read_to_string(&mut input) {
-        eprintln!("ampoule-hook: the hook's input could not be read: {e}");
+        eprintln!("poet-sandbox-hook: the hook's input could not be read: {e}");
         return ExitCode::from(1);
     }
     let call = match parse_hook_input(&input) {
         Ok(call) => call,
         Err(e) => {
-            eprintln!("ampoule-hook: {e}");
+            eprintln!("poet-sandbox-hook: {e}");
             return ExitCode::from(1);
         }
     };
@@ -229,7 +230,8 @@ fn hook_command(args: &[String]) -> ExitCode {
         .or_else(|| target_dir.as_deref().and_then(find_repo_config))
         .or_else(|| call.as_ref().and_then(|c| find_repo_config(&c.cwd)))
         .or_else(|| {
-            std::env::var_os("AMPOULE_PROJECT_DIR")
+            std::env::var_os("POET_SANDBOX_PROJECT_DIR")
+                .or_else(|| std::env::var_os("AMPOULE_PROJECT_DIR"))
                 .or_else(|| std::env::var_os("CLAUDE_PROJECT_DIR"))
                 .and_then(|d| find_repo_config(Path::new(&d)))
         })
@@ -238,13 +240,14 @@ fn hook_command(args: &[String]) -> ExitCode {
     let config = match config_path.as_deref().map(read_config).transpose() {
         Ok(c) => c.flatten().unwrap_or_default(),
         Err(e) => {
-            eprintln!("ampoule-hook: {e}");
+            eprintln!("poet-sandbox-hook: {e}");
             return ExitCode::from(1);
         }
     };
     if let Some(call) = call {
         if let Verdict::Claim { kind, .. } = decide(&config, &call, &sys) {
-            let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("ampoule-hook"));
+            let exe =
+                std::env::current_exe().unwrap_or_else(|_| PathBuf::from("poet-sandbox-hook"));
             println!("{}", hook_answer(&call, &exe, &kind));
             return ExitCode::SUCCESS;
         }
@@ -280,7 +283,7 @@ fn next_hook(then: &[String], input: &str) -> ExitCode {
         Ok(c) => c,
         Err(e) => {
             eprintln!(
-                "ampoule-hook: the next hook `{}` could not be started: {e}",
+                "poet-sandbox-hook: the next hook `{}` could not be started: {e}",
                 then[0]
             );
             return ExitCode::from(1);
@@ -292,7 +295,7 @@ fn next_hook(then: &[String], input: &str) -> ExitCode {
     match child.wait() {
         Ok(status) => ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8),
         Err(e) => {
-            eprintln!("ampoule-hook: the next hook could not be waited for: {e}");
+            eprintln!("poet-sandbox-hook: the next hook could not be waited for: {e}");
             ExitCode::from(1)
         }
     }
@@ -310,7 +313,7 @@ fn run_command(args: &[String]) -> ExitCode {
                 json!({"error": {"code": e.code(), "message": e.to_string()}})
             );
         } else {
-            eprintln!("ampoule-hook: {e}");
+            eprintln!("poet-sandbox-hook: {e}");
         }
         ExitCode::from(EXIT_SANDBOX_FAILED as u8)
     };
@@ -455,7 +458,7 @@ fn install_command(args: &[String]) -> ExitCode {
     let settings_path =
         settings_path.unwrap_or_else(|| project.join(".claude").join("settings.local.json"));
     let config_path = config_path.unwrap_or_else(|| project.join(CONFIG_FILE));
-    let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("ampoule-hook"));
+    let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("poet-sandbox-hook"));
     let existing_settings = match read_optional_string(&settings_path) {
         Ok(s) => s,
         Err(e) => return report_install_error(as_json, e),
@@ -581,7 +584,7 @@ fn mcp_command(args: &[String]) -> ExitCode {
     let data_dir = match data_dir() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("ampoule-hook: {e}");
+            eprintln!("poet-sandbox-hook: {e}");
             return ExitCode::from(1);
         }
     };
@@ -597,7 +600,7 @@ fn mcp_command(args: &[String]) -> ExitCode {
     let mut reader = BufReader::new(stdin.lock());
     let mut writer = stdout.lock();
     if let Err(e) = serve(&system, &config, &mut reader, &mut writer) {
-        eprintln!("ampoule-hook: mcp server failed: {e}");
+        eprintln!("poet-sandbox-hook: mcp server failed: {e}");
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS
@@ -634,7 +637,7 @@ fn report_install_error(as_json: bool, error: Error) -> ExitCode {
             json!({"error": {"code": error.code(), "message": error.to_string()}})
         );
     } else {
-        eprintln!("ampoule-hook: {error}");
+        eprintln!("poet-sandbox-hook: {error}");
     }
     ExitCode::from(1)
 }
@@ -671,11 +674,14 @@ fn emit_install_outcome(
         "removed"
     };
     println!(
-        "ampoule-hook: {verb} PreToolUse Bash hook in {}",
+        "poet-sandbox-hook: {verb} PreToolUse Bash hook in {}",
         outcome.settings_path.display()
     );
     if let (Some(cfg), Some(_)) = (&outcome.config_path, &outcome.config_content) {
         let cfg_verb = if dry_run { "would create" } else { "created" };
-        println!("ampoule-hook: {cfg_verb} default config {}", cfg.display());
+        println!(
+            "poet-sandbox-hook: {cfg_verb} default config {}",
+            cfg.display()
+        );
     }
 }

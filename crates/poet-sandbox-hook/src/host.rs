@@ -141,6 +141,12 @@ impl Host for System {
             cmd.arg("--init");
             if request.policy.is_none() {
                 cmd.arg("--auto-detect");
+                for dir in &request.detect_dirs {
+                    cmd.arg("--detect-dir").arg(dir);
+                }
+                for tool in &request.toolchains {
+                    cmd.args(["--toolchain", tool]);
+                }
             }
         }
         cmd.arg("--workspace").arg(&request.root);

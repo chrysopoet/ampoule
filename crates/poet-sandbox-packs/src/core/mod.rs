@@ -117,6 +117,9 @@ impl Kind {
                 "mise.toml",
                 ".tool-versions",
                 "pyproject.toml",
+                "uv.lock",
+                "requirements.txt",
+                "requirements-dev.txt",
             ],
             Kind::Userland => &[],
         }

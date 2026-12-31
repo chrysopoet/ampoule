@@ -9,7 +9,7 @@ use std::process::Command;
 
 use poet_sandbox_hook::seed::{
     GO_FILL_SCRIPT, NODE_NPM_FILL_SCRIPT, NODE_PNPM_FILL_SCRIPT, NODE_YARN_FILL_SCRIPT,
-    PYTHON_FILL_SCRIPT, RUST_FILL_SCRIPT,
+    PYTHON_FILL_SCRIPT, RUST_FILL_SCRIPT, RUST_JOBS_GUARD,
 };
 
 fn run_skeleton_prefix(script: &str, work: &Path, skel: &Path) {
@@ -162,4 +162,35 @@ fn python_skeleton_copies_only_manifests_and_enforces_binary_wheels() {
     assert!(!skel.join("pkg/app.py").exists());
     assert!(PYTHON_FILL_SCRIPT.contains("--only-binary=:all:"));
     assert!(PYTHON_FILL_SCRIPT.contains("--only-binary :all:"));
+}
+
+#[test]
+fn rust_jobs_guard_caps_jobs_from_meminfo_and_preserves_caller_override() {
+    let dir = tempfile::tempdir().unwrap();
+    let meminfo = dir.path().join("meminfo");
+    let guard = RUST_JOBS_GUARD.replace("/proc/meminfo", &meminfo.display().to_string());
+
+    for (mem_kb, expected) in [(1_048_576, "1"), (2_048_000, "2"), (4_096_000, "5")] {
+        fs::write(&meminfo, format!("MemTotal:       {mem_kb} kB\n")).unwrap();
+        let out = Command::new("sh")
+            .arg("-c")
+            .arg(format!("{guard}; printf '%s' \"$CARGO_BUILD_JOBS\""))
+            .env_remove("CARGO_BUILD_JOBS")
+            .output()
+            .expect("run sh");
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
+    }
+
+    // Explicit caller value is never overwritten.
+    fs::write(&meminfo, "MemTotal:       2048000 kB\n").unwrap();
+    let out = Command::new("sh")
+        .arg("-c")
+        .arg(format!("{guard}; printf '%s' \"$CARGO_BUILD_JOBS\""))
+        .env("CARGO_BUILD_JOBS", "6")
+        .output()
+        .expect("run sh");
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "6");
+    assert!(RUST_FILL_SCRIPT.contains("CARGO_BUILD_JOBS"));
 }
