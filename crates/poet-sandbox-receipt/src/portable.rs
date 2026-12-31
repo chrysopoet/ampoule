@@ -427,18 +427,39 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
+/// Parameters for [`export_bundle`].
+pub struct ExportSpec<'a> {
+    /// Verified signed source receipt JSON document.
+    pub source_receipt: Json,
+    /// Host workspace root containing the declared relative inputs.
+    pub workspace_root: &'a Path,
+    /// Relative input paths and asset kinds to capture into `assets/<sha256>`.
+    pub relative_inputs: &'a [(&'a str, AssetKind)],
+    /// Guest command argv to replay.
+    pub command: Vec<String>,
+    /// Expected failing exit status.
+    pub expected_exit: &'a GuestExit,
+    /// Expected failing event substring in captured guest output.
+    pub failing_event: String,
+    /// Declared authority requirements (re-evaluated freshly on the target machine).
+    pub authority: AuthoritySpec,
+}
+
 /// Exports a verified failing run and its declared relative input paths into a portable bundle
 /// directory containing `manifest.json` and content-addressed `assets/<sha256>` blobs.
 pub fn export_bundle(
-    source_receipt: Json,
-    workspace_root: &Path,
-    relative_inputs: &[(&str, AssetKind)],
-    command: Vec<String>,
-    expected_exit: &GuestExit,
-    failing_event: impl Into<String>,
-    authority: AuthoritySpec,
+    spec: ExportSpec<'_>,
     bundle_dir: &Path,
 ) -> Result<ExportedBundle, PortableError> {
+    let ExportSpec {
+        source_receipt,
+        workspace_root,
+        relative_inputs,
+        command,
+        expected_exit,
+        failing_event,
+        authority,
+    } = spec;
     verify(&source_receipt).map_err(PortableError::ReceiptInvalid)?;
     let root_image_digest = source_receipt
         .get("receipt")
@@ -485,7 +506,7 @@ pub fn export_bundle(
         root_image_digest,
         command,
         expected_exit: exit_json(expected_exit),
-        failing_event: failing_event.into(),
+        failing_event,
         inputs,
         authority,
     };
@@ -758,17 +779,19 @@ mod tests {
         let bundle = dir.path().join("bundle");
 
         let exported = export_bundle(
-            doc,
-            &src_ws,
-            &[("src/fail.sh", AssetKind::File)],
-            vec!["sh".into(), "/work/src/fail.sh".into()],
-            &GuestExit::Code(42),
-            "BOOM_EVENT",
-            AuthoritySpec {
-                memory_mib: 256,
-                cpus: 1,
-                hosts: vec![],
-                secret_names: vec![],
+            ExportSpec {
+                source_receipt: doc,
+                workspace_root: &src_ws,
+                relative_inputs: &[("src/fail.sh", AssetKind::File)],
+                command: vec!["sh".into(), "/work/src/fail.sh".into()],
+                expected_exit: &GuestExit::Code(42),
+                failing_event: "BOOM_EVENT".into(),
+                authority: AuthoritySpec {
+                    memory_mib: 256,
+                    cpus: 1,
+                    hosts: vec![],
+                    secret_names: vec![],
+                },
             },
             &bundle,
         )
@@ -808,17 +831,19 @@ mod tests {
         let doc = signed_failing_receipt(&digest);
         let bundle = dir.path().join("bundle");
         let exported = export_bundle(
-            doc,
-            &src_ws,
-            &[("src/a.txt", AssetKind::File)],
-            vec!["sh".into(), "-c".into(), "exit 1".into()],
-            &GuestExit::Code(1),
-            "ERR",
-            AuthoritySpec {
-                memory_mib: 256,
-                cpus: 1,
-                hosts: vec![],
-                secret_names: vec![],
+            ExportSpec {
+                source_receipt: doc,
+                workspace_root: &src_ws,
+                relative_inputs: &[("src/a.txt", AssetKind::File)],
+                command: vec!["sh".into(), "-c".into(), "exit 1".into()],
+                expected_exit: &GuestExit::Code(1),
+                failing_event: "ERR".into(),
+                authority: AuthoritySpec {
+                    memory_mib: 256,
+                    cpus: 1,
+                    hosts: vec![],
+                    secret_names: vec![],
+                },
             },
             &bundle,
         )
@@ -851,17 +876,19 @@ mod tests {
         // Missing root image also fails with Incomplete.
         let bundle2 = dir.path().join("bundle2");
         export_bundle(
-            signed_failing_receipt(&digest),
-            &src_ws,
-            &[("src/a.txt", AssetKind::File)],
-            vec!["sh".into(), "-c".into(), "exit 1".into()],
-            &GuestExit::Code(1),
-            "ERR",
-            AuthoritySpec {
-                memory_mib: 256,
-                cpus: 1,
-                hosts: vec![],
-                secret_names: vec![],
+            ExportSpec {
+                source_receipt: signed_failing_receipt(&digest),
+                workspace_root: &src_ws,
+                relative_inputs: &[("src/a.txt", AssetKind::File)],
+                command: vec!["sh".into(), "-c".into(), "exit 1".into()],
+                expected_exit: &GuestExit::Code(1),
+                failing_event: "ERR".into(),
+                authority: AuthoritySpec {
+                    memory_mib: 256,
+                    cpus: 1,
+                    hosts: vec![],
+                    secret_names: vec![],
+                },
             },
             &bundle2,
         )
@@ -882,17 +909,19 @@ mod tests {
         // Tamper receipt after export.
         let bundle = dir.path().join("bundle_tamper");
         export_bundle(
-            signed_failing_receipt(&digest),
-            &src_ws,
-            &[("input.txt", AssetKind::File)],
-            vec!["sh".into(), "-c".into(), "exit 1".into()],
-            &GuestExit::Code(1),
-            "ERR",
-            AuthoritySpec {
-                memory_mib: 256,
-                cpus: 1,
-                hosts: vec![],
-                secret_names: vec![],
+            ExportSpec {
+                source_receipt: signed_failing_receipt(&digest),
+                workspace_root: &src_ws,
+                relative_inputs: &[("input.txt", AssetKind::File)],
+                command: vec!["sh".into(), "-c".into(), "exit 1".into()],
+                expected_exit: &GuestExit::Code(1),
+                failing_event: "ERR".into(),
+                authority: AuthoritySpec {
+                    memory_mib: 256,
+                    cpus: 1,
+                    hosts: vec![],
+                    secret_names: vec![],
+                },
             },
             &bundle,
         )
@@ -914,17 +943,19 @@ mod tests {
         // Fresh authority denied when manifest requests disallowed external host.
         let bundle_net = dir.path().join("bundle_net");
         export_bundle(
-            signed_failing_receipt(&digest),
-            &src_ws,
-            &[("input.txt", AssetKind::File)],
-            vec!["sh".into(), "-c".into(), "exit 1".into()],
-            &GuestExit::Code(1),
-            "ERR",
-            AuthoritySpec {
-                memory_mib: 256,
-                cpus: 1,
-                hosts: vec!["example.com".into()],
-                secret_names: vec![],
+            ExportSpec {
+                source_receipt: signed_failing_receipt(&digest),
+                workspace_root: &src_ws,
+                relative_inputs: &[("input.txt", AssetKind::File)],
+                command: vec!["sh".into(), "-c".into(), "exit 1".into()],
+                expected_exit: &GuestExit::Code(1),
+                failing_event: "ERR".into(),
+                authority: AuthoritySpec {
+                    memory_mib: 256,
+                    cpus: 1,
+                    hosts: vec!["example.com".into()],
+                    secret_names: vec![],
+                },
             },
             &bundle_net,
         )
