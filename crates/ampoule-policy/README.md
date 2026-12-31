@@ -60,7 +60,7 @@ one parked worker and replaces the process successfully after joining it.
 This explains how a launch can fail even with a valid binary. The test
 does not observe Cargo's internal threads directly.
 
-The sandbox policy file, in TOML ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It reads the file, checks it against the sandbox's rules, and says what a run is given. Any product that reads the same file uses this crate, so the rules live in one place.
+The sandbox policy file, in TOML ([ADR cz6e](../../docs/adr/sandbox-architecture.md)). It reads the file, checks it against the sandbox's rules, and says what a run is given. Any product that reads the same file uses this crate, so the rules live in one place.
 
 It depends on the core [`ampoule-sandbox`](../ampoule-sandbox/README.md), [`ampoule-packs`](../ampoule-packs/README.md) (toolchain packs, references, and locks), and [spile](https://github.com/chrysopoet/spile)'s `spile-toml`, which reads the network section.
 
@@ -118,4 +118,4 @@ The network section, `hosts` and `[[secrets]]`, is spile's: its format, its pars
 
 `tests/remote_properties.rs` checks, the same way, that random and altered remotes and configurations never panic or end a comment in the policy, and that a remote's user name and password never reach its result or the policy.
 
-`tests/properties.rs` ([ADR p34v](../../docs/adr/2026-12-05-114052-p34v-how-the-sandbox-is-tested.md)) checks, with a fixed seed, that the schema accepts exactly the files the product accepts (parse, `Policy::from_file`, then the core's `World::validate`), validated by `jsonschema`, for files whose other rules hold: folders that exist, secrets that have values and are bound to allowed hosts, and guest paths used once. It also checks that the schema's patterns for a guest path and a host name are the core's rules, that random and altered text never makes `parse` panic, and that a valid file means the values it was made from.
+`tests/properties.rs` ([ADR p34v](../../docs/adr/sandbox-architecture.md)) checks, with a fixed seed, that the schema accepts exactly the files the product accepts (parse, `Policy::from_file`, then the core's `World::validate`), validated by `jsonschema`, for files whose other rules hold: folders that exist, secrets that have values and are bound to allowed hosts, and guest paths used once. It also checks that the schema's patterns for a guest path and a host name are the core's rules, that random and altered text never makes `parse` panic, and that a valid file means the values it was made from.

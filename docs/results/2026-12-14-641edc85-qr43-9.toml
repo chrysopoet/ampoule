@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "641edc85c8a3c699e442433899ec174b98fb6adf"
-claim = "chrysopoet/ampoule/34ff/c9"
-check = "test crates/ampoule-install/tests/install.rs::a_host_the_plan_does_not_allow_is_refused"
-status = "pass"

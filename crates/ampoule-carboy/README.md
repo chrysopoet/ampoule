@@ -1,6 +1,6 @@
 # ampoule-carboy
 
-The disk adapter ([ADR m8p3](../../docs/adr/2026-12-14-202442-m8p3-read-only-disks-are-carboy-images-with-an-erofs-sidecar.md)): `CarboyWriter` implements the `DiskWriter` port of [`ampoule-sandbox`](../ampoule-sandbox/README.md). It writes a folder as a carboy image and the image's EROFS sidecar, the same bytes for the same folder. The guest attaches both as block devices and mounts the sidecar read-only, with the image as its extra device.
+The disk adapter ([ADR m8p3](../../docs/adr/belljar-runner-and-packs.md)): `CarboyWriter` implements the `DiskWriter` port of [`ampoule-sandbox`](../ampoule-sandbox/README.md). It writes a folder as a carboy image and the image's EROFS sidecar, the same bytes for the same folder. The guest attaches both as block devices and mounts the sidecar read-only, with the image as its extra device.
 
 It depends on `ampoule-sandbox` and on carboy, another product: `carboy-walk` lists the folder, `carboy-fs` writes the image, and `carboy-erofs` writes the sidecar from it. It depends on no other ampoule crate.
 

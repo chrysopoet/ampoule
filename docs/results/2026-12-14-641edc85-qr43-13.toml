@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "641edc85c8a3c699e442433899ec174b98fb6adf"
-claim = "chrysopoet/ampoule/34ff/c13"
-check = "test crates/ampoule-install/tests/network.rs::each_potion_plan_reaches_its_own_hosts_and_no_other"
-status = "pass"

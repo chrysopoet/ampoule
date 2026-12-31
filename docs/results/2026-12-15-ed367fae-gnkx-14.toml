@@ -1,6 +1,0 @@
-date = "2026-12-15"
-rev = "ed367fae6bdeef3909d387c54bf4ef48976f6c1e"
-claim = "chrysopoet/ampoule/nbn5/c14"
-check = "measurement ampoule-tiers peak_footprint_mib belljar-read microvm-read"
-status = "pass"
-note = "peak_footprint_mib gains 72.1%, the bound is 50%"

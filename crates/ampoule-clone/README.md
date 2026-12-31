@@ -1,6 +1,6 @@
 # ampoule-clone
 
-The workspace adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on this machine ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It depends on `ampoule-sandbox` and carboy's walk, and must not depend on any other adapter. It holds no rule: what changed and whether it may be applied are decided by the core.
+The workspace adapter of [`ampoule-sandbox`](../ampoule-sandbox/README.md) on this machine ([ADR cz6e](../../docs/adr/sandbox-architecture.md)). It depends on `ampoule-sandbox` and carboy's walk, and must not depend on any other adapter. It holds no rule: what changed and whether it may be applied are decided by the core.
 
 ## Interface
 
@@ -59,8 +59,8 @@ A discard writes into the copy in place, keeping a file's inode, because a guest
 | Windows | copies; block cloning is not used yet | |
 
 - **Put `base` on the folder's file system,** or every file is copied.
-- **Links** are copied as links on every system; on Windows a link needs the privilege to make one, and a refusal is reported, not skipped ([ADR 8d5k](../../docs/adr/2026-12-10-144631-8d5k-one-behaviour-on-every-system.md)).
-- **Replace while applying:** a file of the copy is read with delete sharing on Windows, so a save of it is not refused during an apply; this is not shown on Wine, which refuses any replace of an open file ([ADR 8d5k](../../docs/adr/2026-12-10-144631-8d5k-one-behaviour-on-every-system.md)).
+- **Links** are copied as links on every system; on Windows a link needs the privilege to make one, and a refusal is reported, not skipped ([ADR 8d5k](../../docs/adr/sandbox-architecture.md)).
+- **Replace while applying:** a file of the copy is read with delete sharing on Windows, so a save of it is not refused during an apply; this is not shown on Wine, which refuses any replace of an open file ([ADR 8d5k](../../docs/adr/sandbox-architecture.md)).
 - **Change time:** on Unix the file's change time. **On Windows the modification time,** which a program can put back, so a change that restores it is missed there. Windows is built and linted, not run.
 - **A coarse clock:** after each snapshot the adapter waits until a change would get a later time, so a change made at once is found on any file system.
 - **Apply** writes those of the changes it is given that are changes of the copy, each beside its place and renamed in, so a path is never half written.
@@ -84,7 +84,7 @@ files can change the source repository's Git state.
 
 ## Speed
 
-A copy's snapshot is read with carboy's walk, another product: each folder listed with the system's bulk call (`getattrlistbulk` on macOS), one folder at a time ([ADR 494k](../../docs/adr/2026-12-08-145326-494k-the-vm-runner-its-errors-memory-and-workspace-walk.md)). A layer's changes are read from its upper folder, so they cost what the command wrote.
+A copy's snapshot is read with carboy's walk, another product: each folder listed with the system's bulk call (`getattrlistbulk` on macOS), one folder at a time ([ADR 494k](../../docs/adr/belljar-runner-and-packs.md)). A layer's changes are read from its upper folder, so they cost what the command wrote.
 
 | Program | Measures |
 |---|---|

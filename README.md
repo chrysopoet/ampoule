@@ -90,7 +90,7 @@ ampoule native run --folder . --file data.txt=./data.txt -- read.sh '{files}/dat
 - **Run and review guide:** [docs/runs.md](docs/runs.md) covers policies, inline `--allow-host`/`--secret`, session checkpoints, swarms, `--expect` previews and partial applies.
 - **Coding-agent integration:** [ampoule-hook](crates/ampoule-hook/README.md) provides a `PreToolUse` Bash hook (`ampoule-hook hook`), installer (`ampoule-hook install`), compound shell runner (`ampoule exec` / `ampoule-hook run`) with automatic Rust/Go/Node/Python build seeds, and an MCP stdio server (`ampoule-hook mcp`).
 - **Measurements:** product benchmarks live in [`measurements/ampoule/`](measurements/ampoule/README.md), [`measurements/potion/`](measurements/potion/README.md), [`measurements/local-swarms/`](measurements/local-swarms/README.md), and [`measurements/sandboxed-commands/`](measurements/sandboxed-commands/README.md).
-- **Decisions:** the design is in [`docs/adr/`](docs/adr/), starting with [ADR cz6e](docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md).
+- **Decisions:** the design is in [`docs/adr/`](docs/adr/), starting with [Sandbox Architecture](docs/adr/sandbox-architecture.md) and [current state](docs/STATE.md).
 - **Crates:** each crate in [`crates/`](crates/) has its own README.
 
 ## License

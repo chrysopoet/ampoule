@@ -1,6 +1,0 @@
-date = "2026-12-15"
-rev = "ec9a2d2c8b4def07f4600bf80d3b1e1ca65b63db"
-claim = "chrysopoet/ampoule/9n8d/c1"
-check = "measurement ampoule-world-run wall_time start-after start-before"
-status = "pass"
-note = "wall_time gains 25.7%, the bound is 15%"

@@ -1,6 +1,6 @@
 # ampoule-data
 
-Where ampoule keeps its files ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). It depends on workroom (in its own repository) and its file-system adapter, by path, and on nothing else of ampoule.
+Where ampoule keeps its files ([ADR cz6e](../../docs/adr/sandbox-architecture.md)). It depends on workroom (in its own repository) and its file-system adapter, by path, and on nothing else of ampoule.
 
 ## What it answers
 

@@ -1,6 +1,0 @@
-date = "2026-12-13"
-rev = "bd60a4540323781a0edf0ddb52afa88519b8270e"
-claim = "chrysopoet/ampoule/34ff/c1"
-check = "test crates/ampoule-cli/tests/cli.rs::a_program_from_a_read_only_grant_runs_in_the_guest_and_writes_only_to_the_workspace"
-status = "fail"
-note = "no test named a_program_from_a_read_only_grant_runs_in_the_guest_and_writes_only_to_the_workspace ran"

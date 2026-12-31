@@ -1,6 +1,6 @@
 # ampoule-receipt
 
-The receipt of a run in the VM sandbox as JSON, its canonical bytes, and its signature with Ed25519 and ML-DSA-65 together ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). The command and any product render, sign and verify a receipt the same way through it. The canonical form, the signature and the chain of the boundary log are [touchmark](https://github.com/chrysopoet/touchmark)'s; this crate gives them its domain line, keeps the key and maps the errors to its codes.
+The receipt of a run in the VM sandbox as JSON, its canonical bytes, and its signature with Ed25519 and ML-DSA-65 together ([ADR cz6e](../../docs/adr/sandbox-architecture.md)). The command and any product render, sign and verify a receipt the same way through it. The canonical form, the signature and the chain of the boundary log are [touchmark](https://github.com/chrysopoet/touchmark)'s; this crate gives them its domain line, keeps the key and maps the errors to its codes.
 
 Depends on [`sequester`](https://github.com/chrysopoet/sequester)'s core, [`ampoule-sandbox`](../ampoule-sandbox/README.md), the secret store's port [`ampoule-secrets`](../ampoule-secrets/README.md), `serde_json`, and touchmark's `touchmark` and `touchmark-aws-lc` (Ed25519, ML-DSA-65 and the system's random source, on `aws-lc-rs`).
 

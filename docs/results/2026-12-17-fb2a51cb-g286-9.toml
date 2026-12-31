@@ -1,5 +1,0 @@
-date = "2026-12-17"
-rev = "fb2a51cbacd2c977ad475418bcfae5a8089640a1"
-claim = "chrysopoet/ampoule/zkbg/c9"
-check = "command AMPOULE_TEST_TOOLCHAINS=\"$HOME/.chrysopoet/ampoule/toolchains\" cargo test --quiet -p ampoule-cli --test cli vm::a_real_run_is_shown_a_seed_read_only_and_never_applies_it -- --ignored --exact --test-threads 1"
-status = "pass"

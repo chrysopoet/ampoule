@@ -1,5 +1,0 @@
-date = "2026-12-16"
-rev = "ae0a04467b979d2f1056a9e03f9efd84b66804e3"
-claim = "chrysopoet/ampoule/8tu2/c5"
-check = "test crates/ampoule-belljar/tests/machine.rs::a_clone_is_stopped_when_its_interrupted_flag_is_set"
-status = "pass"

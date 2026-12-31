@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "2b4ada15ac95df76e28fb167ad2f2575aa06dbca"
-claim = "chrysopoet/ampoule/cz6e/c5"
-check = "test crates/ampoule-receipt/tests/receipt.rs::the_boundary_log_holds_each_decision_in_order_sealed_with_the_receipts_key"
-status = "pass"

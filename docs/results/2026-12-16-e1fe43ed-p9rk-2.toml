@@ -1,5 +1,0 @@
-date = "2026-12-16"
-rev = "e1fe43ed0c97b7f9d8659a22ac3bf058291c91cf"
-claim = "chrysopoet/ampoule/8tu2/c2"
-check = "test crates/ampoule-consumer/tests/consumer.rs::a_fork_from_before_the_sessions_last_command_is_stale"
-status = "pass"

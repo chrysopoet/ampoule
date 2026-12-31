@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "e3e14402ce72efb69d7ffed4a78d031f509cc58c"
-claim = "chrysopoet/ampoule/kk9u/c6"
-check = "test crates/ampoule-belljar/src/compose.rs::a_disk_image_is_packed_at_its_guest_path_with_its_entries_as_they_are"
-status = "pass"

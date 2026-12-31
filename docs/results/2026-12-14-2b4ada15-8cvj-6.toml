@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "2b4ada15ac95df76e28fb167ad2f2575aa06dbca"
-claim = "chrysopoet/ampoule/cz6e/c6"
-check = "test crates/ampoule-receipt/tests/receipt.rs::a_log_sealed_with_another_key_or_not_a_chain_has_its_own_code"
-status = "pass"

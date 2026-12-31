@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "e3e14402ce72efb69d7ffed4a78d031f509cc58c"
-claim = "chrysopoet/ampoule/nbn5/c6"
-check = "test crates/ampoule-belljar/tests/machine.rs::a_layer_shows_the_callers_folder_under_its_upper_folder_and_takes_the_writes_there"
-status = "pass"

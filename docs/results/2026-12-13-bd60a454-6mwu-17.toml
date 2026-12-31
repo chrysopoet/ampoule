@@ -1,6 +1,0 @@
-date = "2026-12-13"
-rev = "bd60a4540323781a0edf0ddb52afa88519b8270e"
-claim = "chrysopoet/ampoule/34ff/c8"
-check = "test crates/ampoule-install/tests/install.rs::a_program_that_writes_a_file_gives_it_back_to_the_folder"
-status = "fail"
-note = "no test named a_program_that_writes_a_file_gives_it_back_to_the_folder ran"

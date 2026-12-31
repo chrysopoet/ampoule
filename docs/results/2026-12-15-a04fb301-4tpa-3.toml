@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "a04fb301dc058e324ef42dda1f5265fdf2739a0c"
-claim = "chrysopoet/ampoule/kk9u/c9"
-check = "test crates/ampoule-data/tests/locations.rs::the_runner_is_the_one_beside_the_binary"
-status = "pass"

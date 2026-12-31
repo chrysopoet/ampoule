@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "e3e14402ce72efb69d7ffed4a78d031f509cc58c"
-claim = "chrysopoet/ampoule/nbn5/c5"
-check = "test crates/ampoule-belljar/tests/machine.rs::a_system_call_belljar_does_not_answer_is_named_by_its_number"
-status = "pass"

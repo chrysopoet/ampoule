@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "ec9a2d2c8b4def07f4600bf80d3b1e1ca65b63db"
-claim = "chrysopoet/ampoule/9n8d/c2"
-check = "test crates/ampoule-receipt/tests/receipt.rs::a_warmed_key_signs_a_receipt_that_verifies_and_has_the_same_public_key"
-status = "pass"

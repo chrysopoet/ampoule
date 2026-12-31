@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "a046dec1d5e0a8509f6deaa1240a0068f6be60f8"
-claim = "chrysopoet/ampoule/kk9u/c29"
-check = "test crates/ampoule-cli/tests/architecture.rs::no_guest_image_or_microvm_is_left"
-status = "pass"

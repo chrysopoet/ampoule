@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "e3e14402ce72efb69d7ffed4a78d031f509cc58c"
-claim = "chrysopoet/ampoule/nbn5/c19"
-check = "test crates/ampoule-belljar/tests/runner.rs::each_command_sees_the_folders_as_the_host_has_them_when_it_starts"
-status = "pass"

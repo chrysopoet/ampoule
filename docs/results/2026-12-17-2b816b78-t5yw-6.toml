@@ -1,5 +1,0 @@
-date = "2026-12-17"
-rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
-claim = "chrysopoet/ampoule/47ha/c4"
-check = "test crates/ampoule-policy/tests/policy.rs::skip_patterns_are_read_and_an_empty_or_split_one_is_refused"
-status = "pass"

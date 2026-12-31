@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "e3e14402ce72efb69d7ffed4a78d031f509cc58c"
-claim = "chrysopoet/ampoule/nbn5/c24"
-check = "test crates/ampoule-belljar/tests/machine.rs::a_granted_host_port_is_reached_at_the_guests_loopback"
-status = "pass"

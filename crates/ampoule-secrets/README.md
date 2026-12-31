@@ -1,6 +1,6 @@
 # ampoule-secrets
 
-The secret store's port ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)): where ampoule keeps the values of a workspace's secrets and the user's receipt key. Each system's keychain is an adapter of it. It depends on nothing, and nothing of a store's technology crosses it.
+The secret store's port ([ADR cz6e](../../docs/adr/sandbox-architecture.md)): where ampoule keeps the values of a workspace's secrets and the user's receipt key. Each system's keychain is an adapter of it. It depends on nothing, and nothing of a store's technology crosses it.
 
 ## Interface
 

@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "8b0fa7e48ed9e20d154533784a57d75de6c7d113"
-claim = "chrysopoet/ampoule/cz6e/c9"
-check = "test crates/ampoule-policy/tests/served.rs::the_userland_holds_the_catalogs_gcc"
-status = "pass"

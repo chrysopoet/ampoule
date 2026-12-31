@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "e3e14402ce72efb69d7ffed4a78d031f509cc58c"
-claim = "chrysopoet/ampoule/kk9u/c17"
-check = "command cargo build --release -p ampoule-belljar --bin ampoule-belljar-runner && cargo test -p ampoule-install --test install rusts_nodes_and_gos_packs_install_on_the_belljar_tier -- --ignored --exact"
-status = "pass"

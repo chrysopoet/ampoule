@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "1248442c99f072f889b447a78d01fa1ff578785b"
-claim = "chrysopoet/ampoule/cz6e/c2"
-check = "test crates/ampoule-policy/tests/policy.rs::the_store_is_never_asked_about_a_secret_the_section_refuses"
-status = "pass"

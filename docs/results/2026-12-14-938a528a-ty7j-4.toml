@@ -1,6 +1,0 @@
-date = "2026-12-14"
-rev = "938a528a56224e72f72181d2e98cca5f69b485d6"
-claim = "chrysopoet/ampoule/m8p3/c8"
-check = "measurement ampoule-grant-disks write_ms disk-files erofs-files"
-status = "pass"
-note = "write_ms gains 65.4%, the bound is 50%"

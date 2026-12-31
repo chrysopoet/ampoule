@@ -1,5 +1,0 @@
-date = "2026-12-16"
-rev = "e1fe43ed0c97b7f9d8659a22ac3bf058291c91cf"
-claim = "chrysopoet/ampoule/t5dg/c2"
-check = "test crates/ampoule-consumer/tests/consumer.rs::a_forks_memory_charge_starts_at_its_source_and_falls_to_what_forks_held"
-status = "pass"

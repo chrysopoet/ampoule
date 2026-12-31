@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "e3e14402ce72efb69d7ffed4a78d031f509cc58c"
-claim = "chrysopoet/ampoule/nbn5/c39"
-check = "test crates/ampoule-belljar/tests/machine.rs::a_fifo_made_in_the_world_carries_bytes_and_reaches_the_root_as_a_fifo"
-status = "pass"

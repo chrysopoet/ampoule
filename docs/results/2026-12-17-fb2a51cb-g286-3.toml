@@ -1,5 +1,0 @@
-date = "2026-12-17"
-rev = "fb2a51cbacd2c977ad475418bcfae5a8089640a1"
-claim = "chrysopoet/ampoule/zkbg/c3"
-check = "test crates/ampoule-sandbox/src/run.rs::a_change_at_a_seed_is_set_aside_and_one_beside_it_is_kept"
-status = "pass"

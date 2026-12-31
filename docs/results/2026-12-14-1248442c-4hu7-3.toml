@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "1248442c99f072f889b447a78d01fa1ff578785b"
-claim = "chrysopoet/ampoule/cz6e/c3"
-check = "test crates/ampoule-policy/tests/policy.rs::a_host_name_longer_than_253_characters_is_refused_by_the_schema_and_the_parser"
-status = "pass"

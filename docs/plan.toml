@@ -30,7 +30,7 @@ namespace = "chrysopoet/ampoule"
 id = "chrysopoet/ampoule/userland-exec-footprint"
 horizon = "later"
 title = "A program of the userland that holds less in a world"
-adr = ["chrysopoet/ampoule/kk9u"]
+adr = ["chrysopoet/ampoule/belljar-runner-and-packs"]
 design = '''
 Each program a world starts from potion's userland holds more than the guest image's busybox did: GNU coreutils loads five libraries more (libselinux, libpcre2, libcrypto, libacl, libattr), and belljar gives the writable pages of each library a block of memory of its own. One `cat` held 6 MiB more of world memory, a read of 2,000 files 17 MiB more (ledgerbook `ampoule-userland-root-read`, batch 20261215T131232-0fd4). Needs belljar to take a library's pages from a smaller unit than a block where file pages lie (an item for belljar's plan that does not exist yet); then measure the read again with a spec of `ampoule vm run` and record it with ledgerbook.
 '''
@@ -39,16 +39,16 @@ Each program a world starts from potion's userland holds more than the guest ima
 id = "chrysopoet/ampoule/linux-host"
 horizon = "later"
 title = "Linux steps of the plan"
-adr = ["chrysopoet/ampoule/cz6e", "chrysopoet/ampoule/494k", "chrysopoet/ampoule/kk9u"]
+adr = ["chrysopoet/ampoule/sandbox-architecture", "chrysopoet/ampoule/belljar-runner-and-packs"]
 design = '''
-Deferred by the owner to the Linux steps of the plan, as chrysopoet ADR 0006 requires. The VM sandbox on Linux waits for a belljar platform for Linux (belljar's plan); until then it is `sandbox_unsupported` there (ADR kk9u). Then: the runner's build and its tests on Linux, how a Linux host charges a world, and what a copy's snapshot costs with carboy's walk there, which reads each entry with a call of its own on one thread (ADR 494k; measured with ledgerbook's `ampoule-changeset` spec).
+Deferred by the owner to the Linux steps of the plan. The VM sandbox on Linux waits for a belljar platform for Linux (belljar's plan); until then it is `sandbox_unsupported` there. Then: the runner's build and its tests on Linux, how a Linux host charges a world, and what a copy's snapshot costs with the shared directory walk there, which reads each entry with a call of its own on one thread (measured with ledgerbook's `ampoule-changeset` spec).
 '''
 
 [[item]]
 id = "chrysopoet/ampoule/windows-verification"
 horizon = "later"
 title = "Run the contract tests and the change-time check on a real Windows machine"
-adr = ["chrysopoet/ampoule/cz6e"]
+adr = ["chrysopoet/ampoule/sandbox-architecture"]
 design = '''
 Whether the contract tests pass on Windows, and whether NTFS moves its change time when a write time is set through a handle, are not checked. The likely way is over SSH to a Windows x86-64 machine, which the owner would provide. Until then a changeset on Windows may miss a change whose times were put back. The VM sandbox there waits for a belljar platform for Windows (belljar's plan); until then it is `sandbox_unsupported`.
 '''
@@ -57,7 +57,7 @@ Whether the contract tests pass on Windows, and whether NTFS moves its change ti
 id = "chrysopoet/ampoule/swarm-command"
 horizon = "later"
 title = "A command of ampoule that starts a swarm"
-adr = ["chrysopoet/ampoule/nm3g"]
+adr = ["chrysopoet/ampoule/swarms-forks-and-checkpoints"]
 design = '''
 A swarm is reached only through the libraries (`Session::keep`, `Session::swarm`). A command would need a form for the kept command and each clone's input, likely lines of `vm session` with an event per clone and its receipt, described by `ampoule schema`. Only when a person or a script needs it.
 '''
@@ -66,7 +66,7 @@ A swarm is reached only through the libraries (`Session::keep`, `Session::swarm`
 id = "chrysopoet/ampoule/several-workspace-folders"
 horizon = "later"
 title = "Several folders in a workspace"
-adr = ["chrysopoet/ampoule/cz6e"]
+adr = ["chrysopoet/ampoule/sandbox-architecture"]
 design = '''
 The copies folder assumes one workspace folder per project, as workroom has today. A project with several folders needs its own decision and work.
 '''
@@ -75,7 +75,7 @@ The copies folder assumes one workspace folder per project, as workroom has toda
 id = "chrysopoet/ampoule/slower-disk"
 horizon = "later"
 title = "Measure the cold cost on a slower host disk"
-adr = ["chrysopoet/ampoule/cz6e"]
+adr = ["chrysopoet/ampoule/sandbox-architecture"]
 design = '''
 The cold measurement used the Mac's SSD. A slower host disk could show a cost. Not measured.
 '''

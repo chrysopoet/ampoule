@@ -1,5 +1,0 @@
-date = "2026-12-16"
-rev = "ae0a04467b979d2f1056a9e03f9efd84b66804e3"
-claim = "chrysopoet/ampoule/8tu2/c6"
-check = "test crates/ampoule-cli/tests/cli.rs::the_schema_lists_every_error_code_and_matches_its_snapshot"
-status = "pass"
