@@ -1,6 +1,0 @@
-date = "2026-12-15"
-rev = "2c8662523a864314438ad8e222cc2a8a11323edd"
-claim = "chrysopoet/ampoule/kk9u/c11"
-check = "measurement ampoule-tier-choice-userland peak_footprint_bytes auto-start microvm-start"
-status = "pass"
-note = "peak_footprint_bytes gains 64.6%, the bound is 60%"

@@ -4,7 +4,7 @@
 
 [[question]]
 id = "Q1"
-adr = "chrysopoet/ampoule/cz6e"
+adr = "chrysopoet/ampoule/sandbox-architecture"
 state = "open"
 text = '''
 **How the runner is distributed.** A downloaded macOS build needs a Developer ID signature and notarisation, or an install path that sets no quarantine attribute. Neither is tested: this Mac has no signing identity. (From ADR cz6e.)
@@ -12,7 +12,7 @@ text = '''
 
 [[question]]
 id = "Q7"
-adr = "chrysopoet/ampoule/cz6e"
+adr = "chrysopoet/ampoule/sandbox-architecture"
 state = "open"
 text = '''
 **Recording the licence for all products.** ampoule's own licence is `MIT OR Apache-2.0`, but no crate declares it yet, and recording it for every product is an organisation decision. (From ADR cz6e.)
@@ -20,7 +20,7 @@ text = '''
 
 [[question]]
 id = "Q8"
-adr = "chrysopoet/ampoule/cz6e"
+adr = "chrysopoet/ampoule/sandbox-architecture"
 state = "open"
 text = '''
 **Whether to add an OCI source** for tools without an archive adapter. It needs a field check first of how mise, asdf, devcontainer features and Nix pin and update versions. (From ADR cz6e.)
@@ -28,7 +28,7 @@ text = '''
 
 [[question]]
 id = "Q9"
-adr = "chrysopoet/ampoule/cz6e"
+adr = "chrysopoet/ampoule/sandbox-architecture"
 state = "open"
 text = '''
 **Whether a policy can forbid resolved rows,** so that a caller who trusts only reviewed rows gets that by default. (From ADR cz6e.)
@@ -36,7 +36,7 @@ text = '''
 
 [[question]]
 id = "Q17"
-adr = "chrysopoet/ampoule/cz6e"
+adr = "chrysopoet/ampoule/sandbox-architecture"
 state = "open"
 text = '''
 **The native sandbox's read-only grant** is live, while in the VM it is a snapshot. Whether that difference is documented or removed. (From ADR cz6e.)
@@ -44,7 +44,7 @@ text = '''
 
 [[question]]
 id = "Q21"
-adr = "chrysopoet/ampoule/cz6e"
+adr = "chrysopoet/ampoule/sandbox-architecture"
 state = "open"
 text = '''
 **The Windows engine sandbox mechanism:** AppContainer with a job object, or another. Its own ADR. (From ADR cz6e.)
@@ -52,7 +52,7 @@ text = '''
 
 [[question]]
 id = "Q22"
-adr = "chrysopoet/ampoule/cz6e"
+adr = "chrysopoet/ampoule/sandbox-architecture"
 state = "open"
 text = '''
 **When to remove a profile's helper:** never, a fixed number of profiles kept, or those unused for a number of days. The existing containers need the owner to grant Full Disk Access or App Management to the terminal, and ampoule cannot remove them. (From ADR cz6e.)
@@ -60,7 +60,7 @@ text = '''
 
 [[question]]
 id = "Q23"
-adr = "chrysopoet/ampoule/cz6e"
+adr = "chrysopoet/ampoule/sandbox-architecture"
 state = "open"
 text = '''
 **Whether a folder on a network or removable volume is refused.** Not decided and not measured. (From ADR cz6e.)
@@ -68,10 +68,10 @@ text = '''
 
 [[question]]
 id = "Q24"
-adr = "chrysopoet/ampoule/494k"
+adr = "chrysopoet/ampoule/belljar-runner-and-packs"
 state = "answered"
 answered = 2026-12-15
-answer_in = "chrysopoet/ampoule/kk9u"
+answer_in = "chrysopoet/ampoule/belljar-runner-and-packs"
 text = '''
 **Whether to offer the libkrun patch upstream.** The patch would serve every user of libkrun's replace mode on macOS. (From ADR 494k.)
 '''

@@ -1,6 +1,6 @@
 # ADR 0036: toolchain packs
 
-Twenty-three specs, one question each. The results are in [ADR cz6e](../../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md).
+Twenty-three specs, one question each. The results are in [ADR cz6e](../../../docs/adr/sandbox-architecture.md).
 
 | Spec | Measurement | Question | Runs |
 |---|---|---|---|

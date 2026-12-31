@@ -1,5 +1,0 @@
-date = "2026-12-27"
-rev = "fb52964fe23a0958f6825106fb13ba3767a46898"
-claim = "chrysopoet/ampoule/nm3g/c2"
-check = "test crates/ampoule-consumer/tests/consumer.rs::a_swarm_of_clones_of_a_kept_command_gives_each_clone_its_own_receipt"
-status = "pass"

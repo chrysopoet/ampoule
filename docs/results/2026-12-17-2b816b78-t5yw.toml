@@ -1,5 +1,0 @@
-date = "2026-12-17"
-rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
-claim = "chrysopoet/ampoule/47ha/c1"
-check = "test crates/ampoule-sandbox/src/view.rs::an_ignored_folder_tagged_as_a_cache_is_not_shown"
-status = "pass"

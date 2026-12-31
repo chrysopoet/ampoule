@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "a046dec1d5e0a8509f6deaa1240a0068f6be60f8"
-claim = "chrysopoet/ampoule/kk9u/c18"
-check = "test crates/ampoule-vm/tests/root.rs::a_missing_runner_is_sandbox_unavailable_naming_it"
-status = "pass"

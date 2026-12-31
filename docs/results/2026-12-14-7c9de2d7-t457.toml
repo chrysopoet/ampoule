@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "7c9de2d78069dfab3c4f5cc09965eb27f288c64c"
-claim = "chrysopoet/ampoule/494k/c3"
-check = "test crates/ampoule-clone/src/snapshot.rs::every_file_and_folder_of_a_deep_and_wide_tree_is_found_once"
-status = "pass"

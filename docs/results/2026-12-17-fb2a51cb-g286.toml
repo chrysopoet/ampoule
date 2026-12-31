@@ -1,5 +1,0 @@
-date = "2026-12-17"
-rev = "fb2a51cbacd2c977ad475418bcfae5a8089640a1"
-claim = "chrysopoet/ampoule/zkbg/c1"
-check = "test crates/ampoule-belljar/src/compose.rs::a_seed_shows_under_a_hidden_path_and_takes_no_write"
-status = "pass"

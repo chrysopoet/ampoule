@@ -13,4 +13,4 @@ ledgerbook spec run measurements/potion/step-4/cached.toml
 | `install.toml` | `potion-step-4-userland`, `first` | Three first installs into new folders, kept in `/tmp/potion-step-4/store`; the digest of each |
 | `cached.toml` | `potion-step-4-userland`, `cached` | The pack checked by its digest in that store |
 
-The results are in [ADR n5rb](../../../docs/adr/2026-12-30-084854-ku5f-consolidate-toolchain-packs-into-ampoule-packs-and-pin-wave.md).
+The results are in [ADR n5rb](../../../docs/adr/belljar-runner-and-packs.md).

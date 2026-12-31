@@ -1,5 +1,0 @@
-date = "2026-12-17"
-rev = "c70f61c5a4ab4ae1cd26d2c81f3f1723dcc5fd06"
-claim = "chrysopoet/ampoule/m8p3/c11"
-check = "test crates/ampoule-cli/tests/architecture.rs::no_erofs_writer_is_left"
-status = "pass"

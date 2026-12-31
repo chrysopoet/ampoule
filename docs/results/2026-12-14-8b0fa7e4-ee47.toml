@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "8b0fa7e48ed9e20d154533784a57d75de6c7d113"
-claim = "chrysopoet/ampoule/p34v/c1"
-check = "test crates/ampoule-wire/tests/properties.rs::every_request_decodes_to_itself"
-status = "pass"

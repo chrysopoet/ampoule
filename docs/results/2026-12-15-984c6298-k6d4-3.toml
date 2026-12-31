@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "984c629875abef881d49117dce528ec92dbffbdb"
-claim = "chrysopoet/ampoule/nbn5/c25"
-check = "test crates/ampoule-belljar/src/protocol.rs::a_worlds_relay_and_ports_read_back_and_a_bad_port_is_refused"
-status = "pass"

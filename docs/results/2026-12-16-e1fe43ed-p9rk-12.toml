@@ -1,6 +1,0 @@
-date = "2026-12-16"
-rev = "e1fe43ed0c97b7f9d8659a22ac3bf058291c91cf"
-claim = "chrysopoet/ampoule/8tu2/c8"
-check = "measurement ampoule-session-tree time_to_result_ms forked-4 direct-4"
-status = "pass"
-note = "time_to_result_ms gains 91.3%, the bound is 50%"

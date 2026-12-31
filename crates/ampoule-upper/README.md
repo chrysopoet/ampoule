@@ -20,4 +20,4 @@ Every reader and writer of the form uses this crate, so the form is kept in one 
 | `OVERRIDE` (`user.containers.override_stat`) | `UID:GID:0MODE`, the guest's owner and mode with its type bits |
 | `OPAQUE` (`trusted.overlay.opaque`) | `y` on a folder that hides the lower folder at its path |
 
-Decided in ADR [494k](../../docs/adr/2026-12-08-145326-494k-the-vm-runner-its-errors-memory-and-workspace-walk.md) (the layer's reading) and ADR [nbn5](../../docs/adr/2026-12-14-171811-nbn5-the-belljar-tier-an-adapter-of-the-machine-port-its-world-on.md) (the belljar tier's overlay).
+Decided in ADR [494k](../../docs/adr/belljar-runner-and-packs.md) (the layer's reading) and ADR [nbn5](../../docs/adr/belljar-runner-and-packs.md) (the belljar tier's overlay).

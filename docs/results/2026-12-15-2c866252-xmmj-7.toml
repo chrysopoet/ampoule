@@ -1,6 +1,0 @@
-date = "2026-12-15"
-rev = "2c8662523a864314438ad8e222cc2a8a11323edd"
-claim = "chrysopoet/ampoule/kk9u/c21"
-check = "measurement ampoule-tier-choice-userland wall_time auto-write microvm-write"
-status = "pass"
-note = "wall_time gains 83.1%, the bound is 50%"

@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "1a55209bbccc821327c1b6d194101fc784cddcc7"
-claim = "chrysopoet/ampoule/34ff/c11"
-check = "test crates/ampoule-install/tests/install.rs::an_install_leaves_no_workspace_behind_whether_it_passes_or_fails"
-status = "pass"

@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "7c9de2d78069dfab3c4f5cc09965eb27f288c64c"
-claim = "chrysopoet/ampoule/494k/c6"
-check = "test crates/ampoule-clone/tests/contract.rs::a_copy_read_with_carboys_walk_matches_the_model_of_generated_edits"
-status = "pass"

@@ -1,6 +1,0 @@
-date = "2026-12-14"
-rev = "1d32447b1d74d686e93dc489335e24adb26fe266"
-claim = "chrysopoet/ampoule/nm3g/c6"
-check = "measurement ampoule-clone-swarm per_clone_mib clones-50 fresh-50"
-status = "pass"
-note = "per_clone_mib gains 95.6%, the bound is 80%"

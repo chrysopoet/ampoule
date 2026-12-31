@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "1a55209bbccc821327c1b6d194101fc784cddcc7"
-claim = "chrysopoet/ampoule/34ff/c1"
-check = "test crates/ampoule-cli/tests/cli.rs::a_program_from_a_read_only_grant_runs_in_the_guest_and_writes_only_to_the_workspace"
-status = "pass"

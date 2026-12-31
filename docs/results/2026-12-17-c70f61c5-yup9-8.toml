@@ -1,5 +1,0 @@
-date = "2026-12-17"
-rev = "c70f61c5a4ab4ae1cd26d2c81f3f1723dcc5fd06"
-claim = "chrysopoet/ampoule/m8p3/c13"
-check = "test crates/ampoule-carboy/tests/carboy.rs::the_producer_is_pinned_to_the_bytes_it_writes"
-status = "pass"

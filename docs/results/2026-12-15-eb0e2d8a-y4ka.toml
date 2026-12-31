@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "eb0e2d8ab95a0420fcb144b59a74cc1884a0c90d"
-claim = "chrysopoet/ampoule/kk9u/c5"
-check = "test crates/ampoule-belljar/tests/machine.rs::a_disk_is_seen_at_its_guest_path_and_takes_no_write"
-status = "pass"

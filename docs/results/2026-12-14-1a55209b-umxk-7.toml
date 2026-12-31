@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "1a55209bbccc821327c1b6d194101fc784cddcc7"
-claim = "chrysopoet/ampoule/34ff/c7"
-check = "test crates/ampoule-install/tests/install.rs::a_plan_for_another_architecture_is_unavailable_and_nothing_runs"
-status = "pass"

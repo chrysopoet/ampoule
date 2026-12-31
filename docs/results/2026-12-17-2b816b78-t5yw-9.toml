@@ -1,5 +1,0 @@
-date = "2026-12-17"
-rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
-claim = "chrysopoet/ampoule/47ha/c7"
-check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-world-start --require-passed"
-status = "pass"

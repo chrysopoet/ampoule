@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "8b0fa7e48ed9e20d154533784a57d75de6c7d113"
-claim = "chrysopoet/ampoule/34ff/c2"
-check = "test crates/ampoule-channel/tests/channel.rs::messages_arrive_whole_and_in_order_both_ways"
-status = "pass"

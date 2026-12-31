@@ -1,6 +1,6 @@
 # Potion toolchain pack measurements
 
-Historical and current ledgerbook benchmark suites for toolchain and userland packs (consolidated into `crates/ampoule-packs` under [ADR ku5f](../../docs/adr/2026-12-30-084854-ku5f-consolidate-toolchain-packs-into-ampoule-packs-and-pin-wave.md)).
+Historical and current ledgerbook benchmark suites for toolchain and userland packs (consolidated into `crates/ampoule-packs` under [ADR ku5f](../../docs/adr/belljar-runner-and-packs.md)).
 
 ## Suites
 

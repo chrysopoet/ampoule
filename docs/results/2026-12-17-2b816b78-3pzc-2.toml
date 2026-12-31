@@ -1,5 +1,0 @@
-date = "2026-12-17"
-rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
-claim = "chrysopoet/ampoule/6p5q/c2"
-check = "test crates/ampoule-policy/src/cargo_paths.rs::a_dependency_is_granted_as_its_workspace_root_and_its_own_paths_are_followed"
-status = "pass"

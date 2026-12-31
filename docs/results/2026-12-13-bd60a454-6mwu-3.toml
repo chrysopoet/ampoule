@@ -1,5 +1,0 @@
-date = "2026-12-13"
-rev = "bd60a4540323781a0edf0ddb52afa88519b8270e"
-claim = "chrysopoet/ampoule/8d5k/c1"
-check = "test crates/ampoule-policy/tests/policy.rs::an_absolute_policy_path_is_accepted_on_every_system"
-status = "pass"

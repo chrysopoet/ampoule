@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "e3e14402ce72efb69d7ffed4a78d031f509cc58c"
-claim = "chrysopoet/ampoule/nbn5/c38"
-check = "test crates/ampoule-belljar/src/apply.rs::a_fifo_and_a_socket_node_reach_their_folder_as_nodes"
-status = "pass"

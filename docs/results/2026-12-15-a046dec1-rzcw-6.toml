@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "a046dec1d5e0a8509f6deaa1240a0068f6be60f8"
-claim = "chrysopoet/ampoule/kk9u/c27"
-check = "test crates/ampoule-vm/tests/root.rs::no_userland_pack_is_no_root_and_an_install_root_writes_the_bootstrap"
-status = "pass"

@@ -1,5 +1,0 @@
-date = "2026-12-16"
-rev = "e1fe43ed0c97b7f9d8659a22ac3bf058291c91cf"
-claim = "chrysopoet/ampoule/t5dg/c5"
-check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" summary --measurement ampoule-fork-hold --require-median-at-most per_fork_mib=32"
-status = "pass"

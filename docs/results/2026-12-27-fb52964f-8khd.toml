@@ -1,5 +1,0 @@
-date = "2026-12-27"
-rev = "fb52964fe23a0958f6825106fb13ba3767a46898"
-claim = "chrysopoet/ampoule/nm3g/c10"
-check = "test crates/ampoule-belljar/tests/machine.rs::clones_resume_parked_workers_in_both_workspace_modes"
-status = "pass"

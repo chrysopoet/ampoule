@@ -1,6 +1,6 @@
 # ampoule-keychain
 
-The secret store's adapter for the macOS Keychain ([ADR cz6e](../../docs/adr/2026-12-04-153039-cz6e-ampoule-sandboxes-for-commands-and-engines.md)). Each value is a generic password item in the user's default keychain, under the service `ampoule`, with the account [`ampoule-data`](../ampoule-data/README.md) gives. The value goes to the Keychain's API in memory, never on a command line. The crate is empty on other systems.
+The secret store's adapter for the macOS Keychain ([ADR cz6e](../../docs/adr/sandbox-architecture.md)). Each value is a generic password item in the user's default keychain, under the service `ampoule`, with the account [`ampoule-data`](../ampoule-data/README.md) gives. The value goes to the Keychain's API in memory, never on a command line. The crate is empty on other systems.
 
 It depends on the port, [`ampoule-secrets`](../ampoule-secrets/README.md), and on `security-framework` (with its `-sys` crate and `core-foundation`), without its default features.
 

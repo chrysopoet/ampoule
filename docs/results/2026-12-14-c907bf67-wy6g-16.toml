@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "c907bf67d61094c059fa716ef41d70ed7d6b9d20"
-claim = "chrysopoet/ampoule/34ff/c16"
-check = "test crates/ampoule-install/tests/install.rs::a_folder_whose_neighbour_ignores_case_while_it_does_not_is_unavailable"
-status = "pass"

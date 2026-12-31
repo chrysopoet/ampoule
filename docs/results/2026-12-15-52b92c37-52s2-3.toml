@@ -1,5 +1,0 @@
-date = "2026-12-15"
-rev = "52b92c3762108c1ca9d359d6c60faaad0c1495aa"
-claim = "chrysopoet/ampoule/nbn5/c3"
-check = "test crates/ampoule-belljar/tests/machine.rs::a_later_command_sees_what_an_earlier_one_wrote"
-status = "pass"

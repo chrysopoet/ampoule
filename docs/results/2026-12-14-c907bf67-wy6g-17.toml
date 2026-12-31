@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "c907bf67d61094c059fa716ef41d70ed7d6b9d20"
-claim = "chrysopoet/ampoule/34ff/c17"
-check = "test crates/ampoule-install/tests/install.rs::potions_userland_and_python_packs_install_in_the_vm_with_every_name"
-status = "pass"

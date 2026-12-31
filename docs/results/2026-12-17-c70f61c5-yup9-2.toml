@@ -1,5 +1,0 @@
-date = "2026-12-17"
-rev = "c70f61c5a4ab4ae1cd26d2c81f3f1723dcc5fd06"
-claim = "chrysopoet/ampoule/m8p3/c6"
-check = "command ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" compare --measurement ampoule-grant-disks --observation read_ms --a erofs-crates --b disk-crates --require-not-worse disk-crates --tolerance 10 && ledgerbook --db \"$HOME/.chrysopoet/workspaces/ampoule/ledgerbook/ledgerbook.db\" compare --measurement ampoule-grant-disks --observation read_ms --a erofs-files --b disk-files --require-not-worse disk-files --tolerance 30"
-status = "pass"

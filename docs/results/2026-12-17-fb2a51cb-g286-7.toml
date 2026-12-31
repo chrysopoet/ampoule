@@ -1,5 +1,0 @@
-date = "2026-12-17"
-rev = "fb2a51cbacd2c977ad475418bcfae5a8089640a1"
-claim = "chrysopoet/ampoule/zkbg/c7"
-check = "test crates/ampoule-belljar/src/seed.rs::seed_make_holds_only_the_named_paths_and_follows_no_link"
-status = "pass"

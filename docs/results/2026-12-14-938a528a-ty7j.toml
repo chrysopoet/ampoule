@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "938a528a56224e72f72181d2e98cca5f69b485d6"
-claim = "chrysopoet/ampoule/m8p3/c1"
-check = "command cargo test -p ampoule-carboy --test carboy"
-status = "pass"

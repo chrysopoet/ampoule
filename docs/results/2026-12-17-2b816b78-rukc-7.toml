@@ -1,5 +1,0 @@
-date = "2026-12-17"
-rev = "2b816b78bb99792888e6a2ca90ab92c45103376d"
-claim = "chrysopoet/ampoule/q7da/c7"
-check = "command cargo test --offline -p ampoule-cli --bin ampoule a_folder_too_large_is_refused_and_the_command_names_the_policys_skip"
-status = "pass"

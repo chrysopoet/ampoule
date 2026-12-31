@@ -1,5 +1,0 @@
-date = "2026-12-14"
-rev = "7c9de2d78069dfab3c4f5cc09965eb27f288c64c"
-claim = "chrysopoet/ampoule/cz6e/c18"
-check = "test crates/ampoule-cli/tests/architecture.rs::no_walk_or_tree_digest_of_ampoules_own_is_left"
-status = "pass"
