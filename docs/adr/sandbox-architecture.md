@@ -5,7 +5,7 @@ area = "product"
 [[claim]]
 id = "c1"
 text = "The policy network section is parsed and validated by poet-proxy, rejecting oversized hostnames and invalid bindings before querying the secret store."
-check = "test crates/poet-sandbox-policy/tests/policy.rs::the_network_section_is_the_one_spile_reads_and_refuses"
+check = "test crates/poet-sandbox-policy/tests/policy.rs::the_network_section_is_the_one_poet_proxy_reads_and_refuses"
 
 [[claim]]
 id = "c2"

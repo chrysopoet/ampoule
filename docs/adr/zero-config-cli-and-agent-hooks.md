@@ -6,7 +6,7 @@ needs = ["chrysopoet/sandbox/workspace-visibility-and-seeds", "chrysopoet/sandbo
 [[claim]]
 id = "c1"
 text = "poet-sandbox-policy merges inline host rules and host-bound secret bindings through poet-proxy validation, rejecting wildcards on secrets and never accepting secret values in policy inputs."
-check = "test crates/poet-sandbox-policy/tests/policy.rs::inline_grants_merge_and_enforce_spile_rules"
+check = "test crates/poet-sandbox-policy/tests/policy.rs::inline_grants_merge_and_enforce_poet_proxy_rules"
 
 [[claim]]
 id = "c2"

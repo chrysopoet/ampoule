@@ -36,7 +36,7 @@ check = "test crates/poet-sandbox-image/tests/carboy.rs::the_producer_is_pinned_
 [[claim]]
 id = "c7"
 text = "A copy read with the shared directory walk matches the workspace contract model of generated edits and keeps no duplicate walker."
-check = "test crates/poet-sandbox-clone/tests/contract.rs::a_copy_read_with_carboys_walk_matches_the_model_of_generated_edits"
+check = "test crates/poet-sandbox-clone/tests/contract.rs::a_copy_read_with_layer_walk_matches_the_model_of_generated_edits"
 
 [[claim]]
 id = "c8"
