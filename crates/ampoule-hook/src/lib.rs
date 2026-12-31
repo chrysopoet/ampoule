@@ -439,8 +439,10 @@ pub enum Pass {
     Excluded,
     /// No segment matched `commands`, or a non-neutral segment was not in `commands`.
     NotNamed,
-    /// The working directory is not inside a Git repository.
+    /// The working directory (or an explicit target path) is not inside a Git repository.
     NotInRepository,
+    /// Command segments target paths in more than one distinct Git repository.
+    MultipleRepositories,
     /// `require_policy = true` and the repository has no workspace policy.
     NoPolicy,
     /// `ampoule` is unavailable.
@@ -700,9 +702,162 @@ pub fn resolve_leading_cd(host: &dyn Host, dir: &Path, command: &str) -> (PathBu
     (current_dir, current_cmd)
 }
 
+/// Result of resolving a command's leading `cd` and explicit project/manifest path flags
+/// (`cargo --manifest-path`, `go -C`, `npm`/`pnpm --prefix`/`-C`/`--dir`, `yarn --cwd`,
+/// `uv --project`/`--directory`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TargetResolution {
+    /// Resolved to at most one repository root.
+    Single {
+        /// Effective host working directory inside `root` (or `dir` when outside any repository).
+        dir: PathBuf,
+        /// Enclosing Git repository root, if `dir` is inside a repository.
+        root: Option<PathBuf>,
+        /// Command string ready for guest execution, with resolved nested or absolute host target
+        /// paths rewritten to `/work/...`.
+        guest_command: String,
+    },
+    /// An explicit target path points outside any Git repository (or to a missing absolute host
+    /// path).
+    OutsideRepository,
+    /// Command segments target paths in more than one distinct Git repository.
+    MultipleRepositories,
+}
+
+/// Resolves leading `cd <dir> &&` prefixes and explicit project/manifest path flags
+/// (`--manifest-path`, `-C`, `--prefix`, `--cwd`, `--project`) to the target Git repository root
+/// and guest-relative `/work/...` paths.
+pub fn resolve_command_target(host: &dyn Host, dir: &Path, command: &str) -> TargetResolution {
+    let (cd_dir, cd_cmd) = resolve_leading_cd(host, dir, command);
+    let segments = match shell::extract_target_paths(&cd_cmd) {
+        Ok(segs) => segs,
+        Err(_) => {
+            return TargetResolution::Single {
+                root: host.git_root(&cd_dir),
+                dir: cd_dir,
+                guest_command: cd_cmd,
+            };
+        }
+    };
+
+    if segments.iter().all(|s| s.targets.is_empty()) {
+        return TargetResolution::Single {
+            root: host.git_root(&cd_dir),
+            dir: cd_dir,
+            guest_command: cd_cmd,
+        };
+    }
+
+    let mut roots: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut resolved_args: Vec<(shell::TargetPathArg, PathBuf, Option<std::ffi::OsString>)> =
+        Vec::new();
+    let mut has_implicit_segment = false;
+
+    for seg in &segments {
+        if seg.targets.is_empty() {
+            if let Some(prog) = seg.program.as_deref() {
+                if !shell::is_neutral_helper(prog) {
+                    has_implicit_segment = true;
+                }
+            }
+            continue;
+        }
+        for arg in &seg.targets {
+            if arg.value == "/work" || arg.value.starts_with("/work/") {
+                continue;
+            }
+            let raw = Path::new(&arg.value);
+            let candidate = if raw.is_absolute() {
+                raw.to_path_buf()
+            } else {
+                cd_dir.join(raw)
+            };
+            let (dir_candidate, file_name) = match arg.kind {
+                shell::TargetPathKind::ManifestFile => {
+                    let Some(name) = candidate.file_name() else {
+                        continue;
+                    };
+                    let parent = candidate
+                        .parent()
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .unwrap_or(cd_dir.as_path());
+                    (parent.to_path_buf(), Some(name.to_os_string()))
+                }
+                shell::TargetPathKind::Directory => (candidate, None),
+            };
+            let Some(canon_dir) = host.canonical_dir(&dir_candidate) else {
+                if raw.is_absolute() {
+                    return TargetResolution::OutsideRepository;
+                }
+                continue;
+            };
+            let Some(target_root) = host.git_root(&canon_dir) else {
+                return TargetResolution::OutsideRepository;
+            };
+            roots.insert(target_root);
+            resolved_args.push((arg.clone(), canon_dir, file_name));
+        }
+    }
+
+    if resolved_args.is_empty() {
+        return TargetResolution::Single {
+            root: host.git_root(&cd_dir),
+            dir: cd_dir,
+            guest_command: cd_cmd,
+        };
+    }
+
+    let cd_root = host.git_root(&cd_dir);
+    if has_implicit_segment {
+        match &cd_root {
+            Some(r) => {
+                roots.insert(r.clone());
+            }
+            None => return TargetResolution::OutsideRepository,
+        }
+    }
+
+    if roots.len() > 1 {
+        return TargetResolution::MultipleRepositories;
+    }
+
+    let target_root = roots.into_iter().next().expect("roots has one entry");
+    let switched_root = cd_root.as_ref() != Some(&target_root);
+    let new_dir = if switched_root {
+        target_root.clone()
+    } else {
+        cd_dir
+    };
+
+    let mut replacements = Vec::new();
+    for (arg, canon_dir, file_name) in resolved_args {
+        if switched_root || Path::new(&arg.value).is_absolute() {
+            let guest_parent = guest_dir(&target_root, &canon_dir)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| "/work".to_string());
+            let guest_path = match file_name {
+                Some(name) => format!("{guest_parent}/{}", name.to_string_lossy()),
+                None => guest_parent,
+            };
+            replacements.push((
+                arg.start,
+                arg.end,
+                format!("{}{}", arg.prefix, shell::quote_if_needed(&guest_path)),
+            ));
+        }
+    }
+
+    TargetResolution::Single {
+        dir: new_dir,
+        root: Some(target_root),
+        guest_command: shell::rewrite_spans(&cd_cmd, &replacements),
+    }
+}
+
 /// Decides whether a `PreToolUse` Bash command (simple or compound) is claimed for ampoule.
 pub fn decide(config: &Config, call: &HookCall, host: &dyn Host) -> Verdict {
-    let (effective_cwd, effective_cmd) = resolve_leading_cd(host, &call.cwd, &call.command);
+    let (_effective_cwd, effective_cmd) = resolve_leading_cd(host, &call.cwd, &call.command);
     let segments = match shell::parse_segments(&effective_cmd) {
         Ok(segs) => segs,
         Err(shell::ShellError::Empty) => return Verdict::Pass(Pass::Empty),
@@ -735,8 +890,16 @@ pub fn decide(config: &Config, call: &HookCall, host: &dyn Host) -> Verdict {
     let Some(kind) = matched_kind else {
         return Verdict::Pass(Pass::NotNamed);
     };
-    let Some(root) = host.git_root(&effective_cwd) else {
-        return Verdict::Pass(Pass::NotInRepository);
+    let root = match resolve_command_target(host, &call.cwd, &call.command) {
+        TargetResolution::Single {
+            root: Some(root), ..
+        } => root,
+        TargetResolution::Single { root: None, .. } | TargetResolution::OutsideRepository => {
+            return Verdict::Pass(Pass::NotInRepository);
+        }
+        TargetResolution::MultipleRepositories => {
+            return Verdict::Pass(Pass::MultipleRepositories);
+        }
     };
     match host.policy(&root) {
         Ok(PolicyState::Present(_)) => Verdict::Claim { kind, root },
@@ -853,13 +1016,28 @@ pub fn run(
     request: &RunRequest,
     output: &mut dyn FnMut(Stream, &str),
 ) -> Result<RunReport, Error> {
-    let (effective_dir, effective_command) =
-        resolve_leading_cd(host, &request.dir, &request.command);
-    let root = host
-        .git_root(&effective_dir)
-        .ok_or_else(|| Error::NotARepository {
-            dir: effective_dir.display().to_string(),
-        })?;
+    let (effective_dir, effective_command, root) =
+        match resolve_command_target(host, &request.dir, &request.command) {
+            TargetResolution::Single {
+                dir,
+                root: Some(root),
+                guest_command,
+            } => (dir, guest_command, root),
+            TargetResolution::Single {
+                dir, root: None, ..
+            } => {
+                return Err(Error::NotARepository {
+                    dir: dir.display().to_string(),
+                });
+            }
+            TargetResolution::OutsideRepository | TargetResolution::MultipleRepositories => {
+                let (dir, cmd) = resolve_leading_cd(host, &request.dir, &request.command);
+                let root = host.git_root(&dir).ok_or_else(|| Error::NotARepository {
+                    dir: dir.display().to_string(),
+                })?;
+                (dir, cmd, root)
+            }
+        };
     let policy = match host.policy(&root)? {
         PolicyState::Present(p) => Some(p),
         PolicyState::Absent(p) => {
@@ -1093,8 +1271,16 @@ fn prepare_seeds(
                 });
             }
             Err(e) => {
+                let transient_host_error = matches!(&e, Error::AmpouleUnavailable(_))
+                    || matches!(
+                        &e,
+                        Error::SandboxFailed { code: Some(code), .. }
+                            if code == "sandbox_unavailable"
+                    );
                 let reason = e.to_string();
-                host.write(&mark, reason.as_bytes())?;
+                if !transient_host_error {
+                    host.write(&mark, reason.as_bytes())?;
+                }
                 prepared.entries.push(SeedEntry {
                     language,
                     status: SeedStatus::FillFailed { reason },
@@ -1147,6 +1333,7 @@ fn fill_plan(
         })?;
     let run_dir = request.data_dir.join("runs").join(&kept);
     let full = run_dir.join("output.txt");
+    let policy_line = finished.as_ref().and_then(|f| f.policy_line.clone());
     let made = host
         .write(
             &run_dir.join("receipt.json"),
@@ -1167,15 +1354,23 @@ fn fill_plan(
                 }
                 Ok(created)
             }
-            other => Err(Error::SandboxFailed {
-                code: None,
-                detail: format!(
-                    "the {} fill script ended with exit code {}; its output is in {}",
-                    plan.language.name(),
-                    other.map_or(EXIT_SANDBOX_FAILED, |e| e.code()),
-                    full.display()
-                ),
-            }),
+            other => {
+                let policy_hint = match policy_line {
+                    Some(line) => format!(
+                        "; the policy refused hosts, and would allow them with: {line}"
+                    ),
+                    None => String::new(),
+                };
+                Err(Error::SandboxFailed {
+                    code: None,
+                    detail: format!(
+                        "the {} fill script ended with exit code {}{policy_hint}; its output is in {}",
+                        plan.language.name(),
+                        other.map_or(EXIT_SANDBOX_FAILED, |e| e.code()),
+                        full.display()
+                    ),
+                })
+            }
         });
     let deleted = host.delete_kept(&kept);
     let made = made?;

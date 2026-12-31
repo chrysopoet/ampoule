@@ -132,6 +132,10 @@ fn node_skeletons_copy_only_manifests_and_always_ignore_lifecycle_scripts() {
         assert!(!skel.join("src/index.js").exists());
         assert!(!skel.join("node_modules").exists());
         assert!(script.contains(expected_flag));
+        assert!(
+            script.contains("mkdir -p /work/node_modules"),
+            "zero-dependency installs must still leave /work/node_modules for ampoule seed make"
+        );
     }
 }
 

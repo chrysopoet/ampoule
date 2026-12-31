@@ -10,8 +10,9 @@ use ampoule_hook::install::{plan_install, plan_uninstall, InstallPlan};
 use ampoule_hook::mcp::{serve, McpConfig};
 use ampoule_hook::{
     decide, default_data_dir, find_program, hook_answer, join_command_args, parse_hook_input,
-    report_json, report_text, resolve_leading_cd, run, schema, Config, Error, RunRequest, Stream,
-    Verdict, CONFIG_FILE, EXIT_SANDBOX_FAILED, LEGACY_CONFIG_FILE,
+    report_json, report_text, resolve_command_target, resolve_leading_cd, run, schema, Config,
+    Error, RunRequest, Stream, TargetResolution, Verdict, CONFIG_FILE, EXIT_SANDBOX_FAILED,
+    LEGACY_CONFIG_FILE,
 };
 use serde_json::json;
 
@@ -212,7 +213,14 @@ fn hook_command(args: &[String]) -> ExitCode {
         c.command = resolved_cmd;
         c
     });
+    let target_dir =
+        call.as_ref()
+            .and_then(|c| match resolve_command_target(&sys, &c.cwd, &c.command) {
+                TargetResolution::Single { dir, .. } => Some(dir),
+                _ => None,
+            });
     let config_path = config_path
+        .or_else(|| target_dir.as_deref().and_then(find_repo_config))
         .or_else(|| call.as_ref().and_then(|c| find_repo_config(&c.cwd)))
         .or_else(|| {
             std::env::var_os("AMPOULE_PROJECT_DIR")

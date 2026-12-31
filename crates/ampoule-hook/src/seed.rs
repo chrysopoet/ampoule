@@ -61,7 +61,7 @@ impl Language {
         match self {
             Language::Rust => "rust-seed-2",
             Language::Go => "go-seed-2",
-            Language::Node => "node-seed-1",
+            Language::Node => "node-seed-2",
             Language::Python => "python-seed-1",
         }
     }
@@ -207,6 +207,8 @@ export npm_config_update_notifier=false
 npm ci --ignore-scripts --no-audit --no-fund || exit 1
 if [ -d "$skel/node_modules" ]; then
   rm -rf /work/node_modules && mv "$skel/node_modules" /work/node_modules || exit 1
+else
+  mkdir -p /work/node_modules || exit 1
 fi
 exit 0
 "#;
@@ -230,6 +232,8 @@ export npm_config_store_dir=/work/.ampoule-seed/npm/store
 pnpm install --frozen-lockfile --ignore-scripts || exit 1
 if [ -d "$skel/node_modules" ]; then
   rm -rf /work/node_modules && mv "$skel/node_modules" /work/node_modules || exit 1
+else
+  mkdir -p /work/node_modules || exit 1
 fi
 exit 0
 "#;
@@ -251,6 +255,8 @@ export YARN_CACHE_FOLDER=/work/.ampoule-seed/npm/yarn
 yarn install --frozen-lockfile --ignore-scripts || exit 1
 if [ -d "$skel/node_modules" ]; then
   rm -rf /work/node_modules && mv "$skel/node_modules" /work/node_modules || exit 1
+else
+  mkdir -p /work/node_modules || exit 1
 fi
 exit 0
 "#;

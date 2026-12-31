@@ -528,3 +528,122 @@ esac
         "expected stripped cd command in log:\n{logged}"
     );
 }
+
+#[test]
+fn hook_and_run_resolve_manifest_path_into_nested_git_repo() {
+    let tmp = tempfile::tempdir().unwrap();
+    let parent = tmp.path().join("parent");
+    let child = parent.join("repos").join("child");
+    fs::create_dir_all(&child).unwrap();
+    init_git_repo(&parent);
+    init_git_repo(&child);
+    let canon_child = fs::canonicalize(&child).unwrap();
+    let default_cfg = tmp.path().join("default.toml");
+    fs::write(&default_cfg, "commands = [\"cargo test\"]\n").unwrap();
+
+    let log_file = tmp.path().join("ampoule-manifest.log");
+    let fake_ampoule = tmp.path().join("fake-ampoule-manifest");
+    fs::write(
+        &fake_ampoule,
+        format!(
+            r#"#!/bin/sh
+set -eu
+if [ "$1" = "--json" ]; then shift; fi
+case "$1 $2" in
+  "policy path")
+    printf '{{"path":"/fake/policy.toml","exists":false}}\n'
+    ;;
+  "seed list")
+    printf '{{"seeds":[]}}\n'
+    ;;
+  "vm session")
+    printf 'ARGS:%s\n' "$*" >> '{}'
+    read -r line
+    printf 'LINE:%s\n' "$line" >> '{}'
+    printf '{{"event":"output","command":0,"stream":"stdout","text":"ok\\n"}}\n'
+    printf '{{"event":"exited","command":0,"exit":{{"code":0}}}}\n'
+    printf '{{"event":"finished","applied":false,"kept":"cccccccccccccccccccccccccccccccc","policy_line":null,"changeset":{{"added":[],"changed":[],"deleted":[]}},"receipt":{{"ignored":{{"added":0,"changed":0,"deleted":0}}}},"signature":{{"alg":"hybrid"}}}}\n'
+    ;;
+  "kept delete")
+    printf '{{"deleted":"cccccccccccccccccccccccccccccccc"}}\n'
+    ;;
+  *)
+    printf '{{"error":{{"code":"usage","message":"unexpected args"}}}}\n'
+    exit 2
+    ;;
+esac
+"#,
+            log_file.display(),
+            log_file.display()
+        ),
+    )
+    .unwrap();
+    let mut perms = fs::metadata(&fake_ampoule).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&fake_ampoule, perms).unwrap();
+
+    // 1. Hook claims `cargo test --manifest-path repos/child/Cargo.toml` from parent.
+    let payload = json!({
+        "tool_name": "Bash",
+        "cwd": parent.to_str().unwrap(),
+        "tool_input": {
+            "command": "cargo test --manifest-path repos/child/Cargo.toml --offline"
+        }
+    });
+    let mut hook_cmd = Command::new(bin())
+        .args(["hook", "--default-config", default_cfg.to_str().unwrap()])
+        .env("AMPOULE_HOOK_AMPOULE", &fake_ampoule)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    hook_cmd
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(payload.to_string().as_bytes())
+        .unwrap();
+    let out = hook_cmd.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let rewritten = answer["hookSpecificOutput"]["updatedInput"]["command"]
+        .as_str()
+        .unwrap();
+    assert!(
+        rewritten.contains("cargo test --manifest-path repos/child/Cargo.toml --offline"),
+        "expected unrewritten manifest path in hook wrapper `{rewritten}`"
+    );
+
+    // 2. Direct `ampoule-hook run` mounts the nested repo as `/work` and rewrites manifest path.
+    let run_out = Command::new(bin())
+        .args([
+            "run",
+            "--dir",
+            parent.to_str().unwrap(),
+            "--no-seed",
+            "--no-condense",
+            "--json",
+            "--",
+            "cargo test --manifest-path repos/child/Cargo.toml --offline",
+        ])
+        .env("HOME", tmp.path())
+        .env("AMPOULE_HOOK_AMPOULE", &fake_ampoule)
+        .output()
+        .unwrap();
+    assert!(
+        run_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&run_out.stderr)
+    );
+    let logged = fs::read_to_string(&log_file).unwrap();
+    assert!(
+        logged.contains(&format!("--workspace {}", canon_child.display())),
+        "expected nested repo workspace in log:\n{logged}"
+    );
+    assert!(
+        logged.contains(
+            r#""argv":["sh","-c","cargo test --manifest-path /work/Cargo.toml --offline"]"#
+        ),
+        "expected guest-rewritten manifest path in log:\n{logged}"
+    );
+}
