@@ -2,14 +2,6 @@ namespace = "chrysopoet/sandbox"
 
 # ---- next
 
-[[item]]
-id = "chrysopoet/sandbox/large-image-cold-readahead"
-horizon = "next"
-title = "Gap-bounded carboy cold read-ahead helpers and w=4 GPU co-exec pacing"
-category = "experiment"
-design = "Grounded on verified materith/nvme-readahead-and-gpu-coexec (ad81167) and ordinith/process/cold-readahead-policy (3c02712). Add gap-bounded coalescing (DEFAULT_READ_AHEAD_MAX_GAP_BYTES = 64 KiB, preserving >= 256 KiB gaps), exact carboy v2 header metadata-prefix helper (ReadAheadRange::carboy_metadata and ReadAheadRange::for_cold_shared), and SwarmWave::cold_readahead_friendly() (max_in_flight = 4, cooldown = 0). Measure via poet-eval on a cold 128 MiB carboy image with a 16 MiB clustered active working set (solo and w=4 concurrent with 128 MiB Metal FP16 GEMV decode) comparing cold-none, cold-whole-file, cold-table-coalesced-64k, and warm-cached."
-acceptance = "Additive APIs pass check repos/sandbox/src, cr8work adr verify (c10), cr8work impact --diff --symbols --org (breaking=0), and poet-eval confirms table+64KiB-coalesced beats both cold-none and cold-whole-file while keeping GPU decode p99 protected at w=4."
-
 # ---- later
 
 [[item]]
