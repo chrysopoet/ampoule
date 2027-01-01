@@ -50,6 +50,16 @@ impl SwarmWave {
         }
     }
 
+    /// Cold-image read-ahead pacing (`max_in_flight = 4`, zero cooldown): saturates parallel
+    /// `F_RDADVISE` cold-pack throughput while avoiding the NVMe queue saturation that degrades
+    /// co-executing GPU decode tail latency at higher concurrency.
+    pub const fn cold_readahead_friendly() -> SwarmWave {
+        SwarmWave {
+            max_in_flight: 4,
+            cooldown: Duration::ZERO,
+        }
+    }
+
     /// Maximum clones allowed to run concurrently. Always at least one.
     pub const fn max_in_flight(self) -> usize {
         self.max_in_flight
@@ -556,6 +566,11 @@ mod tests {
         assert_eq!(
             SwarmWave::conservative().cooldown(),
             Duration::from_millis(4)
+        );
+        assert_eq!(SwarmWave::cold_readahead_friendly().max_in_flight(), 4);
+        assert_eq!(
+            SwarmWave::cold_readahead_friendly().cooldown(),
+            Duration::ZERO
         );
     }
 

@@ -47,6 +47,11 @@ check = "test crates/poet-sandbox-receipt/tests/receipt.rs::a_warmed_key_signs_a
 id = "c9"
 text = "Caller-supplied cold read-ahead byte ranges are passed once at runner startup for both worlds and clones via HvfPlatform::read_ahead_image without retaining state in poet-vm."
 check = "test crates/poet-sandbox-engine/tests/runner.rs::cold_read_ahead_ranges_are_passed_once_at_startup_for_world_and_clone"
+
+[[claim]]
+id = "c10"
+text = "Gap-bounded read-ahead coalescing merges adjacent extents up to 64 KiB without bridging 256 KiB gaps, and carboy_metadata extracts the exact carboy v2 [0, data_off) prefix from the 256-byte header alone."
+check = "test crates/poet-sandbox-engine/tests/runner.rs::cold_read_ahead_coalescing_and_carboy_metadata_prefix_bounds"
 +++
 
 # Belljar Process-VM Runner, Consolidated Toolchain Packs, and Single-Clone Builds
@@ -65,7 +70,7 @@ check = "test crates/poet-sandbox-engine/tests/runner.rs::cold_read_ahead_ranges
   - Workspace layers use overlayfs conventions (`ampoule-upper`: whiteouts, opaque xattrs, mode attributes) so `LayerWorkspace` reads changes in proportion to writes rather than project size. Copy snapshots use `belljar-image`'s bulk directory walk (`getattrlistbulk` on macOS) with zero duplicate walkers.
   - Outbound connections cross `belljar`'s boundary port to the `spile` relay socket or granted loopback ports (`ECONNREFUSED`/`ENETUNREACH` otherwise); the relay CA is appended to a copy of the root image's trust bundle. World peak memory is reported separately as `world_peak_memory_bytes`.
 - **Background receipt key warming (`ReceiptKey::warm`):** `Vm::prepare` warms the hybrid signing key on a background thread while the world boots, hiding ~18–20 ms of one-time setup latency on short runs.
-- **One-shot cold image read-ahead (`BelljarMachine::with_read_ahead` / `--read-ahead`):** callers can pass `ReadAheadRange` byte ranges (e.g., coalesced `poet_vm_image::ReadSet::ranges` tuples across `Image`, `Base`, or `Shared(idx)`). Both world and clone runners issue a single `HvfPlatform::read_ahead_image` (`F_RDADVISE`) call on startup before accepting requests, adding `0.000 MiB` extra footprint and retaining zero read-set state inside `poet-vm`.
+- **One-shot cold image read-ahead (`BelljarMachine::with_read_ahead` / `--read-ahead`):** callers can pass `ReadAheadRange` byte ranges (e.g., coalesced `poet_vm_image::ReadSet::ranges` tuples across `Image`, `Base`, or `Shared(idx)`). Both world and clone runners issue a single `HvfPlatform::read_ahead_image` (`F_RDADVISE`) call on startup before accepting requests, adding `0.000 MiB` extra footprint and retaining zero read-set state inside `poet-vm`. `ReadAheadRange::coalesce` merges adjacent ranges up to `DEFAULT_READ_AHEAD_MAX_GAP_BYTES` (64 KiB) without bridging `>= 256 KiB` inter-cluster gaps, `ReadAheadRange::carboy_metadata` / `for_cold_shared` derives the exact carboy v2 metadata prefix `[0, data_off)` from the 256-byte header alone, and `SwarmWave::cold_readahead_friendly()` caps parallel cold-pack launches at `max_in_flight = 4`.
 - **Consolidated `ampoule-packs` and deterministic disk images (`ampoule-carboy`):**
   - Toolchain detection, lockfiles, store, and installers (`apk` userland, `rust`, `node`, `python`, `go`) live inside `crates/ampoule-packs` with zero `unsafe` code, replacing the retired standalone `potion` dependency and hand-maintained catalog. On macOS, case-sensitive packs build on a sparse case-sensitive APFS disk image.
   - `ampoule-carboy` implements `DiskWriter` using `belljar-image`, `belljar-layer`, and `belljar-erofs` (replacing `rust-fs-erofs`), stamping both image and sidecar SHA-256 digests plus a pinned producer version; verified packs skip re-hashing until metadata changes.

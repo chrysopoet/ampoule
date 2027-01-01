@@ -9,6 +9,9 @@ Stage: public.
 - `chrysopoet/sandbox/workspace-visibility-and-seeds` [design]: Workspace Visibility, Size Pre-Flight, Path-Dependency Grants, and Read-Only Build Seeds — `ampoule` controls which project files enter a guest world image so builds stay fast, bounded, and isolated across runs:
 - `chrysopoet/sandbox/zero-config-cli-and-agent-hooks` [interfaces]: Zero-Config CLI, Inline Grants, Compound Shell Hooks, and MCP Server — `ampoule` provides zero-config developer ergonomics and coding-agent integration alongside its full scripted subcommands:
 
+## Plan
+- Ready: chrysopoet/sandbox/large-image-cold-readahead
+
 ## Open Questions
 - Q1, Q7, Q8, Q9, Q17, Q21, Q22, Q23, Q24
 
