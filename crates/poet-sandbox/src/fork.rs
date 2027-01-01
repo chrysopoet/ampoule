@@ -5,12 +5,174 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::{
     CloneCommand, CloneEnd, ClonePriority, CloneRun, CloneSource, Error, ForkResource, Guest,
     GuestOutcome, Usage,
 };
+
+/// How a swarm paces its clones across waves ([`crate::Session::swarm_paced`]): the most clones
+/// running at once, and the quiet interval after a clone finishes before another is admitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SwarmWave {
+    max_in_flight: usize,
+    cooldown: Duration,
+}
+
+impl SwarmWave {
+    /// Builds a wave pacing policy. Returns `None` when `max_in_flight == 0`.
+    pub const fn new(max_in_flight: usize, cooldown: Duration) -> Option<SwarmWave> {
+        if max_in_flight == 0 {
+            return None;
+        }
+        Some(SwarmWave {
+            max_in_flight,
+            cooldown,
+        })
+    }
+
+    /// Balanced default for swarms sharing unified memory with active model decode: at most two
+    /// clones in flight at once with a 4 ms cooldown between completions and the next admission.
+    pub const fn model_friendly() -> SwarmWave {
+        SwarmWave {
+            max_in_flight: 2,
+            cooldown: Duration::from_millis(4),
+        }
+    }
+
+    /// Single-file pacing (`max_in_flight = 1`, 4 ms cooldown) for tight decode retention or
+    /// constrained memory envelopes.
+    pub const fn conservative() -> SwarmWave {
+        SwarmWave {
+            max_in_flight: 1,
+            cooldown: Duration::from_millis(4),
+        }
+    }
+
+    /// Maximum clones allowed to run concurrently. Always at least one.
+    pub const fn max_in_flight(self) -> usize {
+        self.max_in_flight
+    }
+
+    /// Minimum quiet interval after a completion before admitting the next clone.
+    pub const fn cooldown(self) -> Duration {
+        self.cooldown
+    }
+}
+
+/// Whether a swarm admission controller permits starting another clone now
+/// ([`SwarmAdmission::try_admit`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Admission {
+    /// Start the next clone now.
+    Admit,
+    /// The concurrent wave is full; wait for an in-flight clone to finish first.
+    Full,
+    /// A slot is free, but the inter-wave cooldown has this much time remaining.
+    Cooldown(Duration),
+}
+
+/// Caller-owned admission control for [`crate::Session::swarm_with_admission`].
+///
+/// Decouples `poet-sandbox` from any external budget or scheduler crate: callers can use
+/// [`WavePacer`] directly or adapt an external gate (such as `poet_budget::WaveGate`) in a few
+/// lines without adding a dependency to `poet-sandbox`.
+pub trait SwarmAdmission {
+    /// Maximum clones this controller will ever allow in flight at once, when bounded.
+    ///
+    /// [`crate::Session::swarm_with_admission`] uses this bound to check [`ForkBudget`] against
+    /// peak concurrency rather than total swarm size. Returns `None` when unbounded.
+    fn max_in_flight(&self) -> Option<usize> {
+        None
+    }
+
+    /// Attempt to admit one clone at `now`.
+    fn try_admit(&mut self, now: Instant) -> Admission;
+
+    /// Record completion of one clone at `now`.
+    fn finish(&mut self, now: Instant);
+}
+
+/// Pure, caller-clocked wave pacer implementing [`SwarmAdmission`] for a [`SwarmWave`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WavePacer {
+    wave: SwarmWave,
+    in_flight: usize,
+    last_finish: Option<Instant>,
+}
+
+impl WavePacer {
+    /// Creates an idle pacer enforcing `wave`.
+    pub const fn new(wave: SwarmWave) -> WavePacer {
+        WavePacer {
+            wave,
+            in_flight: 0,
+            last_finish: None,
+        }
+    }
+
+    /// The wave policy enforced by this pacer.
+    pub const fn wave(&self) -> SwarmWave {
+        self.wave
+    }
+
+    /// The number of clones currently recorded as in flight.
+    pub const fn in_flight(&self) -> usize {
+        self.in_flight
+    }
+
+    /// Checks whether a clone may start at `now` without mutating state.
+    pub fn check(&self, now: Instant) -> Admission {
+        if self.in_flight >= self.wave.max_in_flight {
+            return Admission::Full;
+        }
+        if let Some(last) = self.last_finish {
+            let elapsed = now.saturating_duration_since(last);
+            if let Some(remaining) = self.wave.cooldown.checked_sub(elapsed) {
+                if !remaining.is_zero() {
+                    return Admission::Cooldown(remaining);
+                }
+            }
+        }
+        Admission::Admit
+    }
+
+    /// Attempts to admit one clone at `now`, incrementing [`WavePacer::in_flight`] only on
+    /// [`Admission::Admit`].
+    pub fn try_admit(&mut self, now: Instant) -> Admission {
+        let decision = self.check(now);
+        if decision == Admission::Admit {
+            self.in_flight += 1;
+        }
+        decision
+    }
+
+    /// Records completion of one in-flight clone at `now`, starting the cooldown window.
+    /// Returns `false` if no clone was recorded as in flight.
+    pub fn finish(&mut self, now: Instant) -> bool {
+        if self.in_flight == 0 {
+            return false;
+        }
+        self.in_flight -= 1;
+        self.last_finish = Some(now);
+        true
+    }
+}
+
+impl SwarmAdmission for WavePacer {
+    fn max_in_flight(&self) -> Option<usize> {
+        Some(self.wave.max_in_flight)
+    }
+
+    fn try_admit(&mut self, now: Instant) -> Admission {
+        WavePacer::try_admit(self, now)
+    }
+
+    fn finish(&mut self, now: Instant) {
+        let _ = WavePacer::finish(self, now);
+    }
+}
 
 /// A fork of a sandbox session, by its number in that session ([`crate::Session::fork`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -373,4 +535,55 @@ fn stop(forks: Vec<Fork>) -> Vec<Usage> {
         .filter_map(|fork| fork.run.wait().ok())
         .map(|(_, usage)| usage)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swarm_wave_rejects_zero_and_provides_calibrated_presets() {
+        assert_eq!(SwarmWave::new(0, Duration::from_millis(4)), None);
+        let wave = SwarmWave::new(3, Duration::from_millis(7)).expect("valid wave");
+        assert_eq!(wave.max_in_flight(), 3);
+        assert_eq!(wave.cooldown(), Duration::from_millis(7));
+        assert_eq!(SwarmWave::model_friendly().max_in_flight(), 2);
+        assert_eq!(
+            SwarmWave::model_friendly().cooldown(),
+            Duration::from_millis(4)
+        );
+        assert_eq!(SwarmWave::conservative().max_in_flight(), 1);
+        assert_eq!(
+            SwarmWave::conservative().cooldown(),
+            Duration::from_millis(4)
+        );
+    }
+
+    #[test]
+    fn wave_pacer_enforces_concurrency_cap_and_cooldown() {
+        let t0 = Instant::now();
+        let mut pacer = WavePacer::new(SwarmWave::model_friendly());
+        assert_eq!(pacer.max_in_flight(), Some(2));
+        assert_eq!(pacer.try_admit(t0), Admission::Admit);
+        assert_eq!(pacer.try_admit(t0), Admission::Admit);
+        assert_eq!(pacer.in_flight(), 2);
+        assert_eq!(pacer.try_admit(t0), Admission::Full);
+
+        let t1 = t0 + Duration::from_millis(1);
+        assert!(pacer.finish(t1));
+        assert_eq!(pacer.in_flight(), 1);
+        assert_eq!(
+            pacer.try_admit(t1 + Duration::from_millis(1)),
+            Admission::Cooldown(Duration::from_millis(3))
+        );
+        assert_eq!(pacer.in_flight(), 1);
+        assert_eq!(
+            pacer.try_admit(t1 + Duration::from_millis(4)),
+            Admission::Admit
+        );
+        assert_eq!(pacer.in_flight(), 2);
+        assert!(pacer.finish(t1 + Duration::from_millis(5)));
+        assert!(pacer.finish(t1 + Duration::from_millis(6)));
+        assert!(!pacer.finish(t1 + Duration::from_millis(7)));
+    }
 }

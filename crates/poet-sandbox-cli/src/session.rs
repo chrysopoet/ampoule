@@ -9,7 +9,9 @@
 use std::ffi::OsString;
 use std::time::Duration;
 
-use poet_sandbox::{is_checkpoint_name, is_sha256, ClonePriority, CHECKPOINT_NAME_PATTERN};
+use poet_sandbox::{
+    is_checkpoint_name, is_sha256, ClonePriority, SwarmWave, CHECKPOINT_NAME_PATTERN,
+};
 use serde_json::{json, Map, Value as Json};
 
 /// The kind of value a field takes on an exec command line.
@@ -76,11 +78,12 @@ pub enum Line {
     Rewind { name: String },
     /// Boot/run a command until it waits on standard input and keep its warm world for clones.
     Keep { command: ExecLine, writable: bool },
-    /// Fan out parallel clones of a kept warm world.
+    /// Fan out parallel clones of a kept warm world, optionally wave-paced.
     Swarm {
         source: String,
         inputs: Vec<String>,
         timeout: Option<Duration>,
+        wave: Option<SwarmWave>,
     },
     /// Start a speculative fork of a kept warm world.
     Fork {
@@ -245,7 +248,17 @@ pub fn parse_line(text: &str) -> Result<Line, String> {
             })
         }
         "swarm" => {
-            check_allowed_keys(object, &["op", "source", "inputs", "timeout_ms"])?;
+            check_allowed_keys(
+                object,
+                &[
+                    "op",
+                    "source",
+                    "inputs",
+                    "timeout_ms",
+                    "max_in_flight",
+                    "cooldown_ms",
+                ],
+            )?;
             let source = parse_source_digest(object)?;
             let inputs_val = object
                 .get("inputs")
@@ -260,10 +273,38 @@ pub fn parse_line(text: &str) -> Result<Line, String> {
                 .collect::<Option<Vec<_>>>()
                 .ok_or_else(|| "'inputs' must be a list of one or more strings".to_string())?;
             let timeout = parse_optional_timeout(object)?;
+            let max_in_flight = match object.get("max_in_flight") {
+                None => None,
+                Some(v) => {
+                    let cap = v
+                        .as_u64()
+                        .and_then(|n| usize::try_from(n).ok())
+                        .filter(|n| *n >= 1)
+                        .ok_or_else(|| {
+                            "'max_in_flight' must be a whole number of one or more".to_string()
+                        })?;
+                    Some(cap)
+                }
+            };
+            let cooldown_ms = match object.get("cooldown_ms") {
+                None => None,
+                Some(v) => {
+                    let ms = v
+                        .as_u64()
+                        .ok_or_else(|| "'cooldown_ms' must be a whole number".to_string())?;
+                    Some(ms)
+                }
+            };
+            let wave = match (max_in_flight, cooldown_ms) {
+                (None, None) => None,
+                (None, Some(_)) => return Err("'cooldown_ms' requires 'max_in_flight'".to_string()),
+                (Some(cap), cd) => SwarmWave::new(cap, Duration::from_millis(cd.unwrap_or(0))),
+            };
             Ok(Line::Swarm {
                 source,
                 inputs,
                 timeout,
+                wave,
             })
         }
         "fork" => {
@@ -406,14 +447,19 @@ pub fn line_schema() -> Json {
             },
             {
                 "type": "object",
-                "description": "Fan out parallel clones of a kept warm world, feeding one input per clone.",
+                "description": "Fan out parallel clones of a kept warm world, feeding one input per clone, optionally wave-paced.",
                 "required": ["op", "source", "inputs"],
                 "additionalProperties": false,
+                "dependentRequired": {
+                    "cooldown_ms": ["max_in_flight"]
+                },
                 "properties": {
                     "op": {"const": "swarm"},
                     "source": sha256,
                     "inputs": {"type": "array", "items": {"type": "string"}, "minItems": 1},
                     "timeout_ms": {"type": "integer", "minimum": 1},
+                    "max_in_flight": {"type": "integer", "minimum": 1},
+                    "cooldown_ms": {"type": "integer", "minimum": 0},
                 },
             },
             {
@@ -746,6 +792,8 @@ mod tests {
         r#"{"op":"keep","argv":["sh","-c","read x"]}"#,
         r#"{"op":"keep","argv":["sh","-c","read x"],"writable":true,"timeout_ms":5000}"#,
         r#"{"op":"swarm","source":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","inputs":["a","b"]}"#,
+        r#"{"op":"swarm","source":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","inputs":["a","b"],"max_in_flight":2,"cooldown_ms":4}"#,
+        r#"{"op":"swarm","source":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","inputs":["a"],"max_in_flight":1}"#,
         r#"{"op":"fork","source":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","call":"a","priority":"utility"}"#,
         r#"{"op":"adopt","fork":1,"call":"a"}"#,
         r#"{"op":"discard_forks","forks":[1,2]}"#,
@@ -771,6 +819,9 @@ mod tests {
         r#"{"op":"rewind"}"#,
         r#"{"op":"swarm","source":"short","inputs":["a"]}"#,
         r#"{"op":"swarm","source":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","inputs":[]}"#,
+        r#"{"op":"swarm","source":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","inputs":["a"],"max_in_flight":0}"#,
+        r#"{"op":"swarm","source":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","inputs":["a"],"cooldown_ms":4}"#,
+        r#"{"op":"swarm","source":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","inputs":["a"],"max_in_flight":2,"cooldown_ms":-1}"#,
         r#"{"op":"fork","source":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","call":"a","priority":"fast"}"#,
         r#"{"op":"adopt","fork":0,"call":"a"}"#,
         r#"{"op":"discard_forks","forks":[0]}"#,

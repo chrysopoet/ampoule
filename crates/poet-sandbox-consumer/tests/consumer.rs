@@ -671,6 +671,273 @@ mod vm_run {
     }
 
     #[test]
+    fn a_paced_swarm_bounds_concurrency_enforces_cooldown_and_keeps_order_and_receipts() {
+        use poet_sandbox::{
+            CloneCommand, CloneRun, CloneSource, ForkBudget, ForkResource, Guest, GuestCommand,
+            GuestOutcome, KeepOutcome, Machine, SwarmWave, TerminalEvent, Usage, World,
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+
+        struct PacedRun {
+            inner: Box<dyn CloneRun>,
+            active: Arc<AtomicUsize>,
+            delay: Duration,
+        }
+        impl CloneRun for PacedRun {
+            fn wait(self: Box<Self>) -> Result<(GuestOutcome, Usage), Error> {
+                std::thread::sleep(self.delay);
+                let result = self.inner.wait();
+                self.active.fetch_sub(1, Ordering::SeqCst);
+                result
+            }
+            fn wait_with_changes(
+                self: Box<Self>,
+            ) -> Result<(GuestOutcome, Usage, Changeset), Error> {
+                std::thread::sleep(self.delay);
+                let result = self.inner.wait_with_changes();
+                self.active.fetch_sub(1, Ordering::SeqCst);
+                result
+            }
+        }
+        struct PacedGuest {
+            inner: Box<dyn Guest>,
+            active: Arc<AtomicUsize>,
+            peak: Arc<AtomicUsize>,
+            starts: Arc<Mutex<Vec<Instant>>>,
+            delay: Duration,
+        }
+        impl Guest for PacedGuest {
+            fn check(&mut self) -> Result<poet_sandbox::GuestReport, Error> {
+                self.inner.check()
+            }
+            fn exec(&mut self, command: &GuestCommand) -> Result<GuestOutcome, Error> {
+                self.inner.exec(command)
+            }
+            fn terminal(
+                &mut self,
+                command: &GuestCommand,
+                rows: u16,
+                cols: u16,
+                events: std::sync::mpsc::Receiver<TerminalEvent>,
+            ) -> Result<GuestOutcome, Error> {
+                self.inner.terminal(command, rows, cols, events)
+            }
+            fn keep(&mut self, command: &GuestCommand) -> Result<KeepOutcome, Error> {
+                self.inner.keep(command)
+            }
+            fn keep_writable(&mut self, command: &GuestCommand) -> Result<KeepOutcome, Error> {
+                self.inner.keep_writable(command)
+            }
+            fn start_clone(
+                &mut self,
+                source: &CloneSource,
+                command: &CloneCommand,
+            ) -> Result<Box<dyn CloneRun>, Error> {
+                self.starts.lock().unwrap().push(Instant::now());
+                let now_active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+                self.peak.fetch_max(now_active, Ordering::SeqCst);
+                match self.inner.start_clone(source, command) {
+                    Ok(inner) => Ok(Box::new(PacedRun {
+                        inner,
+                        active: self.active.clone(),
+                        delay: self.delay,
+                    })),
+                    Err(err) => {
+                        self.active.fetch_sub(1, Ordering::SeqCst);
+                        Err(err)
+                    }
+                }
+            }
+            fn stop(self: Box<Self>) -> Result<Usage, Error> {
+                self.inner.stop()
+            }
+        }
+        struct PacedMachine {
+            inner: FakeMachine,
+            active: Arc<AtomicUsize>,
+            peak: Arc<AtomicUsize>,
+            starts: Arc<Mutex<Vec<Instant>>>,
+            delay: Duration,
+        }
+        impl Machine for PacedMachine {
+            fn boot(&self, world: &World) -> Result<Box<dyn Guest>, Error> {
+                Ok(Box::new(PacedGuest {
+                    inner: self.inner.boot(world)?,
+                    active: self.active.clone(),
+                    peak: self.peak.clone(),
+                    starts: self.starts.clone(),
+                    delay: self.delay,
+                }))
+            }
+        }
+
+        let place = place();
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let starts = Arc::new(Mutex::new(Vec::new()));
+        let machine = PacedMachine {
+            inner: FakeMachine::default(),
+            active: active.clone(),
+            peak: peak.clone(),
+            starts: starts.clone(),
+            delay: Duration::from_millis(8),
+        };
+        let (cloner, egress) = (DiskCloner::new(&place.copies), FakeEgress::default());
+        let sandbox = Sandbox::new(&cloner, &machine, &egress, poet_sandbox_testkit::FAKE_BUILD);
+        let mut session = sandbox.open(world(&place)).unwrap();
+        session.set_fork_budget(ForkBudget {
+            forks: Some(2),
+            ..ForkBudget::default()
+        });
+        let KeepOutcome::Kept(source) = session.keep(GuestCommand::new(["wait-input"])).unwrap()
+        else {
+            panic!("expected kept source");
+        };
+
+        // A wave of 3 exceeds ForkBudget { forks: Some(2) } before starting anything.
+        let too_wide = SwarmWave::new(3, Duration::from_millis(4)).unwrap();
+        let refused = session
+            .swarm_paced(
+                &source,
+                ["a", "b", "c", "d"]
+                    .into_iter()
+                    .map(CloneCommand::new)
+                    .collect(),
+                too_wide,
+            )
+            .unwrap_err();
+        assert_eq!(over_budget(refused), (ForkResource::Forks, 2, 3));
+        assert!(starts.lock().unwrap().is_empty());
+
+        // A wave of 2 with 10ms cooldown fits within ForkBudget { forks: Some(2) } across 6 clones.
+        let wave = SwarmWave::new(2, Duration::from_millis(10)).unwrap();
+        let inputs = ["c0", "c1", "lose", "c3", "exit 4", "c5"];
+        let started = Instant::now();
+        let ended = session
+            .swarm_paced(
+                &source,
+                inputs.iter().map(|i| CloneCommand::new(*i)).collect(),
+                wave,
+            )
+            .unwrap();
+        let elapsed = started.elapsed();
+
+        assert_eq!(ended.len(), 6);
+        assert_eq!(active.load(Ordering::SeqCst), 0);
+        assert!(
+            peak.load(Ordering::SeqCst) <= 2,
+            "peak concurrency exceeded wave cap: {}",
+            peak.load(Ordering::SeqCst)
+        );
+        assert!(
+            elapsed >= Duration::from_millis(20),
+            "expected wave cooldown + completion spacing, got {elapsed:?}"
+        );
+        assert_eq!(ended[0].as_ref().unwrap().outcome.stdout, b"got:c0");
+        assert_eq!(ended[1].as_ref().unwrap().outcome.stdout, b"got:c1");
+        assert_eq!(ended[2].as_ref().unwrap_err().code(), ErrorCode::GuestLost);
+        assert_eq!(ended[3].as_ref().unwrap().outcome.stdout, b"got:c3");
+        assert_eq!(
+            ended[4].as_ref().unwrap().receipt.commands[0].exit,
+            GuestExit::Code(4)
+        );
+        assert_eq!(ended[5].as_ref().unwrap().outcome.stdout, b"got:c5");
+        assert_eq!(
+            ended[5].as_ref().unwrap().receipt.clone_of.as_deref(),
+            Some(source.digest.as_str())
+        );
+
+        session.finish().unwrap().workspace.delete().unwrap();
+    }
+
+    #[test]
+    fn a_swarm_with_custom_admission_composes_external_gates_and_handles_edge_cases() {
+        use poet_sandbox::{Admission, CloneCommand, SwarmAdmission, SwarmWave, WavePacer};
+        use std::time::{Duration, Instant};
+
+        struct CustomGate {
+            inner: WavePacer,
+            admits: usize,
+            finishes: usize,
+        }
+        impl SwarmAdmission for CustomGate {
+            fn max_in_flight(&self) -> Option<usize> {
+                self.inner.max_in_flight()
+            }
+            fn try_admit(&mut self, now: Instant) -> Admission {
+                let d = self.inner.try_admit(now);
+                if d == Admission::Admit {
+                    self.admits += 1;
+                }
+                d
+            }
+            fn finish(&mut self, now: Instant) {
+                self.finishes += 1;
+                self.inner.finish(now);
+            }
+        }
+
+        struct SaturatedGate;
+        impl SwarmAdmission for SaturatedGate {
+            fn max_in_flight(&self) -> Option<usize> {
+                Some(1)
+            }
+            fn try_admit(&mut self, _now: Instant) -> Admission {
+                Admission::Full
+            }
+            fn finish(&mut self, _now: Instant) {}
+        }
+
+        let place = place();
+        with_sandbox(&place, FakeMachine::default(), |sandbox| {
+            let mut session = sandbox.open(world(&place)).unwrap();
+            let source = kept(&mut session);
+
+            let mut gate = CustomGate {
+                inner: WavePacer::new(SwarmWave::new(2, Duration::ZERO).unwrap()),
+                admits: 0,
+                finishes: 0,
+            };
+            assert!(session
+                .swarm_with_admission(&source, vec![], &mut gate)
+                .unwrap()
+                .is_empty());
+            assert_eq!((gate.admits, gate.finishes), (0, 0));
+
+            let ended = session
+                .swarm_with_admission(
+                    &source,
+                    vec![
+                        CloneCommand::new("one"),
+                        CloneCommand::new("lose"),
+                        CloneCommand::new("two"),
+                    ],
+                    &mut gate,
+                )
+                .unwrap();
+            assert_eq!(ended.len(), 3);
+            assert_eq!((gate.admits, gate.finishes), (3, 3));
+            assert_eq!(ended[0].as_ref().unwrap().outcome.stdout, b"got:one");
+            assert_eq!(ended[1].as_ref().unwrap_err().code(), ErrorCode::GuestLost);
+            assert_eq!(ended[2].as_ref().unwrap().outcome.stdout, b"got:two");
+
+            // A pre-saturated external gate fails cleanly with fork_budget_exceeded and keeps session open.
+            let mut saturated = SaturatedGate;
+            let err = session
+                .swarm_with_admission(&source, vec![CloneCommand::new("x")], &mut saturated)
+                .unwrap_err();
+            assert_eq!(err.code(), ErrorCode::ForkBudgetExceeded);
+            assert_eq!(
+                session.exec(GuestCommand::new(["exit", "0"])).unwrap().exit,
+                GuestExit::Code(0)
+            );
+            session.finish().unwrap().workspace.delete().unwrap();
+        });
+    }
+
+    #[test]
     fn writable_swarm_and_adopted_changes_stay_in_each_clones_receipt() {
         use poet_sandbox::{Adoption, Change, CloneCommand, ForkRequest, KeepOutcome};
         let place = place();

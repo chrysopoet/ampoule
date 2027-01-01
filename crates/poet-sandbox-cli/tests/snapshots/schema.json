@@ -495,14 +495,27 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fan out parallel clones of a kept warm world, feeding one input per clone.",
+          "dependentRequired": {
+            "cooldown_ms": [
+              "max_in_flight"
+            ]
+          },
+          "description": "Fan out parallel clones of a kept warm world, feeding one input per clone, optionally wave-paced.",
           "properties": {
+            "cooldown_ms": {
+              "minimum": 0,
+              "type": "integer"
+            },
             "inputs": {
               "items": {
                 "type": "string"
               },
               "minItems": 1,
               "type": "array"
+            },
+            "max_in_flight": {
+              "minimum": 1,
+              "type": "integer"
             },
             "op": {
               "const": "swarm"
