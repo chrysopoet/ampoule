@@ -300,6 +300,16 @@ impl ReadAheadTarget {
     }
 }
 
+/// Maximum gap between adjacent read-ahead extents that [`ReadAheadRange::coalesce`] merges.
+///
+/// Calibrated to merge intra-cluster gaps (`<= 64 KiB`) and amortize `F_RDADVISE` syscalls while
+/// preserving separation across `>= 256 KiB` gaps so unused image regions are not prefetched.
+pub const DEFAULT_READ_AHEAD_MAX_GAP_BYTES: u64 = 64 << 10;
+
+/// Maximum concurrent cold-image read-ahead workers before NVMe queue contention degrades
+/// co-executing GPU decode tail latency.
+pub const DEFAULT_MAX_PARALLEL_READ_AHEAD: usize = 4;
+
 /// One caller-supplied byte range `[offset, offset + len)` to prefetch once via file-descriptor
 /// read-ahead (`F_RDADVISE`) when a cold runner starts, without retaining state in `poet-vm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -344,6 +354,136 @@ impl ReadAheadRange {
     /// Returns the `(Holder, offset, len)` tuple expected by `HvfPlatform::read_ahead_image`.
     pub fn into_holder_tuple(self) -> (poet_vm_image::Holder, u64, u64) {
         (self.target.holder(), self.offset, self.len)
+    }
+
+    /// Coalesces overlapping or nearby ranges per target when the gap between them is at most
+    /// `max_gap_bytes`, dropping zero-length entries.
+    ///
+    /// Gaps strictly greater than `max_gap_bytes` remain separate so cold prefetch never bridges
+    /// large unused regions between active clusters.
+    pub fn coalesce(ranges: &[ReadAheadRange], max_gap_bytes: u64) -> Vec<ReadAheadRange> {
+        let mut keyed: Vec<((u8, u16), ReadAheadTarget, u64, u64)> = ranges
+            .iter()
+            .filter(|r| r.len > 0)
+            .map(|r| {
+                let key = match r.target {
+                    ReadAheadTarget::Image => (0u8, 0u16),
+                    ReadAheadTarget::Base => (1u8, 0u16),
+                    ReadAheadTarget::Shared(idx) => (2u8, idx),
+                };
+                (key, r.target, r.offset, r.offset.saturating_add(r.len))
+            })
+            .collect();
+        keyed.sort_unstable_by_key(|&(key, _, start, end)| (key, start, end));
+
+        let mut merged: Vec<ReadAheadRange> = Vec::with_capacity(keyed.len());
+        for (_, target, start, end) in keyed {
+            if let Some(last) = merged.last_mut() {
+                if last.target == target {
+                    let last_end = last.offset.saturating_add(last.len);
+                    if start <= last_end.saturating_add(max_gap_bytes) {
+                        let new_end = last_end.max(end);
+                        last.len = new_end.saturating_sub(last.offset);
+                        continue;
+                    }
+                }
+            }
+            merged.push(ReadAheadRange {
+                target,
+                offset: start,
+                len: end.saturating_sub(start),
+            });
+        }
+        merged
+    }
+
+    /// Computes the exact carboy v2 metadata prefix `[0, data_off)` for `path` by reading only its
+    /// 256-byte header, without mapping or faulting the file body into the page cache.
+    pub fn carboy_metadata(
+        target: ReadAheadTarget,
+        path: &std::path::Path,
+    ) -> Result<ReadAheadRange, String> {
+        use std::io::Read as _;
+        let mut file = std::fs::File::open(path)
+            .map_err(|error| format!("cannot open carboy image {}: {error}", path.display()))?;
+        let file_len = file
+            .metadata()
+            .map_err(|error| format!("cannot stat carboy image {}: {error}", path.display()))?
+            .len();
+        let mut header = [0u8; 256];
+        file.read_exact(&mut header).map_err(|error| {
+            format!(
+                "cannot read 256-byte carboy header from {}: {error}",
+                path.display()
+            )
+        })?;
+        if &header[0..8] != b"CARBOYIM" {
+            return Err(format!(
+                "{} is not a carboy image (invalid magic)",
+                path.display()
+            ));
+        }
+        let u32_at = |at: usize| {
+            u32::from_le_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
+        };
+        let u64_at = |at: usize| {
+            u64::from_le_bytes([
+                header[at],
+                header[at + 1],
+                header[at + 2],
+                header[at + 3],
+                header[at + 4],
+                header[at + 5],
+                header[at + 6],
+                header[at + 7],
+            ])
+        };
+        let version = u32_at(8);
+        if version != poet_vm_image::VERSION {
+            return Err(format!(
+                "unsupported carboy version {version} in {} (expected {})",
+                path.display(),
+                poet_vm_image::VERSION
+            ));
+        }
+        let count = u64::from(u32_at(16));
+        let numbers = u64::from(u32_at(20));
+        let paths_len = u64_at(24);
+        let slots = u64_at(32);
+        let data_len = u64_at(40);
+        let shared = u64::from(u32_at(136));
+        if shared > poet_vm_image::MAX_SHARED as u64 {
+            return Err(format!(
+                "invalid shared image count {shared} in {}",
+                path.display()
+            ));
+        }
+        let layout = poet_vm_image::Layout::new(count, numbers, paths_len, slots, data_len, shared)
+            .ok_or_else(|| format!("carboy header layout overflow in {}", path.display()))?;
+        if file_len != layout.total {
+            return Err(format!(
+                "carboy image {} length {file_len} does not match header total {}",
+                path.display(),
+                layout.total
+            ));
+        }
+        Ok(ReadAheadRange::new(target, 0, layout.data_off))
+    }
+
+    /// Builds a cold read-ahead plan for shared image `shared_index`: its exact carboy v2 metadata
+    /// prefix plus `data_ranges`, coalesced across gaps of at most `max_gap_bytes`.
+    pub fn for_cold_shared(
+        shared_index: u16,
+        image_path: &std::path::Path,
+        data_ranges: &[ReadAheadRange],
+        max_gap_bytes: u64,
+    ) -> Result<Vec<ReadAheadRange>, String> {
+        let meta =
+            ReadAheadRange::carboy_metadata(ReadAheadTarget::Shared(shared_index), image_path)?;
+        let mut combined = Vec::with_capacity(data_ranges.len() + 1);
+        combined.push(meta);
+        combined.extend_from_slice(data_ranges);
+        Ok(ReadAheadRange::coalesce(&combined, max_gap_bytes))
     }
 }
 

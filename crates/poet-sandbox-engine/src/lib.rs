@@ -27,7 +27,10 @@ pub mod seed;
 pub mod terminal;
 pub mod wake;
 
-pub use protocol::{ReadAheadRange, ReadAheadTarget};
+pub use protocol::{
+    ReadAheadRange, ReadAheadTarget, DEFAULT_MAX_PARALLEL_READ_AHEAD,
+    DEFAULT_READ_AHEAD_MAX_GAP_BYTES,
+};
 
 #[cfg(unix)]
 mod machine;

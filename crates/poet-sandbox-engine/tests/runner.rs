@@ -1195,3 +1195,112 @@ fn cold_read_ahead_ranges_are_passed_once_at_startup_for_world_and_clone() {
         ]
     );
 }
+
+#[test]
+fn cold_read_ahead_coalescing_and_carboy_metadata_prefix_bounds() {
+    use poet_sandbox::SwarmWave;
+    use poet_sandbox_engine::{
+        ReadAheadRange, ReadAheadTarget, DEFAULT_MAX_PARALLEL_READ_AHEAD,
+        DEFAULT_READ_AHEAD_MAX_GAP_BYTES,
+    };
+
+    assert_eq!(DEFAULT_READ_AHEAD_MAX_GAP_BYTES, 64 << 10);
+    assert_eq!(DEFAULT_MAX_PARALLEL_READ_AHEAD, 4);
+    assert_eq!(
+        SwarmWave::cold_readahead_friendly().max_in_flight(),
+        DEFAULT_MAX_PARALLEL_READ_AHEAD
+    );
+    assert_eq!(
+        SwarmWave::cold_readahead_friendly().cooldown(),
+        Duration::ZERO
+    );
+
+    // Gap-bounded coalescing: merges <= 64 KiB gaps, preserves >= 256 KiB separation,
+    // drops zero-length entries, and isolates distinct targets.
+    let gap_64k = DEFAULT_READ_AHEAD_MAX_GAP_BYTES;
+    let gap_256k = 256 << 10;
+    let input = vec![
+        ReadAheadRange::shared(0, 64 << 10, 0), // zero-length ignored
+        ReadAheadRange::shared(0, 1 << 20, 32 << 10),
+        // Exactly 64 KiB gap from end of [1 MiB, 1 MiB + 32 KiB) -> merges.
+        ReadAheadRange::shared(0, (1 << 20) + (32 << 10) + gap_64k, 16 << 10),
+        // 256 KiB gap after that -> must NOT merge.
+        ReadAheadRange::shared(
+            0,
+            (1 << 20) + (32 << 10) + gap_64k + (16 << 10) + gap_256k,
+            48 << 10,
+        ),
+        // Overlapping range on same target merges.
+        ReadAheadRange::shared(
+            0,
+            (1 << 20) + (32 << 10) + gap_64k + (16 << 10) + gap_256k + (16 << 10),
+            64 << 10,
+        ),
+        // Different target stays separate even at identical offset.
+        ReadAheadRange::new(ReadAheadTarget::Image, 1 << 20, 16 << 10),
+    ];
+    let coalesced = ReadAheadRange::coalesce(&input, DEFAULT_READ_AHEAD_MAX_GAP_BYTES);
+    assert_eq!(
+        coalesced,
+        vec![
+            ReadAheadRange::new(ReadAheadTarget::Image, 1 << 20, 16 << 10),
+            ReadAheadRange::shared(0, 1 << 20, (32 << 10) + gap_64k + (16 << 10)),
+            ReadAheadRange::shared(
+                0,
+                (1 << 20) + (32 << 10) + gap_64k + (16 << 10) + gap_256k,
+                80 << 10,
+            ),
+        ]
+    );
+
+    // Exact carboy v2 metadata prefix matches poet_vm_image::Image::layout().data_off.
+    let dir = tempfile::tempdir().unwrap();
+    let src_dir = dir.path().join("tree");
+    fs::create_dir_all(src_dir.join("sub")).unwrap();
+    fs::write(src_dir.join("sub/a.bin"), vec![0xABu8; 32 << 10]).unwrap();
+    fs::write(src_dir.join("sub/b.bin"), vec![0xCDu8; 64 << 10]).unwrap();
+    let img_path = dir.path().join("sample.img");
+    poet_vm_layer::snapshot(&poet_vm_layer::DirSource::new(&src_dir), &img_path).unwrap();
+
+    let raw = fs::read(&img_path).unwrap();
+    let parsed = poet_vm_image::Image::open(&raw).unwrap();
+    let expected_data_off = parsed.layout().data_off;
+    let meta = ReadAheadRange::carboy_metadata(ReadAheadTarget::Shared(0), &img_path).unwrap();
+    assert_eq!(meta, ReadAheadRange::shared(0, 0, expected_data_off));
+
+    // for_cold_shared prepends metadata and coalesces nearby data ranges without bridging large gaps.
+    let far_off = expected_data_off + (512 << 10);
+    let plan = ReadAheadRange::for_cold_shared(
+        0,
+        &img_path,
+        &[
+            ReadAheadRange::shared(0, expected_data_off + (16 << 10), 16 << 10),
+            ReadAheadRange::shared(0, far_off, 16 << 10),
+        ],
+        DEFAULT_READ_AHEAD_MAX_GAP_BYTES,
+    )
+    .unwrap();
+    assert_eq!(
+        plan,
+        vec![
+            ReadAheadRange::shared(0, 0, expected_data_off + (32 << 10)),
+            ReadAheadRange::shared(0, far_off, 16 << 10),
+        ]
+    );
+
+    // Rejects invalid magic, short header, and truncated file body.
+    let bad_magic = dir.path().join("bad_magic.img");
+    fs::write(&bad_magic, vec![0u8; 512]).unwrap();
+    assert!(
+        ReadAheadRange::carboy_metadata(ReadAheadTarget::Image, &bad_magic)
+            .unwrap_err()
+            .contains("invalid magic")
+    );
+    let truncated = dir.path().join("truncated.img");
+    fs::write(&truncated, &raw[..raw.len() - 16]).unwrap();
+    assert!(
+        ReadAheadRange::carboy_metadata(ReadAheadTarget::Image, &truncated)
+            .unwrap_err()
+            .contains("does not match header total")
+    );
+}
