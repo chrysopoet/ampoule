@@ -2,20 +2,6 @@ namespace = "chrysopoet/sandbox"
 
 # ---- next
 
-[[item]]
-id = "chrysopoet/sandbox/swarm-wave-pacing"
-horizon = "next"
-title = "Support wave-paced fork admission in Session swarm orchestration"
-design = "From chrysopoet/swarm-model-contention (batch 20261231T211327-1ddf) and chrysopoet/swarm-through-session (batch 20261231T211713-3844): active 64-fork bursts contend with GPU decode on unified DRAM (-15.32%), whereas poet_budget::wave (chrysopoet/budget#32, 447944f) cuts slowdown 3.44x-5.12x (-4.45% / -2.99%) and peak footprint 5.3x-5.9x (1,235.8 -> 208.8-234.5 MiB), and poet_sandbox::Session adds zero distinguishable overhead (p=0.400). Expose wave concurrency + cooldown pacing on Session swarm runners (keeping poet-sandbox core decoupled from poet-budget or composing poet_budget::wave at the caller/consumer boundary) and make Session the standard swarm measurement path.\n"
-acceptance = "Session swarm runner supports wave-paced admission composable with poet_budget::wave, preserves all gbuq bounds (fork_ms<=25, per_fork_mib<=32, first_result_ms<=100, discard_ms<=640), and is verified via poet-eval with zero regressions on Session tests."
-
-[[item]]
-id = "chrysopoet/sandbox/cold-readahead"
-horizon = "next"
-title = "Prefetch caller-supplied read sets on cold workspace startup via HvfPlatform::read_ahead_image"
-design = "From chrysopoet/vm/process-pool (batch 20261231T212944-e4e3, chrysopoet/vm#173 112db1a): file-level F_RDADVISE read-ahead on coalesced read-set byte ranges cut cold ws-100000 guest+readahead time by 9.88 ms (1.98x the 5 ms gate, p=4.1e-5; e2e -9.37 to -12.34 ms) at 0.000 MiB extra footprint with zero state retained inside poet-vm. Tag poet-vm past 112db1a, bump the poet-vm/poet-vm-hvf tag in repos/sandbox/src/Cargo.toml, wire optional caller-supplied read-set byte ranges into poet-sandbox-engine cold startup / kept-world initialization, and measure cold workspace boot latency and footprint in poet-eval.\n"
-acceptance = "poet-sandbox-engine passes caller-supplied read-set byte ranges to HvfPlatform::read_ahead_image without retaining state in poet-vm, preserves 0.000 MiB extra footprint, and demonstrates repeatable cold workspace latency reduction in poet-eval."
-
 # ---- later
 
 [[item]]
