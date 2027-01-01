@@ -49,8 +49,12 @@ fn main() {
         }
     };
     let served = match line {
-        RunnerLine::World(args) => poet_sandbox_engine::runner::serve(*args, &mut platform),
-        RunnerLine::Clone(args) => poet_sandbox_engine::runner::serve_clone(args, &mut platform),
+        RunnerLine::World(args) => {
+            poet_sandbox_engine::runner::serve_with_read_ahead(*args, &mut platform)
+        }
+        RunnerLine::Clone(args) => {
+            poet_sandbox_engine::runner::serve_clone_with_read_ahead(args, &mut platform)
+        }
     };
     if let Err(failure) = served {
         eprintln!("poet-sandbox-vm-runner: {}", failure.message);

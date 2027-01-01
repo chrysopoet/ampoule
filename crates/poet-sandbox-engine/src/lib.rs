@@ -27,6 +27,8 @@ pub mod seed;
 pub mod terminal;
 pub mod wake;
 
+pub use protocol::{ReadAheadRange, ReadAheadTarget};
+
 #[cfg(unix)]
 mod machine;
 #[cfg(unix)]

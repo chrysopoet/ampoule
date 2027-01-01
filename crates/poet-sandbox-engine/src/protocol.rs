@@ -20,7 +20,7 @@ use poet_sandbox_wire::{
 
 /// The number of the runner's command line and answers. Any change that a runner built before it
 /// would not accept raises it. The host sends it first, and a runner with another number refuses.
-pub const PROTOCOL: u32 = 14;
+pub const PROTOCOL: u32 = 15;
 /// The runner's command line was wrong.
 pub const EXIT_USAGE: i32 = 2;
 /// This system has no belljar platform: belljar runs on macOS on Apple silicon.
@@ -192,9 +192,10 @@ pub fn help() -> String {
          \x20                             [--root-image IMAGE] [--grant HOST GUEST ro|rw]... [--disk IMAGE GUEST]...\n\
          \x20                             [--overlay TARGET LOWER UPPER [--review PATTERN]... [--skip PATTERN]...\n\
          \x20                              [--skip-ignored] [--seed IMAGE PATH]...]\n\
-         \x20                             [--memory-mib MIB] [--cpus N]\n\
+         \x20                             [--memory-mib MIB] [--cpus N] [--read-ahead PATH]\n\
          \x20      poet-sandbox-vm-runner --protocol {PROTOCOL} --socket PATH --clone STATE --image IMAGE\n\
          \x20                             [--shared IMAGE]... [--priority normal|utility|background]\n\
+         \x20                             [--read-ahead PATH]\n\
          \n\
          It packs the root folder, each grant at its guest path, and the contents of each disk's\n\
          carboy image IMAGE at its guest path, read-only, into one carboy image in DIR, whose files\n\
@@ -268,6 +269,157 @@ pub struct DiskArg {
     pub guest: String,
 }
 
+/// Which image file a caller-supplied cold read-ahead byte range addresses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadAheadTarget {
+    /// The world's packed image (or a clone's `--image`).
+    Image,
+    /// The base image of an incremental refresh line, when present.
+    Base,
+    /// A shared image at zero-based index `n` (root image, then each disk, then each seed).
+    Shared(u16),
+}
+
+impl ReadAheadTarget {
+    /// Converts this target into `poet-vm-image`'s [`Holder`](poet_vm_image::Holder).
+    pub fn holder(self) -> poet_vm_image::Holder {
+        match self {
+            ReadAheadTarget::Image => poet_vm_image::Holder::Image,
+            ReadAheadTarget::Base => poet_vm_image::Holder::Base,
+            ReadAheadTarget::Shared(index) => poet_vm_image::Holder::Shared(index),
+        }
+    }
+
+    /// Converts a `poet-vm-image` [`Holder`](poet_vm_image::Holder) into a read-ahead target.
+    pub fn from_holder(holder: poet_vm_image::Holder) -> ReadAheadTarget {
+        match holder {
+            poet_vm_image::Holder::Image => ReadAheadTarget::Image,
+            poet_vm_image::Holder::Base => ReadAheadTarget::Base,
+            poet_vm_image::Holder::Shared(index) => ReadAheadTarget::Shared(index),
+        }
+    }
+}
+
+/// One caller-supplied byte range `[offset, offset + len)` to prefetch once via file-descriptor
+/// read-ahead (`F_RDADVISE`) when a cold runner starts, without retaining state in `poet-vm`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadAheadRange {
+    /// Which image file the range lies in.
+    pub target: ReadAheadTarget,
+    /// Byte offset inside that file.
+    pub offset: u64,
+    /// Length in bytes; zero-length ranges are ignored.
+    pub len: u64,
+}
+
+impl ReadAheadRange {
+    /// Builds a read-ahead range for `target`.
+    pub const fn new(target: ReadAheadTarget, offset: u64, len: u64) -> ReadAheadRange {
+        ReadAheadRange {
+            target,
+            offset,
+            len,
+        }
+    }
+
+    /// Builds a read-ahead range for shared image `index`.
+    pub const fn shared(index: u16, offset: u64, len: u64) -> ReadAheadRange {
+        ReadAheadRange {
+            target: ReadAheadTarget::Shared(index),
+            offset,
+            len,
+        }
+    }
+
+    /// Builds a read-ahead range from a `(Holder, offset, len)` tuple returned by
+    /// `poet_vm_image::ReadSet::ranges`.
+    pub fn from_holder(holder: poet_vm_image::Holder, offset: u64, len: u64) -> ReadAheadRange {
+        ReadAheadRange {
+            target: ReadAheadTarget::from_holder(holder),
+            offset,
+            len,
+        }
+    }
+
+    /// Returns the `(Holder, offset, len)` tuple expected by `HvfPlatform::read_ahead_image`.
+    pub fn into_holder_tuple(self) -> (poet_vm_image::Holder, u64, u64) {
+        (self.target.holder(), self.offset, self.len)
+    }
+}
+
+/// Writes `ranges` to `path` in the line-oriented format expected by `--read-ahead`.
+pub fn write_read_ahead_file(
+    path: &std::path::Path,
+    ranges: &[ReadAheadRange],
+) -> std::io::Result<()> {
+    use std::fmt::Write as _;
+    let mut text = String::new();
+    for range in ranges {
+        match range.target {
+            ReadAheadTarget::Image => {
+                let _ = writeln!(text, "image {} {}", range.offset, range.len);
+            }
+            ReadAheadTarget::Base => {
+                let _ = writeln!(text, "base {} {}", range.offset, range.len);
+            }
+            ReadAheadTarget::Shared(index) => {
+                let _ = writeln!(text, "shared:{index} {} {}", range.offset, range.len);
+            }
+        }
+    }
+    std::fs::write(path, text)
+}
+
+/// Reads `--read-ahead` byte ranges from `path`.
+pub fn read_read_ahead_file(path: &std::path::Path) -> Result<Vec<ReadAheadRange>, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let mut ranges = Vec::new();
+    for (line_no, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let Some(kind) = parts.next() else {
+            continue;
+        };
+        let (Some(off_s), Some(len_s), None) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(format!(
+                "invalid read-ahead entry on line {}: expected `<target> <offset> <len>`",
+                line_no + 1
+            ));
+        };
+        let target = if kind == "image" {
+            ReadAheadTarget::Image
+        } else if kind == "base" {
+            ReadAheadTarget::Base
+        } else if let Some(rest) = kind.strip_prefix("shared:") {
+            let index = rest.parse::<u16>().map_err(|_| {
+                format!("invalid shared image index on line {}: {kind}", line_no + 1)
+            })?;
+            ReadAheadTarget::Shared(index)
+        } else {
+            return Err(format!(
+                "unknown read-ahead target on line {}: {kind}",
+                line_no + 1
+            ));
+        };
+        let offset = off_s
+            .parse::<u64>()
+            .map_err(|_| format!("invalid read-ahead offset on line {}: {off_s}", line_no + 1))?;
+        let len = len_s
+            .parse::<u64>()
+            .map_err(|_| format!("invalid read-ahead length on line {}: {len_s}", line_no + 1))?;
+        ranges.push(ReadAheadRange {
+            target,
+            offset,
+            len,
+        });
+    }
+    Ok(ranges)
+}
+
 /// The runner's command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunnerArgs {
@@ -297,6 +449,8 @@ pub struct RunnerArgs {
     pub memory_mib: Option<u32>,
     /// The most processors the world is told of, 1 or more; belljar's count when `None`.
     pub cpus: Option<u8>,
+    /// Optional path to a file of caller-supplied image byte ranges to prefetch once on cold start.
+    pub read_ahead: Option<PathBuf>,
 }
 
 impl RunnerArgs {
@@ -343,6 +497,7 @@ impl RunnerArgs {
             }),
             memory_mib: Some(world.memory_mib),
             cpus: Some(world.cpus),
+            read_ahead: None,
         }
     }
 
@@ -429,6 +584,10 @@ impl RunnerArgs {
             words.push("--cpus".into());
             words.push(cpus.to_string().into());
         }
+        if let Some(read_ahead) = &self.read_ahead {
+            words.push("--read-ahead".into());
+            words.push(read_ahead.clone().into());
+        }
         words
     }
 
@@ -437,6 +596,7 @@ impl RunnerArgs {
     pub fn parse(words: &[std::ffi::OsString]) -> Result<RunnerArgs, String> {
         let (mut socket, mut scratch, mut root, mut relay) = (None, None, None, None);
         let mut root_image = None;
+        let mut read_ahead = None;
         let mut proxy_port: Option<u16> = None;
         let (mut memory_mib, mut cpus): (Option<u32>, Option<u8>) = (None, None);
         let mut grants = vec![];
@@ -472,6 +632,7 @@ impl RunnerArgs {
                 "--scratch" => once(&mut scratch, value(at + 1)?)?,
                 "--root" => once(&mut root, value(at + 1)?)?,
                 "--root-image" => once(&mut root_image, value(at + 1)?)?,
+                "--read-ahead" => once(&mut read_ahead, value(at + 1)?)?,
                 "--relay" => once(&mut relay, value(at + 1)?)?,
                 "--proxy-port" => {
                     if proxy_port.replace(port_of(value(at + 1)?)?).is_some() {
@@ -604,6 +765,7 @@ impl RunnerArgs {
             overlay,
             memory_mib,
             cpus,
+            read_ahead,
         })
     }
 }
@@ -621,6 +783,8 @@ pub struct CloneArgs {
     pub shared: Vec<PathBuf>,
     /// How the clone's processors stand against other work on the machine.
     pub priority: ClonePriority,
+    /// Optional path to caller-supplied image byte ranges to prefetch once before clone runs.
+    pub read_ahead: Option<PathBuf>,
 }
 
 impl CloneArgs {
@@ -642,6 +806,10 @@ impl CloneArgs {
             words.push("--shared".into());
             words.push(path.clone().into());
         }
+        if let Some(read_ahead) = &self.read_ahead {
+            words.push("--read-ahead".into());
+            words.push(read_ahead.clone().into());
+        }
         words
     }
 }
@@ -661,7 +829,7 @@ impl RunnerLine {
         if !words.iter().any(|word| word == "--clone") {
             return RunnerArgs::parse(words).map(|args| RunnerLine::World(Box::new(args)));
         }
-        let (mut socket, mut state, mut image) = (None, None, None);
+        let (mut socket, mut state, mut image, mut read_ahead) = (None, None, None, None);
         let mut shared = Vec::new();
         let mut priority = None;
         let mut pairs = words.chunks(2);
@@ -692,6 +860,7 @@ impl RunnerLine {
                 Some("--socket") => &mut socket,
                 Some("--clone") => &mut state,
                 Some("--image") => &mut image,
+                Some("--read-ahead") => &mut read_ahead,
                 _ => return Err(format!("unknown argument {}", flag.to_string_lossy())),
             };
             if slot.replace(PathBuf::from(value)).is_some() {
@@ -704,6 +873,7 @@ impl RunnerLine {
             image: image.ok_or("no --image")?,
             shared,
             priority: priority.unwrap_or_default(),
+            read_ahead,
         }))
     }
 }
@@ -1098,6 +1268,7 @@ mod tests {
             }),
             memory_mib: Some(2048),
             cpus: Some(4),
+            read_ahead: Some("/tmp/read-ahead.txt".into()),
         };
         let words = args.to_command_line();
         let text: Vec<String> = words
@@ -1175,6 +1346,7 @@ mod tests {
             overlay: None,
             memory_mib: None,
             cpus: None,
+            read_ahead: None,
         };
         let words = args.to_command_line();
         assert_eq!(
@@ -1207,6 +1379,7 @@ mod tests {
             image: "/tmp/s/kept-1.img".into(),
             shared: vec!["/packs/root.img".into(), "/packs/rust.img".into()],
             priority: ClonePriority::Background,
+            read_ahead: Some("/tmp/clone-ra.txt".into()),
         };
         let words = args.to_command_line();
         assert_eq!(RunnerLine::parse(&words[2..]), Ok(RunnerLine::Clone(args)));
@@ -1295,5 +1468,64 @@ mod tests {
             assert!(help.contains(&code.to_string()), "{code}");
         }
         assert!(help.contains(&format!("--protocol {PROTOCOL}")));
+        assert!(help.contains("--read-ahead"));
+    }
+
+    #[test]
+    fn read_ahead_ranges_round_trip_and_reject_malformed_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("ra.txt");
+        let ranges = vec![
+            ReadAheadRange::new(ReadAheadTarget::Image, 4096, 16384),
+            ReadAheadRange::new(ReadAheadTarget::Base, 0, 65536),
+            ReadAheadRange::shared(0, 8192, 32768),
+            ReadAheadRange::from_holder(poet_vm_image::Holder::Shared(2), 16384, 4096),
+        ];
+        write_read_ahead_file(&file, &ranges).unwrap();
+        assert_eq!(read_read_ahead_file(&file), Ok(ranges));
+
+        let bad = dir.path().join("bad.txt");
+        std::fs::write(&bad, "unknown 0 10\n").unwrap();
+        assert!(read_read_ahead_file(&bad)
+            .unwrap_err()
+            .contains("unknown read-ahead target"));
+        std::fs::write(&bad, "shared:abc 0 10\n").unwrap();
+        assert!(read_read_ahead_file(&bad)
+            .unwrap_err()
+            .contains("shared image index"));
+        std::fs::write(&bad, "image 0\n").unwrap();
+        assert!(read_read_ahead_file(&bad).unwrap_err().contains("expected"));
+
+        let parse = |words: &[&str]| {
+            RunnerLine::parse(&words.iter().map(OsString::from).collect::<Vec<_>>())
+        };
+        assert!(parse(&[
+            "--socket",
+            "a",
+            "--scratch",
+            "s",
+            "--root",
+            "r",
+            "--read-ahead",
+            "a",
+            "--read-ahead",
+            "b"
+        ])
+        .unwrap_err()
+        .contains("twice"));
+        assert!(parse(&[
+            "--clone",
+            "s",
+            "--socket",
+            "a",
+            "--image",
+            "i",
+            "--read-ahead",
+            "a",
+            "--read-ahead",
+            "b"
+        ])
+        .unwrap_err()
+        .contains("twice"));
     }
 }

@@ -443,6 +443,7 @@ fn the_runner_answers_each_request_of_the_host() {
         overlay: None,
         memory_mib: Some(512),
         cpus: Some(2),
+        read_ahead: None,
     };
     std::thread::spawn(move || poet_sandbox_engine::runner::serve(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -662,6 +663,7 @@ fn serve(dir: &Path, root: &Path, grants: Vec<GrantArg>) -> PathBuf {
         overlay: None,
         memory_mib: None,
         cpus: None,
+        read_ahead: None,
     };
     std::thread::spawn(move || poet_sandbox_engine::runner::serve(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -857,6 +859,7 @@ fn a_kept_command_is_kept_in_the_scratch_folder_and_a_clone_runner_runs_it_with_
         image: image.clone(),
         shared: vec![],
         priority: ClonePriority::Background,
+        read_ahead: None,
     };
     std::thread::spawn(move || poet_sandbox_engine::runner::serve_clone(args, &mut FakePlatform));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -918,6 +921,7 @@ fn a_kept_world_with_a_disk_pack_shares_the_pack_with_its_clone() {
         overlay: None,
         memory_mib: None,
         cpus: None,
+        read_ahead: None,
     };
     let shared_for_clone = args.shared_paths();
     assert_eq!(shared_for_clone, vec![pack_img.clone()]);
@@ -969,6 +973,7 @@ fn a_kept_world_with_a_disk_pack_shares_the_pack_with_its_clone() {
         image: image.clone(),
         shared: shared_for_clone,
         priority: ClonePriority::Normal,
+        read_ahead: None,
     };
     std::thread::spawn(move || {
         poet_sandbox_engine::runner::serve_clone(clone_args, &mut FakePlatform)
@@ -990,4 +995,203 @@ fn a_kept_world_with_a_disk_pack_shares_the_pack_with_its_clone() {
     expected.extend_from_slice(image.file_name().unwrap().as_encoded_bytes());
     expected.extend_from_slice(b":Normal:shared=1");
     assert_eq!(stdout_of(answer), expected);
+}
+
+#[test]
+fn cold_read_ahead_ranges_are_passed_once_at_startup_for_world_and_clone() {
+    use std::sync::{Arc, Mutex};
+
+    use poet_sandbox_engine::protocol::{
+        kept_files, write_asked, write_read_ahead_file, Asked, CloneArgs, DiskArg, ReadAheadRange,
+        ReadAheadTarget,
+    };
+    use poet_sandbox_engine::runner::ReadAhead;
+
+    #[derive(Clone, Default)]
+    struct RecordedCall {
+        image_present: bool,
+        shared: Vec<PathBuf>,
+        ranges: Vec<(poet_vm_image::Holder, u64, u64)>,
+    }
+
+    struct RecordingPlatform {
+        calls: Arc<Mutex<Vec<RecordedCall>>>,
+    }
+
+    impl poet_vm::Platform for RecordingPlatform {
+        fn snapshot(
+            &mut self,
+            world: &poet_vm::World,
+            path: &Path,
+        ) -> Result<poet_vm::Snapshot, poet_vm::Error> {
+            FakePlatform.snapshot(world, path)
+        }
+
+        fn run(&mut self, world: &poet_vm::World) -> Result<poet_vm::Outcome, poet_vm::Error> {
+            FakePlatform.run(world)
+        }
+    }
+
+    impl ReadAhead for RecordingPlatform {
+        fn read_ahead_image(
+            &self,
+            world: &poet_vm::World,
+            ranges: &[(poet_vm_image::Holder, u64, u64)],
+        ) -> Result<usize, poet_vm::Error> {
+            self.calls.lock().unwrap().push(RecordedCall {
+                image_present: world.image.is_some(),
+                shared: world.shared.clone(),
+                ranges: ranges.to_vec(),
+            });
+            Ok(ranges.len())
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let (root, pack_dir, scratch) = (
+        dir.path().join("root"),
+        dir.path().join("pack"),
+        dir.path().join("s"),
+    );
+    executable(&root.join("bin/wait"));
+    executable(&root.join("bin/echo"));
+    fs::create_dir_all(&pack_dir).unwrap();
+    fs::create_dir_all(&scratch).unwrap();
+    fs::write(pack_dir.join("data.bin"), vec![0x42_u8; 64 << 10]).unwrap();
+    let pack_img = dir.path().join("pack.img");
+    poet_vm_layer::snapshot(&poet_vm_layer::DirSource::new(&pack_dir), &pack_img).unwrap();
+
+    let ra_file = dir.path().join("ra.txt");
+    let expected_ranges = vec![
+        ReadAheadRange::shared(0, 4096, 32768),
+        ReadAheadRange::new(ReadAheadTarget::Image, 0, 4096),
+        // Zero-length range must be filtered out before calling the platform.
+        ReadAheadRange::shared(0, 0, 0),
+    ];
+    write_read_ahead_file(&ra_file, &expected_ranges).unwrap();
+
+    let world_calls = Arc::new(Mutex::new(Vec::new()));
+    let socket = dir.path().join("a.sock");
+    let args = RunnerArgs {
+        socket: socket.clone(),
+        scratch: scratch.clone(),
+        root,
+        root_image: None,
+        grants: vec![],
+        disks: vec![DiskArg {
+            image: pack_img.clone(),
+            guest: "/pack".into(),
+        }],
+        relay: None,
+        proxy_port: 27631,
+        ports: vec![],
+        overlay: None,
+        memory_mib: None,
+        cpus: None,
+        read_ahead: Some(ra_file.clone()),
+    };
+    let shared_for_clone = args.shared_paths();
+    let platform_calls = Arc::clone(&world_calls);
+    std::thread::spawn(move || {
+        let mut platform = RecordingPlatform {
+            calls: platform_calls,
+        };
+        poet_sandbox_engine::runner::serve_with_read_ahead(args, &mut platform)
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while UnixStream::connect(&socket).is_err() {
+        assert!(Instant::now() < deadline, "runner did not open its socket");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // Multiple turns run without re-issuing startup read-ahead. Shared ranges are prefetched
+    // before packing (overlapping with startup), and packed-image ranges right after packing.
+    assert_eq!(ask(&socket, &Request::Ping), Some(Answer::Pong));
+    let _ = ask(&socket, &run(&["echo", "one"]));
+    let _ = ask(&socket, &run(&["echo", "two"]));
+    {
+        let recorded = world_calls.lock().unwrap();
+        assert_eq!(
+            recorded.len(),
+            2,
+            "shared ranges prefetch before packing and image ranges after packing"
+        );
+        assert!(!recorded[0].image_present);
+        assert_eq!(recorded[0].shared, vec![pack_img.clone()]);
+        assert_eq!(
+            recorded[0].ranges,
+            vec![(poet_vm_image::Holder::Shared(0), 4096, 32768)]
+        );
+        assert!(recorded[1].image_present);
+        assert!(recorded[1].shared.is_empty());
+        assert_eq!(
+            recorded[1].ranges,
+            vec![(poet_vm_image::Holder::Image, 0, 4096)]
+        );
+    }
+
+    // Keep the world and verify clone runner also passes read-ahead once at startup.
+    let mut stream = UnixStream::connect(&socket).unwrap();
+    write_asked(
+        &mut stream,
+        &Asked::Keep(RunRequest {
+            argv: vec![b"wait".to_vec()],
+            dir: None,
+            env: vec![],
+        }),
+    )
+    .unwrap();
+    let Some(Answer::Kept {
+        number, checked, ..
+    }) = read_frame(&mut stream, ANSWER_LIMIT)
+        .unwrap()
+        .map(|frame| Answer::decode(&frame).unwrap())
+    else {
+        panic!("expected Kept");
+    };
+    let (state, image) = kept_files(&scratch, number);
+
+    let clone_calls = Arc::new(Mutex::new(Vec::new()));
+    let clone_socket = dir.path().join("c.sock");
+    let clone_args = CloneArgs {
+        socket: clone_socket.clone(),
+        state,
+        image: image.clone(),
+        shared: shared_for_clone,
+        priority: ClonePriority::Normal,
+        read_ahead: Some(ra_file),
+    };
+    let clone_recorded = Arc::clone(&clone_calls);
+    std::thread::spawn(move || {
+        let mut platform = RecordingPlatform {
+            calls: clone_recorded,
+        };
+        poet_sandbox_engine::runner::serve_clone_with_read_ahead(clone_args, &mut platform)
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while UnixStream::connect(&clone_socket).is_err() {
+        assert!(
+            Instant::now() < deadline,
+            "clone runner did not open its socket"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut stream = UnixStream::connect(&clone_socket).unwrap();
+    write_asked(&mut stream, &Asked::CheckedClone(checked, b"go".to_vec())).unwrap();
+    let _ = read_frame(&mut stream, ANSWER_LIMIT).unwrap();
+    let recorded = clone_calls.lock().unwrap();
+    assert_eq!(
+        recorded.len(),
+        1,
+        "clone read-ahead must run once at startup"
+    );
+    assert!(recorded[0].image_present);
+    assert_eq!(recorded[0].shared, vec![pack_img]);
+    assert_eq!(
+        recorded[0].ranges,
+        vec![
+            (poet_vm_image::Holder::Shared(0), 4096, 32768),
+            (poet_vm_image::Holder::Image, 0, 4096),
+        ]
+    );
 }
