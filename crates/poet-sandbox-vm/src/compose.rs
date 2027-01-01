@@ -223,7 +223,7 @@ impl Vm {
         let lock = policy.map(poet_sandbox_packs::lock_path);
         let cached = |reference: &PackRef, path: Option<&Path>| {
             packs
-                .cached(reference, path, &poet_sandbox_image::CarboyWriter)
+                .cached(reference, path, &poet_sandbox_image::LayerWriter)
                 .map(usize::from)
         };
         let mut present = cached(&root, Some(&folder.join(ROOT_LOCK)))?;
@@ -264,7 +264,7 @@ impl Vm {
                     reference,
                     lock.as_deref(),
                     world,
-                    &poet_sandbox_image::CarboyWriter,
+                    &poet_sandbox_image::LayerWriter,
                     &say,
                 )
             })
@@ -406,7 +406,7 @@ impl Vm {
             &reference,
             Some(&lock),
             world,
-            &poet_sandbox_image::CarboyWriter,
+            &poet_sandbox_image::LayerWriter,
             &say,
         )?)
     }
@@ -427,7 +427,7 @@ impl Vm {
             &reference,
             Some(&lock),
             None,
-            &poet_sandbox_image::CarboyWriter,
+            &poet_sandbox_image::LayerWriter,
             &say,
         ) {
             Ok(ready) => return Ok(Root::Pack(ready)),
@@ -484,7 +484,7 @@ impl Vm {
         let store = self.kept();
         let sockets = socket_folder(&std::env::temp_dir())?;
         let egress = RelayEgress::new(sockets.path());
-        let machine = poet_sandbox_engine::BelljarMachine::new(
+        let machine = poet_sandbox_engine::PoetVmMachine::new(
             Box::new(System::new(self.interrupted.clone())),
             self.runner.clone(),
         )

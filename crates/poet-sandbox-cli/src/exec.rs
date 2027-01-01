@@ -47,23 +47,13 @@ pub fn run(args: Args, as_json: bool) -> Result<Answer, CliError> {
         None => default_data_dir()?,
     };
     let sandbox = std::env::var_os("POET_SANDBOX_HOOK_BIN")
-        .or_else(|| std::env::var_os("AMPOULE_HOOK_AMPOULE"))
-        .or_else(|| std::env::var_os("SANDBOXED_AMPOULE"))
         .filter(|v| !v.is_empty() && v != "off")
         .map(PathBuf::from)
         .or_else(|| std::env::current_exe().ok())
         .or_else(|| find_program(&[], "poet-sandbox"))
         .unwrap_or_else(|| PathBuf::from("poet-sandbox"));
-    let condenser = find_program(
-        &[
-            "POET_SANDBOX_HOOK_FILTER",
-            "POET_SANDBOX_HOOK_CONDENSER",
-            "AMPOULE_HOOK_CONDENSER",
-            "SANDBOXED_CONDENSER",
-        ],
-        "poet-filter",
-    )
-    .or_else(|| find_program(&[], "condenser"));
+    let condenser = find_program(&["POET_SANDBOX_HOOK_FILTER"], "poet-filter")
+        .or_else(|| find_program(&[], "condenser"));
     let system = System { sandbox, condenser };
     let request = RunRequest {
         dir,

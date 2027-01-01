@@ -131,7 +131,7 @@ mod mac {
         let image_path = scratch(volume, "image").with_extension("img");
         let at = Instant::now();
         let never = AtomicBool::new(false);
-        let image = poet_sandbox_image::CarboyWriter.write(&tree, &image_path, &never);
+        let image = poet_sandbox_image::LayerWriter.write(&tree, &image_path, &never);
         let image_ms = ms(at);
         let wall_ms = ms(started);
         remove(&tree);

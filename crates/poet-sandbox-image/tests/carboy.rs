@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use poet_sandbox::{sidecar_path, DiskWriter};
-use poet_sandbox_image::CarboyWriter;
+use poet_sandbox_image::LayerWriter;
 use poet_sandbox_testkit::disk_contract::Subject;
 use poet_vm_image::Kind;
 
@@ -17,7 +17,7 @@ struct ImageWriter;
 
 impl Subject for ImageWriter {
     fn writer(&self) -> Box<dyn DiskWriter> {
-        Box::new(CarboyWriter)
+        Box::new(LayerWriter)
     }
 }
 
@@ -25,7 +25,7 @@ poet_sandbox_testkit::disk_contract!(ImageWriter);
 
 fn write(source: &Path, out: &Path) -> std::path::PathBuf {
     let image = out.join("grant.img");
-    CarboyWriter
+    LayerWriter
         .write(source, &image, &AtomicBool::new(false))
         .expect("a disk");
     image
@@ -58,7 +58,7 @@ fn the_producer_is_pinned_to_the_bytes_it_writes() {
     for folder in [source.join("bin"), source.clone()] {
         fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let disk = CarboyWriter
+    let disk = LayerWriter
         .write(
             &source,
             &dir.path().join("pinned.img"),
@@ -67,7 +67,7 @@ fn the_producer_is_pinned_to_the_bytes_it_writes() {
         .expect("a disk");
     assert_eq!(
         (
-            CarboyWriter.producer(),
+            LayerWriter.producer(),
             disk.digest.as_str(),
             disk.sidecar_digest.as_str()
         ),
@@ -142,7 +142,7 @@ fn a_source_that_is_not_a_folder_is_refused() {
     fs::write(dir.path().join("file"), "x").unwrap();
     let out = dir.path().join("out");
     fs::create_dir(&out).unwrap();
-    let result = CarboyWriter.write(
+    let result = LayerWriter.write(
         &dir.path().join("file"),
         &out.join("1.img"),
         &AtomicBool::new(false),

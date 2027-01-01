@@ -50,7 +50,7 @@ fn ensure(
         reference,
         Some(lock),
         Some(world),
-        &poet_sandbox_image::CarboyWriter,
+        &poet_sandbox_image::LayerWriter,
         &|_| {},
     )
 }
@@ -62,7 +62,7 @@ fn fresh_policy_pins_a_single_checked_pack_without_an_install_world() {
     let world = FakeWorld::new(Behaviour::Writes(files()));
     let first = ensure(&packs, &node(), &dir.path().join("first.lock"), &world).unwrap();
     let fresh = dir.path().join("other/policy.lock");
-    let writer = poet_sandbox_image::CarboyWriter;
+    let writer = poet_sandbox_image::LayerWriter;
     assert!(packs.cached(&node(), Some(&fresh), &writer).unwrap());
     assert!(!fresh.exists(), "a cache probe cannot pin a pack");
     assert!(!packs.cached(&node(), Some(&fresh), &ChangedWriter).unwrap());
@@ -109,7 +109,7 @@ fn a_missing_pin_never_falls_through_to_another_digest() {
         )])),
     )
     .unwrap();
-    let writer = poet_sandbox_image::CarboyWriter;
+    let writer = poet_sandbox_image::LayerWriter;
     assert_ne!(first.digest, second.digest);
     assert!(packs
         .ensure(&node(), Some(&lock), None, &writer, &|_| {})
@@ -156,7 +156,7 @@ fn a_fresh_lock_requires_matching_metadata_and_intact_bytes() {
     .unwrap();
     let identity = pack.image.with_file_name("pack.lock");
     let record = fs::read_to_string(&identity).unwrap();
-    let writer = poet_sandbox_image::CarboyWriter;
+    let writer = poet_sandbox_image::LayerWriter;
     let fresh = dir.path().join("new.lock");
     for bad in [
         record.replace(std::env::consts::ARCH, "other"),
@@ -233,7 +233,7 @@ fn a_first_install_says_it_is_the_first_and_how_long_it_took_and_a_kept_pack_say
                 &node(),
                 Some(&lock),
                 Some(&world),
-                &poet_sandbox_image::CarboyWriter,
+                &poet_sandbox_image::LayerWriter,
                 &|line| said.borrow_mut().push(line.to_string()),
             )
             .unwrap()
@@ -279,7 +279,7 @@ fn a_locked_and_kept_pack_installs_nothing_again() {
             &node(),
             Some(&lock),
             None,
-            &poet_sandbox_image::CarboyWriter,
+            &poet_sandbox_image::LayerWriter,
             &|_| {},
         )
         .unwrap();
@@ -296,7 +296,7 @@ impl poet_sandbox::DiskWriter for ChangedWriter {
         image: &Path,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<poet_sandbox::DiskImage, poet_sandbox::Error> {
-        poet_sandbox_image::CarboyWriter.write(source, image, cancel)
+        poet_sandbox_image::LayerWriter.write(source, image, cancel)
     }
 
     fn producer(&self) -> String {
@@ -399,7 +399,7 @@ fn a_pack_that_is_not_kept_without_a_world_is_refused() {
             &node(),
             None,
             None,
-            &poet_sandbox_image::CarboyWriter,
+            &poet_sandbox_image::LayerWriter,
             &|_| {},
         )
         .unwrap_err();
@@ -540,7 +540,7 @@ fn a_pack_is_installed_outside_the_folder_of_the_packs() {
             &node(),
             None,
             Some(&world),
-            &poet_sandbox_image::CarboyWriter,
+            &poet_sandbox_image::LayerWriter,
             &|_| {},
         )
         .unwrap();

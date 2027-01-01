@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use crate::{report_json, report_text, run, Host, PolicyState, RunRequest, Stream};
+use crate::{report_json, report_text, run, Host, PolicyState, RunRequest};
 
 /// MCP protocol version advertised in `initialize`.
 pub const PROTOCOL_VERSION: &str = "2024-11-05";
@@ -384,7 +384,3 @@ fn jsonrpc_error(id: Value, code: i64, message: &str) -> Value {
         }
     })
 }
-
-// Keep Stream import used cleanly in this module's doc/signature alignment.
-#[allow(dead_code)]
-fn _stream_used(_: Stream) {}

@@ -1,78 +1,55 @@
-# Questions the owner decides. Each is about one ADR (`adr`) or one plan item (`item`). An open
-# question has no date; an answered one has a date and says where the answer is recorded
-# (`answer_in`). Decisions only: what is built or to be built is in docs/plan.toml.
-
 [[question]]
 id = "Q1"
-adr = "chrysopoet/ampoule/sandbox-architecture"
-state = "open"
-text = '''
+text = """
 **How the runner is distributed.** A downloaded macOS build needs a Developer ID signature and notarisation, or an install path that sets no quarantine attribute. Neither is tested: this Mac has no signing identity. (From ADR cz6e.)
-'''
+"""
 
 [[question]]
 id = "Q7"
-adr = "chrysopoet/ampoule/sandbox-architecture"
-state = "open"
-text = '''
-**Recording the licence for all products.** ampoule's own licence is `MIT OR Apache-2.0`, but no crate declares it yet, and recording it for every product is an organisation decision. (From ADR cz6e.)
-'''
+text = """
+**Recording the licence for all products.** poet-sandbox's own licence is `MIT OR Apache-2.0`, but no crate declares it yet, and recording it for every product is an organisation decision. (From ADR cz6e.)
+"""
+answer = "chrysopoet/sandbox/sandbox-architecture (Cargo.toml workspace license MIT OR Apache-2.0 inherited by every crate)"
 
 [[question]]
 id = "Q8"
-adr = "chrysopoet/ampoule/sandbox-architecture"
-state = "open"
-text = '''
+text = """
 **Whether to add an OCI source** for tools without an archive adapter. It needs a field check first of how mise, asdf, devcontainer features and Nix pin and update versions. (From ADR cz6e.)
-'''
+"""
 
 [[question]]
 id = "Q9"
-adr = "chrysopoet/ampoule/sandbox-architecture"
-state = "open"
-text = '''
+text = """
 **Whether a policy can forbid resolved rows,** so that a caller who trusts only reviewed rows gets that by default. (From ADR cz6e.)
-'''
+"""
 
 [[question]]
 id = "Q17"
-adr = "chrysopoet/ampoule/sandbox-architecture"
-state = "open"
-text = '''
+text = """
 **The native sandbox's read-only grant** is live, while in the VM it is a snapshot. Whether that difference is documented or removed. (From ADR cz6e.)
-'''
+"""
 
 [[question]]
 id = "Q21"
-adr = "chrysopoet/ampoule/sandbox-architecture"
-state = "open"
-text = '''
+text = """
 **The Windows engine sandbox mechanism:** AppContainer with a job object, or another. Its own ADR. (From ADR cz6e.)
-'''
+"""
 
 [[question]]
 id = "Q22"
-adr = "chrysopoet/ampoule/sandbox-architecture"
-state = "open"
-text = '''
-**When to remove a profile's helper:** never, a fixed number of profiles kept, or those unused for a number of days. The existing containers need the owner to grant Full Disk Access or App Management to the terminal, and ampoule cannot remove them. (From ADR cz6e.)
-'''
+text = """
+**When to remove a profile's helper:** never, a fixed number of profiles kept, or those unused for a number of days. The existing containers need the owner to grant Full Disk Access or App Management to the terminal, and poet-sandbox cannot remove them. (From ADR cz6e.)
+"""
 
 [[question]]
 id = "Q23"
-adr = "chrysopoet/ampoule/sandbox-architecture"
-state = "open"
-text = '''
+text = """
 **Whether a folder on a network or removable volume is refused.** Not decided and not measured. (From ADR cz6e.)
-'''
+"""
 
 [[question]]
 id = "Q24"
-adr = "chrysopoet/ampoule/belljar-runner-and-packs"
-state = "answered"
-answered = 2026-12-15
-answer_in = "chrysopoet/ampoule/belljar-runner-and-packs"
-text = '''
+text = """
 **Whether to offer the libkrun patch upstream.** The patch would serve every user of libkrun's replace mode on macOS. (From ADR 494k.)
-'''
-
+"""
+answer = "chrysopoet/sandbox/belljar-runner-and-packs (libkrun removed)"

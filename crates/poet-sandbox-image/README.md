@@ -1,6 +1,6 @@
 # poet-sandbox-image
 
-The disk adapter ([ADR m8p3](../../docs/adr/belljar-runner-and-packs.md)): `CarboyWriter` implements the `DiskWriter` port of [`poet-sandbox`](../poet-sandbox/README.md). It writes a folder as a snapshot image and the image's EROFS sidecar, the same bytes for the same folder. The guest attaches both as block devices and mounts the sidecar read-only, with the image as its extra device.
+The disk adapter ([ADR m8p3](../../docs/adr/belljar-runner-and-packs.md)): `LayerWriter` implements the `DiskWriter` port of [`poet-sandbox`](../poet-sandbox/README.md). It writes a folder as a snapshot image and the image's EROFS sidecar, the same bytes for the same folder. The guest attaches both as block devices and mounts the sidecar read-only, with the image as its extra device.
 
 It depends on `poet-sandbox` and on `poet-vm`'s image crates: `poet-vm-layer` walks the folder and writes the image, `poet-vm-image` defines the image format, and `poet-vm-erofs` writes the sidecar from it. It depends on no other `poet-sandbox` crate.
 
@@ -24,10 +24,10 @@ Its `producer` names `LAYOUT`, the version of what it writes, and the image form
 
 ```rust
 use poet_sandbox::DiskWriter;
-use poet_sandbox_image::CarboyWriter;
+use poet_sandbox_image::LayerWriter;
 
 let never = std::sync::atomic::AtomicBool::new(false);
-let disk = CarboyWriter.write(std::path::Path::new("/pack"), std::path::Path::new("/store/pack.img"), &never)?;
+let disk = LayerWriter.write(std::path::Path::new("/pack"), std::path::Path::new("/store/pack.img"), &never)?;
 println!("{} bytes, sha256 {}; sidecar {} bytes", disk.bytes, disk.digest, disk.sidecar_bytes);
 # Ok::<(), poet_sandbox::Error>(())
 ```

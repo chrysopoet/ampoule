@@ -19,7 +19,7 @@ pack = "8175eb7c755743b8e3b4981432e93a80021e5c0dd23dfe8582db38d6e3007008"
 [conditions_from]
 darwin = ["sh", "-ec", 'shasum -a 256 "$TARGET_DIR/darwin.tgz" | cut -d" " -f1']
 linux = ["sh", "-ec", 'shasum -a 256 "$TARGET_DIR/linux.tgz" | cut -d" " -f1']
-root = ["sh", "-ec", 'shasum -a 256 "$AMPOULE_TEST_TOOLCHAINS/root.lock" | cut -d" " -f1']
+root = ["sh", "-ec", 'shasum -a 256 "$POET_SANDBOX_TEST_TOOLCHAINS/root.lock" | cut -d" " -f1']
 fixture_script = ["sh", "-ec", 'shasum -a 256 crates/ampoule-vm/measurements/worlds/target-build.sh | cut -d" " -f1']
 [grid]
 platform = ["native", "vm", "belljar"]

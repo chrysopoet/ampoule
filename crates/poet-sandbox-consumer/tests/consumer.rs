@@ -1673,7 +1673,7 @@ mod toolchains {
                 &PackRef::parse("node@26.14.0").unwrap(),
                 Some(&lock),
                 Some(&FakeWorld::new(Behaviour::Writes(node_files()))),
-                &poet_sandbox_image::CarboyWriter,
+                &poet_sandbox_image::LayerWriter,
                 &|_| {},
             )
             .expect_err("an error");

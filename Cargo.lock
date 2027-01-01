@@ -9,12 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "adler32furious"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50728490b66730cd4c31f60e94bcc7e28cbbecd088a0896fa4356eae549dbcaf"
-
-[[package]]
 name = "ahash"
 version = "0.8.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -636,8 +630,6 @@ checksum = "975a0ab832310b6b56696e262b2e54af2f39ef6bdf51a5b82a2f559d5e3986c7"
 dependencies = [
  "crc32fast",
  "miniz_oxide",
- "sirocco",
- "zlib-rs",
 ]
 
 [[package]]
@@ -1574,7 +1566,6 @@ dependencies = [
 name = "poet-sandbox-consumer"
 version = "0.2.1"
 dependencies = [
- "flate2",
  "poet-proc",
  "poet-proc-process",
  "poet-sandbox",
@@ -1589,8 +1580,6 @@ dependencies = [
  "poet-sandbox-testkit",
  "poet-sandbox-vm",
  "serde_json",
- "sha2 0.11.3",
- "tar",
  "tempfile",
 ]
 
@@ -1612,7 +1601,6 @@ dependencies = [
  "poet-sandbox-testkit",
  "rcgen",
  "rustls",
- "tempfile",
  "ureq",
 ]
 
@@ -1715,7 +1703,6 @@ dependencies = [
  "poet-sandbox",
  "poet-sandbox-image",
  "poet-sandbox-packs",
- "poet-sandbox-testkit",
  "poet-vm-image",
  "poet-vm-layer",
  "poet-vm-testkit",
@@ -2452,16 +2439,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
-name = "sirocco"
-version = "0.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe0bb60b4d32f2b470fe03345e9595395ea33f6ae1e41d2b2d83a8d7efe03fab"
-dependencies = [
- "adler32furious",
- "crc32fast",
-]
-
-[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2583,7 +2560,6 @@ checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
 dependencies = [
  "filetime",
  "libc",
- "xattr",
 ]
 
 [[package]]
@@ -3235,16 +3211,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xattr"
-version = "1.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
-dependencies = [
- "libc",
- "rustix",
-]
-
-[[package]]
 name = "yasna"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3356,12 +3322,6 @@ dependencies = [
  "quote",
  "syn 3.0.14",
 ]
-
-[[package]]
-name = "zlib-rs"
-version = "0.6.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"
 
 [[package]]
 name = "zmij"

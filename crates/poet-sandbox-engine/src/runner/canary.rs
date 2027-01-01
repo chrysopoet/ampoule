@@ -63,7 +63,7 @@ fn scan(reflect: bool) {
         .expect("stand-in response");
     });
 
-    let client = std::env::var_os("AMPOULE_TEST_CLIENT").expect("compiled client folder");
+    let client = std::env::var_os("POET_SANDBOX_TEST_CLIENT").expect("compiled client folder");
     let image = folder.join("disk");
     poet_vm_layer::snapshot(&poet_vm_layer::DirSource::new(Path::new(&client)), &image)
         .expect("test image");

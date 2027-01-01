@@ -96,7 +96,7 @@ fn check_before_clone() {
     let dir = tempfile::tempdir().expect("scratch");
     let image = dir.path().join("disk");
     let state = dir.path().join("paused");
-    let client = std::env::var_os("AMPOULE_TEST_CLIENT").expect("client");
+    let client = std::env::var_os("POET_SANDBOX_TEST_CLIENT").expect("client");
     let disk = poet_vm_layer::snapshot(&poet_vm_layer::DirSource::new(Path::new(&client)), &image)
         .expect("disk");
     let parent = World::at(b"/probe".to_vec())

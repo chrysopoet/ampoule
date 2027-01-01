@@ -1,4 +1,4 @@
-//! The disk adapter of poet-sandbox: [`CarboyWriter`] implements the [`DiskWriter`] port with
+//! The disk adapter of poet-sandbox: [`LayerWriter`] implements the [`DiskWriter`] port with
 //! `poet-vm-image` / `poet-vm-layer`. It writes a folder as a snapshot image (`poet-vm-layer`'s
 //! snapshot of `DirSource`'s walk) and the image's EROFS sidecar (`poet-vm-erofs`), which a Linux
 //! guest kernel mounts with the image as its extra device.
@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 
 /// The [`DiskWriter`] port on `poet-vm-image`: a snapshot image of the folder and its EROFS sidecar.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct CarboyWriter;
+pub struct LayerWriter;
 
 /// The version of what this adapter writes for a folder, beside `poet-vm-image`'s format. Raised
 /// whenever the bytes of an image or a sidecar change; a test pins it to the digests of a fixed
@@ -183,7 +183,7 @@ fn failed(error: impl std::fmt::Display) -> Error {
     Error::GrantImageFailed(io::Error::other(error.to_string()))
 }
 
-impl CarboyWriter {
+impl LayerWriter {
     /// Writes the image and the sidecar in `folder`, and gives what was written.
     fn write_in(&self, source: &GrantSource, folder: &Path) -> Result<(PathBuf, PathBuf), Error> {
         let image = folder.join("image");
@@ -216,7 +216,7 @@ fn cancelled(cancel: &AtomicBool) -> bool {
     cancel.load(Ordering::SeqCst)
 }
 
-impl DiskWriter for CarboyWriter {
+impl DiskWriter for LayerWriter {
     fn write(&self, source: &Path, image: &Path, cancel: &AtomicBool) -> Result<DiskImage, Error> {
         if cancelled(cancel) {
             return Err(Error::Interrupted);

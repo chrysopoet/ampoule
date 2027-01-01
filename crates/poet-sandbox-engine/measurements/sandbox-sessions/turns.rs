@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use poet_proc_process::System;
 use poet_sandbox::{boot_checked, Access, Grant, GuestCommand, GuestExit, World};
-use poet_sandbox_engine::BelljarMachine;
+use poet_sandbox_engine::PoetVmMachine;
 
 const TURNS: usize = 5;
 
@@ -110,7 +110,7 @@ fn run(words: &[String]) -> Result<(), String> {
         overlay: None,
         disks: vec![],
     };
-    let machine = BelljarMachine::new(
+    let machine = PoetVmMachine::new(
         Box::<System>::default(),
         PathBuf::from(flag(words, "--runner")?),
     );

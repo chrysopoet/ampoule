@@ -6,7 +6,7 @@ From the repository root validate each spec, starting with `ledgerbook spec chec
 
 ## Starting a world
 
-On Apple Silicon with the userland test pack in `AMPOULE_TEST_TOOLCHAINS`, build
+On Apple Silicon with the userland test pack in `POET_SANDBOX_TEST_TOOLCHAINS`, build
 the runner and the instrumented client from the same checkout. The fixture
 ad hoc signs the release runner, so use a local test build and one worker.
 
@@ -14,7 +14,7 @@ ad hoc signs the release runner, so use a local test build and one worker.
 cargo build --release --locked --bin ampoule-belljar-runner
 cargo test --release --locked -p ampoule-cli --features start-profile --test cli --no-run
 # Set CLI_TEST to the absolute path of the printed test executable.
-export CLI_TEST AMPOULE_TEST_TOOLCHAINS
+export CLI_TEST POET_SANDBOX_TEST_TOOLCHAINS
 ledgerbook spec run crates/ampoule-vm/measurements/worlds/start-path.toml
 ```
 

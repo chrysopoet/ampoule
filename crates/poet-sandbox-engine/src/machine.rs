@@ -37,7 +37,7 @@ const POLL: Duration = Duration::from_millis(5);
 const PING_WAIT: Duration = Duration::from_millis(500);
 
 /// A [`Machine`] whose guests each run their commands in belljar's process VM, in a runner process.
-pub struct BelljarMachine {
+pub struct PoetVmMachine {
     starter: Rc<Starter>,
 }
 
@@ -51,11 +51,11 @@ struct Starter {
     read_ahead: Vec<ReadAheadRange>,
 }
 
-impl BelljarMachine {
+impl PoetVmMachine {
     /// A machine that starts `runner` (the binary `poet-sandbox-vm-runner`, signed with the
     /// hypervisor entitlement on macOS) with `program`, which stops it when the guest ends.
-    pub fn new(program: Box<dyn Program>, runner: impl Into<PathBuf>) -> BelljarMachine {
-        BelljarMachine {
+    pub fn new(program: Box<dyn Program>, runner: impl Into<PathBuf>) -> PoetVmMachine {
+        PoetVmMachine {
             starter: Rc::new(Starter {
                 program,
                 runner: runner.into(),
@@ -72,13 +72,13 @@ impl BelljarMachine {
 
     /// Puts each guest's socket and scratch folder under `folder`. A socket path is short on every
     /// system (104 bytes on macOS), so keep it short.
-    pub fn with_socket_folder(mut self, folder: impl Into<PathBuf>) -> BelljarMachine {
+    pub fn with_socket_folder(mut self, folder: impl Into<PathBuf>) -> PoetVmMachine {
         self.starter().sockets = folder.into();
         self
     }
 
     /// Changes how long a runner has to pack the world and answer.
-    pub fn with_boot_timeout(mut self, timeout: Duration) -> BelljarMachine {
+    pub fn with_boot_timeout(mut self, timeout: Duration) -> PoetVmMachine {
         self.starter().boot_timeout = timeout;
         self
     }
@@ -86,7 +86,7 @@ impl BelljarMachine {
     /// Supplies optional image byte ranges to prefetch once via file-descriptor read-ahead
     /// (`F_RDADVISE`) when a cold world or clone runner starts, without retaining state in
     /// `poet-vm`.
-    pub fn with_read_ahead(mut self, ranges: Vec<ReadAheadRange>) -> BelljarMachine {
+    pub fn with_read_ahead(mut self, ranges: Vec<ReadAheadRange>) -> PoetVmMachine {
         self.starter().read_ahead = ranges;
         self
     }
@@ -130,7 +130,7 @@ impl Starter {
     }
 }
 
-impl Machine for BelljarMachine {
+impl Machine for PoetVmMachine {
     fn boot(&self, world: &World) -> Result<Box<dyn Guest>, Error> {
         refuse_a_folder_too_large(world)?;
         // The relay's authority, trusted in the world's root folder, over the root image's own

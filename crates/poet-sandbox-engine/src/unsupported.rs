@@ -9,21 +9,21 @@ use poet_sandbox::{Error, Guest, Machine, World};
 use crate::protocol::ReadAheadRange;
 
 /// A machine that refuses every boot: this system has no belljar platform.
-pub struct BelljarMachine;
+pub struct PoetVmMachine;
 
-impl BelljarMachine {
+impl PoetVmMachine {
     /// Takes the same arguments as the machine of other systems, and ignores them.
-    pub fn new(_program: Box<dyn Program>, _runner: impl Into<PathBuf>) -> BelljarMachine {
-        BelljarMachine
+    pub fn new(_program: Box<dyn Program>, _runner: impl Into<PathBuf>) -> PoetVmMachine {
+        PoetVmMachine
     }
 
     /// Takes optional cold read-ahead ranges and ignores them on unsupported platforms.
-    pub fn with_read_ahead(self, _ranges: Vec<ReadAheadRange>) -> BelljarMachine {
+    pub fn with_read_ahead(self, _ranges: Vec<ReadAheadRange>) -> PoetVmMachine {
         self
     }
 }
 
-impl Machine for BelljarMachine {
+impl Machine for PoetVmMachine {
     fn boot(&self, _world: &World) -> Result<Box<dyn Guest>, Error> {
         Err(Error::SandboxUnsupported {
             reason: "belljar runs on macOS on Apple silicon",

@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "bin/node".into(),
         b"sample".to_vec(),
     )]));
-    let writer = poet_sandbox_image::CarboyWriter;
+    let writer = poet_sandbox_image::LayerWriter;
     let first = packs.ensure(&node, Some(&seed), Some(&world), &writer, &|_| {})?;
     let before = world.plans().len();
     assert_eq!(before, 1);

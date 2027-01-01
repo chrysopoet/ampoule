@@ -11,7 +11,7 @@ const BUILD: &str = include_str!("../../../poet-sandbox-vm/measurements/worlds/t
 #[ignore = "signed local runner and pinned Go and userland packs"]
 fn linux_arm64() {
     let room = real();
-    let source = PathBuf::from(std::env::var_os("AMPOULE_TEST_TOOLCHAINS").unwrap());
+    let source = PathBuf::from(std::env::var_os("POET_SANDBOX_TEST_TOOLCHAINS").unwrap());
     assert!(Command::new("cp")
         .args(["-c", "-R", "-p"])
         .arg(source.join(GO))

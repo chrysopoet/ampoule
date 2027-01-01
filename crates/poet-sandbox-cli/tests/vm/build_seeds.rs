@@ -80,7 +80,7 @@ const NODE: (&str, &str, &str) = (
 );
 
 fn setup(room: &Real, cargo: bool) {
-    let source = PathBuf::from(std::env::var_os("AMPOULE_TEST_TOOLCHAINS").unwrap());
+    let source = PathBuf::from(std::env::var_os("POET_SANDBOX_TEST_TOOLCHAINS").unwrap());
     let mut lock = String::from("lock = 1\n");
     let mut tools = vec![];
     let packs = if cargo {

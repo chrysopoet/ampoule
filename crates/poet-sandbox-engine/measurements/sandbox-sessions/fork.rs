@@ -47,7 +47,7 @@ mod mac {
         Request, RootImage, Sandbox, Session,
     };
     use poet_sandbox_clone::DiskCloner;
-    use poet_sandbox_engine::BelljarMachine;
+    use poet_sandbox_engine::PoetVmMachine;
     use poet_sandbox_relay::RelayEgress;
 
     /// The real call, and the wrong predictions a fork may be started on.
@@ -203,7 +203,7 @@ mod mac {
         };
         let load = load_1m();
         let cloner = DiskCloner::new(&copies);
-        let machine = BelljarMachine::new(Box::<System>::default(), runner);
+        let machine = PoetVmMachine::new(Box::<System>::default(), runner);
         let egress = RelayEgress::new(&relays);
         let sandbox = Sandbox::new(&cloner, &machine, &egress, poet_sandbox_engine::build());
         let cpu_start = children_cpu_ms();

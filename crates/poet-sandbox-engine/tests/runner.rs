@@ -13,7 +13,7 @@ use poet_proc::NotStarted;
 use poet_proc_process::System;
 use poet_sandbox::{ClonePriority, Error, ErrorCode, Machine, World};
 use poet_sandbox_engine::protocol::{Answer, End, GrantArg, RunnerArgs, ANSWER_LIMIT, PROTOCOL};
-use poet_sandbox_engine::BelljarMachine;
+use poet_sandbox_engine::PoetVmMachine;
 use poet_sandbox_wire::{read_frame, write_request, Request, RunRequest};
 
 fn script(dir: &Path, body: &str) -> PathBuf {
@@ -43,7 +43,7 @@ fn world(root: &Path) -> World {
 fn boot_with(body: &str) -> Error {
     let dir = tempfile::tempdir().unwrap();
     let runner = script(dir.path(), body);
-    let machine = BelljarMachine::new(Box::<System>::default(), runner)
+    let machine = PoetVmMachine::new(Box::<System>::default(), runner)
         .with_socket_folder(dir.path())
         .with_boot_timeout(Duration::from_secs(10));
     match machine.boot(&world(dir.path())) {
@@ -56,7 +56,7 @@ fn boot_with(body: &str) -> Error {
 fn missing_runner_names_its_location_build_and_signing_steps() {
     let dir = tempfile::tempdir().unwrap();
     let runner = dir.path().join("poet-sandbox-vm-runner");
-    let error = BelljarMachine::new(Box::<System>::default(), &runner)
+    let error = PoetVmMachine::new(Box::<System>::default(), &runner)
         .with_socket_folder(dir.path())
         .boot(&world(dir.path()))
         .err()
@@ -119,7 +119,7 @@ fn runner_signature_diagnosis() {
     let image = dir.path().join("image");
     fs::create_dir(&image).unwrap();
     let boot = |path: &Path| {
-        BelljarMachine::new(Box::<System>::default(), path)
+        PoetVmMachine::new(Box::<System>::default(), path)
             .with_socket_folder(dir.path())
             .boot(&world(&image))
     };
@@ -1197,7 +1197,7 @@ fn cold_read_ahead_ranges_are_passed_once_at_startup_for_world_and_clone() {
 }
 
 #[test]
-fn cold_read_ahead_coalescing_and_carboy_metadata_prefix_bounds() {
+fn cold_read_ahead_coalescing_and_layer_metadata_prefix_bounds() {
     use poet_sandbox::SwarmWave;
     use poet_sandbox_engine::{
         ReadAheadRange, ReadAheadTarget, DEFAULT_MAX_PARALLEL_READ_AHEAD,
@@ -1265,7 +1265,7 @@ fn cold_read_ahead_coalescing_and_carboy_metadata_prefix_bounds() {
     let raw = fs::read(&img_path).unwrap();
     let parsed = poet_vm_image::Image::open(&raw).unwrap();
     let expected_data_off = parsed.layout().data_off;
-    let meta = ReadAheadRange::carboy_metadata(ReadAheadTarget::Shared(0), &img_path).unwrap();
+    let meta = ReadAheadRange::layer_metadata(ReadAheadTarget::Shared(0), &img_path).unwrap();
     assert_eq!(meta, ReadAheadRange::shared(0, 0, expected_data_off));
 
     // for_cold_shared prepends metadata and coalesces nearby data ranges without bridging large gaps.
@@ -1292,14 +1292,14 @@ fn cold_read_ahead_coalescing_and_carboy_metadata_prefix_bounds() {
     let bad_magic = dir.path().join("bad_magic.img");
     fs::write(&bad_magic, vec![0u8; 512]).unwrap();
     assert!(
-        ReadAheadRange::carboy_metadata(ReadAheadTarget::Image, &bad_magic)
+        ReadAheadRange::layer_metadata(ReadAheadTarget::Image, &bad_magic)
             .unwrap_err()
             .contains("invalid magic")
     );
     let truncated = dir.path().join("truncated.img");
     fs::write(&truncated, &raw[..raw.len() - 16]).unwrap();
     assert!(
-        ReadAheadRange::carboy_metadata(ReadAheadTarget::Image, &truncated)
+        ReadAheadRange::layer_metadata(ReadAheadTarget::Image, &truncated)
             .unwrap_err()
             .contains("does not match header total")
     );
