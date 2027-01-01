@@ -73,7 +73,7 @@ fn golden_path() -> String {
 ///
 /// ```sh
 /// cargo build --workspace
-/// cargo test -p ampoule-cli --test documentation -- --ignored
+/// cargo test -p poet-sandbox-cli --test documentation -- --ignored
 /// ```
 #[cfg(target_os = "macos")]
 #[test]
@@ -101,7 +101,7 @@ fn the_golden_path_of_the_main_readme_runs() {
     assert!(output.status.success(), "the golden path failed:\n{err}");
     for shown in [
         "15 bytes",
-        "ampoule: the program ended: exit code 0",
+        "poet-sandbox: the program ended: exit code 0",
         "this system's sandbox cannot withhold it",
     ] {
         assert!(err.contains(shown), "the README shows {shown:?}:\n{err}");

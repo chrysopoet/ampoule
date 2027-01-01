@@ -1,4 +1,4 @@
-//! The lines of `ampoule vm session`: the command lines it reads (command execution, layer
+//! The lines of `poet-sandbox vm session`: the command lines it reads (command execution, layer
 //! checkpoint/rewind, and warm-world keep/swarm/fork/adopt/discard), checked against the same
 //! rules that produce its schema, and the events it writes.
 //!
@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value as Json};
 enum Kind {
     /// A list of one or more strings.
     Words,
-    /// A guest path, as a grant's (`ampoule_sandbox::is_guest_path`).
+    /// A guest path, as a grant's (`poet_sandbox::is_guest_path`).
     GuestPath,
     /// An object of strings, each name non-empty and without `=`.
     Variables,
@@ -65,7 +65,7 @@ pub struct ExecLine {
     pub timeout: Option<Duration>,
 }
 
-/// One parsed operation on `ampoule vm session`'s standard input.
+/// One parsed operation on `poet-sandbox vm session`'s standard input.
 #[derive(Debug, PartialEq)]
 pub enum Line {
     /// Run a command in the session's guest.

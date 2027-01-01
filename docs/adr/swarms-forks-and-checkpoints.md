@@ -26,7 +26,7 @@ check = "test crates/poet-sandbox-consumer/tests/consumer.rs::a_fork_past_the_co
 [[claim]]
 id = "c5"
 text = "LayerWorkspace checkpoints snapshot overlay upper state, list checkpoints, and rewind atomically while preserving the checkpoint and refreshing mtimes."
-check = "test crates/poet-sandbox-clone/src/layer.rs::checkpoints_save_list_and_rewind_bash_writes"
+check = "test crates/poet-sandbox-clone/src/layer/tests.rs::checkpoints_save_list_and_rewind_bash_writes"
 
 [[claim]]
 id = "c6"
@@ -43,21 +43,21 @@ check = "test crates/poet-sandbox-consumer/tests/consumer.rs::a_paced_swarm_boun
 
 ## Current State
 
-`ampoule` provides millisecond warm-world branching and copy-on-write filesystem rewind across both its Rust libraries and CLI:
+`poet-sandbox` provides millisecond warm-world branching and copy-on-write filesystem rewind across both its Rust libraries and CLI:
 
-- **Warm-world keep and parallel swarms (`Session::keep`, `Session::keep_writable`, `Session::swarm`, `ampoule swarm`):**
+- **Warm-world keep and parallel swarms (`Session::keep`, `Session::keep_writable`, `Session::swarm`, `poet-sandbox swarm`):**
   - `keep` / `keep_writable` runs a command until it blocks reading empty stdin, snapshots its registers, memory, parked futex/sleep workers (and private layer in writable mode) into the guest scratch directory, and returns a `CloneSource` carrying the snapshot digest and trusted writer identity (protocol 13). Active unparked siblings return `tier_unsupported` (`clones`) without ending the session.
-  - `swarm` launches parallel `ampoule-belljar-runner --clone` processes sharing the snapshot pages copy-on-write (cutting per-clone memory by >80% at 50 clones and wall time by >50% at 10 clones vs. cold boots). `Session::swarm_paced` (via `SwarmWave` / `WavePacer`) and `Session::swarm_with_admission` (via the `SwarmAdmission` port trait, composable with `poet_budget::WaveGate` without coupling `poet-sandbox` to `poet-budget`) bound in-flight clones and inter-wave cooldowns, check `ForkBudget` against peak concurrency rather than total swarm size, and expose `--max-in-flight` / `--cooldown` on `poet-sandbox swarm` and `max_in_flight` / `cooldown_ms` on `vm session` JSONL `swarm` ops. Each clone has no network, isolates its writes (reported in `CloneEnd` for writable clones without touching the session workspace), and produces its own signed receipt referencing `clone_of`.
-- **Speculative session forks (`Session::fork`, `Session::adopt`, `Session::discard`, `ampoule fork`):**
+  - `swarm` launches parallel `poet-sandbox-vm-runner --clone` processes sharing the snapshot pages copy-on-write (cutting per-clone memory by >80% at 50 clones and wall time by >50% at 10 clones vs. cold boots). `Session::swarm_paced` (via `SwarmWave` / `WavePacer`) and `Session::swarm_with_admission` (via the `SwarmAdmission` port trait, composable with `poet_budget::WaveGate` without coupling `poet-sandbox` to `poet-budget`) bound in-flight clones and inter-wave cooldowns, check `ForkBudget` against peak concurrency rather than total swarm size, and expose `--max-in-flight` / `--cooldown` (where `--cooldown` requires `--max-in-flight`) on `poet-sandbox swarm` and `max_in_flight` / `cooldown_ms` on `vm session` JSONL `swarm` ops. Each clone has no network, isolates its writes (reported in `CloneEnd` for writable clones without touching the session workspace), and produces its own signed receipt referencing `clone_of`.
+- **Speculative session forks (`Session::fork`, `Session::adopt`, `Session::discard`, `poet-sandbox fork`):**
   - One-level speculative clones start asynchronously on predicted byte inputs (default `ClonePriority::Background`, configurable to `Utility` or `Normal`).
   - `adopt(id, call)` returns `Adoption::Matched` with the clone's outcome and signed receipt strictly when `call` matches byte-for-byte and no session command ran since `keep`; otherwise it returns `Adoption::Missed` (`Call` or `Stale`) and asynchronously signals teardown so the caller is not delayed. Forking from an older kept source fails with `fork_stale`; unknown or duplicate IDs fail with `fork_unknown`.
 - **Caller-owned fork budgets (`Session::set_fork_budget`):**
   - Bounds concurrent forks by count (`forks`), `processors`, and `memory` bytes, counting all un-waited forks (including missed ones until `discard(&[])` or finish).
   - Memory charge initializes conservatively to the kept state's size and drops to the highest observed completed-fork peak footprint as clones finish. Exceeding any limit fails before launch with `fork_budget_exceeded` naming the resource, limit, and projected usage.
-- **CoW layer checkpoints and bash-level rewind (`ampoule session checkpoint|checkpoints|rewind|run`):**
+- **CoW layer checkpoints and bash-level rewind (`poet-sandbox session checkpoint|checkpoints|rewind|run`):**
   - `Workspace::checkpoint`, `checkpoints`, and `rewind` snapshot `<copy>/layer/upper` (including whiteouts, opaque/override xattrs, symlinks, and modes) into `<copy>/checkpoints/<name>/` via APFS `clonefile` where supported.
-  - `rewind` atomically restores `layer/upper`, clears `layer/work`, bumps restored entry mtimes so `belljar`'s incremental refresh observes the rewind, keeps the checkpoint reusable, and cleans up all checkpoints when the kept copy is deleted.
-  - `ampoule vm session` JSONL extends plain `{"argv": [...]}` lines with structured `checkpoint`, `rewind`, `keep`, `swarm`, `fork`, `adopt`, and `discard_forks` operations, all documented in `ampoule schema`.
+  - `rewind` atomically restores `layer/upper`, clears `layer/work`, bumps restored entry mtimes so `poet-vm`'s incremental refresh observes the rewind, keeps the checkpoint reusable, and cleans up all checkpoints when the kept copy is deleted.
+  - `poet-sandbox vm session` JSONL extends plain `{"argv": [...]}` lines with structured `checkpoint`, `rewind`, `keep`, `swarm`, `fork`, `adopt`, and `discard_forks` operations, all documented in `poet-sandbox schema`.
 
 ## Rationale & Trade-offs
 
@@ -67,6 +67,6 @@ check = "test crates/poet-sandbox-consumer/tests/consumer.rs::a_paced_swarm_boun
 
 ## Verification
 
-- `c1`–`c2`: `crates/ampoule-consumer/tests/consumer.rs` and `crates/ampoule-belljar/tests/machine.rs` verify read-only/writable swarms, parked worker resumption, private clone changesets, and per-clone signed receipts.
-- `c3`–`c4`: `crates/ampoule-consumer/tests/consumer.rs`, `crates/ampoule-belljar/tests/machine.rs`, and `crates/ampoule-cli/tests/cli.rs` verify exact-match adoption, staleness, cancellation, background priority, `ForkBudget` enforcement, and error schema entries.
-- `c5`–`c6`: `crates/ampoule-clone/src/layer.rs` and `crates/ampoule-cli/tests/cli.rs` verify CoW checkpoint/rewind semantics and CLI/JSONL schema conformance.
+- `c1`–`c2`: `crates/poet-sandbox-consumer/tests/consumer.rs` and `crates/poet-sandbox-engine/tests/machine.rs` verify read-only/writable swarms, parked worker resumption, private clone changesets, and per-clone signed receipts.
+- `c3`–`c4`: `crates/poet-sandbox-consumer/tests/consumer.rs`, `crates/poet-sandbox-engine/tests/machine.rs`, and `crates/poet-sandbox-cli/tests/cli.rs` verify exact-match adoption, staleness, cancellation, background priority, `ForkBudget` enforcement, and error schema entries.
+- `c5`–`c7`: `crates/poet-sandbox-clone/src/layer/tests.rs`, `crates/poet-sandbox-consumer/tests/consumer.rs`, and `crates/poet-sandbox-cli/tests/cli.rs` verify CoW checkpoint/rewind semantics, wave-paced swarm bounds, and CLI/JSONL schema conformance.

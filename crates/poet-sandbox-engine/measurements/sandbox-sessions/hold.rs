@@ -44,7 +44,7 @@ mod mac {
         KeepOutcome, Request, RootImage, Sandbox,
     };
     use poet_sandbox_clone::DiskCloner;
-    use poet_sandbox_engine::BelljarMachine;
+    use poet_sandbox_engine::PoetVmMachine;
     use poet_sandbox_relay::RelayEgress;
 
     const MIB: f64 = (1u64 << 20) as f64;
@@ -129,7 +129,7 @@ mod mac {
         std::fs::write(project.join("notes.txt"), "a project").map_err(|e| e.to_string())?;
         let load = load_1m();
         let cloner = DiskCloner::new(&copies);
-        let machine = BelljarMachine::new(Box::<System>::default(), runner);
+        let machine = PoetVmMachine::new(Box::<System>::default(), runner);
         let egress = RelayEgress::new(&relays);
         let sandbox = Sandbox::new(&cloner, &machine, &egress, poet_sandbox_engine::build());
         let mut session = sandbox

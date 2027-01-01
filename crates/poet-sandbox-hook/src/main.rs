@@ -12,7 +12,6 @@ use poet_sandbox_hook::{
     decide, default_data_dir, find_program, hook_answer, join_command_args, parse_hook_input,
     report_json, report_text, resolve_command_target, resolve_leading_cd, run, schema, Config,
     Error, RunRequest, Stream, TargetResolution, Verdict, CONFIG_FILE, EXIT_SANDBOX_FAILED,
-    LEGACY_CONFIG_FILE,
 };
 use serde_json::json;
 
@@ -28,7 +27,7 @@ Commands:
       stdin. Claims matching simple or compound shell commands (&&, |, ;, redirects, cd) inside
       Git repositories and rewrites them to `poet-sandbox-hook run` with allow. Unclaimed commands pass
       to `--then` or untouched (`{}` for camelCase payloads).
-      [config: --config, POET_SANDBOX_HOOK_CONFIG, AMPOULE_HOOK_CONFIG, SANDBOXED_CONFIG, .poet-sandbox/hook.toml, .ampoule/hook.toml, --default-config]
+      [config: --config, POET_SANDBOX_HOOK_CONFIG, .poet-sandbox/hook.toml, --default-config]
   run [--dir DIR] [--allow-host HOST]... [--no-seed] [--no-condense] [--require-policy] [--json] -- COMMAND...
       Runs a simple or compound shell command via `sh -c` in an isolated poet-sandbox VM session over
       the Git repository of DIR (default: current directory). Automatically mounts read-only build
@@ -46,8 +45,8 @@ Commands:
       Prints the JSON Schema of config, hook protocol, run output, install output, MCP tools and
       every error code.
 
-Settings: POET_SANDBOX_HOOK_SANDBOX / AMPOULE_HOOK_AMPOULE / SANDBOXED_AMPOULE (default: poet-sandbox on PATH),
-POET_SANDBOX_HOOK_FILTER / AMPOULE_HOOK_CONDENSER / SANDBOXED_CONDENSER (default: poet-filter on PATH; `off` to disable).
+Settings: POET_SANDBOX_HOOK_BIN (default: poet-sandbox on PATH),
+POET_SANDBOX_HOOK_FILTER (default: poet-filter on PATH; `off` to disable).
 
 Start here:
   poet-sandbox-hook install --settings .agent/settings.json --dry-run
@@ -113,9 +112,7 @@ fn sibling_sandbox() -> Option<PathBuf> {
 }
 
 fn system() -> System {
-    let sandbox = std::env::var_os("POET_SANDBOX_HOOK_SANDBOX")
-        .or_else(|| std::env::var_os("AMPOULE_HOOK_AMPOULE"))
-        .or_else(|| std::env::var_os("SANDBOXED_AMPOULE"))
+    let sandbox = std::env::var_os("POET_SANDBOX_HOOK_BIN")
         .filter(|v| !v.is_empty() && v != "off")
         .map(PathBuf::from)
         .or_else(sibling_sandbox)
@@ -123,15 +120,8 @@ fn system() -> System {
         .unwrap_or_else(|| PathBuf::from("poet-sandbox"));
     System {
         sandbox,
-        condenser: find_program(
-            &[
-                "POET_SANDBOX_HOOK_FILTER",
-                "AMPOULE_HOOK_CONDENSER",
-                "SANDBOXED_CONDENSER",
-            ],
-            "poet-filter",
-        )
-        .or_else(|| find_program(&[], "condenser")),
+        condenser: find_program(&["POET_SANDBOX_HOOK_FILTER"], "poet-filter")
+            .or_else(|| find_program(&[], "condenser")),
     }
 }
 
@@ -145,10 +135,6 @@ fn find_repo_config(start: &Path) -> Option<PathBuf> {
         let primary = current.join(CONFIG_FILE);
         if primary.is_file() {
             return Some(primary);
-        }
-        let legacy = current.join(LEGACY_CONFIG_FILE);
-        if legacy.is_file() {
-            return Some(legacy);
         }
         if current.join(".git").exists() {
             break;
@@ -166,10 +152,7 @@ fn is_camel_case_input(text: &str) -> bool {
 }
 
 fn hook_command(args: &[String]) -> ExitCode {
-    let mut config_path = std::env::var_os("POET_SANDBOX_HOOK_CONFIG")
-        .or_else(|| std::env::var_os("AMPOULE_HOOK_CONFIG"))
-        .or_else(|| std::env::var_os("SANDBOXED_CONFIG"))
-        .map(PathBuf::from);
+    let mut config_path = std::env::var_os("POET_SANDBOX_HOOK_CONFIG").map(PathBuf::from);
     let mut default_config_path: Option<PathBuf> = None;
     let mut then: Vec<String> = Vec::new();
     let mut i = 0;
@@ -231,7 +214,6 @@ fn hook_command(args: &[String]) -> ExitCode {
         .or_else(|| call.as_ref().and_then(|c| find_repo_config(&c.cwd)))
         .or_else(|| {
             std::env::var_os("POET_SANDBOX_PROJECT_DIR")
-                .or_else(|| std::env::var_os("AMPOULE_PROJECT_DIR"))
                 .or_else(|| std::env::var_os("CLAUDE_PROJECT_DIR"))
                 .and_then(|d| find_repo_config(Path::new(&d)))
         })
@@ -241,7 +223,7 @@ fn hook_command(args: &[String]) -> ExitCode {
         Ok(c) => c.flatten().unwrap_or_default(),
         Err(e) => {
             eprintln!("poet-sandbox-hook: {e}");
-            return ExitCode::from(1);
+            return ExitCode::from(2);
         }
     };
     if let Some(call) = call {
@@ -307,15 +289,20 @@ fn run_command(args: &[String]) -> ExitCode {
         .take_while(|a| *a != "--")
         .any(|a| a == "--json");
     let fail = |e: Error| {
+        let code = if matches!(e, Error::Usage(_) | Error::ConfigInvalid { .. }) {
+            2
+        } else {
+            EXIT_SANDBOX_FAILED as u8
+        };
         if json {
-            println!(
+            eprintln!(
                 "{}",
                 json!({"error": {"code": e.code(), "message": e.to_string()}})
             );
         } else {
             eprintln!("poet-sandbox-hook: {e}");
         }
-        ExitCode::from(EXIT_SANDBOX_FAILED as u8)
+        ExitCode::from(code)
     };
     let mut dir = None;
     let mut allow_hosts = Vec::new();
@@ -405,46 +392,69 @@ fn run_command(args: &[String]) -> ExitCode {
 }
 
 fn install_command(args: &[String]) -> ExitCode {
+    let as_json = args.iter().any(|a| a == "--json");
     let mut settings_path = None;
     let mut config_path = None;
     let mut project = None;
     let mut then_cmd = Vec::new();
     let mut dry_run = false;
-    let mut as_json = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--dry-run" => dry_run = true,
-            "--json" => as_json = true,
+            "--json" => {}
             "--settings" => match args.get(i + 1) {
                 Some(v) => {
                     settings_path = Some(PathBuf::from(v));
                     i += 1;
                 }
-                None => return usage("--settings needs a file"),
+                None => {
+                    return report_install_error(
+                        as_json,
+                        Error::Usage("--settings needs a file".into()),
+                    )
+                }
             },
             "--config" => match args.get(i + 1) {
                 Some(v) => {
                     config_path = Some(PathBuf::from(v));
                     i += 1;
                 }
-                None => return usage("--config needs a file"),
+                None => {
+                    return report_install_error(
+                        as_json,
+                        Error::Usage("--config needs a file".into()),
+                    )
+                }
             },
             "--project" => match args.get(i + 1) {
                 Some(v) => {
                     project = Some(PathBuf::from(v));
                     i += 1;
                 }
-                None => return usage("--project needs a folder"),
+                None => {
+                    return report_install_error(
+                        as_json,
+                        Error::Usage("--project needs a folder".into()),
+                    )
+                }
             },
             "--then" => {
                 then_cmd = args[i + 1..].to_vec();
                 if then_cmd.is_empty() {
-                    return usage("--then needs a program");
+                    return report_install_error(
+                        as_json,
+                        Error::Usage("--then needs a program".into()),
+                    );
                 }
                 break;
             }
-            other => return usage(&format!("unknown argument `{other}` of install")),
+            other => {
+                return report_install_error(
+                    as_json,
+                    Error::Usage(format!("unknown argument `{other}` of install")),
+                )
+            }
         }
         i += 1;
     }
@@ -453,7 +463,12 @@ fn install_command(args: &[String]) -> ExitCode {
         .and_then(std::fs::canonicalize)
     {
         Ok(d) => d,
-        Err(e) => return usage(&format!("the project folder cannot be used: {e}")),
+        Err(e) => {
+            return report_install_error(
+                as_json,
+                Error::Usage(format!("the project folder cannot be used: {e}")),
+            )
+        }
     };
     let settings_path =
         settings_path.unwrap_or_else(|| project.join(".claude").join("settings.local.json"));
@@ -499,30 +514,45 @@ fn install_command(args: &[String]) -> ExitCode {
 }
 
 fn uninstall_command(args: &[String]) -> ExitCode {
+    let as_json = args.iter().any(|a| a == "--json");
     let mut settings_path = None;
     let mut project = None;
     let mut dry_run = false;
-    let mut as_json = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--dry-run" => dry_run = true,
-            "--json" => as_json = true,
+            "--json" => {}
             "--settings" => match args.get(i + 1) {
                 Some(v) => {
                     settings_path = Some(PathBuf::from(v));
                     i += 1;
                 }
-                None => return usage("--settings needs a file"),
+                None => {
+                    return report_install_error(
+                        as_json,
+                        Error::Usage("--settings needs a file".into()),
+                    )
+                }
             },
             "--project" => match args.get(i + 1) {
                 Some(v) => {
                     project = Some(PathBuf::from(v));
                     i += 1;
                 }
-                None => return usage("--project needs a folder"),
+                None => {
+                    return report_install_error(
+                        as_json,
+                        Error::Usage("--project needs a folder".into()),
+                    )
+                }
             },
-            other => return usage(&format!("unknown argument `{other}` of uninstall")),
+            other => {
+                return report_install_error(
+                    as_json,
+                    Error::Usage(format!("unknown argument `{other}` of uninstall")),
+                )
+            }
         }
         i += 1;
     }
@@ -531,7 +561,12 @@ fn uninstall_command(args: &[String]) -> ExitCode {
         .and_then(std::fs::canonicalize)
     {
         Ok(d) => d,
-        Err(e) => return usage(&format!("the project folder cannot be used: {e}")),
+        Err(e) => {
+            return report_install_error(
+                as_json,
+                Error::Usage(format!("the project folder cannot be used: {e}")),
+            )
+        }
     };
     let settings_path =
         settings_path.unwrap_or_else(|| project.join(".claude").join("settings.local.json"));
@@ -631,15 +666,20 @@ fn write_file_creating_parents(path: &Path, content: &str) -> Result<(), Error> 
 }
 
 fn report_install_error(as_json: bool, error: Error) -> ExitCode {
+    let code = if matches!(error, Error::Usage(_) | Error::ConfigInvalid { .. }) {
+        2
+    } else {
+        1
+    };
     if as_json {
-        println!(
+        eprintln!(
             "{}",
             json!({"error": {"code": error.code(), "message": error.to_string()}})
         );
     } else {
         eprintln!("poet-sandbox-hook: {error}");
     }
-    ExitCode::from(1)
+    ExitCode::from(code)
 }
 
 fn emit_install_outcome(

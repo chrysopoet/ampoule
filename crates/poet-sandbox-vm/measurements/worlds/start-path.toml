@@ -1,6 +1,6 @@
 # Build the release runner and cargo test --release -p ampoule-cli --features
 # start-profile --test cli --no-run. Point CLI_TEST at that executable and
-# AMPOULE_TEST_TOOLCHAINS at the local test packs. Run serially on Apple Silicon.
+# POET_SANDBOX_TEST_TOOLCHAINS at the local test packs. Run serially on Apple Silicon.
 spec = 1
 measurement = "ampoule-start-path"
 repeat = 50

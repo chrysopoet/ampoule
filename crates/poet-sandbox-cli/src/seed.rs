@@ -1,4 +1,4 @@
-//! `ampoule seed`: the seeds of a workspace, made from a kept copy, listed and deleted. The rules
+//! `poet-sandbox seed`: the seeds of a workspace, made from a kept copy, listed and deleted. The rules
 //! are the libraries': what a seed holds, where the store is, and how an image is checked. This
 //! module reads the arguments, asks when it must, and prints.
 
@@ -97,7 +97,7 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
         } => {
             let id = KeptId::parse(&kept).ok_or_else(|| {
                 CliError::Usage(format!(
-                    "'{kept}' is not a kept copy's id: 32 lowercase hex digits, as `ampoule kept list` shows"
+                    "'{kept}' is not a kept copy's id: 32 lowercase hex digits, as `poet-sandbox kept list` shows"
                 ))
             })?;
             let made = vm.make_seed(&id, &path, &only, &label)?;
@@ -105,7 +105,7 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
             // What --only named and the copy did not have is said, not refused.
             let report = (!made.missing.is_empty()).then(|| {
                 format!(
-                    "ampoule: not in the copy, so not in the seed: {}\n",
+                    "poet-sandbox: not in the copy, so not in the seed: {}\n",
                     made.missing.join(", ")
                 )
             });
@@ -135,7 +135,7 @@ pub fn run(action: Action) -> Result<Answer, CliError> {
         } => {
             if !poet_sandbox::is_sha256(&digest) {
                 return Err(CliError::Usage(format!(
-                    "'{digest}' is not a seed's digest: 64 lowercase hex digits, as `ampoule seed list` shows"
+                    "'{digest}' is not a seed's digest: 64 lowercase hex digits, as `poet-sandbox seed list` shows"
                 )));
             }
             let dir = crate::vm::project_dir(workspace)?;

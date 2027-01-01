@@ -13,7 +13,7 @@
 //!     &reference,
 //!     Some(lock),
 //!     Some(&*world()),
-//!     &poet_sandbox_image::CarboyWriter,
+//!     &poet_sandbox_image::LayerWriter,
 //!     &|line| eprintln!("{line}"),
 //! )?;
 //! println!("{} at {}", ready.image.display(), ready.mount().guest_path());

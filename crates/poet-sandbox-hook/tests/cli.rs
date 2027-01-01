@@ -127,7 +127,7 @@ fn hook_claims_compound_commands_and_falls_back_to_then() {
     .to_string();
     let mut child = Command::new(bin())
         .arg("hook")
-        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
+        .env("POET_SANDBOX_HOOK_BIN", &fake_sandbox)
         .env("POET_SANDBOX_PROJECT_DIR", &repo)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -161,7 +161,7 @@ fn hook_claims_compound_commands_and_falls_back_to_then() {
     .to_string();
     let mut child = Command::new(bin())
         .args(["hook", "--then", "sh", "-c", "echo passed-through"])
-        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
+        .env("POET_SANDBOX_HOOK_BIN", &fake_sandbox)
         .env("POET_SANDBOX_PROJECT_DIR", &repo)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -204,7 +204,7 @@ fn camel_case_hook_claims_with_default_config_and_allows_unclaimed_with_empty_js
     .to_string();
     let mut child = Command::new(bin())
         .args(["hook", "--default-config", default_cfg.to_str().unwrap()])
-        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
+        .env("POET_SANDBOX_HOOK_BIN", &fake_sandbox)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -239,7 +239,7 @@ fn camel_case_hook_claims_with_default_config_and_allows_unclaimed_with_empty_js
     .to_string();
     let mut child = Command::new(bin())
         .args(["hook", "--default-config", default_cfg.to_str().unwrap()])
-        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
+        .env("POET_SANDBOX_HOOK_BIN", &fake_sandbox)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -275,8 +275,8 @@ fn run_json_produces_schema_valid_report_and_patch() {
             "echo hi && true",
         ])
         .env("HOME", tmp.path())
-        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
-        .env("POET_SANDBOX_HOOK_CONDENSER", "off")
+        .env("POET_SANDBOX_HOOK_BIN", &fake_sandbox)
+        .env("POET_SANDBOX_HOOK_FILTER", "off")
         .output()
         .unwrap();
     assert!(
@@ -367,8 +367,8 @@ fn mcp_subcommand_serves_initialize_and_status_over_stdio() {
     let mut child = Command::new(bin())
         .args(["mcp", "--dir", repo.to_str().unwrap(), "--no-seed"])
         .env("HOME", tmp.path())
-        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
-        .env("POET_SANDBOX_HOOK_CONDENSER", "off")
+        .env("POET_SANDBOX_HOOK_BIN", &fake_sandbox)
+        .env("POET_SANDBOX_HOOK_FILTER", "off")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -474,7 +474,7 @@ esac
     });
     let mut hook_cmd = Command::new(bin())
         .args(["hook", "--default-config", default_cfg.to_str().unwrap()])
-        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
+        .env("POET_SANDBOX_HOOK_BIN", &fake_sandbox)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -513,7 +513,7 @@ esac
             "cd repos/child && cargo test && cargo clippy",
         ])
         .env("HOME", tmp.path())
-        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
+        .env("POET_SANDBOX_HOOK_BIN", &fake_sandbox)
         .output()
         .unwrap();
     assert!(
@@ -595,7 +595,7 @@ esac
     });
     let mut hook_cmd = Command::new(bin())
         .args(["hook", "--default-config", default_cfg.to_str().unwrap()])
-        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
+        .env("POET_SANDBOX_HOOK_BIN", &fake_sandbox)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -630,7 +630,7 @@ esac
             "cargo test --manifest-path repos/child/Cargo.toml --offline",
         ])
         .env("HOME", tmp.path())
-        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
+        .env("POET_SANDBOX_HOOK_BIN", &fake_sandbox)
         .output()
         .unwrap();
     assert!(
@@ -711,7 +711,7 @@ esac
     let mut hook_cmd = Command::new(bin())
         .arg("hook")
         .env("POET_SANDBOX_HOOK_CONFIG", &cfg_file)
-        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
+        .env("POET_SANDBOX_HOOK_BIN", &fake_sandbox)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -742,7 +742,7 @@ esac
             "cargo test --manifest-path measurements/triage/Cargo.toml",
         ])
         .env("HOME", tmp.path())
-        .env("POET_SANDBOX_HOOK_SANDBOX", &fake_sandbox)
+        .env("POET_SANDBOX_HOOK_BIN", &fake_sandbox)
         .output()
         .unwrap();
     assert!(
@@ -759,4 +759,110 @@ esac
         logged.contains("--toolchain rust"),
         "expected --toolchain rust in log:\n{logged}"
     );
+}
+
+#[test]
+fn json_errors_go_to_stderr_and_usage_or_config_errors_exit_2() {
+    let tmp = tempfile::tempdir().unwrap();
+    let schema = load_schema();
+
+    // 1. `run --json` usage error -> stderr JSON, stdout empty, exit 2.
+    let run_usage = Command::new(bin())
+        .args(["run", "--json", "--unknown-flag"])
+        .output()
+        .unwrap();
+    assert_eq!(run_usage.status.code(), Some(2));
+    assert!(
+        run_usage.stdout.is_empty(),
+        "stdout must be empty: {}",
+        String::from_utf8_lossy(&run_usage.stdout)
+    );
+    let err_doc: Value = serde_json::from_slice(&run_usage.stderr).unwrap();
+    jsonschema::validate(&schema["outputs"]["error"], &err_doc).unwrap();
+    assert_eq!(err_doc["error"]["code"], "usage");
+
+    // 2. `run --json` domain error (outside git repo) -> stderr JSON, stdout empty, exit 125.
+    let plain_dir = tmp.path().join("not-a-repo");
+    fs::create_dir_all(&plain_dir).unwrap();
+    let run_no_repo = Command::new(bin())
+        .args([
+            "run",
+            "--dir",
+            plain_dir.to_str().unwrap(),
+            "--json",
+            "--",
+            "true",
+        ])
+        .env("HOME", tmp.path())
+        .output()
+        .unwrap();
+    assert_eq!(run_no_repo.status.code(), Some(125));
+    assert!(
+        run_no_repo.stdout.is_empty(),
+        "stdout must be empty: {}",
+        String::from_utf8_lossy(&run_no_repo.stdout)
+    );
+    let err_doc: Value = serde_json::from_slice(&run_no_repo.stderr).unwrap();
+    jsonschema::validate(&schema["outputs"]["error"], &err_doc).unwrap();
+    assert_eq!(err_doc["error"]["code"], "not_a_repository");
+
+    // 3. `hook` with invalid config -> exit 2, stderr non-empty, stdout empty.
+    let bad_cfg = tmp.path().join("bad.toml");
+    fs::write(&bad_cfg, "unknown_key = true\n").unwrap();
+    let mut hook_cmd = Command::new(bin())
+        .args(["hook", "--config", bad_cfg.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    hook_cmd
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            json!({
+                "tool_name": "Bash",
+                "cwd": tmp.path().to_str().unwrap(),
+                "tool_input": {"command": "cargo test"}
+            })
+            .to_string()
+            .as_bytes(),
+        )
+        .unwrap();
+    let hook_out = hook_cmd.wait_with_output().unwrap();
+    assert_eq!(hook_out.status.code(), Some(2));
+    assert!(hook_out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&hook_out.stderr).contains("unknown key"));
+
+    // 4. `install --json` with invalid settings JSON -> stderr JSON, stdout empty, exit 2.
+    let bad_settings = tmp.path().join("settings.json");
+    fs::write(&bad_settings, "{not valid json").unwrap();
+    let install_bad = Command::new(bin())
+        .args([
+            "install",
+            "--project",
+            tmp.path().to_str().unwrap(),
+            "--settings",
+            bad_settings.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(install_bad.status.code(), Some(2));
+    assert!(install_bad.stdout.is_empty());
+    let err_doc: Value = serde_json::from_slice(&install_bad.stderr).unwrap();
+    jsonschema::validate(&schema["outputs"]["error"], &err_doc).unwrap();
+    assert_eq!(err_doc["error"]["code"], "config_invalid");
+
+    // 5. `install --json` with unknown arg -> stderr JSON, stdout empty, exit 2.
+    let install_usage = Command::new(bin())
+        .args(["install", "--json", "--bogus"])
+        .output()
+        .unwrap();
+    assert_eq!(install_usage.status.code(), Some(2));
+    assert!(install_usage.stdout.is_empty());
+    let err_doc: Value = serde_json::from_slice(&install_usage.stderr).unwrap();
+    jsonschema::validate(&schema["outputs"]["error"], &err_doc).unwrap();
+    assert_eq!(err_doc["error"]["code"], "usage");
 }

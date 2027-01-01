@@ -1,5 +1,5 @@
 # CLI_TEST is the release cli integration test. Build the matching release
-# runner first. Use one worker. AMPOULE_TEST_TOOLCHAINS must contain the
+# runner first. Use one worker. POET_SANDBOX_TEST_TOOLCHAINS must contain the
 # fixture packs and root.lock. Setup fetches public, integrity-pinned packages.
 spec = 1
 measurement = "ampoule-build-seeds"
@@ -24,7 +24,7 @@ fixture = "itoa 1.0.19 or is-number 7.0.0, fresh session after one trusted build
 scope = "run includes CLI and guest start. Peak and decisions from second run only."
 [conditions_from]
 test = ["sh", "-ec", 'shasum -a 256 "$CLI_TEST" | cut -d" " -f1']
-root = ["sh", "-ec", 'shasum -a 256 "$AMPOULE_TEST_TOOLCHAINS/root.lock" | cut -d" " -f1']
+root = ["sh", "-ec", 'shasum -a 256 "$POET_SANDBOX_TEST_TOOLCHAINS/root.lock" | cut -d" " -f1']
 [grid]
 tool = ["cargo", "npm"]
 mode = ["clean", "packages", "built"]

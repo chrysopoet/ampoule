@@ -36,7 +36,7 @@ mod mac {
     use poet_sandbox::{
         boot_checked, CloneCommand, GuestCommand, GuestExit, KeepOutcome, Machine, Usage, World,
     };
-    use poet_sandbox_engine::BelljarMachine;
+    use poet_sandbox_engine::PoetVmMachine;
 
     const MIB: f64 = (1u64 << 20) as f64;
 
@@ -131,7 +131,7 @@ mod mac {
         let fresh = words.iter().any(|w| w == "--fresh");
         std::fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
         let root = root(&image, &scratch)?;
-        let machine = BelljarMachine::new(Box::<System>::default(), &runner);
+        let machine = PoetVmMachine::new(Box::<System>::default(), &runner);
         let load = load_1m();
         let result = if fresh {
             fresh_worlds(&machine, &root, count, mib, write)

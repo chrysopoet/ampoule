@@ -1,7 +1,6 @@
-//! `ampoule toolchain lock`: builds the packs a policy names on this machine, with potion's
-//! installers in the install world, and pins them in the lock beside the policy file. The rules are
-//! `ampoule-potion`'s: what a reference is, how a pack is built and kept, what a lock holds and where
-//! it is. This module reads the arguments and prints.
+//! `poet-sandbox toolchain lock`: builds the packs a policy names on this machine, with
+//! `poet-sandbox-packs`'s installers in the install world, and pins them in the lock beside the
+//! policy file. This module reads the arguments and prints.
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -63,7 +62,7 @@ pub fn lock(args: LockArgs, interrupted: Arc<AtomicBool>) -> Result<Answer, CliE
     let source = poet_sandbox_policy::Source::File(policy);
     let say = |event: Event<'_>| {
         let Event::Pack(line) = event;
-        let _ = writeln!(io::stderr(), "ampoule: {line}");
+        let _ = writeln!(io::stderr(), "poet-sandbox: {line}");
     };
     let mut packs = vec![];
     let mut text = String::new();

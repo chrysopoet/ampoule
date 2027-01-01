@@ -11,11 +11,11 @@ supplies fresh authority, serializes policy changes through dispatch and
 stops active relays on revocation. A snapshot provides no authority. This
 helper is opt-in and does not change ordinary command dispatch.
 
-`BelljarMachine::new(program, runner)` is a `Machine`. `boot` starts the runner with the caller's `Program`, as a service, and waits until it answers a ping. Use `boot_checked` of the core to get a guest that may run a command.
+`PoetVmMachine::new(program, runner)` is a `Machine`. `boot` starts the runner with the caller's `Program`, as a service, and waits until it answers a ping. Use `boot_checked` of the core to get a guest that may run a command.
 
 | Item | Is |
 |---|---|
-| `BelljarMachine` | The `Machine`. `with_socket_folder` and `with_boot_timeout` change where each guest's socket and scratch folder go (keep the path short: 104 bytes on macOS) and how long the runner may take to pack the world and answer |
+| `PoetVmMachine` | The `Machine`. `with_socket_folder` and `with_boot_timeout` change where each guest's socket and scratch folder go (keep the path short: 104 bytes on macOS) and how long the runner may take to pack the world and answer |
 | `poet-sandbox-vm-runner` | The binary that holds one guest's VM, or one clone's, and answers the host on a Unix socket until it is stopped. `--help` prints its protocol and exit codes. Its command line is `protocol::RunnerLine`: a world's (`RunnerArgs`, `--root`) or a clone's (`CloneArgs`, `--clone STATE --image IMAGE [--shared IMAGE]... [--priority normal|utility|background]`, the clone's world at that priority, `normal` if not given), and starts with `--protocol N` (`protocol::PROTOCOL`); its exit codes are `protocol::EXIT_*`. With `EXIT_PROTOCOL` its standard error is its own protocol number, alone |
 | `protocol` | The runner's command line, its requests beside the wire's (`Asked` includes `Keep`, `Clone` and `CheckedClone`) and its answers (`Pong`, `Checked`, `Output`, `Peak`, `Ran`, `Kept`). Each uses one frame. A run sends `Output` pieces of at most `OUTPUT_PIECE` bytes and a `Peak` frame before `Ran`. |
 | `compose` | The world's image as a carboy `Source`: the root folder with each grant's folder at its guest path, each disk's image (`ImageSource`), and a layer's overlay (`OverlaySource`) |

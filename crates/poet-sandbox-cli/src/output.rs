@@ -1,5 +1,5 @@
 //! What each command prints: text for people, and JSON for scripts. The JSON shapes are described by
-//! `ampoule schema` (see `schema.rs`), and the tests check real output against them.
+//! `poet-sandbox schema` (see `schema.rs`), and the tests check real output against them.
 
 use serde_json::Value as Json;
 

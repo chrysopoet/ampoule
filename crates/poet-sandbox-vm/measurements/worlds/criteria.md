@@ -74,7 +74,7 @@ Copy the reported test executable to `$AC/bin/canary`, sign it with
 and run both controls in separate worlds with
 
 ```sh
-AMPOULE_TEST_CLIENT="$AC/client" "$AC/bin/canary" --ignored --test-threads=1 runner::canary
+POET_SANDBOX_TEST_CLIENT="$AC/client" "$AC/bin/canary" --ignored --test-threads=1 runner::canary
 ```
 
 Require both tests to pass. Use `ledgerbook spec check` then
@@ -102,7 +102,7 @@ For 100 completed runs report the 95th sorted observation for each metric.
 ## Link-time optimization
 
 On Apple silicon with the signed Belljar runner, set
-`AMPOULE_TEST_ROOT_IMAGE` to the cached 2026.12.22 userland pack.img
+`POET_SANDBOX_TEST_ROOT_IMAGE` to the cached 2026.12.22 userland pack.img
 (`33d2a2546b84e10b553c3888619c3ba0195f913d2732950fe0ed735e0cdd0c88`).
 Run from the workspace root with the runner built.
 

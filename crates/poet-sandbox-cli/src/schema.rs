@@ -1,4 +1,4 @@
-//! The JSON Schema of every `--json` output, as `ampoule schema` prints them. They are written here,
+//! The JSON Schema of every `--json` output, as `poet-sandbox schema` prints them. They are written here,
 //! next to the printers in `output.rs`, and the tests check real output against them. The input
 //! part holds what commands read: the policy file, the document `receipt verify` checks, and the
 //! lines of `vm session`.
@@ -121,7 +121,7 @@ pub fn document() -> Json {
     "properties": {
         "name": {"type": ["string", "null"], "description": "The remote's name, when it is letters, digits and -._."},
         "transport": {"enum": ["https", "http", "ssh", "git", "local"]},
-        "host": {"type": ["string", "null"], "description": "The host proposed; null for a local remote, a host name ampoule refuses, or a port the relay does not carry."},
+        "host": {"type": ["string", "null"], "description": "The host proposed; null for a local remote, a host name poet-sandbox refuses, or a port the relay does not carry."},
         "https_url": {"type": ["string", "null"], "description": "The URL to use in the guest for an ssh or git remote, which the relay does not carry."},
         "port_not_carried": {"type": ["integer", "null"], "minimum": 1, "maximum": 65535, "description": "An https port other than 443, or http other than 80, which the relay does not carry."}
     }});
@@ -189,8 +189,8 @@ fn seed_schemas() -> Vec<(&'static str, Json)> {
     ]
 }
 
-/// The `--json` output of zero-config `ampoule run`: the same signed document as `vm run`, plus
-/// the kept copy ID when changes were kept for `ampoule diff`, `ampoule apply` and `ampoule
+/// The `--json` output of zero-config `poet-sandbox run`: the same signed document as `vm run`, plus
+/// the kept copy ID when changes were kept for `poet-sandbox diff`, `poet-sandbox apply` and `poet-sandbox
 /// discard`.
 fn run_output() -> Json {
     let mut doc = vm_run_output();
@@ -201,12 +201,12 @@ fn run_output() -> Json {
     doc["properties"]["kept"] = json!({
         "type": ["string", "null"],
         "pattern": "^[0-9a-f]{32}$",
-        "description": "The kept copy ID when pending changes (or --keep) were kept for `ampoule diff`, `ampoule apply` and `ampoule discard`; null when --apply ran or no changes were kept."
+        "description": "The kept copy ID when pending changes (or --keep) were kept for `poet-sandbox diff`, `poet-sandbox apply` and `poet-sandbox discard`; null when --apply ran or no changes were kept."
     });
     doc
 }
 
-/// The `--json` output of `ampoule diff`: the latest (or named) kept copy's changeset and unified
+/// The `--json` output of `poet-sandbox diff`: the latest (or named) kept copy's changeset and unified
 /// Git patch when the project is a Git repository.
 fn diff_output() -> Json {
     json!({
@@ -238,7 +238,7 @@ fn checkpoint_item_schema() -> Json {
     })
 }
 
-/// The `--json` output of `ampoule session checkpoint`.
+/// The `--json` output of `poet-sandbox session checkpoint`.
 fn session_checkpoint_output() -> Json {
     json!({
         "type": "object",
@@ -253,7 +253,7 @@ fn session_checkpoint_output() -> Json {
     })
 }
 
-/// The `--json` output of `ampoule session checkpoints`.
+/// The `--json` output of `poet-sandbox session checkpoints`.
 fn session_checkpoints_output() -> Json {
     json!({
         "type": "object",
@@ -268,7 +268,7 @@ fn session_checkpoints_output() -> Json {
     })
 }
 
-/// The `--json` output of `ampoule session rewind`.
+/// The `--json` output of `poet-sandbox session rewind`.
 fn session_rewind_output() -> Json {
     json!({
         "type": "object",
@@ -285,7 +285,7 @@ fn session_rewind_output() -> Json {
     })
 }
 
-/// The `--json` output of `ampoule swarm`.
+/// The `--json` output of `poet-sandbox swarm`.
 fn swarm_output() -> Json {
     let run = vm_run_output();
     let outcome = run["properties"]["outcome"].clone();
@@ -296,7 +296,7 @@ fn swarm_output() -> Json {
         "type": "object",
         "required": ["source_digest", "kept_memory_bytes", "writable", "elapsed_ms", "clones"],
         "additionalProperties": false,
-        "description": "Parallel warm-world clones run by `ampoule swarm`, each with its outcome, usage, changeset and signed receipt.",
+        "description": "Parallel warm-world clones run by `poet-sandbox swarm`, each with its outcome, usage, changeset and signed receipt.",
         "properties": {
             "source_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
             "kept_memory_bytes": {"type": "integer", "minimum": 0},
@@ -345,7 +345,7 @@ fn swarm_output() -> Json {
     })
 }
 
-/// The `--json` output of `ampoule fork`.
+/// The `--json` output of `poet-sandbox fork`.
 fn fork_output() -> Json {
     let run = vm_run_output();
     let outcome = run["properties"]["outcome"].clone();
@@ -356,7 +356,7 @@ fn fork_output() -> Json {
         "type": "object",
         "required": ["source_digest", "kept_memory_bytes", "writable", "fork", "matched", "reason", "elapsed_ms", "outcome", "usage", "changeset", "receipt", "signature"],
         "additionalProperties": false,
-        "description": "Result of speculatively forking a warm world with `ampoule fork` and adopting it against the actual call.",
+        "description": "Result of speculatively forking a warm world with `poet-sandbox fork` and adopting it against the actual call.",
         "properties": {
             "source_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
             "kept_memory_bytes": {"type": "integer", "minimum": 0},
@@ -437,7 +437,7 @@ fn vm_run_output() -> Json {
                     "exit": {"description": "How it ended: {code}, {signal}, {timed_out: true}, {interrupted: true}, {not_started: reason}."}
                 }}},
                 "policy": {"enum": ["file", "standard_input", "workspace", "default", null], "description": "Where the policy was read from: a file given with --policy, standard input, the workspace's policy, or the default."},
-                "applied": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order."},
+                "applied": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths applied to the project during the session, through `poet-sandbox kept apply` or a library handle, in order."},
                 "discarded": {"type": "array", "items": {"$ref": "#/$defs/change"}, "description": "The paths discarded in the copy during the session, in order."},
                 "clone_of": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "For a clone of a swarm, the SHA-256 of the kept state it went on from; null for a run or a sandbox session."}
             }},
@@ -454,7 +454,7 @@ fn vm_run_output() -> Json {
     })
 }
 
-/// The schema of the answer, for `ampoule schema`.
+/// The schema of the answer, for `poet-sandbox schema`.
 fn lock_schema() -> Json {
     json!({
         "type": "object",
@@ -480,7 +480,7 @@ fn lock_schema() -> Json {
     })
 }
 
-/// The lock file as an input, for `ampoule schema`: what a run reads beside the policy.
+/// The lock file as an input, for `poet-sandbox schema`: what a run reads beside the policy.
 fn lock_file_schema() -> Json {
     json!({
         "type": "string",

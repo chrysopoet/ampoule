@@ -197,7 +197,11 @@ fn a_wrong_time_limit_is_a_usage_error_in_json_too() {
         "x",
     ]);
     assert_eq!(text.status.code(), Some(2));
-    assert!(stderr(&text).starts_with("ampoule: "), "{}", stderr(&text));
+    assert!(
+        stderr(&text).starts_with("poet-sandbox: "),
+        "{}",
+        stderr(&text)
+    );
 }
 
 #[test]
@@ -400,10 +404,10 @@ mod vm {
             command
                 .args(args)
                 .env("HOME", &place.home)
-                .env_remove("AMPOULE_ASSUME_TERMINAL")
+                .env_remove("POET_SANDBOX_ASSUME_TERMINAL")
                 .stdin(Stdio::null());
             if terminal {
-                command.env("AMPOULE_ASSUME_TERMINAL", "1");
+                command.env("POET_SANDBOX_ASSUME_TERMINAL", "1");
             }
             let output = spawn_copy(command.stdout(Stdio::piped()).stderr(Stdio::piped()))
                 .wait_with_output()
@@ -454,13 +458,13 @@ mod vm {
             command
                 .args(&args)
                 .env("HOME", &self.home)
-                .env_remove("AMPOULE_ASSUME_TERMINAL")
+                .env_remove("POET_SANDBOX_ASSUME_TERMINAL")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
             match answers {
                 Some(_) => {
                     command
-                        .env("AMPOULE_ASSUME_TERMINAL", "1")
+                        .env("POET_SANDBOX_ASSUME_TERMINAL", "1")
                         .stdin(Stdio::piped());
                 }
                 None => {
@@ -537,7 +541,7 @@ mod vm {
         assert_eq!(made[0].dir, first.project, "the repository root");
         assert!(
             stderr(&output).contains(&format!(
-                "ampoule: created workspace 'project' for {}",
+                "poet-sandbox: created workspace 'project' for {}",
                 first.project.display()
             )),
             "{}",
@@ -616,7 +620,7 @@ mod vm {
     #[cfg(target_os = "macos")]
     enum Root {
         /// potion's userland pack and its lock, `root.lock`, cloned from the packs' folder
-        /// `AMPOULE_TEST_TOOLCHAINS`, which an earlier run filled.
+        /// `POET_SANDBOX_TEST_TOOLCHAINS`, which an earlier run filled.
         Userland,
         /// A fresh machine: no pack.
         Nothing,
@@ -639,7 +643,8 @@ mod vm {
         rooms.create("anvil", &project, false).unwrap();
         if let Root::Userland = root {
             let source = PathBuf::from(
-                std::env::var("AMPOULE_TEST_TOOLCHAINS").expect("AMPOULE_TEST_TOOLCHAINS"),
+                std::env::var("POET_SANDBOX_TEST_TOOLCHAINS")
+                    .expect("POET_SANDBOX_TEST_TOOLCHAINS"),
             );
             let lock = fs::read_to_string(source.join(poet_sandbox_vm::ROOT_LOCK)).unwrap();
             let pack = lock
@@ -742,11 +747,11 @@ mod vm {
 
     /// A real run through the command, on a Mac with Apple silicon, with the runner beside the
     /// binary and potion's userland pack, the world's root, in the packs' folder
-    /// `AMPOULE_TEST_TOOLCHAINS`.
+    /// `POET_SANDBOX_TEST_TOOLCHAINS`.
     ///
     /// ```sh
     /// cargo build --workspace
-    /// AMPOULE_TEST_TOOLCHAINS=~/.chrysopoet/ampoule/toolchains cargo test -p ampoule-cli -- --ignored --test-threads 1
+    /// POET_SANDBOX_TEST_TOOLCHAINS=~/.chrysopoet/ampoule/toolchains cargo test -p ampoule-cli -- --ignored --test-threads 1
     /// ```
     ///
     #[cfg(all(target_os = "macos", feature = "start-profile"))]
@@ -768,7 +773,7 @@ mod vm {
                 .success());
         }
         let mut command = real.command(&[], &["true"]);
-        command.env("AMPOULE_START_PROFILE", "1");
+        command.env("POET_SANDBOX_START_PROFILE", "1");
         let before = std::time::Instant::now();
         let output = command.output().unwrap();
         let total = before.elapsed().as_nanos();
@@ -866,7 +871,7 @@ mod vm {
     /// `sh`, `git` and the userland's C toolchain run, a program it builds runs,
     /// the receipt names the pack's image, and the copy's changes come back.
     #[test]
-    #[ignore = "needs the userland pack (AMPOULE_TEST_TOOLCHAINS) and the hypervisor entitlement"]
+    #[ignore = "needs the userland pack (POET_SANDBOX_TEST_TOOLCHAINS) and the hypervisor entitlement"]
     #[cfg(target_os = "macos")]
     fn a_world_runs_sh_git_and_a_toolchain_with_no_guest_image() {
         let real = real();
@@ -1533,7 +1538,7 @@ mod vm {
 
     #[cfg(target_os = "macos")]
     fn pin_rust_packs(real: &Real) {
-        let cache = PathBuf::from(std::env::var_os("AMPOULE_TEST_TOOLCHAINS").unwrap());
+        let cache = PathBuf::from(std::env::var_os("POET_SANDBOX_TEST_TOOLCHAINS").unwrap());
         let mut lock = String::from("lock = 1\n");
         for (kind, version, digest) in [
             (
@@ -1804,7 +1809,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
     }
 
     #[test]
-    #[ignore = "needs AMPOULE_TEST_TOOLCHAINS and the signed belljar runner"]
+    #[ignore = "needs POET_SANDBOX_TEST_TOOLCHAINS and the signed belljar runner"]
     #[cfg(target_os = "macos")]
     fn real_vm_hides_ignored_inputs_only_when_requested() {
         let room = real();
@@ -1830,7 +1835,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
     /// A kept candidate may edit the tests and create ignored files. Only the selected
     /// source diff is transferred to a grader checked out from the pinned tree.
     #[test]
-    #[ignore = "needs AMPOULE_TEST_TOOLCHAINS and the signed belljar runner"]
+    #[ignore = "needs POET_SANDBOX_TEST_TOOLCHAINS and the signed belljar runner"]
     #[cfg(target_os = "macos")]
     fn real_vm_grader_and_retry_start_from_the_pinned_seed() {
         let candidate = real();
@@ -1915,7 +1920,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
     }
 
     #[test]
-    #[ignore = "needs AMPOULE_TEST_TOOLCHAINS and the signed belljar runner"]
+    #[ignore = "needs POET_SANDBOX_TEST_TOOLCHAINS and the signed belljar runner"]
     #[cfg(target_os = "macos")]
     fn real_vm_apply_preserves_a_concurrent_edit_and_applies_the_other_path() {
         use std::io::{BufRead, BufReader};
@@ -1957,7 +1962,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
     }
 
     #[test]
-    #[ignore = "needs AMPOULE_TEST_TOOLCHAINS and the signed belljar runner"]
+    #[ignore = "needs POET_SANDBOX_TEST_TOOLCHAINS and the signed belljar runner"]
     #[cfg(target_os = "macos")]
     fn real_vm_discard_between_sessions_is_visible_to_the_next_guest() {
         let real = real();
@@ -2808,9 +2813,9 @@ mod secret {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         if terminal {
-            command.env("AMPOULE_ASSUME_TERMINAL", "1");
+            command.env("POET_SANDBOX_ASSUME_TERMINAL", "1");
         } else {
-            command.env_remove("AMPOULE_ASSUME_TERMINAL");
+            command.env_remove("POET_SANDBOX_ASSUME_TERMINAL");
         }
         let mut child = command.spawn().unwrap();
         {
@@ -3043,7 +3048,7 @@ mod kept_commands {
         assert_matches("kept_apply", &applied);
         assert_eq!(applied["status"], "partial");
         assert_eq!(applied["remaining"], serde_json::json!(["notes.txt"]));
-        assert_eq!(applied["inspect"], format!("ampoule kept show {id}"));
+        assert_eq!(applied["inspect"], format!("poet-sandbox kept show {id}"));
         assert_eq!(applied["refused"][0]["path"], "notes.txt");
         assert_eq!(applied["refused"][0]["code"], "workspace_changed");
         assert_eq!(
@@ -3530,7 +3535,7 @@ mod workspace_policy {
             .current_dir(&place.project)
             .stdin(Stdio::null());
         if terminal {
-            command.env("AMPOULE_ASSUME_TERMINAL", "1");
+            command.env("POET_SANDBOX_ASSUME_TERMINAL", "1");
         }
         command.output().unwrap()
     }
@@ -4500,8 +4505,8 @@ esac
             "--",
             "echo hi && true",
         ])
-        .env("AMPOULE_HOOK_AMPOULE", &fake)
-        .env("AMPOULE_HOOK_CONDENSER", "off")
+        .env("POET_SANDBOX_HOOK_BIN", &fake)
+        .env("POET_SANDBOX_HOOK_FILTER", "off")
         .output()
         .unwrap();
     assert!(out.status.success(), "stderr: {}", stderr(&out));

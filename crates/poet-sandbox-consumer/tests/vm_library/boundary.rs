@@ -75,7 +75,7 @@ fn stopped_relay_invalidates_pending_results_and_later_commands() {
         .unwrap();
     let switch = Switch(RelayEgress::new(sockets.path()), Listener::default());
     let cloner = poet_sandbox_clone::DiskCloner::new(scratch.join("copies"));
-    let machine = poet_sandbox_engine::BelljarMachine::new(
+    let machine = poet_sandbox_engine::PoetVmMachine::new(
         Box::<poet_proc_process::System>::default(),
         scratch.join("poet-sandbox-vm-runner"),
     );

@@ -1,4 +1,4 @@
-//! The process-VM tier of poet-sandbox's machine port (ADR nbn5): [`BelljarMachine`] boots a guest whose
+//! The process-VM tier of poet-sandbox's machine port (ADR nbn5): [`PoetVmMachine`] boots a guest whose
 //! commands each run in `poet-vm`'s process VM, with no guest kernel.
 //!
 //! `poet-vm` needs one process for each VM and the hypervisor entitlement, so a guest is a
@@ -35,12 +35,12 @@ pub use protocol::{
 #[cfg(unix)]
 mod machine;
 #[cfg(unix)]
-pub use machine::BelljarMachine;
+pub use machine::PoetVmMachine;
 
 #[cfg(not(unix))]
 mod unsupported;
 #[cfg(not(unix))]
-pub use unsupported::BelljarMachine;
+pub use unsupported::PoetVmMachine;
 
 use poet_sandbox::{Error, TierFeature};
 

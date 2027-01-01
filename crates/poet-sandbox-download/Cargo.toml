@@ -20,7 +20,6 @@ ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }
-tempfile = "3"
 # A local TLS server for the test of the key exchange a download negotiates.
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std"] }

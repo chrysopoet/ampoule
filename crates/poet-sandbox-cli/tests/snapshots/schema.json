@@ -791,7 +791,7 @@
     },
     "fork": {
       "additionalProperties": false,
-      "description": "Result of speculatively forking a warm world with `ampoule fork` and adopting it against the actual call.",
+      "description": "Result of speculatively forking a warm world with `poet-sandbox fork` and adopting it against the actual call.",
       "properties": {
         "changeset": {
           "oneOf": [
@@ -862,7 +862,7 @@
               "additionalProperties": false,
               "properties": {
                 "applied": {
-                  "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order.",
+                  "description": "The paths applied to the project during the session, through `poet-sandbox kept apply` or a library handle, in order.",
                   "items": {
                     "$ref": "#/$defs/change"
                   },
@@ -1729,7 +1729,7 @@
           "description": "The project's git remote (origin, else the first), with no user name or password; null without one.",
           "properties": {
             "host": {
-              "description": "The host proposed; null for a local remote, a host name ampoule refuses, or a port the relay does not carry.",
+              "description": "The host proposed; null for a local remote, a host name poet-sandbox refuses, or a port the relay does not carry.",
               "type": [
                 "string",
                 "null"
@@ -2057,7 +2057,7 @@
           "$ref": "#/$defs/changeset"
         },
         "kept": {
-          "description": "The kept copy ID when pending changes (or --keep) were kept for `ampoule diff`, `ampoule apply` and `ampoule discard`; null when --apply ran or no changes were kept.",
+          "description": "The kept copy ID when pending changes (or --keep) were kept for `poet-sandbox diff`, `poet-sandbox apply` and `poet-sandbox discard`; null when --apply ran or no changes were kept.",
           "pattern": "^[0-9a-f]{32}$",
           "type": [
             "string",
@@ -2099,7 +2099,7 @@
           "additionalProperties": false,
           "properties": {
             "applied": {
-              "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order.",
+              "description": "The paths applied to the project during the session, through `poet-sandbox kept apply` or a library handle, in order.",
               "items": {
                 "$ref": "#/$defs/change"
               },
@@ -2814,7 +2814,7 @@
     },
     "swarm": {
       "additionalProperties": false,
-      "description": "Parallel warm-world clones run by `ampoule swarm`, each with its outcome, usage, changeset and signed receipt.",
+      "description": "Parallel warm-world clones run by `poet-sandbox swarm`, each with its outcome, usage, changeset and signed receipt.",
       "properties": {
         "clones": {
           "items": {
@@ -2860,7 +2860,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "applied": {
-                        "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order.",
+                        "description": "The paths applied to the project during the session, through `poet-sandbox kept apply` or a library handle, in order.",
                         "items": {
                           "$ref": "#/$defs/change"
                         },
@@ -3452,7 +3452,7 @@
           "additionalProperties": false,
           "properties": {
             "applied": {
-              "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order.",
+              "description": "The paths applied to the project during the session, through `poet-sandbox kept apply` or a library handle, in order.",
               "items": {
                 "$ref": "#/$defs/change"
               },
@@ -4109,7 +4109,7 @@
                         "additionalProperties": false,
                         "properties": {
                           "applied": {
-                            "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order.",
+                            "description": "The paths applied to the project during the session, through `poet-sandbox kept apply` or a library handle, in order.",
                             "items": {
                               "$ref": "#/$defs/change"
                             },
@@ -4671,7 +4671,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "applied": {
-                      "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order.",
+                      "description": "The paths applied to the project during the session, through `poet-sandbox kept apply` or a library handle, in order.",
                       "items": {
                         "$ref": "#/$defs/change"
                       },
@@ -5235,7 +5235,7 @@
               "additionalProperties": false,
               "properties": {
                 "applied": {
-                  "description": "The paths applied to the project during the session, through `ampoule kept apply` or a library handle, in order.",
+                  "description": "The paths applied to the project during the session, through `poet-sandbox kept apply` or a library handle, in order.",
                   "items": {
                     "$ref": "#/$defs/change"
                   },

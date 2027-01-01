@@ -18,7 +18,7 @@ pub fn boot() {
 
 pub fn emit() {
     mark();
-    if std::env::var_os("AMPOULE_START_PROFILE").is_some() {
+    if std::env::var_os("POET_SANDBOX_START_PROFILE").is_some() {
         MARKS.with_borrow(|marks| {
             let times: Vec<_> = marks
                 .iter()

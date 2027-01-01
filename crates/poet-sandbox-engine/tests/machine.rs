@@ -16,7 +16,7 @@ use poet_proc_process::System;
 use poet_sandbox::{
     boot_checked, Access, ErrorCode, Grant, GuestCommand, GuestExit, Machine, TierFeature, World,
 };
-use poet_sandbox_engine::BelljarMachine;
+use poet_sandbox_engine::PoetVmMachine;
 use poet_sandbox_testkit::machine_contract::{self, command, shell, Subject};
 
 /// A folder for this run of the tests: the signed runner and the cloned roots.
@@ -60,7 +60,7 @@ struct Real;
 
 impl Subject for Real {
     fn machine(&self) -> Box<dyn Machine> {
-        Box::new(BelljarMachine::new(Box::<System>::default(), runner()))
+        Box::new(PoetVmMachine::new(Box::<System>::default(), runner()))
     }
     fn expected_build(&self) -> String {
         poet_sandbox_engine::build()
@@ -856,11 +856,9 @@ fn a_command_on_a_terminal_is_told_its_terminals_name() {
 }
 
 /// The image a world's root lies over: a userland pack's image
-/// (`~/.chrysopoet/poet-sandbox/toolchains/<digest>/pack.img`), named by `POET_SANDBOX_TEST_ROOT_IMAGE`
-/// (or legacy `AMPOULE_TEST_ROOT_IMAGE`).
+/// (`~/.chrysopoet/poet-sandbox/toolchains/<digest>/pack.img`), named by `POET_SANDBOX_TEST_ROOT_IMAGE`.
 fn root_image() -> PathBuf {
     std::env::var("POET_SANDBOX_TEST_ROOT_IMAGE")
-        .or_else(|_| std::env::var("AMPOULE_TEST_ROOT_IMAGE"))
         .expect("POET_SANDBOX_TEST_ROOT_IMAGE names a userland pack's image")
         .into()
 }

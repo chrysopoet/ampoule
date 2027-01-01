@@ -8,7 +8,7 @@ use std::path::Path;
 
 use poet_proc_process::System;
 use poet_sandbox::{Access, Error, ErrorCode, Grant, Hide, Machine, Overlay, World};
-use poet_sandbox_engine::BelljarMachine;
+use poet_sandbox_engine::PoetVmMachine;
 
 const LIMIT: u64 = 16 << 30;
 
@@ -50,7 +50,7 @@ fn world(lower: &Path, hide: Hide) -> World {
 fn boot(world: &World) -> Result<(), Error> {
     // The runner is never started when the folder is refused, so a missing one shows a world
     // that was let through.
-    let machine = BelljarMachine::new(Box::<System>::default(), "/nonexistent/runner");
+    let machine = PoetVmMachine::new(Box::<System>::default(), "/nonexistent/runner");
     machine.boot(world).map(|_| ())
 }
 

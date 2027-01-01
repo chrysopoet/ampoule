@@ -1,4 +1,4 @@
-//! `ampoule kept`: the kept copies of the VM sandbox, listed, shown, applied, discarded,
+//! `poet-sandbox kept`: the kept copies of the VM sandbox, listed, shown, applied, discarded,
 //! and deleted. The rules are the libraries': what changed, whether it may be applied, and
 //! where kept copies are. This module reads the arguments, asks when it must, and prints.
 
@@ -100,7 +100,7 @@ fn review_selection(
 fn id_of(text: &str) -> Result<KeptId, CliError> {
     KeptId::parse(text).ok_or_else(|| {
         CliError::Usage(format!(
-            "'{text}' is not a kept copy's id: 32 lowercase hex digits, as `ampoule kept list` shows"
+            "'{text}' is not a kept copy's id: 32 lowercase hex digits, as `poet-sandbox kept list` shows"
         ))
     })
 }
@@ -147,7 +147,7 @@ fn chosen(listed: &Pending, paths: &[PathBuf]) -> Result<Changeset, CliError> {
             .any(|change| change.starts_with(path))
         {
             return Err(CliError::Usage(format!(
-                "{} is not a change of the copy; `ampoule kept show` lists them",
+                "{} is not a change of the copy; `poet-sandbox kept show` lists them",
                 path.display()
             )));
         }
@@ -259,7 +259,7 @@ fn apply_copy(
         }),
     );
     if !refused_json.is_empty() {
-        let inspect = format!("ampoule kept show {id}");
+        let inspect = format!("poet-sandbox kept show {id}");
         let status = if applied.written.is_empty() {
             "refused"
         } else {
@@ -406,7 +406,7 @@ fn cleanup_if_empty(store: &impl KeptCopies, id: &KeptId) {
     }
 }
 
-/// Top-level `ampoule diff`: shows the pending changes of the latest kept copy for the project (or
+/// Top-level `poet-sandbox diff`: shows the pending changes of the latest kept copy for the project (or
 /// an explicit ID) as a unified Git patch, falling back to `+ / ~ / -` lines outside Git or with
 /// `--stat`.
 pub fn diff(
@@ -421,7 +421,7 @@ pub fn diff(
     let Some(info) = target else {
         if !paths.is_empty() {
             return Err(CliError::Usage(format!(
-                "no pending changes for {}; run `ampoule run -- <cmd>` first",
+                "no pending changes for {}; run `poet-sandbox run -- <cmd>` first",
                 project.display()
             )));
         }
@@ -474,7 +474,7 @@ pub fn diff(
     ))
 }
 
-/// Top-level `ampoule apply`: applies pending changes from the latest kept copy for the project (or
+/// Top-level `poet-sandbox apply`: applies pending changes from the latest kept copy for the project (or
 /// an explicit ID) and removes the kept copy automatically when no pending changes remain.
 pub fn quick_apply(
     id: Option<String>,
@@ -487,7 +487,7 @@ pub fn quick_apply(
     let (target, paths, project) = resolve_target(&store, vm.locations(), id, workspace, paths)?;
     let Some(info) = target else {
         return Err(CliError::Usage(format!(
-            "no pending changes for {}; run `ampoule run -- <cmd>` first",
+            "no pending changes for {}; run `poet-sandbox run -- <cmd>` first",
             project.display()
         )));
     };
@@ -499,7 +499,7 @@ pub fn quick_apply(
     Ok(out)
 }
 
-/// Top-level `ampoule discard`: discards pending changes from the latest kept copy for the project
+/// Top-level `poet-sandbox discard`: discards pending changes from the latest kept copy for the project
 /// (or an explicit ID) and removes the kept copy automatically when no pending changes remain.
 pub fn quick_discard(
     id: Option<String>,
@@ -512,7 +512,7 @@ pub fn quick_discard(
     let (target, paths, project) = resolve_target(&store, vm.locations(), id, workspace, paths)?;
     let Some(info) = target else {
         return Err(CliError::Usage(format!(
-            "no pending changes for {}; run `ampoule run -- <cmd>` first",
+            "no pending changes for {}; run `poet-sandbox run -- <cmd>` first",
             project.display()
         )));
     };
@@ -559,8 +559,8 @@ fn checkpoint_json(info: &poet_sandbox::CheckpointInfo) -> Json {
     })
 }
 
-/// `ampoule session checkpoint NAME`: saves a named checkpoint of the latest kept copy (or an
-/// explicit `--id`) so a later `ampoule session rewind NAME` can undo subsequent bash writes.
+/// `poet-sandbox session checkpoint NAME`: saves a named checkpoint of the latest kept copy (or an
+/// explicit `--id`) so a later `poet-sandbox session rewind NAME` can undo subsequent bash writes.
 pub fn session_checkpoint(
     name: String,
     id: Option<String>,
@@ -576,7 +576,7 @@ pub fn session_checkpoint(
     let (target, _, project) = resolve_target(&store, vm.locations(), id, workspace, vec![])?;
     let Some(info) = target else {
         return Err(CliError::Usage(format!(
-            "no kept copy for {}; run `ampoule run --keep -- <cmd>` or `ampoule session run -- <cmd>` first",
+            "no kept copy for {}; run `poet-sandbox run --keep -- <cmd>` or `poet-sandbox session run -- <cmd>` first",
             project.display()
         )));
     };
@@ -594,7 +594,7 @@ pub fn session_checkpoint(
     ))
 }
 
-/// `ampoule session checkpoints`: lists saved checkpoints on the latest kept copy (or `--id`).
+/// `poet-sandbox session checkpoints`: lists saved checkpoints on the latest kept copy (or `--id`).
 pub fn session_checkpoints(
     id: Option<String>,
     workspace: Option<PathBuf>,
@@ -630,7 +630,7 @@ pub fn session_checkpoints(
     ))
 }
 
-/// `ampoule session rewind NAME`: rewinds the latest kept copy (or `--id`) to the named
+/// `poet-sandbox session rewind NAME`: rewinds the latest kept copy (or `--id`) to the named
 /// checkpoint, undoing all filesystem writes made after it.
 pub fn session_rewind(
     name: String,
@@ -647,7 +647,7 @@ pub fn session_rewind(
     let (target, _, project) = resolve_target(&store, vm.locations(), id, workspace, vec![])?;
     let Some(info) = target else {
         return Err(CliError::Usage(format!(
-            "no kept copy for {}; run `ampoule run --keep -- <cmd>` or `ampoule session run -- <cmd>` first",
+            "no kept copy for {}; run `poet-sandbox run --keep -- <cmd>` or `poet-sandbox session run -- <cmd>` first",
             project.display()
         )));
     };
