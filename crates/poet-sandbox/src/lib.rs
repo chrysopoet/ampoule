@@ -38,7 +38,10 @@ pub use egress::{
     TUNNEL_PORT,
 };
 pub use error::{Error, ErrorCode, ForkResource, PolicyProblem, StartCheckFailure, TierFeature};
-pub use fork::{Adoption, ForkBudget, ForkId, ForkRequest, Miss};
+pub use fork::{
+    Admission, Adoption, ForkBudget, ForkId, ForkRequest, Miss, SwarmAdmission, SwarmWave,
+    WavePacer,
+};
 pub use guest::{
     boot_checked, host_port_allowed, is_guest_path, verify_start, Access, CloneCommand,
     ClonePriority, CloneRun, CloneSource, CommandWatch, Disk, Grant, Guest, GuestCommand,

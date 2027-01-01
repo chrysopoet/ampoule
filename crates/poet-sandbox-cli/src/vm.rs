@@ -699,6 +699,7 @@ pub fn swarm_cmd(
     writable: bool,
     mut inputs: Vec<String>,
     inputs_file: Option<PathBuf>,
+    wave: Option<poet_sandbox::SwarmWave>,
     interrupted: Arc<AtomicBool>,
 ) -> Result<Answer, CliError> {
     if let Some(path) = inputs_file {
@@ -755,7 +756,10 @@ pub fn swarm_cmd(
             priority: ClonePriority::Utility,
         })
         .collect();
-    let results = opened.session().swarm(&source, clone_cmds)?;
+    let results = match wave {
+        Some(wave) => opened.session().swarm_paced(&source, clone_cmds, wave)?,
+        None => opened.session().swarm(&source, clone_cmds)?,
+    };
     let _ = opened.finish()?;
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let (clones, text) = swarm_clones_json(&vm, &inputs, results)?;
@@ -1316,6 +1320,7 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
                     source,
                     inputs,
                     timeout,
+                    wave,
                 } => {
                     let Some(kept) = kept_sources.get(&source).cloned() else {
                         let cli =
@@ -1335,7 +1340,11 @@ pub fn session(args: SessionArgs, interrupted: Arc<AtomicBool>) -> Result<Answer
                             priority: ClonePriority::Utility,
                         })
                         .collect();
-                    match session.swarm(&kept, cmds) {
+                    let run = match wave {
+                        Some(wave) => session.swarm_paced(&kept, cmds, wave),
+                        None => session.swarm(&kept, cmds),
+                    };
+                    match run {
                         Ok(results) => {
                             let (clones, _) = swarm_clones_json(&vm, &inputs, results)?;
                             emit(

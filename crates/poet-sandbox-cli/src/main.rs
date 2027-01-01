@@ -232,6 +232,13 @@ enum Command {
         /// Read one clone input per non-empty line from FILE.
         #[arg(long, value_name = "FILE")]
         inputs_file: Option<PathBuf>,
+        /// Pace the swarm in waves of at most N concurrent clones (at least 1).
+        #[arg(long, value_name = "N")]
+        max_in_flight: Option<usize>,
+        /// Minimum quiet interval after a clone completes before admitting the next (requires
+        /// --max-in-flight): a number with ms, s, m or h.
+        #[arg(long, value_parser = parse_duration)]
+        cooldown: Option<Duration>,
         /// The command to warm up and clone, then its arguments, after --. Runs with no shell.
         #[arg(required = true, last = true, value_name = "PROGRAM")]
         argv: Vec<OsString>,
@@ -1099,10 +1106,30 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
             timeout,
             inputs,
             inputs_file,
+            max_in_flight,
+            cooldown,
             argv,
         } => {
             #[cfg(unix)]
             {
+                let wave = match (max_in_flight, cooldown) {
+                    (None, None) => None,
+                    (None, Some(_)) => {
+                        return Err(CliError::Usage(
+                            "--cooldown requires --max-in-flight".to_string(),
+                        ));
+                    }
+                    (Some(cap), cd) => {
+                        let Some(wave) =
+                            poet_sandbox::SwarmWave::new(cap, cd.unwrap_or(Duration::ZERO))
+                        else {
+                            return Err(CliError::Usage(
+                                "--max-in-flight must be at least 1".to_string(),
+                            ));
+                        };
+                        Some(wave)
+                    }
+                };
                 vm::swarm_cmd(
                     vm::ZeroConfigVmArgs {
                         workspace,
@@ -1116,6 +1143,7 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     writable,
                     inputs,
                     inputs_file,
+                    wave,
                     interrupt_flag(),
                 )
             }
@@ -1131,6 +1159,8 @@ fn run(command: Command, as_json: bool) -> Result<output::Answer, CliError> {
                     timeout,
                     inputs,
                     inputs_file,
+                    max_in_flight,
+                    cooldown,
                     argv,
                 );
                 Err(CliError::Sandbox(poet_sandbox::Error::SandboxUnsupported {

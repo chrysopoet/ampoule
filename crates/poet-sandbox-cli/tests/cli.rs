@@ -4245,6 +4245,32 @@ fn fork_swarm_and_session_protocol_match_schema() {
         "cat",
     ]);
     assert_eq!(json_error(&bad_host, 2), "policy_invalid");
+    let bad_wave_zero = run_in(&[
+        "--json",
+        "swarm",
+        "--input",
+        "a",
+        "--max-in-flight",
+        "0",
+        "--",
+        "sh",
+        "-c",
+        "cat",
+    ]);
+    assert_eq!(json_error(&bad_wave_zero, 2), "usage");
+    let bad_cooldown = run_in(&[
+        "--json",
+        "swarm",
+        "--input",
+        "a",
+        "--cooldown",
+        "4ms",
+        "--",
+        "sh",
+        "-c",
+        "cat",
+    ]);
+    assert_eq!(json_error(&bad_cooldown, 2), "usage");
 
     // `ampoule fork` refuses invalid priority or bad secret binding before creating any workspace.
     let bad_priority = run_in(&[

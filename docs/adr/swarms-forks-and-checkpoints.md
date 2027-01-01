@@ -32,6 +32,11 @@ check = "test crates/poet-sandbox-clone/src/layer.rs::checkpoints_save_list_and_
 id = "c6"
 text = "poet-sandbox session checkpoint/checkpoints/rewind/run, poet-sandbox swarm, poet-sandbox fork, and extended vm session JSONL ops match poet-sandbox schema."
 check = "test crates/poet-sandbox-cli/tests/cli.rs::fork_swarm_and_session_protocol_match_schema"
+
+[[claim]]
+id = "c7"
+text = "Wave-paced swarms bound concurrent in-flight clones, enforce inter-wave cooldowns, compose with caller admission controllers and ForkBudget peak limits, and preserve result ordering and per-clone receipts."
+check = "test crates/poet-sandbox-consumer/tests/consumer.rs::a_paced_swarm_bounds_concurrency_enforces_cooldown_and_keeps_order_and_receipts"
 +++
 
 # Warm-World Swarms, Speculative Session Forks, Budgets, and CoW Checkpoints
@@ -42,7 +47,7 @@ check = "test crates/poet-sandbox-cli/tests/cli.rs::fork_swarm_and_session_proto
 
 - **Warm-world keep and parallel swarms (`Session::keep`, `Session::keep_writable`, `Session::swarm`, `ampoule swarm`):**
   - `keep` / `keep_writable` runs a command until it blocks reading empty stdin, snapshots its registers, memory, parked futex/sleep workers (and private layer in writable mode) into the guest scratch directory, and returns a `CloneSource` carrying the snapshot digest and trusted writer identity (protocol 13). Active unparked siblings return `tier_unsupported` (`clones`) without ending the session.
-  - `swarm` launches parallel `ampoule-belljar-runner --clone` processes sharing the snapshot pages copy-on-write (cutting per-clone memory by >80% at 50 clones and wall time by >50% at 10 clones vs. cold boots). Each clone has no network, isolates its writes (reported in `CloneEnd` for writable clones without touching the session workspace), and produces its own signed receipt referencing `clone_of`.
+  - `swarm` launches parallel `ampoule-belljar-runner --clone` processes sharing the snapshot pages copy-on-write (cutting per-clone memory by >80% at 50 clones and wall time by >50% at 10 clones vs. cold boots). `Session::swarm_paced` (via `SwarmWave` / `WavePacer`) and `Session::swarm_with_admission` (via the `SwarmAdmission` port trait, composable with `poet_budget::WaveGate` without coupling `poet-sandbox` to `poet-budget`) bound in-flight clones and inter-wave cooldowns, check `ForkBudget` against peak concurrency rather than total swarm size, and expose `--max-in-flight` / `--cooldown` on `poet-sandbox swarm` and `max_in_flight` / `cooldown_ms` on `vm session` JSONL `swarm` ops. Each clone has no network, isolates its writes (reported in `CloneEnd` for writable clones without touching the session workspace), and produces its own signed receipt referencing `clone_of`.
 - **Speculative session forks (`Session::fork`, `Session::adopt`, `Session::discard`, `ampoule fork`):**
   - One-level speculative clones start asynchronously on predicted byte inputs (default `ClonePriority::Background`, configurable to `Utility` or `Normal`).
   - `adopt(id, call)` returns `Adoption::Matched` with the clone's outcome and signed receipt strictly when `call` matches byte-for-byte and no session command ran since `keep`; otherwise it returns `Adoption::Missed` (`Call` or `Stale`) and asynchronously signals teardown so the caller is not delayed. Forking from an older kept source fails with `fork_stale`; unknown or duplicate IDs fail with `fork_unknown`.

@@ -2,14 +2,17 @@
 //! boot over the root image, check; then run commands in a sandbox session, one after another; then
 //! stop, record. Every failure after the clone deletes the copies and closes the relay.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use crate::fork::Forks;
 use crate::{
-    boot_checked, Adoption, Applied, Changes, Changeset, CheckpointInfo, CloneCommand, CloneSource,
-    Cloner, CommandRecord, Decision, Egress, EgressRules, Error, ForkBudget, ForkId, ForkRequest,
-    Grant, GrantRecord, Guest, GuestCommand, GuestOutcome, GuestReport, IgnoreRules, KeepOutcome,
-    Machine, Receipt, Relay, Usage, Workspace, World,
+    boot_checked, Admission, Adoption, Applied, Changes, Changeset, CheckpointInfo, CloneCommand,
+    CloneRun, CloneSource, Cloner, CommandRecord, Decision, Egress, EgressRules, Error, ForkBudget,
+    ForkId, ForkRequest, ForkResource, Grant, GrantRecord, Guest, GuestCommand, GuestOutcome,
+    GuestReport, IgnoreRules, KeepOutcome, Machine, Receipt, Relay, SwarmAdmission, SwarmWave,
+    Usage, WavePacer, Workspace, World,
 };
 
 #[cfg(feature = "start-profile")]
@@ -693,6 +696,126 @@ impl Session {
         }
         self.check_relay()?;
         Ok(ended)
+    }
+
+    /// Like [`Session::swarm`], pacing clone launches through `wave`: at most
+    /// `wave.max_in_flight()` clones run at once, with at least `wave.cooldown()` between a
+    /// completion and the next admission. Results are returned in the order `clones` was given,
+    /// each with its own changeset and receipt, and [`Session::set_fork_budget`] is checked
+    /// against peak concurrent clones rather than total swarm size.
+    pub fn swarm_paced(
+        &mut self,
+        source: &CloneSource,
+        clones: Vec<CloneCommand>,
+        wave: SwarmWave,
+    ) -> Result<Vec<Result<CloneEnd, Error>>, Error> {
+        let mut pacer = WavePacer::new(wave);
+        self.swarm_with_admission(source, clones, &mut pacer)
+    }
+
+    /// Like [`Session::swarm`], admitting each clone through caller-supplied `admission`.
+    ///
+    /// Keeps `poet-sandbox` decoupled from external schedulers while letting callers compose gates
+    /// such as `poet_budget::WaveGate`. When `admission.max_in_flight()` reports a concurrency
+    /// cap, [`Session::set_fork_budget`] is checked against `clones.len().min(cap)` (at least 1
+    /// when `clones` is non-empty). Results preserve the original order of `clones`.
+    pub fn swarm_with_admission<A: SwarmAdmission + ?Sized>(
+        &mut self,
+        source: &CloneSource,
+        clones: Vec<CloneCommand>,
+        admission: &mut A,
+    ) -> Result<Vec<Result<CloneEnd, Error>>, Error> {
+        const COOLDOWN_SLICE: Duration = Duration::from_millis(5);
+
+        self.check_relay()?;
+        self.forks.check_source(source, self.commands.len())?;
+        let peak = if clones.is_empty() {
+            0
+        } else {
+            admission
+                .max_in_flight()
+                .map_or(clones.len(), |cap| cap.max(1).min(clones.len()))
+        };
+        self.forks
+            .check_budget(source.memory, u64::from(self.request.cpus), peak as u64)?;
+        if clones.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let total = clones.len();
+        let mut results: Vec<Option<Result<CloneEnd, Error>>> = (0..total).map(|_| None).collect();
+        let mut in_flight: VecDeque<(usize, Box<dyn CloneRun>)> = VecDeque::new();
+        let mut relay_failed = false;
+
+        let finish_one = |this: &mut Self,
+                          admission: &mut A,
+                          results: &mut [Option<Result<CloneEnd, Error>>],
+                          idx: usize,
+                          run: Box<dyn CloneRun>| {
+            let ended = run.wait_with_changes().map(|(outcome, usage, changes)| {
+                this.forks.ended(&usage);
+                this.clone_end(&source.command, &source.digest, outcome, usage, changes)
+            });
+            admission.finish(Instant::now());
+            results[idx] = Some(ended);
+        };
+
+        for (idx, clone) in clones.iter().enumerate() {
+            loop {
+                {
+                    let open = self.open.as_ref().ok_or_else(ended)?;
+                    if !open.relay.as_ref().is_some_and(|relay| relay.available()) {
+                        relay_failed = true;
+                        break;
+                    }
+                }
+                match admission.try_admit(Instant::now()) {
+                    Admission::Admit => {
+                        let open = self.open.as_mut().ok_or_else(ended)?;
+                        match open.guest.start_clone(source, clone) {
+                            Ok(run) => in_flight.push_back((idx, run)),
+                            Err(err) => {
+                                admission.finish(Instant::now());
+                                results[idx] = Some(Err(err));
+                            }
+                        }
+                        break;
+                    }
+                    Admission::Full => {
+                        if let Some((done_idx, run)) = in_flight.pop_front() {
+                            finish_one(self, admission, &mut results, done_idx, run);
+                        } else {
+                            return Err(Error::ForkBudgetExceeded {
+                                resource: ForkResource::Forks,
+                                limit: admission.max_in_flight().unwrap_or(0) as u64,
+                                wanted: 1,
+                            });
+                        }
+                    }
+                    Admission::Cooldown(wait) => {
+                        let slice = wait.min(COOLDOWN_SLICE);
+                        if !slice.is_zero() {
+                            std::thread::sleep(slice);
+                        }
+                    }
+                }
+            }
+            if relay_failed {
+                break;
+            }
+        }
+
+        while let Some((done_idx, run)) = in_flight.pop_front() {
+            finish_one(self, admission, &mut results, done_idx, run);
+        }
+        if relay_failed {
+            return Err(self.relay_lost());
+        }
+        self.check_relay()?;
+        Ok(results
+            .into_iter()
+            .map(|entry| entry.expect("every clone produced a result"))
+            .collect())
     }
 
     /// A clone's end, with its own receipt: the session's grants, rules and start checks, the
