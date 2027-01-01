@@ -19,8 +19,9 @@ use poet_sandbox_wire::{read_frame, write_request, Request, RunRequest, WireErro
 use tempfile::TempDir;
 
 use crate::protocol::{
-    kept_files, protocol_of_runner, write_asked, Answer, Asked, CloneArgs, End, RunnerArgs,
-    ANSWER_LIMIT, EXIT_ENTITLEMENT, EXIT_NO_PLATFORM, EXIT_PROTOCOL, EXIT_USAGE, PROTOCOL,
+    kept_files, protocol_of_runner, write_asked, write_read_ahead_file, Answer, Asked, CloneArgs,
+    End, ReadAheadRange, RunnerArgs, ANSWER_LIMIT, EXIT_ENTITLEMENT, EXIT_NO_PLATFORM,
+    EXIT_PROTOCOL, EXIT_USAGE, PROTOCOL,
 };
 use crate::refused;
 
@@ -47,6 +48,7 @@ struct Starter {
     runner: PathBuf,
     sockets: PathBuf,
     boot_timeout: Duration,
+    read_ahead: Vec<ReadAheadRange>,
 }
 
 impl BelljarMachine {
@@ -59,6 +61,7 @@ impl BelljarMachine {
                 runner: runner.into(),
                 sockets: std::env::temp_dir(),
                 boot_timeout: BOOT_TIMEOUT,
+                read_ahead: Vec::new(),
             }),
         }
     }
@@ -77,6 +80,14 @@ impl BelljarMachine {
     /// Changes how long a runner has to pack the world and answer.
     pub fn with_boot_timeout(mut self, timeout: Duration) -> BelljarMachine {
         self.starter().boot_timeout = timeout;
+        self
+    }
+
+    /// Supplies optional image byte ranges to prefetch once via file-descriptor read-ahead
+    /// (`F_RDADVISE`) when a cold world or clone runner starts, without retaining state in
+    /// `poet-vm`.
+    pub fn with_read_ahead(mut self, ranges: Vec<ReadAheadRange>) -> BelljarMachine {
+        self.starter().read_ahead = ranges;
         self
     }
 }
@@ -138,7 +149,17 @@ impl Machine for BelljarMachine {
             missing: format!("a scratch folder in {}", folder.path().display()),
             source,
         })?;
-        let args = RunnerArgs::for_world(world, socket.clone(), scratch.clone());
+        let mut args = RunnerArgs::for_world(world, socket.clone(), scratch.clone());
+        if !self.starter.read_ahead.is_empty() {
+            let read_ahead = folder.path().join("read-ahead.txt");
+            write_read_ahead_file(&read_ahead, &self.starter.read_ahead).map_err(|source| {
+                Error::SandboxUnavailable {
+                    missing: format!("writing read-ahead ranges in {}", folder.path().display()),
+                    source,
+                }
+            })?;
+            args.read_ahead = Some(read_ahead);
+        }
         let shared = args.shared_paths();
         let service = self.starter.start(args.to_command_line(), &socket)?;
         Ok(Box::new(BelljarGuest {
@@ -744,13 +765,24 @@ impl Guest for BelljarGuest {
     ) -> Result<Box<dyn CloneRun>, Error> {
         let folder = self.starter.folder()?;
         let socket = folder.path().join("a.sock");
-        let args = CloneArgs {
+        let mut args = CloneArgs {
             socket: socket.clone(),
             state: source.state.clone(),
             image: source.image.clone(),
             shared: self.shared.clone(),
             priority: command.priority,
+            read_ahead: None,
         };
+        if !self.starter.read_ahead.is_empty() {
+            let read_ahead = folder.path().join("read-ahead.txt");
+            write_read_ahead_file(&read_ahead, &self.starter.read_ahead).map_err(|source| {
+                Error::SandboxUnavailable {
+                    missing: format!("writing read-ahead ranges in {}", folder.path().display()),
+                    source,
+                }
+            })?;
+            args.read_ahead = Some(read_ahead);
+        }
         let mut service = self.starter.start(args.to_command_line(), &socket)?;
         let sent = UnixStream::connect(&socket).and_then(|mut stream| {
             let request = match self.identities.get(&source.state) {

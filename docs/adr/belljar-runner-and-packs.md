@@ -42,6 +42,11 @@ check = "test crates/poet-sandbox-clone/tests/contract.rs::a_copy_read_with_laye
 id = "c8"
 text = "Warming the receipt key in parallel with world boot preserves signature verification and identical public keys."
 check = "test crates/poet-sandbox-receipt/tests/receipt.rs::a_warmed_key_signs_a_receipt_that_verifies_and_has_the_same_public_key"
+
+[[claim]]
+id = "c9"
+text = "Caller-supplied cold read-ahead byte ranges are passed once at runner startup for both worlds and clones via HvfPlatform::read_ahead_image without retaining state in poet-vm."
+check = "test crates/poet-sandbox-engine/tests/runner.rs::cold_read_ahead_ranges_are_passed_once_at_startup_for_world_and_clone"
 +++
 
 # Belljar Process-VM Runner, Consolidated Toolchain Packs, and Single-Clone Builds
@@ -60,6 +65,7 @@ check = "test crates/poet-sandbox-receipt/tests/receipt.rs::a_warmed_key_signs_a
   - Workspace layers use overlayfs conventions (`ampoule-upper`: whiteouts, opaque xattrs, mode attributes) so `LayerWorkspace` reads changes in proportion to writes rather than project size. Copy snapshots use `belljar-image`'s bulk directory walk (`getattrlistbulk` on macOS) with zero duplicate walkers.
   - Outbound connections cross `belljar`'s boundary port to the `spile` relay socket or granted loopback ports (`ECONNREFUSED`/`ENETUNREACH` otherwise); the relay CA is appended to a copy of the root image's trust bundle. World peak memory is reported separately as `world_peak_memory_bytes`.
 - **Background receipt key warming (`ReceiptKey::warm`):** `Vm::prepare` warms the hybrid signing key on a background thread while the world boots, hiding ~18–20 ms of one-time setup latency on short runs.
+- **One-shot cold image read-ahead (`BelljarMachine::with_read_ahead` / `--read-ahead`):** callers can pass `ReadAheadRange` byte ranges (e.g., coalesced `poet_vm_image::ReadSet::ranges` tuples across `Image`, `Base`, or `Shared(idx)`). Both world and clone runners issue a single `HvfPlatform::read_ahead_image` (`F_RDADVISE`) call on startup before accepting requests, adding `0.000 MiB` extra footprint and retaining zero read-set state inside `poet-vm`.
 - **Consolidated `ampoule-packs` and deterministic disk images (`ampoule-carboy`):**
   - Toolchain detection, lockfiles, store, and installers (`apk` userland, `rust`, `node`, `python`, `go`) live inside `crates/ampoule-packs` with zero `unsafe` code, replacing the retired standalone `potion` dependency and hand-maintained catalog. On macOS, case-sensitive packs build on a sparse case-sensitive APFS disk image.
   - `ampoule-carboy` implements `DiskWriter` using `belljar-image`, `belljar-layer`, and `belljar-erofs` (replacing `rust-fs-erofs`), stamping both image and sidecar SHA-256 digests plus a pinned producer version; verified packs skip re-hashing until metadata changes.

@@ -33,8 +33,8 @@ use crate::apply::{check_seed_folder, seed_folder, write_changes, Lower, Target}
 use crate::command::{environment, find_program, lookup, path_of};
 use crate::compose::{Composed, ImageBytes, ImageSource, OverlaySource, Place};
 use crate::protocol::{
-    kept_files, read_asked, Answer, Asked, CloneArgs, End, GrantArg, OverlayArg, RunnerArgs,
-    ANSWER_LIMIT, EXIT_FAILED, OUTPUT_PIECE,
+    kept_files, read_asked, read_read_ahead_file, Answer, Asked, CloneArgs, End, GrantArg,
+    OverlayArg, RunnerArgs, ANSWER_LIMIT, EXIT_FAILED, OUTPUT_PIECE,
 };
 use crate::terminal::{signal_of, Controller, Pty};
 
@@ -1096,12 +1096,116 @@ fn watch_connection(connection: &UnixStream, cancel: &Cancel) -> Result<(), Fail
     Ok(())
 }
 
-/// Packs the world of `args`, then answers on its socket until the process is stopped. Returns only
-/// when it cannot go on.
+/// One-shot file-descriptor image read-ahead implemented by platforms that support it.
+///
+/// Callers pass read-set byte ranges once on cold startup; implementations advise the host page
+/// cache (`F_RDADVISE`) and retain no read-set state between runs.
+pub trait ReadAhead {
+    /// Advises the host page cache to prefetch `ranges` of `world`'s image files, returning the
+    /// number of advisory calls issued.
+    fn read_ahead_image(
+        &self,
+        _world: &poet_vm::World,
+        _ranges: &[(poet_vm_image::Holder, u64, u64)],
+    ) -> Result<usize, poet_vm::Error> {
+        Ok(0)
+    }
+}
+
+impl ReadAhead for poet_vm_hvf::HvfPlatform {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    fn read_ahead_image(
+        &self,
+        world: &poet_vm::World,
+        ranges: &[(poet_vm_image::Holder, u64, u64)],
+    ) -> Result<usize, poet_vm::Error> {
+        poet_vm_hvf::HvfPlatform::read_ahead_image(self, world, ranges)
+    }
+}
+
+fn load_read_ahead(
+    read_ahead: Option<&Path>,
+) -> Result<Vec<(poet_vm_image::Holder, u64, u64)>, Failure> {
+    let Some(path) = read_ahead else {
+        return Ok(Vec::new());
+    };
+    let ranges = read_read_ahead_file(path).map_err(|e| failed("reading read-ahead ranges", e))?;
+    Ok(ranges
+        .into_iter()
+        .filter(|range| range.len > 0)
+        .map(|range| range.into_holder_tuple())
+        .collect())
+}
+
+fn prefetch_ranges<P: ReadAhead + ?Sized>(
+    platform: &P,
+    image: Option<&Path>,
+    base: Option<&Path>,
+    shared: &[PathBuf],
+    tuples: &[(poet_vm_image::Holder, u64, u64)],
+) -> Result<(), Failure> {
+    if tuples.is_empty() {
+        return Ok(());
+    }
+    let mut prefetch_world = poet_vm::World::at(Vec::new());
+    if let Some(image) = image {
+        prefetch_world = prefetch_world.image(image);
+    }
+    if let Some(base) = base {
+        prefetch_world = prefetch_world.base(base);
+    }
+    for shared_path in shared {
+        prefetch_world = prefetch_world.shared(shared_path);
+    }
+    platform
+        .read_ahead_image(&prefetch_world, tuples)
+        .map_err(|e| failed("prefetching image read-ahead ranges", e))?;
+    Ok(())
+}
+
+/// Packs the world of `args`, then answers on its socket until the process is stopped. Returns
+/// only when it cannot go on.
 pub fn serve(args: RunnerArgs, platform: &mut dyn Platform) -> Result<(), Failure> {
     let socket = args.socket.clone();
+    let _ = load_read_ahead(args.read_ahead.as_deref())?;
     let mut world = WorldState::new(args)?;
     world.pack()?;
+    serve_world(socket, &mut world, platform)
+}
+
+/// Like [`serve`], issuing any one-shot cold read-ahead hints through `platform` (shared images
+/// before packing so metadata and data prefetch overlap with startup; packed/base ranges once the
+/// image exists).
+pub fn serve_with_read_ahead<P: Platform + ReadAhead>(
+    args: RunnerArgs,
+    platform: &mut P,
+) -> Result<(), Failure> {
+    let socket = args.socket.clone();
+    let shared_paths = args.shared_paths();
+    let ranges = load_read_ahead(args.read_ahead.as_deref())?;
+    let (shared_ranges, packed_ranges): (Vec<_>, Vec<_>) = ranges
+        .into_iter()
+        .partition(|(holder, _, _)| matches!(holder, poet_vm_image::Holder::Shared(_)));
+    // Issue shared-image F_RDADVISE hints before WorldState::new and world.pack() touch the
+    // cold root/disk/seed images, so async NVMe read-ahead overlaps with startup and packing.
+    prefetch_ranges(platform, None, None, &shared_paths, &shared_ranges)?;
+    let mut world = WorldState::new(args)?;
+    world.pack()?;
+    prefetch_ranges(
+        platform,
+        Some(&world.image_path),
+        world.base_path.as_deref(),
+        &[],
+        &packed_ranges,
+    )?;
+    serve_world(socket, &mut world, platform)
+}
+
+fn serve_world(
+    socket: PathBuf,
+    world: &mut WorldState,
+    platform: &mut dyn Platform,
+) -> Result<(), Failure> {
     let listener = UnixListener::bind(&socket).map_err(|e| failed("opening the socket", e))?;
     for connection in listener.incoming() {
         let Ok(mut connection) = connection else {
@@ -1139,10 +1243,26 @@ pub fn priority_of(priority: ClonePriority) -> poet_vm::Priority {
     }
 }
 
-/// Answers on the socket of `args` as the runner of one clone of a kept command: a ping at once, and
-/// the clone's run when the host sends its input, with the output of both streams together. Returns
-/// only when it cannot go on.
+/// Answers on the socket of `args` as the runner of one clone of a kept command: answers a ping at
+/// once, and runs the clone when the host sends its input, with the output of both streams
+/// together. Returns only when it cannot go on.
 pub fn serve_clone(args: CloneArgs, platform: &mut dyn Platform) -> Result<(), Failure> {
+    let _ = load_read_ahead(args.read_ahead.as_deref())?;
+    serve_clone_loop(args, platform)
+}
+
+/// Like [`serve_clone`], issuing any one-shot cold read-ahead hints through `platform` before
+/// advertising readiness on the clone socket.
+pub fn serve_clone_with_read_ahead<P: Platform + ReadAhead>(
+    args: CloneArgs,
+    platform: &mut P,
+) -> Result<(), Failure> {
+    let ranges = load_read_ahead(args.read_ahead.as_deref())?;
+    prefetch_ranges(platform, Some(&args.image), None, &args.shared, &ranges)?;
+    serve_clone_loop(args, platform)
+}
+
+fn serve_clone_loop(args: CloneArgs, platform: &mut dyn Platform) -> Result<(), Failure> {
     let listener = UnixListener::bind(&args.socket).map_err(|e| failed("opening the socket", e))?;
     for connection in listener.incoming() {
         let Ok(mut connection) = connection else {
