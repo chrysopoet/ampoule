@@ -256,7 +256,7 @@ pub(crate) fn run(command: Command, as_json: bool) -> Result<output::Answer, Cli
             let document = schema::document();
             Ok(output::Answer {
                 exit: 0,
-                text: output::json_text(&document),
+                text: output::pretty_json_text(&document),
                 report: None,
                 json: document,
             })

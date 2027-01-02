@@ -16,8 +16,26 @@ pub struct Answer {
 }
 
 pub fn json_text(value: &Json) -> String {
+    format!("{}\n", serde_json::to_string(value).unwrap_or_default())
+}
+
+pub fn pretty_json_text(value: &Json) -> String {
     format!(
         "{}\n",
         serde_json::to_string_pretty(value).unwrap_or_default()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn json_text_is_compact_single_line() {
+        let value = json!({"ok": true, "nested": {"count": 3}});
+        let compact = json_text(&value);
+        assert_eq!(compact.lines().count(), 1);
+        assert!(compact.len() < pretty_json_text(&value).len());
+    }
 }
