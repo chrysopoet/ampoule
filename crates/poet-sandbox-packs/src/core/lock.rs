@@ -149,7 +149,7 @@ impl Lock {
     /// back as the same lock.
     pub fn render(&self) -> String {
         let mut text = String::from(
-            "# The packs this project uses, each by its digest. Written by potion.\nlock = 1\n",
+            "# The packs this project uses, each by its digest. Written by poet-sandbox-packs.\nlock = 1\n",
         );
         for p in &self.packs {
             text.push_str(&format!(

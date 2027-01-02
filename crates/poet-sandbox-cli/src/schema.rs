@@ -396,10 +396,10 @@ fn vm_run_output() -> Json {
                     "peak_footprint_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "macOS: its lifetime peak physical footprint, which counts the guest's memory that resident memory leaves out. Null elsewhere."},
                     "group_peak_memory_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "Linux and Windows: the sum of the peak resident memory of its group's processes at the stop. Null on macOS."},
                     "group_peak_footprint_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "macOS: the sum of the lifetime peak footprints of its group's processes at the stop. Null elsewhere."},
-                    "world_peak_memory_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "The most memory the world itself held at once over its commands, apart from the process that holds it, as belljar reports it."}
+                    "world_peak_memory_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "The most memory the world itself held at once over its commands, apart from the process that holds it, as poet-vm reports it."}
                 }},
             "receipt": {"type": "object", "additionalProperties": false, "properties": {
-                "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the root image the world ran over: potion's userland pack."},
+                "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the root image the world ran over: the userland pack."},
                 "grants": {"type": "array", "description": "The folders the guest had, the workspace first, each a live share.", "items": {"type": "object", "required": ["host", "guest", "access"], "additionalProperties": false, "properties": {
                     "host": {"type": "string"},
                     "guest": {"type": "string"},
@@ -416,9 +416,9 @@ fn vm_run_output() -> Json {
                     "port": {"type": "integer", "minimum": 1, "maximum": 65535}
                 }}},
                 "toolchains": {"type": "array", "description": "The toolchain packs the guest mounted, each as a read-only disk.", "items": {"type": "object", "required": ["tool", "version", "digest", "image_digest"], "additionalProperties": false, "properties": {
-                    "tool": {"type": "string", "description": "The kind of the pack, as potion names it."},
+                    "tool": {"type": "string", "description": "The kind of the pack, as poet-sandbox-packs names it."},
                     "version": {"type": "string"},
-                    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "potion's digest of the pack, which the lock names."},
+                    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The pack digest recorded in the lock."},
                     "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the pack's disk image, which the guest ran."}
                 }}},
                 "seeds": {"type": "array", "description": "The seeds the guest was shown, each read only at its path; what the guest wrote there was never applied.", "items": {"type": "object", "required": ["path", "digest"], "additionalProperties": false, "properties": {
@@ -471,7 +471,7 @@ fn lock_schema() -> Json {
                     "kind": {"enum": ["rust", "node", "go", "python", "userland"]},
                     "version": {"type": "string"},
                     "arch": {"enum": ["aarch64", "x86_64"]},
-                    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "potion's digest of the pack, which the lock names."},
+                    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The pack digest recorded in the lock."},
                     "image_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the pack's disk image on this machine."},
                     "source": {"enum": ["locked", "kept"], "description": "locked: built on this machine and written to the lock now; kept: the lock named it and this machine kept it, so nothing was built."}
                 }
@@ -484,7 +484,7 @@ fn lock_schema() -> Json {
 fn lock_file_schema() -> Json {
     json!({
         "type": "string",
-        "description": "The lock file beside a policy file (its path with the extension `lock`), written by a run or by `toolchain lock` and never by hand: potion's lock, TOML with `lock = 1` and one `[[pack]]` table for each kind and architecture, with `kind`, `version`, `arch` and `digest` (potion's digest of the pack, 64 lowercase hex digits). A run builds a pack the lock names only when this machine does not keep it, and refuses one that builds with another digest.",
+        "description": "The lock file beside a policy file (its path with the extension `lock`), written by a run or by `toolchain lock` and never by hand: the pack lock, TOML with `lock = 1` and one `[[pack]]` table for each kind and architecture, with `kind`, `version`, `arch` and `digest` (the pack digest, 64 lowercase hex digits). A run builds a pack the lock names only when this machine does not keep it, and refuses one that builds with another digest.",
     })
 }
 
@@ -589,13 +589,13 @@ fn kept_schemas() -> Vec<(&'static str, Json)> {
     ]
 }
 
-/// The schema of the receipt's boundary log: a touchmark chain record of the run's network
+/// The schema of the receipt's boundary log: a poet-seal chain record of the run's network
 /// decisions.
 fn boundary_log() -> Json {
     json!({"type": "object", "required": ["form", "events", "count", "head", "seal"], "additionalProperties": false,
-    "description": "The boundary log: every network decision of the run, in order, as a touchmark chain sealed with the key that signed the receipt. Each event's link is the SHA-512 of the link before it (64 zero bytes for the first) and the event's canonical bytes; `head` is the last link, and the seal signs `count` and `head`. `receipt verify` checks it before the signature, and names the first decision that differs.",
+    "description": "The boundary log: every network decision of the run, in order, as a poet-seal chain sealed with the key that signed the receipt. Each event's link is the SHA-512 of the link before it (64 zero bytes for the first) and the event's canonical bytes; `head` is the last link, and the seal signs `count` and `head`. `receipt verify` checks it before the signature, and names the first decision that differs.",
     "properties": {
-        "form": {"const": "touchmark-chain-1"},
+        "form": {"const": "poet-seal-chain-1"},
         "events": {"type": "array", "items": {"type": "object", "required": ["event", "link"], "additionalProperties": false, "properties": {
             "event": {"type": "object", "required": ["host", "port", "path", "allowed", "allowed_by", "address", "substitutions"], "additionalProperties": false, "properties": {
                 "host": {"type": "string"},

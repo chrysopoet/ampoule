@@ -12,8 +12,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-poet-sandbox-wire = { version = "0.2.1", path = "../poet-sandbox-wire" }
+poet-sandbox-wire = { version = "0.3.0", path = "../poet-sandbox-wire" }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
 proptest = { version = "1", default-features = false, features = ["std"] }

@@ -261,7 +261,7 @@ impl fmt::Display for PackError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PackError::Unknown { reference, reason } => {
-                write!(f, "{reference} is no pack potion serves: {reason}")
+                write!(f, "{reference} is no pack poet-sandbox-packs serves: {reason}")
             }
             PackError::InstallFailed { reference, cause } => {
                 write!(f, "{reference} was not installed: {}", install_cause(cause))

@@ -585,7 +585,7 @@ fn a_command_reaches_an_allowed_host_through_the_relay_and_no_other() {
             "-O",
             "-",
             "--header",
-            "Authorization: Bearer ampoule-placeholder-TOKEN",
+            "Authorization: Bearer poet-sandbox-placeholder-TOKEN",
             "http://stand-in.test/data",
         ]))
         .unwrap();
@@ -747,21 +747,21 @@ fn a_layer_shows_the_callers_folder_under_its_upper_folder_and_takes_the_writes_
     let world = World {
         overlay: Some(Overlay {
             target: "/work".into(),
-            lower: "/.ampoule/lower".into(),
-            upper: format!("/.ampoule/layer/{LAYER_UPPER}"),
-            work: "/.ampoule/layer/work".into(),
+            lower: "/.poet-sandbox/lower".into(),
+            upper: format!("/.poet-sandbox/layer/{LAYER_UPPER}"),
+            work: "/.poet-sandbox/layer/work".into(),
             hide: Default::default(),
             seeds: vec![],
         }),
         ..Real.world(vec![
             Grant {
                 host: lower.clone(),
-                guest: "/.ampoule/lower".into(),
+                guest: "/.poet-sandbox/lower".into(),
                 access: Access::ReadOnly,
             },
             Grant {
                 host: layer.clone(),
-                guest: "/.ampoule/layer".into(),
+                guest: "/.poet-sandbox/layer".into(),
                 access: Access::ReadWrite,
             },
         ])

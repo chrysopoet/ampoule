@@ -55,7 +55,7 @@ codes! {
     GitUnavailable => "git_unavailable", Error::GitUnavailable(io::Error::other("example"));
     BranchExists => "branch_exists", Error::BranchExists { name: "feature".to_string() };
     BranchInvalid => "branch_invalid", Error::BranchInvalid { name: "a..b".to_string() };
-    TierUnsupported => "tier_unsupported", Error::TierUnsupported { tier: "belljar", feature: TierFeature::Clones };
+    TierUnsupported => "tier_unsupported", Error::TierUnsupported { tier: "poet-vm", feature: TierFeature::Clones };
     ForkUnknown => "fork_unknown", Error::ForkUnknown { fork: 3 };
     ForkStale => "fork_stale", Error::ForkStale { digest: "c".repeat(64) };
     ForkBudgetExceeded => "fork_budget_exceeded", Error::ForkBudgetExceeded { resource: ForkResource::Memory, limit: 1 << 30, wanted: (1 << 30) + (20 << 20) };
@@ -321,7 +321,7 @@ pub enum Error {
     },
     /// The machine's tier cannot give what the world or the command asks for. Nothing ran.
     TierUnsupported {
-        /// The tier, such as `belljar`.
+        /// The tier, such as `poet-vm`.
         tier: &'static str,
         /// What it cannot give.
         feature: TierFeature,

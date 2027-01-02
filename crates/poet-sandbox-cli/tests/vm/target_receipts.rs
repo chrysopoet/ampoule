@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const GO: &str = "8175eb7c755743b8e3b4981432e93a80021e5c0dd23dfe8582db38d6e3007008";
-const BUILD: &str = include_str!("../../../poet-sandbox-vm/measurements/worlds/target-build.sh");
+const BUILD: &str = include_str!("target-build.sh");
 
 #[test]
 #[ignore = "signed local runner and pinned Go and userland packs"]
@@ -15,7 +15,11 @@ fn linux_arm64() {
     assert!(Command::new("cp")
         .args(["-c", "-R", "-p"])
         .arg(source.join(GO))
-        .arg(room.home.join(".chrysopoet/ampoule/toolchains").join(GO))
+        .arg(
+            room.home
+                .join(".chrysopoet/poet-sandbox/toolchains")
+                .join(GO),
+        )
         .status()
         .unwrap()
         .success());

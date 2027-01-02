@@ -26,7 +26,7 @@ fn world(lower: &Path, hide: Hide) -> World {
         image_digest: "0".repeat(64),
         grants: vec![Grant {
             host: lower.to_path_buf(),
-            guest: "/.ampoule/lower".into(),
+            guest: "/.poet-sandbox/lower".into(),
             access: Access::ReadOnly,
         }],
         memory_mib: 512,
@@ -37,9 +37,9 @@ fn world(lower: &Path, hide: Hide) -> World {
         proxy_port: poet_sandbox::DEFAULT_PROXY_PORT,
         overlay: Some(Overlay {
             target: "/work".into(),
-            lower: "/.ampoule/lower".into(),
-            upper: "/.ampoule/layer/upper".into(),
-            work: "/.ampoule/layer/work".into(),
+            lower: "/.poet-sandbox/lower".into(),
+            upper: "/.poet-sandbox/layer/upper".into(),
+            work: "/.poet-sandbox/layer/work".into(),
             hide,
             seeds: vec![],
         }),

@@ -352,7 +352,7 @@ fn temp_path(name: &str) -> std::path::PathBuf {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     std::env::temp_dir().join(format!(
-        "potion-contract-{name}-{}-{}",
+        "poet-packs-contract-{name}-{}-{}",
         std::process::id(),
         COUNT.fetch_add(1, Ordering::Relaxed)
     ))
@@ -528,7 +528,7 @@ pub fn installer_contract(installer: &dyn crate::core::Installer, version: &str)
     let world = FakeWorld::new(Behaviour::Writes(files.clone()));
     let store = FakeStore::new();
     let scratch = std::env::temp_dir().join(format!(
-        "potion-contract-{}-{}",
+        "poet-packs-contract-{}-{}",
         std::process::id(),
         installer.kind().name()
     ));

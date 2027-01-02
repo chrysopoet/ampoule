@@ -23,7 +23,7 @@ case "$(uname -m)" in
 esac
 name="node-v$v-linux-$a"
 base="https://nodejs.org/dist/v$v"
-dl="$PWD/.potion-download"
+dl="$PWD/.poet-packs-download"
 rm -rf "$dl"
 mkdir -p "$dl/unpack"
 wget -q -O "$dl/$name.tar.gz" "$base/$name.tar.gz"
@@ -77,7 +77,7 @@ impl Installer for NodeInstaller {
                 "sh".to_string(),
                 "-c".to_string(),
                 SCRIPT.to_string(),
-                "potion-node".to_string(),
+                "poet-packs-node".to_string(),
                 version,
             ],
             hosts: vec![HOST.to_string()],

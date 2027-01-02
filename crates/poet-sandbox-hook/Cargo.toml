@@ -17,9 +17,9 @@ path = "src/main.rs"
 
 [dependencies]
 serde_json.workspace = true
-toml = "0.8"
+toml = { workspace = true, features = ["display"] }
 
 [dev-dependencies]
 jsonschema = "0.64"
 proptest = "1"
-tempfile = "3"
+tempfile.workspace = true

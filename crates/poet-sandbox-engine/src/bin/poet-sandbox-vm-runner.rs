@@ -40,7 +40,7 @@ fn main() {
     let mut platform = match poet_vm_hvf::HvfPlatform::new() {
         Ok(platform) => platform,
         Err(poet_vm::Error::NoPlatform) => {
-            eprintln!("poet-sandbox-vm-runner: this system has no belljar platform");
+            eprintln!("poet-sandbox-vm-runner: this system has no poet-vm platform");
             std::process::exit(EXIT_NO_PLATFORM)
         }
         Err(error) => {
@@ -105,6 +105,6 @@ fn has_hypervisor_entitlement() -> bool {
 
 #[cfg(not(unix))]
 fn main() {
-    eprintln!("poet-sandbox-vm-runner: this system has no belljar platform");
+    eprintln!("poet-sandbox-vm-runner: this system has no poet-vm platform");
     std::process::exit(poet_sandbox_engine::protocol::EXIT_NO_PLATFORM);
 }

@@ -12,33 +12,33 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
-poet-sandbox-policy = { version = "0.2.1", path = "../poet-sandbox-policy" }
-poet-sandbox-data = { version = "0.2.1", path = "../poet-sandbox-data" }
-poet-sandbox-receipt = { version = "0.2.1", path = "../poet-sandbox-receipt" }
-poet-sandbox-secrets = { version = "0.2.1", path = "../poet-sandbox-secrets" }
-poet-sandbox-packs = { version = "0.2.1", path = "../poet-sandbox-packs" }
-poet-sandbox-channel = { version = "0.2.1", path = "../poet-sandbox-channel" }
+poet-sandbox = { version = "0.3.0", path = "../poet-sandbox" }
+poet-sandbox-policy = { version = "0.3.0", path = "../poet-sandbox-policy" }
+poet-sandbox-data = { version = "0.3.0", path = "../poet-sandbox-data" }
+poet-sandbox-receipt = { version = "0.3.0", path = "../poet-sandbox-receipt" }
+poet-sandbox-secrets = { version = "0.3.0", path = "../poet-sandbox-secrets" }
+poet-sandbox-packs = { version = "0.3.0", path = "../poet-sandbox-packs" }
+poet-sandbox-channel = { version = "0.3.0", path = "../poet-sandbox-channel" }
 serde_json.workspace = true
 # The file beside each seed's image: its label, path and time (ADR zkbg). The same version as
 # poet-sandbox-policy's, so the build holds one.
-toml = "0.8"
+toml = { workspace = true, features = ["display"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-poet-sandbox-keychain = { version = "0.2.1", path = "../poet-sandbox-keychain" }
+poet-sandbox-keychain = { version = "0.3.0", path = "../poet-sandbox-keychain" }
 
 # The VM sandbox's platform adapters (Unix, ADR cz6e).
 [target.'cfg(unix)'.dependencies]
 poet-proc-process.workspace = true
-poet-sandbox-clone = { version = "0.2.1", path = "../poet-sandbox-clone" }
+poet-sandbox-clone = { version = "0.3.0", path = "../poet-sandbox-clone" }
 # The machine: poet-vm's process VM (ADRs nbn5, kk9u).
-poet-sandbox-engine = { version = "0.2.1", path = "../poet-sandbox-engine" }
-poet-sandbox-relay = { version = "0.2.1", path = "../poet-sandbox-relay" }
-poet-sandbox-download = { version = "0.2.1", path = "../poet-sandbox-download" }
-poet-sandbox-image = { version = "0.2.1", path = "../poet-sandbox-image" }
-tempfile = "3"
+poet-sandbox-engine = { version = "0.3.0", path = "../poet-sandbox-engine" }
+poet-sandbox-relay = { version = "0.3.0", path = "../poet-sandbox-relay" }
+poet-sandbox-download = { version = "0.3.0", path = "../poet-sandbox-download" }
+poet-sandbox-image = { version = "0.3.0", path = "../poet-sandbox-image" }
+tempfile.workspace = true
 
 [dev-dependencies]
-poet-sandbox-policy = { version = "0.2.1", path = "../poet-sandbox-policy" }
-poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }
-tempfile = "3"
+poet-sandbox-policy = { version = "0.3.0", path = "../poet-sandbox-policy" }
+poet-sandbox-testkit = { version = "0.3.0", path = "../poet-sandbox-testkit" }
+tempfile.workspace = true

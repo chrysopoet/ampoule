@@ -1,9 +1,0 @@
-toolchains = ["rust@1.100.1", "gcc@16.2.0"]
-image_digest = "3d009f5996fb7a321c122fbc8526c1d0e1fba4b9648e77e3ea0cda6c9544728c"
-memory_mib = 8192
-cpus = 14
-
-[[grants]]
-host = "/tmp/ampoule-0056/build/vendor"
-guest = "/vendor"
-access = "ro"

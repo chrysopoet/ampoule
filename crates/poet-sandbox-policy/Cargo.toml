@@ -12,17 +12,17 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
-poet-sandbox-packs = { version = "0.2.1", path = "../poet-sandbox-packs" }
+poet-sandbox = { version = "0.3.0", path = "../poet-sandbox" }
+poet-sandbox-packs = { version = "0.3.0", path = "../poet-sandbox-packs" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json.workspace = true
 # The network section (`hosts`, `secrets`) is read by poet-proxy's parser, from the table this crate
 # parses; `take` reads a `toml` 0.8 table, so this crate uses the same major.
 poet-proxy-toml.workspace = true
-toml = "0.8"
+toml = { workspace = true, features = ["display"] }
 
 [dev-dependencies]
 # The tests compare the policy's section with the one poet-proxy's parser reads alone.
 jsonschema = "0.64"
 proptest = { version = "1", default-features = false, features = ["std"] }
-tempfile = "3"
+tempfile.workspace = true

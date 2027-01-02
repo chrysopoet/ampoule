@@ -108,7 +108,7 @@ fn check_before_clone() {
     let saved = vm.snapshot(&parent, &state).expect("snapshot");
     assert!(saved.output.is_empty());
     let bytes = std::fs::read(&state).expect("snapshot bytes");
-    let placeholder = b"ampoule-placeholder-TOKEN";
+    let placeholder = b"poet-sandbox-placeholder-TOKEN";
     assert!(bytes.windows(placeholder.len()).any(|s| s == placeholder));
     assert!(!contains(&bytes));
     assert!(!contains(&std::fs::read(&image).expect("disk bytes")));

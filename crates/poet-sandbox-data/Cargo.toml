@@ -17,4 +17,4 @@ poet-workspace-fs.workspace = true
 poet-workspace-prompt.workspace = true
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true

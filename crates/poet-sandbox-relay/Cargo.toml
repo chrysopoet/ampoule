@@ -12,10 +12,10 @@ repository.workspace = true
 workspace = true
 
 [target.'cfg(unix)'.dependencies]
-poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
+poet-sandbox = { version = "0.3.0", path = "../poet-sandbox" }
 # The relay itself.
 poet-proxy-relay.workspace = true
-tempfile = "3"
+tempfile.workspace = true
 
 [features]
 # Lets tests reach a stand-in server on this machine, through `RelayEgress::with_local_resolver`, which
@@ -24,6 +24,6 @@ test-stand-ins = ["poet-proxy-relay/test-stand-ins"]
 
 [dev-dependencies]
 # This crate's own tests use the feature above.
-poet-sandbox-relay = { version = "0.2.1", path = ".", features = ["test-stand-ins"] }
-poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }
-tempfile = "3"
+poet-sandbox-relay = { version = "0.3.0", path = ".", features = ["test-stand-ins"] }
+poet-sandbox-testkit = { version = "0.3.0", path = "../poet-sandbox-testkit" }
+tempfile.workspace = true

@@ -32,7 +32,7 @@ pub const REPOSITORY: &str = "https://packages.wolfi.dev/os";
 /// it, as `NAME-VERSION.apk`. [`bootstrap::write_image`] keeps there every package file it
 /// fetched, so a first install roots in an image that holds the files it needs. A userland pack
 /// holds no such folder, so an install rooted in one fetches.
-pub const HELD: &str = "/var/cache/potion-apk";
+pub const HELD: &str = "/var/cache/poet-packs-apk";
 
 /// A package at its pinned version, with the SHA-256 of its file, `name-version.apk`, for each
 /// architecture.
@@ -75,7 +75,7 @@ repo=https://packages.wolfi.dev/os
 arch=$(uname -m)
 held=$1
 shift
-boot="$PWD/.potion-boot"
+boot="$PWD/.poet-packs-boot"
 rm -rf "$boot"
 mkdir -p "$boot/root" "$boot/files"
 fetch() {
@@ -189,7 +189,7 @@ impl Installer for ApkInstaller {
             "sh".to_string(),
             "-c".to_string(),
             SCRIPT.to_string(),
-            "potion-apk".to_string(),
+            "poet-packs-apk".to_string(),
             HELD.to_string(),
         ];
         let pinned = |p: &Package| {

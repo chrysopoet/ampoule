@@ -6,7 +6,7 @@ set -euo pipefail
 
 TARBALL=""
 FORMULA=""
-REUSE_IMAGES=0
+REUSE_PACKS=0
 MAX_SECS=60
 
 usage() {
@@ -16,7 +16,7 @@ Usage: packaging/macos/verify-install.sh --tarball PATH [OPTIONS]
 Options:
   --tarball PATH   Path to poet-sandbox-<ver>-aarch64-apple-darwin.tar.gz (required)
   --formula PATH   Optional Formula/poet-sandbox.rb to verify via local Homebrew install
-  --reuse-images   Pre-populate the isolated HOME with cached userland images from the host HOME
+  --reuse-packs    Pre-populate the isolated HOME with cached toolchain packs from the host HOME
                    (simulates warm network / offline verification)
   --max-secs N     Maximum allowed seconds for first-run `poet-sandbox run` (default: 60)
   -h, --help       Show this help
@@ -27,7 +27,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --tarball) TARBALL="$2"; shift 2 ;;
         --formula) FORMULA="$2"; shift 2 ;;
-        --reuse-images|--reuse-packs) REUSE_IMAGES=1; shift ;;
+        --reuse-packs) REUSE_PACKS=1; shift ;;
         --max-secs) MAX_SECS="$2"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "verify-install.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -53,12 +53,11 @@ cleanup() {
     if [ -n "$TEMP_TAP_DIR" ] && [ -d "$TEMP_TAP_DIR" ]; then
         rm -rf "$TEMP_TAP_DIR"
     fi
-    for sid_file in "$WORK"/home-*/.chrysopoet/poet-sandbox/store-id "$WORK"/home-*/.chrysopoet/ampoule/store-id; do
+    for sid_file in "$WORK"/home-*/.chrysopoet/poet-sandbox/store-id; do
         [ -f "$sid_file" ] || continue
         local sid
         sid="$(cat "$sid_file")"
         security delete-generic-password -s poet-sandbox -a "${sid}/receipt-key-rfc10073" >/dev/null 2>&1 || true
-        security delete-generic-password -s ampoule -a "${sid}/receipt-key-rfc10073" >/dev/null 2>&1 || true
     done
     rm -rf "$WORK"
 }
@@ -84,14 +83,12 @@ run_install_checks() {
     local test_home="$WORK/home-$label"
     local proj="$WORK/proj-$label"
     mkdir -p "$test_home" "$proj"
-    if [ "$REUSE_IMAGES" -eq 1 ]; then
-        for src_dir in "$ORIG_HOME/.chrysopoet/poet-sandbox/images" "$ORIG_HOME/.chrysopoet/ampoule/images"; do
-            if [ -d "$src_dir" ]; then
-                mkdir -p "$test_home/.chrysopoet/poet-sandbox"
-                ln -s "$src_dir" "$test_home/.chrysopoet/poet-sandbox/images"
-                break
-            fi
-        done
+    if [ "$REUSE_PACKS" -eq 1 ]; then
+        local src_dir="$ORIG_HOME/.chrysopoet/poet-sandbox/toolchains"
+        if [ -d "$src_dir" ]; then
+            mkdir -p "$test_home/.chrysopoet/poet-sandbox"
+            ln -s "$src_dir" "$test_home/.chrysopoet/poet-sandbox/toolchains"
+        fi
     fi
 
     git -C "$proj" init -q
@@ -115,7 +112,7 @@ run_install_checks() {
         HOME="$test_home" "$sandbox_bin" --json run -- sh -c 'echo "hello from packaged poet-sandbox" > greeting.txt' \
             | HOME="$test_home" "$sandbox_bin" receipt verify >/dev/null
         HOME="$test_home" "$sandbox_bin" diff | grep -q "hello from packaged poet-sandbox"
-        HOME="$test_home" "$sandbox_bin" apply --yes
+        HOME="$test_home" "$sandbox_bin" apply
     )
     t1="$(python3 -c 'import time; print(time.time())')"
     elapsed="$(python3 -c "print(f'{$t1 - $t0:.2f}')")"

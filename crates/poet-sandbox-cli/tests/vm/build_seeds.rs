@@ -1,4 +1,4 @@
-//! Caller-owned policy. Ampoule neither selects caches nor interprets their contents.
+//! Caller-owned policy. poet-sandbox neither selects caches nor interprets their contents.
 use super::{real, session_with, Real};
 use serde_json::{json, Value};
 use std::fs;
@@ -91,7 +91,7 @@ fn setup(room: &Real, cargo: bool) {
     for (kind, version, digest) in packs {
         let into = room
             .home
-            .join(".chrysopoet/ampoule/toolchains")
+            .join(".chrysopoet/poet-sandbox/toolchains")
             .join(digest);
         assert!(Command::new("cp")
             .args(["-c", "-R", "-p"])

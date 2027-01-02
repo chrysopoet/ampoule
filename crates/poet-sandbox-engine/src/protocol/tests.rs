@@ -38,8 +38,8 @@ mod suite {
             ports: vec![],
             overlay: Some(OverlayArg {
                 target: "/work".into(),
-                lower: "/.ampoule/lower".into(),
-                upper: "/.ampoule/layer/upper".into(),
+                lower: "/.poet-sandbox/lower".into(),
+                upper: "/.poet-sandbox/layer/upper".into(),
                 hide: Hide {
                     review: vec!["target".into()],
                     skip: vec!["repos/".into(), "a b".into()],

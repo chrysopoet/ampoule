@@ -21,16 +21,4 @@ Errors map from data, never from text: a refused request is `Refused`, a time li
 ## Tests
 
 - `tests/network.rs`, no VM: the policy of each of potion's plans (userland, Rust, Node, Go, Python) allows that plan's hosts, and refuses the other plans' hosts, a host under one of its own and any other; a pattern or a name that is not a host is `Unavailable`.
-- `tests/install.rs`: two tests run without a VM: another architecture is `Unavailable`, and an install that cannot start (no runner, on a home of the test's own) leaves no workspace. Seven tests need the real VM and no network, and are `#[ignore]`d, in the local 5-minute group: changes come back, a refused host is refused, the time limit applies, a failing exit applies nothing, a failing program's standard error reaches the caller, an install leaves no workspace whether it passes or fails, and on macOS names that differ only in case come back from a folder on a case-sensitive volume. One more mounts a disk image and needs no VM: the root of a case-sensitive volume, whose neighbour ignores case, is `Unavailable`. They need the release runner (`cargo build --release -p poet-sandbox-engine`). Run them with `cargo test -p poet-sandbox-install -- --ignored --skip potions_userland --skip packs_install`. On macOS, in the 1-hour group, since they need the network: potion's userland and Python packs install with every name (`cargo test -p poet-sandbox-install potions_userland -- --ignored`), and Rust's, Node's and Go's packs install (`cargo test -p poet-sandbox-install rusts_nodes_and_gos_packs_install -- --ignored`).
-
-## Example
-
-`measurements/installation/install.rs` runs potion's `potion-rust` installer as a first install or from a store. The runner is the workspace's `poet-sandbox-vm-runner`, built by the same command and signed with `crates/poet-sandbox-engine/hypervisor.entitlements`:
-
-```sh
-cargo build --release --workspace --examples
-target/release/examples/install first [--store DIR]
-target/release/examples/install cached --store DIR --digest HEX
-```
-
-It prints one JSON line (`wall_ms`, `digest`, `passed`) and exits 1 when not passed.
+- `tests/install.rs`: two tests run without a VM: another architecture is `Unavailable`, and an install that cannot start (no runner, on a home of the test's own) leaves no workspace. Seven tests need the real VM and no network, and are `#[ignore]`d, in the local 5-minute group: changes come back, a refused host is refused, the time limit applies, a failing exit applies nothing, a failing program's standard error reaches the caller, an install leaves no workspace whether it passes or fails, and on macOS names that differ only in case come back from a folder on a case-sensitive volume. One more mounts a disk image and needs no VM: the root of a case-sensitive volume, whose neighbour ignores case, is `Unavailable`. They need the release runner (`cargo build --release -p poet-sandbox-engine`). Run them with `cargo test -p poet-sandbox-install -- --ignored --skip potions_userland --skip packs_install`. On macOS, in the 1-hour group, since they need the network: the userland and Python packs install with every name (`cargo test -p poet-sandbox-install potions_userland -- --ignored`), and Rust's, Node's and Go's packs install (`cargo test -p poet-sandbox-install rusts_nodes_and_gos_packs_install -- --ignored`).

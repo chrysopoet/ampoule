@@ -72,9 +72,9 @@ fn the_producer_is_pinned_to_the_bytes_it_writes() {
             disk.sidecar_digest.as_str()
         ),
         (
-            "poet-sandbox-image layout 1, poet-vm-image format 2".to_string(),
-            "c0f54b80d6ac77ed405f09640d02cc78b14c14b21f5a3ef7467685503993b9a1",
-            "8f91467a4b53037f7d6977fcdae3e627227e17782da6c4f0944e0e52090b6aa6"
+            "poet-sandbox-image layout 2, poet-vm-image format 2".to_string(),
+            "5143eae944074b008f2487e8f9208175e0dcf9261eb31e94cd9a74b8a8352a2d",
+            "0dc7ca6288ce0c773648554799ceb4607466456bb2b52da278128a3f8cf9ab1c"
         )
     );
 }

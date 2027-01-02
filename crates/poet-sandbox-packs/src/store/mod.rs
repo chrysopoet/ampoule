@@ -271,7 +271,7 @@ impl Store for FolderStore {
     /// Makes a file in `folder` and looks for it under its name in upper case: found means the file
     /// system ignores case, as macOS's does by default (ADR n5rb). The file is removed after.
     fn check_folder(&self, folder: &Path) -> Result<(), StoreError> {
-        let name = format!(".potion-case-{}", std::process::id());
+        let name = format!(".poet-packs-case-{}", std::process::id());
         let probe = folder.join(&name);
         std::fs::write(&probe, b"").map_err(io)?;
         let other = std::fs::symlink_metadata(folder.join(name.to_uppercase()));

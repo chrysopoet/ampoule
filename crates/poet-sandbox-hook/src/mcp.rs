@@ -24,7 +24,7 @@ pub struct McpConfig {
     pub data_dir: PathBuf,
     /// Whether automatic multi-language read-only build seeds are enabled by default.
     pub use_seeds: bool,
-    /// Whether optional `condenser` output piping is enabled by default.
+    /// Whether optional `poet-filter` output piping is enabled by default.
     pub condense: bool,
 }
 
@@ -136,7 +136,7 @@ pub fn tool_definitions() -> Value {
                     },
                     "condense": {
                         "type": "boolean",
-                        "description": "Pipe output through condenser when available on PATH."
+                        "description": "Pipe output through poet-filter when available on PATH."
                     }
                 }
             }

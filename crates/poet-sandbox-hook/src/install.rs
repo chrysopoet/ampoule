@@ -95,7 +95,7 @@ pub fn plan_install(
     let hooks = ensure_object(&mut root, "hooks", &plan.settings_path)?;
     let pre = ensure_array(hooks, "PreToolUse", &plan.settings_path)?;
 
-    // Replace any existing poet-sandbox-hook or legacy ampoule-hook Bash entry idempotently, keeping other hooks.
+    // Replace any existing poet-sandbox-hook Bash entry idempotently, keeping other hooks.
     let entry = json!({
         "matcher": "Bash",
         "hooks": [
@@ -144,8 +144,8 @@ pub fn plan_install(
     })
 }
 
-/// Plans removing any `poet-sandbox-hook` (or legacy `ampoule-hook`) entries from
-/// `existing_settings`, leaving all other settings and hooks untouched.
+/// Plans removing any `poet-sandbox-hook` entries from `existing_settings`, leaving all other
+/// settings and hooks untouched.
 pub fn plan_uninstall(
     settings_path: &Path,
     existing_settings: Option<&str>,
@@ -177,10 +177,9 @@ fn is_hook_entry(entry: &Value) -> bool {
         return false;
     };
     hooks.iter().any(|h| {
-        h.get("command").and_then(Value::as_str).is_some_and(|cmd| {
-            (cmd.contains("poet-sandbox-hook") || cmd.contains("ampoule-hook"))
-                && cmd.contains(" hook")
-        })
+        h.get("command")
+            .and_then(Value::as_str)
+            .is_some_and(|cmd| cmd.contains("poet-sandbox-hook") && cmd.contains(" hook"))
     })
 }
 
@@ -277,15 +276,5 @@ mod tests {
         let pre_after = after["hooks"]["PreToolUse"].as_array().unwrap();
         assert_eq!(pre_after.len(), 1);
         assert_eq!(pre_after[0]["matcher"], "Read");
-    }
-
-    #[test]
-    fn uninstall_also_removes_legacy_ampoule_hook_entries() {
-        let settings_path = PathBuf::from("/p/.agent/settings.local.json");
-        let legacy = r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"'/usr/local/bin/ampoule-hook' hook --config '/p/.ampoule/hook.toml'"}]}]}}"#;
-        let removed = plan_uninstall(&settings_path, Some(legacy)).unwrap();
-        assert!(removed.settings_changed);
-        let after: Value = serde_json::from_str(&removed.settings_content).unwrap();
-        assert!(after["hooks"]["PreToolUse"].as_array().unwrap().is_empty());
     }
 }

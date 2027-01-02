@@ -1451,13 +1451,13 @@ dependencies = [
 
 [[package]]
 name = "poet-proxy"
-version = "0.2.0"
-source = "git+https://github.com/chrysopoet/proxy?tag=v0.2.0#56e080c56c4d09f6d9767c8e00883a7fafd21ca8"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/proxy?tag=v0.3.0#82820199a2cbb4e29be82eead672ce909165e423"
 
 [[package]]
 name = "poet-proxy-relay"
-version = "0.2.0"
-source = "git+https://github.com/chrysopoet/proxy?tag=v0.2.0#56e080c56c4d09f6d9767c8e00883a7fafd21ca8"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/proxy?tag=v0.3.0#82820199a2cbb4e29be82eead672ce909165e423"
 dependencies = [
  "aws-lc-rs",
  "base64",
@@ -1466,7 +1466,6 @@ dependencies = [
  "rcgen",
  "rustix",
  "rustls",
- "rustls-pki-types",
  "tempfile",
  "time",
  "webpki-roots",
@@ -1474,19 +1473,18 @@ dependencies = [
 
 [[package]]
 name = "poet-proxy-toml"
-version = "0.2.0"
-source = "git+https://github.com/chrysopoet/proxy?tag=v0.2.0#56e080c56c4d09f6d9767c8e00883a7fafd21ca8"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/proxy?tag=v0.3.0#82820199a2cbb4e29be82eead672ce909165e423"
 dependencies = [
  "poet-proxy",
  "serde",
  "serde_json",
  "toml",
- "toml_edit 0.22.27",
 ]
 
 [[package]]
 name = "poet-sandbox"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "poet-proc",
  "poet-proxy",
@@ -1496,7 +1494,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-appsandbox"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "poet-proc",
  "poet-proc-process",
@@ -1510,7 +1508,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-channel"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "poet-sandbox-wire",
  "proptest",
@@ -1519,7 +1517,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-cli"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "clap",
  "ctrlc",
@@ -1550,7 +1548,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-clone"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "libc",
  "poet-sandbox",
@@ -1564,7 +1562,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-consumer"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "poet-proc",
  "poet-proc-process",
@@ -1586,7 +1584,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-data"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "poet-workspace",
  "poet-workspace-fs",
@@ -1596,7 +1594,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-download"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "poet-sandbox-packs",
  "poet-sandbox-testkit",
@@ -1607,7 +1605,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-engine"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "core-foundation",
  "libc",
@@ -1633,7 +1631,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-hook"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "jsonschema",
  "proptest",
@@ -1644,7 +1642,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-image"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "poet-sandbox",
  "poet-sandbox-testkit",
@@ -1657,7 +1655,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-install"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "poet-sandbox",
  "poet-sandbox-data",
@@ -1671,7 +1669,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-keychain"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "libc",
  "poet-sandbox-secrets",
@@ -1682,7 +1680,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-landlock"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "landlock",
  "libc",
@@ -1698,7 +1696,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-packs"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "poet-sandbox",
@@ -1717,7 +1715,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-policy"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "jsonschema",
  "poet-proxy-toml",
@@ -1732,7 +1730,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-receipt"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "poet-proc",
  "poet-sandbox",
@@ -1747,7 +1745,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-relay"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "poet-proxy-relay",
  "poet-sandbox",
@@ -1758,11 +1756,11 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-secrets"
-version = "0.2.1"
+version = "0.3.0"
 
 [[package]]
 name = "poet-sandbox-testkit"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "poet-proc",
  "poet-proc-testkit",
@@ -1775,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-upper"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "libc",
  "tempfile",
@@ -1783,7 +1781,7 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-vm"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "poet-proc-process",
  "poet-sandbox",
@@ -1807,23 +1805,23 @@ dependencies = [
 
 [[package]]
 name = "poet-sandbox-wire"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "poet-seal"
-version = "0.2.0"
-source = "git+https://github.com/chrysopoet/seal?tag=v0.2.0#f287c84964f3fc6f3ae2e1aabcbeaec3b43bdcb4"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/seal?tag=v0.3.0#e9f83e38de3d3ba217e5935a015d364fe384a8a3"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "poet-seal-aws-lc"
-version = "0.2.0"
-source = "git+https://github.com/chrysopoet/seal?tag=v0.2.0#f287c84964f3fc6f3ae2e1aabcbeaec3b43bdcb4"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/seal?tag=v0.3.0#e9f83e38de3d3ba217e5935a015d364fe384a8a3"
 dependencies = [
  "aws-lc-rs",
  "poet-seal",
@@ -1831,21 +1829,21 @@ dependencies = [
 
 [[package]]
 name = "poet-vm"
-version = "0.2.1"
-source = "git+https://github.com/chrysopoet/vm?tag=v0.2.1#4c0cc01ab95d7caf61be2699db67b7c85d12c2b8"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/vm?tag=v0.3.0#81a2cf9e9c9bc418e40be25f4c5d839c2b896ab3"
 
 [[package]]
 name = "poet-vm-erofs"
-version = "0.2.1"
-source = "git+https://github.com/chrysopoet/vm?tag=v0.2.1#4c0cc01ab95d7caf61be2699db67b7c85d12c2b8"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/vm?tag=v0.3.0#81a2cf9e9c9bc418e40be25f4c5d839c2b896ab3"
 dependencies = [
  "poet-vm-image",
 ]
 
 [[package]]
 name = "poet-vm-hvf"
-version = "0.2.1"
-source = "git+https://github.com/chrysopoet/vm?tag=v0.2.1#4c0cc01ab95d7caf61be2699db67b7c85d12c2b8"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/vm?tag=v0.3.0#81a2cf9e9c9bc418e40be25f4c5d839c2b896ab3"
 dependencies = [
  "poet-vm",
  "poet-vm-image",
@@ -1857,16 +1855,16 @@ dependencies = [
 
 [[package]]
 name = "poet-vm-image"
-version = "0.2.1"
-source = "git+https://github.com/chrysopoet/vm?tag=v0.2.1#4c0cc01ab95d7caf61be2699db67b7c85d12c2b8"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/vm?tag=v0.3.0#81a2cf9e9c9bc418e40be25f4c5d839c2b896ab3"
 dependencies = [
  "sha2 0.10.9",
 ]
 
 [[package]]
 name = "poet-vm-layer"
-version = "0.2.1"
-source = "git+https://github.com/chrysopoet/vm?tag=v0.2.1#4c0cc01ab95d7caf61be2699db67b7c85d12c2b8"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/vm?tag=v0.3.0#81a2cf9e9c9bc418e40be25f4c5d839c2b896ab3"
 dependencies = [
  "libc",
  "memmap2",
@@ -1875,21 +1873,21 @@ dependencies = [
 
 [[package]]
 name = "poet-vm-linux"
-version = "0.2.1"
-source = "git+https://github.com/chrysopoet/vm?tag=v0.2.1#4c0cc01ab95d7caf61be2699db67b7c85d12c2b8"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/vm?tag=v0.3.0#81a2cf9e9c9bc418e40be25f4c5d839c2b896ab3"
 dependencies = [
  "poet-vm-image",
 ]
 
 [[package]]
 name = "poet-vm-ring"
-version = "0.2.1"
-source = "git+https://github.com/chrysopoet/vm?tag=v0.2.1#4c0cc01ab95d7caf61be2699db67b7c85d12c2b8"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/vm?tag=v0.3.0#81a2cf9e9c9bc418e40be25f4c5d839c2b896ab3"
 
 [[package]]
 name = "poet-vm-testkit"
-version = "0.2.1"
-source = "git+https://github.com/chrysopoet/vm?tag=v0.2.1#4c0cc01ab95d7caf61be2699db67b7c85d12c2b8"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/vm?tag=v0.3.0#81a2cf9e9c9bc418e40be25f4c5d839c2b896ab3"
 dependencies = [
  "poet-vm",
  "poet-vm-image",
@@ -1897,13 +1895,13 @@ dependencies = [
 
 [[package]]
 name = "poet-workspace"
-version = "0.2.0"
-source = "git+https://github.com/chrysopoet/workspace?tag=v0.2.0#53c6b45c475bf006e9998bcdef5562508d0518c3"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/workspace?tag=v0.3.0#de8e3500d8bdb90cccc3c8e6c134c17f13a686a7"
 
 [[package]]
 name = "poet-workspace-fs"
-version = "0.2.0"
-source = "git+https://github.com/chrysopoet/workspace?tag=v0.2.0#53c6b45c475bf006e9998bcdef5562508d0518c3"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/workspace?tag=v0.3.0#de8e3500d8bdb90cccc3c8e6c134c17f13a686a7"
 dependencies = [
  "poet-workspace",
  "sha2 0.10.9",
@@ -1911,8 +1909,8 @@ dependencies = [
 
 [[package]]
 name = "poet-workspace-prompt"
-version = "0.2.0"
-source = "git+https://github.com/chrysopoet/workspace?tag=v0.2.0#53c6b45c475bf006e9998bcdef5562508d0518c3"
+version = "0.3.0"
+source = "git+https://github.com/chrysopoet/workspace?tag=v0.3.0#de8e3500d8bdb90cccc3c8e6c134c17f13a686a7"
 dependencies = [
  "poet-workspace",
 ]

@@ -15,7 +15,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use poet_sandbox::{is_guest_path, WORKSPACE_GUEST_PATH};
+use poet_sandbox::{is_guest_path, RESERVED_GUEST_PATH, WORKSPACE_GUEST_PATH};
 
 /// The most manifests read; a project with more proposes what the first ones showed.
 const MAX_MANIFESTS: usize = 256;
@@ -268,8 +268,7 @@ fn place(mut candidates: Vec<(String, PathBuf, Vec<String>)>) -> CargoGrants {
             && is_guest_path(&guest)
             && !SYSTEM_FOLDERS.contains(&parts[0].as_str())
             && parts[0] != WORKSPACE_GUEST_PATH[1..]
-            && parts[0] != ".poet-sandbox"
-            && parts[0] != ".ampoule"
+            && parts[0] != RESERVED_GUEST_PATH[1..]
             && writable_in_a_comment(&host)
             && free(&guest)
             && kept.len() < MAX_GRANTS;

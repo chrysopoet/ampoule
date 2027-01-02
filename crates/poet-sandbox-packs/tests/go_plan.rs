@@ -18,7 +18,10 @@ fn an_exact_version_gives_the_plan_for_the_one_host() {
         assert_eq!(plan.arch, arch);
         assert_eq!(plan.hosts, vec![HOST.to_string()]);
         assert_eq!(HOST, "dl.google.com");
-        assert_eq!(plan.program, ["sh", "-c", SCRIPT, "potion-go", "1.27.4"]);
+        assert_eq!(
+            plan.program,
+            ["sh", "-c", SCRIPT, "poet-packs-go", "1.27.4"]
+        );
     }
 }
 

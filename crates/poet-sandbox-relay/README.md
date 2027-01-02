@@ -10,11 +10,8 @@ Bind a secret only to a host you trust to keep it confidential. The guest
 uses a placeholder. The relay supplies the value in the outbound
 `Authorization` header for the bound host. The guest can read the response,
 including any value the host echoes back. If a service reflects request
-headers, leave the secret unbound.
-
-The [synthetic checks](../poet-sandbox-vm/measurements/worlds/criteria.md#secret-boundary)
-cover a fixed reply and an echoed value. Searching a paused guest for the
-literal bytes cannot exclude shorter-lived, split or encoded copies.
+headers, leave the secret unbound. Searching a paused guest for the literal
+bytes cannot exclude shorter-lived, split or encoded copies.
 
 ## Interface
 

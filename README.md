@@ -41,7 +41,7 @@ brew install chrysopoet/tap/poet-sandbox
 Download `poet-sandbox-<version>-aarch64-apple-darwin.tar.gz` and `SHA256SUMS` from GitHub Releases, verify the checksum, extract to a prefix, and add `bin/` to `PATH`:
 
 ```sh
-tar -xzf poet-sandbox-0.2.1-aarch64-apple-darwin.tar.gz -C ~/.local --strip-components=1
+tar -xzf poet-sandbox-0.3.0-aarch64-apple-darwin.tar.gz -C ~/.local --strip-components=1
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

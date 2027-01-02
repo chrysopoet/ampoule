@@ -123,9 +123,9 @@ pub(crate) fn sha256_of(path: &Path) -> io::Result<String> {
 fn store_error(error: StoreError) -> PackError {
     match error {
         StoreError::FolderIgnoresCase => PackError::CaseUnavailable {
-            detail: "potion's store found that the work folder ignores case".to_string(),
+            detail: "the pack store found that the work folder ignores case".to_string(),
         },
-        other => PackError::StoreFailed(io::Error::other(format!("potion's store: {other:?}"))),
+        other => PackError::StoreFailed(io::Error::other(format!("pack store: {other:?}"))),
     }
 }
 

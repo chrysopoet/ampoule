@@ -24,7 +24,7 @@ case "$(uname -m)" in
 esac
 name="go$v.linux-$a.tar.gz"
 base="https://dl.google.com/go"
-dl="$PWD/.potion-download"
+dl="$PWD/.poet-packs-download"
 rm -rf "$dl"
 mkdir -p "$dl/unpack"
 wget -q -O "$dl/$name" "$base/$name"
@@ -77,7 +77,7 @@ impl Installer for GoInstaller {
                 "sh".to_string(),
                 "-c".to_string(),
                 SCRIPT.to_string(),
-                "potion-go".to_string(),
+                "poet-packs-go".to_string(),
                 version,
             ],
             hosts: vec![HOST.to_string()],

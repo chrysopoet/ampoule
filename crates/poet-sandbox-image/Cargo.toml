@@ -12,12 +12,12 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
+poet-sandbox = { version = "0.3.0", path = "../poet-sandbox" }
 poet-vm-image.workspace = true
 poet-vm-layer.workspace = true
 poet-vm-erofs.workspace = true
-sha2 = { version = "0.11", default-features = false }
+sha2.workspace = true
 
 [dev-dependencies]
-poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }
-tempfile = "3"
+poet-sandbox-testkit = { version = "0.3.0", path = "../poet-sandbox-testkit" }
+tempfile.workspace = true

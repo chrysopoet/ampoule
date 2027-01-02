@@ -682,7 +682,7 @@ impl VmSession {
 fn write_bootstrap(fetch: &dyn poet_sandbox_packs::bootstrap::Fetch) -> Result<Bootstrap, VmError> {
     let unavailable = |detail: String, code: &'static str| {
         VmError::Sandbox(SandboxError::SandboxUnavailable {
-            missing: format!("potion's bootstrap root, the first root of an install: {detail}"),
+            missing: format!("the bootstrap root, the first root of an install: {detail}"),
             source: io::Error::other(code),
         })
     };

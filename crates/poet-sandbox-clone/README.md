@@ -85,8 +85,3 @@ files can change the source repository's Git state.
 ## Speed
 
 A copy's snapshot is read with `poet-vm-layer`'s walk, another product: each folder listed with the system's bulk call (`getattrlistbulk` on macOS), one folder at a time ([ADR 494k](../../docs/adr/belljar-runner-and-packs.md)). A layer's changes are read from its upper folder, so they cost what the command wrote.
-
-| Program | Measures |
-|---|---|
-| `measurements/workspace/workspace.rs` | One copy's phases (the copy, the changes, the removal), as a ledgerbook run: `ledgerbook run -- target/release/examples/workspace SOURCE COPIES` |
-| `measurements/workspace/changeset.rs` | Reading 100 changes in 100,000 files, by the copy, the layer and `poet-vm-layer`'s line refreshed and diffed; `ledgerbook spec run crates/poet-sandbox-clone/measurements/workspace/changeset.toml` |

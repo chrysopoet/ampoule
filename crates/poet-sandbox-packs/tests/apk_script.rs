@@ -144,7 +144,7 @@ fn run(s: &Setup, wrong: Option<&str>, extra: &[&str], env: &[(&str, &str)]) -> 
     let path = poet_sandbox_packs::testkit::tools_path(&s.bin, poet_sandbox_packs::apk::TOOLS);
     let mut command = Command::new("sh");
     command
-        .args(["-c", SCRIPT, "potion-apk"])
+        .args(["-c", SCRIPT, "poet-packs-apk"])
         .arg(&s.held)
         .arg("apk-tools=0-r0")
         .arg(pin("apk-tools-0-r0.apk"))
@@ -199,12 +199,12 @@ fn apk_installs_the_checked_files_alone_with_no_network() {
         .collect();
     assert_eq!(files.len(), 2);
     assert!(
-        files[0].ends_with("/.potion-boot/files/dash-1-r0.apk"),
+        files[0].ends_with("/.poet-packs-boot/files/dash-1-r0.apk"),
         "{}",
         files[0]
     );
     assert!(
-        files[1].ends_with("/.potion-boot/files/bash-2-r1.apk"),
+        files[1].ends_with("/.poet-packs-boot/files/bash-2-r1.apk"),
         "{}",
         files[1]
     );
@@ -297,7 +297,7 @@ fn a_held_file_that_differs_from_its_pin_stops_before_apk_with_no_fetch() {
     let path = poet_sandbox_packs::testkit::tools_path(&s.bin, poet_sandbox_packs::apk::TOOLS);
     let mut command = Command::new("sh");
     command
-        .args(["-c", SCRIPT, "potion-apk"])
+        .args(["-c", SCRIPT, "poet-packs-apk"])
         .arg(&s.held)
         .arg("apk-tools=0-r0")
         .arg(sha256(&s.bin, &s.served.join("apk-tools-0-r0.apk")))

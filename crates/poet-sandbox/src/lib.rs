@@ -67,5 +67,5 @@ pub use receipt::{
 };
 pub use run::{
     check_seeds, is_seed_path, is_sha256, CloneEnd, PackMount, Request, RootImage, Run, Sandbox,
-    Seed, Session, DEFAULT_PATH, NON_INTERACTIVE, WORKSPACE_GUEST_PATH,
+    Seed, Session, DEFAULT_PATH, NON_INTERACTIVE, RESERVED_GUEST_PATH, WORKSPACE_GUEST_PATH,
 };

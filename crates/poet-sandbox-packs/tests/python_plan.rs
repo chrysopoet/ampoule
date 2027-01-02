@@ -23,7 +23,7 @@ fn an_exact_version_gives_the_plan_for_githubs_hosts() {
         assert_eq!(plan.hosts, HOSTS);
         assert_eq!(
             plan.program,
-            ["sh", "-c", SCRIPT, "potion-python", "3.13.18"]
+            ["sh", "-c", SCRIPT, "poet-packs-python", "3.13.18"]
         );
     }
 }

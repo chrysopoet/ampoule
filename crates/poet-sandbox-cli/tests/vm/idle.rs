@@ -78,7 +78,7 @@ fn rss(pid: u32) -> u64 {
         .unwrap();
     let line = String::from_utf8(output.stdout).unwrap();
     assert!(
-        line.trim_end().ends_with("ampoule-belljar-runner"),
+        line.trim_end().ends_with("poet-sandbox-vm-runner"),
         "{line}"
     );
     line.split_whitespace()

@@ -29,7 +29,7 @@ pub(crate) fn partial_of(into: &Path) -> Result<PathBuf, StoreError> {
         detail: format!("{} names no folder", into.display()),
     })?;
     Ok(into.with_file_name(format!(
-        ".{}.potion-{}.partial",
+        ".{}.poet-packs-{}.partial",
         name.to_string_lossy(),
         std::process::id()
     )))

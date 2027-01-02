@@ -16,8 +16,8 @@ pub use poet_proxy::{
 /// `poet-proxy`'s [`poet_proxy::Rules`].
 pub use poet_proxy::Rules as EgressRules;
 
-/// What a guest's placeholder starts with: `ampoule-placeholder-`, then the secret's name.
-pub const PLACEHOLDER_PREFIX: &str = "ampoule-placeholder-";
+/// What a guest's placeholder starts with: `poet-sandbox-placeholder-`, then the secret's name.
+pub const PLACEHOLDER_PREFIX: &str = "poet-sandbox-placeholder-";
 
 /// The placeholder a guest holds in place of the secret `name`. It is fixed, so it is
 /// the same on every run, and holds nothing of the value.
@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn the_placeholder_keeps_its_form() {
-        assert_eq!(placeholder_for("TOKEN"), "ampoule-placeholder-TOKEN");
+        assert_eq!(placeholder_for("TOKEN"), "poet-sandbox-placeholder-TOKEN");
     }
 
     #[test]

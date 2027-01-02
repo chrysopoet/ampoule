@@ -8,7 +8,7 @@
 //!
 //! Verifies:
 //! 1. Blocked-host denial (`403` + `egress_denied` + `allowed: false` in the sealed boundary log).
-//! 2. Host-bound placeholder secret substitution on the wire (`ampoule-placeholder-GATEWAY_TOKEN`
+//! 2. Host-bound placeholder secret substitution on the wire (`poet-sandbox-placeholder-GATEWAY_TOKEN`
 //!    -> real secret delivered only to the allowed host; never present in guest env, policy debug
 //!    output, or signed receipt; refused on non-allowed hosts).
 //! 3. Copy-on-write changeset capture (`DiskCloner` isolates guest writes, produces a reviewable
