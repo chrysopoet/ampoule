@@ -19,7 +19,8 @@ poet-proc.workspace = true
 poet-proc-process.workspace = true
 poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
 poet-sandbox-clone = { version = "0.2.1", path = "../poet-sandbox-clone" }
-poet-sandbox-relay = { version = "0.2.1", path = "../poet-sandbox-relay" }
+poet-sandbox-relay = { version = "0.2.1", path = "../poet-sandbox-relay", features = ["test-stand-ins"] }
+poet-sandbox-hook = { version = "0.2.1", path = "../poet-sandbox-hook" }
 poet-sandbox-packs = { version = "0.2.1", path = "../poet-sandbox-packs", features = ["testkit"] }
 poet-sandbox-image = { version = "0.2.1", path = "../poet-sandbox-image" }
 poet-sandbox-vm = { version = "0.2.1", path = "../poet-sandbox-vm" }
