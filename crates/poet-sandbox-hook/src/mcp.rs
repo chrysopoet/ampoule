@@ -297,7 +297,7 @@ fn handle_tool_call(host: &dyn Host, config: &McpConfig, id: Value, params: &Val
                 json!({
                     "content": [{
                         "type": "text",
-                        "text": serde_json::to_string_pretty(&structured).expect("status is JSON")
+                        "text": serde_json::to_string(&structured).expect("status is JSON")
                     }],
                     "structuredContent": structured,
                     "isError": false
