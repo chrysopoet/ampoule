@@ -2,9 +2,6 @@
 
 Stage: public.
 
-## Goals
-- `chrysopoet/sandbox/local-agent-ui-gateway-integration`: Provide turnkey VM sandboxing and egress-proxy integration for local AI agent UIs and gateways (0/1 gates)
-
 ## Architecture
 - `chrysopoet/sandbox/belljar-runner-and-packs` [design]: Process-VM Runner, Consolidated Toolchain Packs, and Single-Clone Builds — `poet-sandbox`'s VM sandbox runs exclusively on `poet-vm` (`poet-sandbox-engine`), with all microVM/`libkrun`/guest-agent/custom-guest-image code deleted and all dependencies pi...
 - `chrysopoet/sandbox/local-agent-ui-gateway-integration` [product]: Turnkey VM Sandboxing and Egress Proxy Integration for Local Agent UIs — Local AI control panels and agent UIs (such as Local Studio and local model shims) simplify launching models and driving coding threads, but typically run agent shell commands d...

@@ -1,0 +1,6 @@
+id = "2027-01-02-local-agent-ui-gateway-integration-c1"
+date = "2027-01-02"
+rev = "a934f15257d177217c8c3fb63b17769f9495500f"
+claim = "chrysopoet/sandbox/local-agent-ui-gateway-integration/c1"
+check = "command cargo test --quiet --manifest-path Cargo.toml -p poet-sandbox-consumer --test local_gateway_bridge && cargo test --quiet --manifest-path Cargo.toml -p poet-sandbox-hook --test mcp"
+status = "pass"
