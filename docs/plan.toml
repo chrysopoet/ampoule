@@ -1,13 +1,5 @@
 namespace = "chrysopoet/sandbox"
 
-# ---- goals
-
-[[goal]]
-id = "chrysopoet/sandbox/local-agent-ui-gateway-integration"
-title = "Provide turnkey VM sandboxing and egress-proxy integration for local AI agent UIs and gateways"
-adr = "chrysopoet/sandbox/local-agent-ui-gateway-integration"
-gates = ["chrysopoet/sandbox/local-agent-ui-gateway-integration/c1"]
-
 # ---- next
 
 # ---- later
@@ -35,16 +27,5 @@ id = "chrysopoet/sandbox/several-workspace-folders"
 horizon = "later"
 title = "Several folders in a workspace"
 design = "The copies folder assumes one workspace folder per project, as `poet-workspace` has today. A project with several folders needs its own decision and work.\n"
-
-[[item]]
-id = "chrysopoet/sandbox/local-studio-mcp-and-hook-bridge"
-horizon = "later"
-title = "Validate ampoule-hook MCP/exec and poet-proxy integration with local agent UIs and model gateways"
-delivers = ["chrysopoet/sandbox/local-agent-ui-gateway-integration/c1"]
-category = "feature"
-impact = "medium"
-effort = "medium"
-design = "Create a minimal integration recipe and contract check showing how local AI control panels and agent UIs (such as Local Studio or local HTTP model shims) can delegate shell tool calls to poet-sandbox via ampoule-hook (MCP/exec mode) with poet-proxy secret-substituting egress allowlists and signed receipts, keeping zero runtime coupling to any external UI."
-acceptance = "End-to-end offline contract test exercises a mock gateway invoking ampoule-hook MCP/exec under poet-proxy egress policy, verifies blocked-host denial, placeholder secret substitution, CoW changeset capture, and signed receipt verification with zero guest escapes."
 
 # ---- inbox
