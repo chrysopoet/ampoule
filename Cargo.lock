@@ -1572,6 +1572,7 @@ dependencies = [
  "poet-sandbox-clone",
  "poet-sandbox-data",
  "poet-sandbox-engine",
+ "poet-sandbox-hook",
  "poet-sandbox-image",
  "poet-sandbox-packs",
  "poet-sandbox-policy",
