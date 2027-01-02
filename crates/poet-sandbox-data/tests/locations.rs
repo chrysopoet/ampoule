@@ -31,13 +31,13 @@ fn locations(home: &Home) -> Locations {
 }
 
 fn create_workspace(home: &Home, dir: &Path) -> poet_workspace::Workspace {
-    let rooms = poet_workspace::Workroom::new(
+    let workspaces = poet_workspace::Workspaces::new(
         poet_workspace_fs::FsRegistry::for_home(&home.home),
         poet_workspace_fs::FsDirectories,
         home.home.clone(),
     );
-    rooms.create("anvil", dir, false).unwrap();
-    rooms.locate(dir).unwrap()
+    workspaces.create("anvil", dir, false).unwrap();
+    workspaces.locate(dir).unwrap()
 }
 
 #[test]
@@ -98,18 +98,18 @@ fn the_seeds_are_in_the_workspace_for_its_owner_only() {
 fn a_hold_keeps_the_workspace_from_being_deleted() {
     let home = home();
     let workspace = create_workspace(&home, &home.project);
-    let rooms = poet_workspace::Workroom::new(
+    let workspaces = poet_workspace::Workspaces::new(
         poet_workspace_fs::FsRegistry::for_home(&home.home),
         poet_workspace_fs::FsDirectories,
         home.home.clone(),
     );
     let hold = locations(&home).hold(&workspace).unwrap();
     assert!(
-        rooms.delete("anvil").is_err(),
+        workspaces.delete("anvil").is_err(),
         "a held workspace was deleted"
     );
     drop(hold);
-    rooms.delete("anvil").unwrap();
+    workspaces.delete("anvil").unwrap();
 }
 
 #[test]
@@ -133,10 +133,10 @@ fn a_deleted_workspace_is_gone_with_its_data_and_its_folder_stays() {
     assert!(home.project.is_dir(), "the main directory was touched");
 }
 
-fn rooms(
+fn workspaces(
     home: &Home,
-) -> poet_workspace::Workroom<poet_workspace_fs::FsRegistry, poet_workspace_fs::FsDirectories> {
-    poet_workspace::Workroom::new(
+) -> poet_workspace::Workspaces<poet_workspace_fs::FsRegistry, poet_workspace_fs::FsDirectories> {
+    poet_workspace::Workspaces::new(
         poet_workspace_fs::FsRegistry::for_home(&home.home),
         poet_workspace_fs::FsDirectories,
         home.home.clone(),
@@ -172,14 +172,14 @@ fn a_renamed_workspace_keeps_its_secrets_and_a_new_one_of_the_old_name_has_none(
     let workspace = create_workspace(&home, &home.project);
     let locations = locations(&home);
     let before = locations.secret_account(&workspace, "TOKEN").unwrap();
-    rooms(&home).rename("anvil", "forge").unwrap();
+    workspaces(&home).rename("anvil", "forge").unwrap();
     let renamed = locations.workspace_of(&home.project).unwrap();
     assert_eq!(renamed.name.as_str(), "forge");
     assert_eq!(locations.secret_account(&renamed, "TOKEN").unwrap(), before);
 
     let other = home.home.join("other");
     fs::create_dir_all(other.join(".git")).unwrap();
-    rooms(&home).create("anvil", &other, false).unwrap();
+    workspaces(&home).create("anvil", &other, false).unwrap();
     let reused = locations.workspace_of(&other).unwrap();
     assert_eq!(reused.name.as_str(), "anvil");
     assert_ne!(
@@ -300,7 +300,7 @@ fn the_home_directory_is_never_made_a_workspace() {
     let home = home();
     assert!(matches!(
         locations(&home).locate_or_create_workspace(&home.home),
-        Err(DataError::Workroom(
+        Err(DataError::Workspace(
             poet_workspace::Error::RefusedDirectory(_)
         ))
     ));

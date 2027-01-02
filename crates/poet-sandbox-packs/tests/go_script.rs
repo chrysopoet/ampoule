@@ -95,7 +95,7 @@ fn setup(machine: &str, extra: &[&str], sum: Option<&str>) -> Setup {
 fn run(s: &Setup, version: &str) -> i32 {
     let path = poet_sandbox_packs::testkit::tools_path(&s.bin, poet_sandbox_packs::go::TOOLS);
     Command::new("sh")
-        .args(["-c", SCRIPT, "potion-go", version])
+        .args(["-c", SCRIPT, "poet-packs-go", version])
         .current_dir(&s.pack)
         .env("PATH", path)
         .env("FAKE_PATH", std::env::var_os("PATH").unwrap())

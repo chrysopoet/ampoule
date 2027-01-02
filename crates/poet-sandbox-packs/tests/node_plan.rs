@@ -18,7 +18,10 @@ fn an_exact_version_gives_the_plan_for_the_one_host() {
         assert_eq!(plan.arch, arch);
         assert_eq!(plan.hosts, vec![HOST.to_string()]);
         assert_eq!(HOST, "nodejs.org");
-        assert_eq!(plan.program, ["sh", "-c", SCRIPT, "potion-node", "26.14.0"]);
+        assert_eq!(
+            plan.program,
+            ["sh", "-c", SCRIPT, "poet-packs-node", "26.14.0"]
+        );
     }
 }
 

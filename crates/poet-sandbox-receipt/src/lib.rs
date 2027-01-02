@@ -26,7 +26,7 @@ use serde_json::{json, Value as Json};
 /// The line the signed bytes start with, which names the version of their form. The boundary log's
 /// seal is made under the same line, which `poet-seal` follows with its chain's own, so a seal is
 /// never valid as a receipt's signature.
-pub const SIGNED_HEADER: &[u8] = b"ampoule-receipt-21\n";
+pub const SIGNED_HEADER: &[u8] = b"poet-sandbox-receipt-1\n";
 
 /// What went wrong with a receipt or its key. Each case has its own code.
 #[derive(Debug)]

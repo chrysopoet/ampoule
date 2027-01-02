@@ -1,5 +1,5 @@
 //! Where the library has no Unix socket to reach a runner (Windows), a request for a guest is
-//! refused. belljar itself runs only on macOS on Apple silicon (ADR nbn5).
+//! refused. `poet-vm` itself runs only on macOS on Apple silicon (ADR nbn5).
 
 use std::path::PathBuf;
 
@@ -8,7 +8,7 @@ use poet_sandbox::{Error, Guest, Machine, World};
 
 use crate::protocol::ReadAheadRange;
 
-/// A machine that refuses every boot: this system has no belljar platform.
+/// A machine that refuses every boot: this system has no `poet-vm` platform.
 pub struct PoetVmMachine;
 
 impl PoetVmMachine {
@@ -26,7 +26,7 @@ impl PoetVmMachine {
 impl Machine for PoetVmMachine {
     fn boot(&self, _world: &World) -> Result<Box<dyn Guest>, Error> {
         Err(Error::SandboxUnsupported {
-            reason: "belljar runs on macOS on Apple silicon",
+            reason: "poet-vm runs on macOS on Apple silicon",
         })
     }
 }

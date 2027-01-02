@@ -13,59 +13,39 @@ workspace = true
 
 [dependencies]
 poet-proc.workspace = true
-poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
-poet-sandbox-upper = { version = "0.2.1", path = "../poet-sandbox-upper" }
+poet-sandbox = { version = "0.3.0", path = "../poet-sandbox" }
+poet-sandbox-upper = { version = "0.3.0", path = "../poet-sandbox-upper" }
 # The world's image, packed from the root and the grants, and the layer each run writes.
 poet-vm-image.workspace = true
 poet-vm-layer.workspace = true
-tempfile = "3"
+tempfile.workspace = true
 
 # The host's side of a runner, and the runner itself, need a Unix socket; elsewhere the machine
 # refuses every boot without them.
 [target.'cfg(unix)'.dependencies]
-poet-sandbox-wire = { version = "0.2.1", path = "../poet-sandbox-wire" }
+poet-sandbox-wire = { version = "0.3.0", path = "../poet-sandbox-wire" }
 # The process VM: its core, and its platform (a stub that runs no world off macOS on Apple silicon).
 poet-vm.workspace = true
 poet-vm-hvf.workspace = true
 memmap2 = "0.9.12"
 # Makes a FIFO a run left in the world, in the folder it belongs to; memmap2 takes it already.
-libc = "0.2"
+libc.workspace = true
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 core-foundation = "0.10"
 
 [dev-dependencies]
-poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }
+poet-sandbox-testkit = { version = "0.3.0", path = "../poet-sandbox-testkit" }
 # The layer workspace, which reads and applies what the tier writes into a layer's upper folder.
-poet-sandbox-clone = { version = "0.2.1", path = "../poet-sandbox-clone" }
+poet-sandbox-clone = { version = "0.3.0", path = "../poet-sandbox-clone" }
 # The relay and the host ports a real guest reaches.
-poet-sandbox-relay = { version = "0.2.1", path = "../poet-sandbox-relay", features = ["test-stand-ins"] }
+poet-sandbox-relay = { version = "0.3.0", path = "../poet-sandbox-relay", features = ["test-stand-ins"] }
 poet-proc-process.workspace = true
 proptest = { version = "1", default-features = false, features = ["std"] }
-tempfile = "3"
+tempfile.workspace = true
 
 # The test program that makes a system call poet-vm does not answer, built for aarch64 Linux.
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dev-dependencies]
 poet-vm-testkit.workspace = true
-poet-sandbox-receipt = { version = "0.2.1", path = "../poet-sandbox-receipt" }
+poet-sandbox-receipt = { version = "0.3.0", path = "../poet-sandbox-receipt" }
 serde_json.workspace = true
-
-[[example]]
-name = "markers"
-path = "measurements/sandbox-sessions/markers.rs"
-
-[[example]]
-name = "fork"
-path = "measurements/sandbox-sessions/fork.rs"
-
-[[example]]
-name = "hold"
-path = "measurements/sandbox-sessions/hold.rs"
-
-[[example]]
-name = "swarm"
-path = "measurements/sandbox-sessions/swarm.rs"
-
-[[example]]
-name = "turns"
-path = "measurements/sandbox-sessions/turns.rs"

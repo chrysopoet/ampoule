@@ -29,7 +29,7 @@ struct FakeHost {
     run_exit: RefCell<Exit>,
     run_changes: RefCell<(Counts, BTreeSet<String>, Counts)>,
     run_policy_line: RefCell<Option<String>>,
-    condenser_prefix: Option<String>,
+    filter_prefix: Option<String>,
     counter: RefCell<usize>,
 }
 
@@ -54,7 +54,7 @@ impl FakeHost {
             run_exit: RefCell::new(Exit::Code(0)),
             run_changes: RefCell::new((Counts::default(), BTreeSet::new(), Counts::default())),
             run_policy_line: RefCell::new(None),
-            condenser_prefix: None,
+            filter_prefix: None,
             counter: RefCell::new(0),
         }
     }
@@ -187,9 +187,7 @@ impl Host for FakeHost {
     }
 
     fn condense(&self, _command: &str, output: &str, _full: &Path) -> Option<String> {
-        self.condenser_prefix
-            .as_ref()
-            .map(|p| format!("{p}{output}"))
+        self.filter_prefix.as_ref().map(|p| format!("{p}{output}"))
     }
 
     fn write(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
@@ -522,9 +520,9 @@ fn fill_failure_is_marked_and_skips_retrying_until_lockfile_changes() {
 }
 
 #[test]
-fn writes_patch_receipt_condenser_output_and_structured_report() {
+fn writes_patch_receipt_filter_output_and_structured_report() {
     let mut host = FakeHost::repo("/repo");
-    host.condenser_prefix = Some("[condensed] ".into());
+    host.filter_prefix = Some("[condensed] ".into());
     *host.run_changes.borrow_mut() = (
         Counts {
             added: 1,

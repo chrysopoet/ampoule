@@ -141,7 +141,7 @@ impl Setup {
         let path =
             poet_sandbox_packs::testkit::tools_path(&self.bin, poet_sandbox_packs::python::TOOLS);
         Command::new("sh")
-            .args(["-c", SCRIPT, "potion-python", version])
+            .args(["-c", SCRIPT, "poet-packs-python", version])
             .current_dir(&self.pack)
             .env("PATH", path)
             .env("FAKE_PATH", std::env::var_os("PATH").unwrap())

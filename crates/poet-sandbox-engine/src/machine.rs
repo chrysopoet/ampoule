@@ -162,7 +162,7 @@ impl Machine for PoetVmMachine {
         }
         let shared = args.shared_paths();
         let service = self.starter.start(args.to_command_line(), &socket)?;
-        Ok(Box::new(BelljarGuest {
+        Ok(Box::new(VmGuest {
             service,
             socket,
             scratch,
@@ -175,9 +175,9 @@ impl Machine for PoetVmMachine {
     }
 }
 
-/// The most a world's image holds, which belljar maps: the folder a world is shown is packed into
+/// The most a world's image holds, which `poet-vm` maps: the folder a world is shown is packed into
 /// it, so a folder that shows more than this cannot be started. The root and the grants share it,
-/// so a folder a little under it may still be refused by belljar, as `guest_lost`.
+/// so a folder a little under it may still be refused by `poet-vm`, as `guest_lost`.
 const IMAGE_LIMIT: u64 = poet_vm_hvf::layout::IMAGE_MAX;
 
 /// Refuses, before a runner starts, a world whose overlay shows more of the caller's folder than
@@ -307,7 +307,7 @@ fn read_run(
 }
 
 /// The error for a runner that ended before it answered. The exit codes the runner documents are
-/// cases of their own: no belljar platform, a command line it refused, another protocol.
+/// cases of their own: no `poet-vm` platform, a command line it refused, another protocol.
 fn runner_ended(service: &mut dyn Service, code: Option<i32>) -> Error {
     match code {
         Some(EXIT_ENTITLEMENT) => {
@@ -319,7 +319,7 @@ fn runner_ended(service: &mut dyn Service, code: Option<i32>) -> Error {
         }
         Some(EXIT_NO_PLATFORM) => {
             return Error::SandboxUnsupported {
-                reason: "belljar runs on macOS on Apple silicon",
+                reason: "poet-vm runs on macOS on Apple silicon",
             }
         }
         Some(EXIT_PROTOCOL) => {
@@ -359,7 +359,7 @@ fn tail(service: &mut dyn Service) -> String {
 }
 
 /// A guest whose runner is running.
-struct BelljarGuest {
+struct VmGuest {
     service: Box<dyn Service>,
     socket: PathBuf,
     /// The runner's scratch folder, where it keeps worlds for clones.
@@ -374,7 +374,7 @@ struct BelljarGuest {
     _folder: TempDir,
 }
 
-impl BelljarGuest {
+impl VmGuest {
     fn keep_mode(&mut self, command: &GuestCommand, writable: bool) -> Result<KeepOutcome, Error> {
         let run = run_request(command);
         let request = if writable {
@@ -558,7 +558,7 @@ fn clone_changes(
 }
 
 /// A clone that runs in a runner of its own.
-struct BelljarClone {
+struct VmClone {
     service: Box<dyn Service>,
     stream: UnixStream,
     watch: CommandWatch,
@@ -567,7 +567,7 @@ struct BelljarClone {
     folder: TempDir,
 }
 
-impl CloneRun for BelljarClone {
+impl CloneRun for VmClone {
     fn wait(self: Box<Self>) -> Result<(GuestOutcome, Usage), Error> {
         let (outcome, usage, _) = self.wait_with_changes()?;
         Ok((outcome, usage))
@@ -645,7 +645,7 @@ fn run_request(command: &GuestCommand) -> RunRequest {
     }
 }
 
-impl BelljarGuest {
+impl VmGuest {
     /// Reads a command's output and its end from `stream`, its limit and its interruption watched:
     /// either ends the connection, and the runner then cancels the run.
     fn output_and_end(
@@ -686,13 +686,13 @@ impl BelljarGuest {
     }
 }
 
-impl Guest for BelljarGuest {
+impl Guest for VmGuest {
     fn check(&mut self) -> Result<GuestReport, Error> {
         let mut stream = self.ask(&Request::Check)?;
         match read_answer(&mut stream) {
             Ok(Some(Answer::Checked { build, mounts })) => Ok(GuestReport {
                 build,
-                // belljar gives a world no network device at all.
+                // poet-vm gives a world no network device at all.
                 interfaces: vec![],
                 mounts: mounts
                     .into_iter()
@@ -810,7 +810,7 @@ impl Guest for BelljarGuest {
         let watch = CommandWatch::start(&command.limits(), move || {
             let _ = connection.shutdown(Shutdown::Both);
         });
-        Ok(Box::new(BelljarClone {
+        Ok(Box::new(VmClone {
             service,
             stream,
             watch,

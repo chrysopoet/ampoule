@@ -16,22 +16,18 @@ workspace = true
 testkit = []
 
 [dependencies]
-poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
+poet-sandbox = { version = "0.3.0", path = "../poet-sandbox" }
 poet-vm-image.workspace = true
 poet-vm-layer.workspace = true
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 serde_json.workspace = true
-sha2 = { version = "0.11", default-features = false }
+sha2.workspace = true
 tar = { version = "0.4", default-features = false }
-toml = { version = "0.8", default-features = false, features = ["parse"] }
+toml.workspace = true
 
 [dev-dependencies]
-poet-sandbox-image = { version = "0.2.1", path = "../poet-sandbox-image" }
-poet-sandbox-packs = { version = "0.2.1", path = ".", features = ["testkit"] }
+poet-sandbox-image = { version = "0.3.0", path = "../poet-sandbox-image" }
+poet-sandbox-packs = { version = "0.3.0", path = ".", features = ["testkit"] }
 poet-vm-testkit.workspace = true
 proptest = { version = "1", default-features = false, features = ["std"] }
-tempfile = "3"
-
-[[example]]
-name = "fresh-policy"
-path = "measurements/fresh-policy/main.rs"
+tempfile.workspace = true

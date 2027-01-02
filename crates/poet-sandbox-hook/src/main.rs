@@ -5,13 +5,13 @@ use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
-use poet_sandbox_hook::host::System;
+use poet_sandbox_hook::host::{run_cli, CliRun, System};
 use poet_sandbox_hook::install::{plan_install, plan_uninstall, InstallPlan};
 use poet_sandbox_hook::mcp::{serve, McpConfig};
 use poet_sandbox_hook::{
-    decide, default_data_dir, find_program, hook_answer, join_command_args, parse_hook_input,
-    report_json, report_text, resolve_command_target, resolve_leading_cd, run, schema, Config,
-    Error, RunRequest, Stream, TargetResolution, Verdict, CONFIG_FILE, EXIT_SANDBOX_FAILED,
+    decide, default_data_dir, hook_answer, join_command_args, parse_hook_input, report_json,
+    report_text, resolve_command_target, resolve_leading_cd, schema, Config, Error,
+    TargetResolution, Verdict, CONFIG_FILE, EXIT_SANDBOX_FAILED,
 };
 use serde_json::json;
 
@@ -37,7 +37,7 @@ Commands:
       Installs `poet-sandbox-hook hook` as a Bash PreToolUse hook in an agent's JSON settings file and
       writes a default `.poet-sandbox/hook.toml` if missing. Preserves all unrelated settings and hooks.
   uninstall [--settings FILE] [--project DIR] [--dry-run] [--json]
-      Removes `poet-sandbox-hook` (and legacy `ampoule-hook`) entries from an agent's JSON settings file.
+      Removes `poet-sandbox-hook` entries from an agent's JSON settings file.
   mcp [--dir DIR] [--no-seed] [--no-condense]
       Runs a Model Context Protocol (MCP) JSON-RPC 2.0 stdio server exposing `sandbox_exec`,
       `sandbox_status` and `sandbox_read_patch` for local and remote coding agents.
@@ -112,17 +112,7 @@ fn sibling_sandbox() -> Option<PathBuf> {
 }
 
 fn system() -> System {
-    let sandbox = std::env::var_os("POET_SANDBOX_HOOK_BIN")
-        .filter(|v| !v.is_empty() && v != "off")
-        .map(PathBuf::from)
-        .or_else(sibling_sandbox)
-        .or_else(|| find_program(&[], "poet-sandbox"))
-        .unwrap_or_else(|| PathBuf::from("poet-sandbox"));
-    System {
-        sandbox,
-        condenser: find_program(&["POET_SANDBOX_HOOK_FILTER"], "poet-filter")
-            .or_else(|| find_program(&[], "condenser")),
-    }
+    System::discover(sibling_sandbox())
 }
 
 fn data_dir() -> Result<PathBuf, Error> {
@@ -214,7 +204,6 @@ fn hook_command(args: &[String]) -> ExitCode {
         .or_else(|| call.as_ref().and_then(|c| find_repo_config(&c.cwd)))
         .or_else(|| {
             std::env::var_os("POET_SANDBOX_PROJECT_DIR")
-                .or_else(|| std::env::var_os("CLAUDE_PROJECT_DIR"))
                 .and_then(|d| find_repo_config(Path::new(&d)))
         })
         .or_else(|| original_cwd.as_deref().and_then(find_repo_config))
@@ -346,35 +335,20 @@ fn run_command(args: &[String]) -> ExitCode {
     let Some(command) = command else {
         return fail(Error::Usage("a command line is needed after --".into()));
     };
-    let dir = match dir
-        .map_or_else(std::env::current_dir, Ok)
-        .and_then(std::fs::canonicalize)
-    {
-        Ok(d) => d,
-        Err(e) => return fail(Error::Usage(format!("the folder cannot be used: {e}"))),
-    };
-    let data_dir = match data_dir() {
-        Ok(d) => d,
-        Err(e) => return fail(e),
-    };
     let system = system();
-    let request = RunRequest {
-        dir,
-        command,
-        data_dir,
-        condense: !json && !no_condense && system.condenser.is_some(),
-        use_seeds,
-        allow_hosts,
-        zero_config: !require_policy,
-    };
-    let report = run(&system, &request, &mut |stream, text| {
-        if json || stream == Stream::Stderr {
-            eprint!("{text}");
-        } else {
-            print!("{text}");
-            let _ = io::stdout().flush();
-        }
-    });
+    let report = run_cli(
+        &system,
+        CliRun {
+            dir,
+            command,
+            data_dir: None,
+            allow_hosts,
+            use_seeds,
+            no_condense,
+            require_policy,
+            as_json: json,
+        },
+    );
     match report {
         Ok(report) => {
             if let Some(text) = &report.condensed {
@@ -471,7 +445,7 @@ fn install_command(args: &[String]) -> ExitCode {
         }
     };
     let settings_path =
-        settings_path.unwrap_or_else(|| project.join(".claude").join("settings.local.json"));
+        settings_path.unwrap_or_else(|| project.join(".agent").join("settings.json"));
     let config_path = config_path.unwrap_or_else(|| project.join(CONFIG_FILE));
     let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("poet-sandbox-hook"));
     let existing_settings = match read_optional_string(&settings_path) {
@@ -569,7 +543,7 @@ fn uninstall_command(args: &[String]) -> ExitCode {
         }
     };
     let settings_path =
-        settings_path.unwrap_or_else(|| project.join(".claude").join("settings.local.json"));
+        settings_path.unwrap_or_else(|| project.join(".agent").join("settings.json"));
     let existing_settings = match read_optional_string(&settings_path) {
         Ok(s) => s,
         Err(e) => return report_install_error(as_json, e),
@@ -628,7 +602,7 @@ fn mcp_command(args: &[String]) -> ExitCode {
         default_dir,
         data_dir,
         use_seeds,
-        condense: !no_condense && system.condenser.is_some(),
+        condense: !no_condense && system.filter.is_some(),
     };
     let stdin = io::stdin();
     let stdout = io::stdout();

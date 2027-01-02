@@ -1,18 +1,18 @@
-//! The real system adapter of [`Host`]: `git`, `poet-sandbox`, optional `condenser` and the filesystem.
+//! The real system adapter of [`Host`]: `git`, `poet-sandbox`, optional `poet-filter` and the filesystem.
 //!
 //! Reads `poet-sandbox --json` output and translates it into domain events without embedding policy or
 //! seed rules.
 
 use std::collections::BTreeSet;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde_json::{json, Value};
 
 use crate::{
-    filter_patch, Counts, Error, Exit, Finished, Host, PolicyState, Seed, SeedRequest,
-    SessionEvent, SessionRequest, Stream,
+    default_data_dir, filter_patch, find_program, run, Counts, Error, Exit, Finished, Host,
+    PolicyState, RunReport, RunRequest, Seed, SeedRequest, SessionEvent, SessionRequest, Stream,
 };
 
 /// The real host system adapter.
@@ -20,11 +20,76 @@ use crate::{
 pub struct System {
     /// Path to the `poet-sandbox` executable.
     pub sandbox: PathBuf,
-    /// Path to the optional `condenser` executable, or `None` to leave output unmodified.
-    pub condenser: Option<PathBuf>,
+    /// Path to the optional `poet-filter` executable, or `None` to leave output unmodified.
+    pub filter: Option<PathBuf>,
+}
+
+/// Options for running a command from a CLI entrypoint (`poet-sandbox exec` or
+/// `poet-sandbox-hook run`).
+#[derive(Debug, Clone)]
+pub struct CliRun {
+    /// Working directory inside a Git repository (defaults to current working directory).
+    pub dir: Option<PathBuf>,
+    /// Shell command line to execute via `sh -c`.
+    pub command: String,
+    /// Optional override for patches/receipts storage directory.
+    pub data_dir: Option<PathBuf>,
+    /// Additional outbound hosts allowed for this run.
+    pub allow_hosts: Vec<String>,
+    /// Whether automatic read-only build seeds are enabled.
+    pub use_seeds: bool,
+    /// Disable optional `poet-filter` output condensation.
+    pub no_condense: bool,
+    /// Require an existing workspace policy instead of zero-config offline mode.
+    pub require_policy: bool,
+    /// Whether stdout is reserved for a JSON report (streams child output to stderr).
+    pub as_json: bool,
+}
+
+/// Canonicalizes `opts.dir`, resolves the data directory, and runs `opts.command` on `system`,
+/// streaming output to stdout/stderr (or stderr-only when `opts.as_json` is true).
+pub fn run_cli(system: &System, opts: CliRun) -> Result<RunReport, Error> {
+    let dir = opts
+        .dir
+        .map_or_else(std::env::current_dir, Ok)
+        .and_then(std::fs::canonicalize)
+        .map_err(|e| Error::Usage(format!("the folder cannot be used: {e}")))?;
+    let data_dir = match opts.data_dir {
+        Some(path) => path,
+        None => default_data_dir()?,
+    };
+    let request = RunRequest {
+        dir,
+        command: opts.command,
+        data_dir,
+        condense: !opts.as_json && !opts.no_condense && system.filter.is_some(),
+        use_seeds: opts.use_seeds,
+        allow_hosts: opts.allow_hosts,
+        zero_config: !opts.require_policy,
+    };
+    run(system, &request, &mut |stream, text| {
+        if opts.as_json || stream == Stream::Stderr {
+            let _ = write!(io::stderr(), "{text}");
+        } else {
+            let _ = write!(io::stdout(), "{text}");
+            let _ = io::stdout().flush();
+        }
+    })
 }
 
 impl System {
+    /// Discovers `poet-sandbox` (from `POET_SANDBOX_HOOK_BIN`, `fallback_sandbox`, or `PATH`) and
+    /// optional `poet-filter` (from `POET_SANDBOX_HOOK_FILTER` or `PATH`).
+    pub fn discover(fallback_sandbox: Option<PathBuf>) -> Self {
+        let sandbox = std::env::var_os("POET_SANDBOX_HOOK_BIN")
+            .filter(|v| !v.is_empty() && v != "off")
+            .map(PathBuf::from)
+            .or(fallback_sandbox)
+            .or_else(|| find_program(&[], "poet-sandbox"))
+            .unwrap_or_else(|| PathBuf::from("poet-sandbox"));
+        let filter = find_program(&["POET_SANDBOX_HOOK_FILTER"], "poet-filter");
+        Self { sandbox, filter }
+    }
     fn sandbox_cmd(&self) -> Command {
         let mut command = Command::new(&self.sandbox);
         command.arg("--json");
@@ -263,8 +328,8 @@ impl Host for System {
     }
 
     fn condense(&self, command: &str, output: &str, full: &Path) -> Option<String> {
-        let condenser = self.condenser.as_ref()?;
-        let mut child = Command::new(condenser)
+        let filter = self.filter.as_ref()?;
+        let mut child = Command::new(filter)
             .args(["filter", "--command", command, "--full-output"])
             .arg(full)
             .stdin(Stdio::piped())
@@ -645,7 +710,7 @@ mod tests {
 
         let sys = System {
             sandbox: fake,
-            condenser: None,
+            filter: None,
         };
         assert_eq!(sys.policy(&dir).unwrap(), PolicyState::NoWorkspace);
         assert_eq!(sys.seeds(&dir).unwrap(), Vec::new());

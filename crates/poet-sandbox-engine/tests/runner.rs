@@ -1294,7 +1294,7 @@ fn cold_read_ahead_coalescing_and_layer_metadata_prefix_bounds() {
     assert!(
         ReadAheadRange::layer_metadata(ReadAheadTarget::Image, &bad_magic)
             .unwrap_err()
-            .contains("invalid magic")
+            .contains("not a poet-vm image")
     );
     let truncated = dir.path().join("truncated.img");
     fs::write(&truncated, &raw[..raw.len() - 16]).unwrap();

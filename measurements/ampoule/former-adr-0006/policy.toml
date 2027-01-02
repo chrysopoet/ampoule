@@ -1,7 +1,0 @@
-# former ampoule ADR 0006: the build's policy. Run from the root of ampoule's checkout.
-# The packs are fetched by the host the first time (ADR 0027).
-image_digest = "3aeb9e5a7d0926b4c40f7244c6dd1db940412fc800761d58e62c9d6dfabc2478"
-memory_mib = 2048
-cpus = 2
-toolchains = ["rust@1.100.1", "zig@0.17.1"]
-hosts = []

@@ -21,8 +21,4 @@ poet-proxy.workspace = true
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
-tempfile = "3"
-
-[[example]]
-name = "weigh"
-path = "measurements/weigh/weigh.rs"
+tempfile.workspace = true

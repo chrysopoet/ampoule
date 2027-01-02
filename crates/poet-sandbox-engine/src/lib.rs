@@ -45,7 +45,7 @@ pub use unsupported::PoetVmMachine;
 use poet_sandbox::{Error, TierFeature};
 
 /// The tier's name, as `tier_unsupported` carries it.
-pub const TIER: &str = "belljar";
+pub const TIER: &str = "poet-vm";
 
 /// The same recovery steps for a missing runner at preflight and at spawn.
 pub fn missing_runner(path: &std::path::Path) -> String {

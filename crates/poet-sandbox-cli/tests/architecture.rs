@@ -24,18 +24,17 @@ fn each_crate_inherits_workspace_lints() {
     }
 }
 
-/// The ampoule, sequester, touchmark, spile, carboy and belljar crates each crate may depend on in
-/// its normal `[dependencies]` section. sequester is the supervisor, another product: its core is a
-/// port every crate may use, and its process adapter is taken only where programs are started for
-/// real. touchmark signs records, another product: only the receipt takes it. spile holds
-/// the network rules and the relay, another product: its core is a port every crate may use,
-/// as sequester's is, its relay is taken only by `ampoule-relay`, and its parser of the policy's
-/// network section only by `ampoule-policy`. carboy reads folders, another product: its walk lists
-/// the workspace's folders (ADR 494k), and its image and sidecar are the disks (ADR m8p3), so only
-/// those adapters take it. belljar runs a program in a process VM, another product: only the
-/// machine of the VM sandbox takes it, with carboy's image and layer (ADR nbn5). The form of a
-/// layer's upper folder is one crate, read by the layer workspace and read and written by the
-/// machine.
+/// The poet-sandbox, poet-proc, poet-seal, poet-proxy, poet-workspace and poet-vm crates each crate
+/// may depend on in its normal `[dependencies]` section. `poet-proc` is the supervisor: its core is
+/// a port every crate may use, and its process adapter is taken only where programs are started for
+/// real. `poet-seal` signs records: only the receipt takes it. `poet-proxy` holds the network rules
+/// and the relay: its core is a port every crate may use, its relay is taken only by
+/// `poet-sandbox-relay`, and its parser of the policy's network section only by
+/// `poet-sandbox-policy`. `poet-vm-layer` reads folders (ADR 494k), and `poet-vm-image` /
+/// `poet-vm-erofs` build the disks (ADR m8p3), so only those adapters take them. `poet-vm` runs a
+/// program in a process VM: only the machine of the VM sandbox takes it, with `poet-vm-image` and
+/// `poet-vm-layer` (ADR nbn5). The form of a layer's upper folder is one crate, read by the layer
+/// workspace and read and written by the machine.
 fn allowed(crate_name: &str) -> &'static [&'static str] {
     match crate_name {
         "poet-sandbox-testkit" => &[
@@ -189,7 +188,7 @@ fn normal_dependencies(manifest: &str) -> BTreeSet<String> {
 }
 
 #[test]
-fn every_ampoule_crate_depends_only_on_its_allowed_crates() {
+fn every_poet_sandbox_crate_depends_only_on_its_allowed_crates() {
     let crates_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut checked = 0;
     for entry in fs::read_dir(&crates_dir).expect("read crates/") {
@@ -251,8 +250,8 @@ fn only_the_platform_adapters_have_unsafe_code() {
     }
 }
 
-/// ADR cz6e: the toolchain catalog is gone. Every pack is potion's, built by its installer in the
-/// install world, so no crate, manifest or catalog file of ampoule's own toolchains is left.
+/// ADR cz6e: the standalone toolchain catalog is gone. Every pack is built by `poet-sandbox-packs`
+/// in the install world, so no legacy toolchain catalog crate or folder is left.
 #[test]
 fn no_toolchain_catalog_is_left() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -273,11 +272,11 @@ fn no_toolchain_catalog_is_left() {
     }
 }
 
-/// ADR 494k: ampoule has no walk or tree digest of its own. The workspace's folders are listed by
-/// carboy's walk, so no crate of a walk is left, no manifest names one, and no source writes the
-/// old tree digest's form.
+/// ADR 494k: poet-sandbox has no walk or tree digest of its own. The workspace's folders are listed
+/// by `poet-vm-layer`'s walk, so no crate of a walk is left, no manifest names one, and no source
+/// writes the old tree digest's form.
 #[test]
-fn no_walk_or_tree_digest_of_ampoules_own_is_left() {
+fn no_walk_or_tree_digest_of_sandboxes_own_is_left() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     assert!(!root.join("crates/ampoule-walk").exists());
     let workspace = fs::read_to_string(root.join("Cargo.toml")).expect("read the workspace");
@@ -298,8 +297,8 @@ fn no_walk_or_tree_digest_of_ampoules_own_is_left() {
     }
 }
 
-/// ADR kk9u: the microVM and its guest image are gone. The VM sandbox has one machine, belljar's,
-/// over potion's userland pack, so no guest image, libkrun build, microVM runner, guest agent or
+/// ADR kk9u: the microVM and its guest image are gone. The VM sandbox has one machine (`poet-vm`),
+/// over the userland pack, so no guest image, libkrun build, microVM runner, guest agent or legacy
 /// image adapter is left, and neither the workspace nor a manifest names one.
 #[test]
 fn no_guest_image_or_microvm_is_left() {
@@ -326,9 +325,9 @@ fn no_guest_image_or_microvm_is_left() {
         }
     }
 }
-/// ADR m8p3: a read-only grant or a pack is a carboy image and its sidecar, so ampoule has no erofs
-/// writer of its own: no crate of one is left, no manifest names one, and the lock holds no erofs
-/// library.
+/// ADR m8p3: a read-only grant or a pack is a `poet-vm-image` image and its sidecar, so
+/// poet-sandbox has no erofs writer of its own: no crate of one is left, no manifest names one,
+/// and the lock holds no external erofs library.
 #[test]
 fn no_erofs_writer_is_left() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -347,8 +346,9 @@ fn no_erofs_writer_is_left() {
     assert!(!lock.contains("name = \"rust-fs-erofs\""));
 }
 
-/// ADR ku5f: toolchain packs live inside `crates/ampoule-packs`, external `potion` and `carboy`
-/// dependencies are retired, and no manifest uses `../../` relative sibling path dependencies.
+/// ADR ku5f: toolchain packs live inside `crates/poet-sandbox-packs`, external legacy `potion` and
+/// `carboy` dependencies are retired, and no manifest uses `../../` relative sibling path
+/// dependencies.
 #[test]
 fn no_potion_or_carboy_or_sibling_path_dependencies_are_left() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");

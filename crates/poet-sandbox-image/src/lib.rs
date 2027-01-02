@@ -34,7 +34,7 @@ pub struct LayerWriter;
 /// The version of what this adapter writes for a folder, beside `poet-vm-image`'s format. Raised
 /// whenever the bytes of an image or a sidecar change; a test pins it to the digests of a fixed
 /// folder, and fails until it is raised.
-pub const LAYOUT: u32 = 1;
+pub const LAYOUT: u32 = 2;
 
 /// A folder as the source of a disk: `DirSource`'s walk, with the rules of the port on top. It stops
 /// with an error once `cancel` is set, gives every entry no time and no inode, counts what an image does not

@@ -29,7 +29,7 @@ esac
 repo="https://github.com/astral-sh/python-build-standalone"
 minor="${v%.*}"
 patch="${v##*.}"
-dl="$PWD/.potion-download"
+dl="$PWD/.poet-packs-download"
 rm -rf "$dl"
 mkdir -p "$dl/unpack"
 wget -q -O "$dl/refs" "$repo.git/info/refs?service=git-upload-pack"
@@ -123,7 +123,7 @@ impl Installer for PythonInstaller {
                 "sh".to_string(),
                 "-c".to_string(),
                 SCRIPT.to_string(),
-                "potion-python".to_string(),
+                "poet-packs-python".to_string(),
                 version,
             ],
             hosts: HOSTS.iter().map(|h| h.to_string()).collect(),

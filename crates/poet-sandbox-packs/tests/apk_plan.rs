@@ -36,7 +36,10 @@ fn the_plan_passes_each_boot_file_and_package_with_its_sha256_in_order() {
         let plan = ApkInstaller.plan(VERSION, arch).expect("plans");
         assert_eq!(plan.kind, Kind::Userland);
         assert_eq!(plan.hosts, vec![HOST.to_string()]);
-        assert_eq!(plan.program[..5], ["sh", "-c", SCRIPT, "potion-apk", HELD]);
+        assert_eq!(
+            plan.program[..5],
+            ["sh", "-c", SCRIPT, "poet-packs-apk", HELD]
+        );
         let pinned = |list: &[Package]| -> Vec<String> {
             list.iter()
                 .flat_map(|p| {

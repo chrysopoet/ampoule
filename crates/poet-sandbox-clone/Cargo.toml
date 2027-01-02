@@ -12,31 +12,15 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-poet-sandbox-upper = { version = "0.2.1", path = "../poet-sandbox-upper" }
-poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
+poet-sandbox-upper = { version = "0.3.0", path = "../poet-sandbox-upper" }
+poet-sandbox = { version = "0.3.0", path = "../poet-sandbox" }
 poet-vm-image.workspace = true
 poet-vm-layer.workspace = true
 serde_json.workspace = true
-tempfile = "3"
+tempfile.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc.workspace = true
 
 [dev-dependencies]
-poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }
-
-[[example]]
-name = "apply-go"
-path = "measurements/workspace/apply-go.rs"
-
-[[example]]
-name = "changeset"
-path = "measurements/workspace/changeset.rs"
-
-[[example]]
-name = "workspace"
-path = "measurements/workspace/workspace.rs"
-
-[[example]]
-name = "pinned"
-path = "measurements/workspace/pinned.rs"
+poet-sandbox-testkit = { version = "0.3.0", path = "../poet-sandbox-testkit" }

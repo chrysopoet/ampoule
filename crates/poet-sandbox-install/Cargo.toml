@@ -13,31 +13,15 @@ workspace = true
 
 # The VM sandbox is Unix only, so the adapter that uses it is too.
 [target.'cfg(unix)'.dependencies]
-poet-sandbox-packs = { version = "0.2.1", path = "../poet-sandbox-packs" }
-poet-sandbox-data = { version = "0.2.1", path = "../poet-sandbox-data" }
-poet-sandbox-policy = { version = "0.2.1", path = "../poet-sandbox-policy" }
-poet-sandbox = { version = "0.2.1", path = "../poet-sandbox" }
-poet-sandbox-vm = { version = "0.2.1", path = "../poet-sandbox-vm" }
+poet-sandbox-packs = { version = "0.3.0", path = "../poet-sandbox-packs" }
+poet-sandbox-data = { version = "0.3.0", path = "../poet-sandbox-data" }
+poet-sandbox-policy = { version = "0.3.0", path = "../poet-sandbox-policy" }
+poet-sandbox = { version = "0.3.0", path = "../poet-sandbox" }
+poet-sandbox-vm = { version = "0.3.0", path = "../poet-sandbox-vm" }
 
 [dev-dependencies]
-poet-sandbox-data = { version = "0.2.1", path = "../poet-sandbox-data" }
-poet-sandbox-image = { version = "0.2.1", path = "../poet-sandbox-image" }
-poet-sandbox-testkit = { version = "0.2.1", path = "../poet-sandbox-testkit" }
-poet-sandbox-packs = { version = "0.2.1", path = "../poet-sandbox-packs" }
-tempfile = "3"
-
-[[example]]
-name = "install"
-path = "measurements/installation/install.rs"
-
-[[example]]
-name = "packs"
-path = "measurements/installation/packs.rs"
-
-[[example]]
-name = "install-pair"
-path = "measurements/installation/install-pair.rs"
-
-[[example]]
-name = "first-userland"
-path = "measurements/installation/first-userland.rs"
+poet-sandbox-data = { version = "0.3.0", path = "../poet-sandbox-data" }
+poet-sandbox-image = { version = "0.3.0", path = "../poet-sandbox-image" }
+poet-sandbox-testkit = { version = "0.3.0", path = "../poet-sandbox-testkit" }
+poet-sandbox-packs = { version = "0.3.0", path = "../poet-sandbox-packs" }
+tempfile.workspace = true

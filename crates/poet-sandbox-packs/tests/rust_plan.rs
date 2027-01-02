@@ -17,7 +17,7 @@ fn an_exact_version_gives_a_plan_for_the_rust_distribution_alone() {
     assert_eq!(plan.hosts, vec![HOST.to_string()]);
     assert_eq!(plan.program[0], "sh");
     assert_eq!(plan.program[1], "-c");
-    assert_eq!(plan.program[3], "potion-rust");
+    assert_eq!(plan.program[3], "poet-packs-rust");
     assert_eq!(plan.program[4], "1.100.1");
 }
 

@@ -29,11 +29,11 @@ pub fn take_boot_interval() -> Option<(std::time::Instant, std::time::Instant)> 
 /// The folder a run's workspace is mounted at in the guest, and where its command starts.
 pub const WORKSPACE_GUEST_PATH: &str = "/work";
 /// Where the guest sees poet-sandbox's own folders, such as a layer's. No grant may be under it.
-pub const RESERVED_GUEST_PATH: &str = "/.ampoule";
+pub const RESERVED_GUEST_PATH: &str = "/.poet-sandbox";
 /// Where the guest sees the caller's folder under a layer, read-only.
-const LAYER_LOWER_GUEST_PATH: &str = "/.ampoule/lower";
+const LAYER_LOWER_GUEST_PATH: &str = "/.poet-sandbox/lower";
 /// Where the guest sees a layer's own folder, which it writes.
-const LAYER_GUEST_PATH: &str = "/.ampoule/layer";
+const LAYER_GUEST_PATH: &str = "/.poet-sandbox/layer";
 
 /// The `PATH` of a command, after the `bin` folders of the run's toolchain packs: the
 /// image's own.

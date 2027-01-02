@@ -634,13 +634,13 @@ mod vm {
         let project = home.join("project");
         fs::create_dir_all(project.join(".git")).unwrap();
         fs::write(project.join("notes.txt"), "before").unwrap();
-        // The workspace of the project, made with workroom's own library.
-        let rooms = poet_workspace::Workroom::new(
+        // The workspace of the project, made with poet-workspace's own library.
+        let workspaces = poet_workspace::Workspaces::new(
             poet_workspace_fs::FsRegistry::for_home(&home),
             poet_workspace_fs::FsDirectories,
             home.clone(),
         );
-        rooms.create("anvil", &project, false).unwrap();
+        workspaces.create("anvil", &project, false).unwrap();
         if let Root::Userland = root {
             let source = PathBuf::from(
                 std::env::var("POET_SANDBOX_TEST_TOOLCHAINS")
@@ -888,7 +888,7 @@ mod vm {
             value["outcome"]
         );
         let build = value["receipt"]["checks"]["build"].as_str().unwrap();
-        assert!(build.starts_with("ampoule-belljar "), "{build}");
+        assert!(build.starts_with("poet-sandbox-engine "), "{build}");
         let lock = real
             .home
             .join(".chrysopoet/poet-sandbox/toolchains/root.lock");
@@ -961,7 +961,7 @@ mod vm {
             assert!(stdout.contains(want), "{want} in {stdout}");
         }
         let build = value["receipt"]["checks"]["build"].as_str().unwrap();
-        assert!(build.starts_with("ampoule-belljar "), "{build}");
+        assert!(build.starts_with("poet-sandbox-engine "), "{build}");
         let added = value["changeset"]["added"].as_array().unwrap();
         assert!(
             added
@@ -1059,7 +1059,7 @@ mod vm {
         let value: Json = serde_json::from_slice(&output.stdout).expect("the run's JSON");
         assert_matches("vm_run", &value);
         let build = value["receipt"]["checks"]["build"].as_str().unwrap();
-        assert!(build.starts_with("ampoule-belljar "), "{build}");
+        assert!(build.starts_with("poet-sandbox-engine "), "{build}");
         assert_eq!(value["receipt"]["hosts"], serde_json::json!([]));
         assert_eq!(
             fs::read_to_string(real.project.join("notes.txt")).unwrap(),
@@ -1089,7 +1089,7 @@ mod vm {
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let value: Json = serde_json::from_slice(&output.stdout).unwrap();
         let build = value["receipt"]["checks"]["build"].as_str().unwrap();
-        assert!(build.starts_with("ampoule-belljar "), "{build}");
+        assert!(build.starts_with("poet-sandbox-engine "), "{build}");
     }
 
     /// A real sandbox session through the command: the second command sees the first's
@@ -2606,7 +2606,7 @@ mod receipt {
             "image_digest": "a".repeat(64), "grants": [], "hosts": [], "bindings": [],
             "decisions": poet_sandbox_receipt::boundary_log(&decisions, &key).unwrap(),
             "changeset": {"added": [], "changed": [], "deleted": []},
-            "checks": {"build": "ampoule-belljar 0.1.0", "interfaces": [], "mounts": []},
+            "checks": {"build": "poet-sandbox-engine 0.1.0", "interfaces": [], "mounts": []},
             "ignored": {"added": 0, "changed": 0, "deleted": 0},
             "toolchains": [],
             "ports": [],
@@ -2791,7 +2791,7 @@ mod secret {
         let home = fs::canonicalize(scratch.path()).unwrap();
         let project = home.join("project");
         fs::create_dir_all(project.join(".git")).unwrap();
-        poet_workspace::Workroom::new(
+        poet_workspace::Workspaces::new(
             poet_workspace_fs::FsRegistry::for_home(&home),
             poet_workspace_fs::FsDirectories,
             home.clone(),
@@ -3275,7 +3275,7 @@ mod seed_commands {
         fs::create_dir_all(&home).unwrap();
         fs::create_dir_all(&project).unwrap();
         fs::write(project.join("notes.txt"), "before").unwrap();
-        poet_workspace::Workroom::new(
+        poet_workspace::Workspaces::new(
             poet_workspace_fs::FsRegistry::for_home(&home),
             poet_workspace_fs::FsDirectories,
             home.clone(),
@@ -4305,7 +4305,7 @@ fn fork_swarm_and_session_protocol_match_schema() {
     ]);
     assert_eq!(json_error(&bad_secret, 2), "usage");
     assert!(
-        !home.join("data/workroom").exists(),
+        !home.join(".chrysopoet/workspaces").exists(),
         "invalid swarm/fork flags must fail before initializing workspace storage"
     );
 

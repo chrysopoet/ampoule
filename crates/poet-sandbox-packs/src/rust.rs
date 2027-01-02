@@ -73,7 +73,7 @@ impl Installer for RustInstaller {
                 "sh".to_string(),
                 "-c".to_string(),
                 SCRIPT.to_string(),
-                "potion-rust".to_string(),
+                "poet-packs-rust".to_string(),
                 version,
             ],
             hosts: vec![HOST.to_string()],

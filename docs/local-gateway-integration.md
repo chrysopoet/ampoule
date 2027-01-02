@@ -49,7 +49,7 @@ poet-sandbox exec -- "cargo test --quiet"
    hosts = ["model-gateway.local"]
    ```
 
-2. **Store secrets on the host** (`poet-sandbox secret set GATEWAY_TOKEN`): the guest receives only the fixed placeholder (`ampoule-placeholder-GATEWAY_TOKEN`). `poet-proxy` substitutes the real value on the wire strictly for matching allowed hosts and denies any non-allowlisted host with HTTP `403` (`egress_denied`).
+2. **Store secrets on the host** (`poet-sandbox secret set GATEWAY_TOKEN`): the guest receives only the fixed placeholder (`poet-sandbox-placeholder-GATEWAY_TOKEN`). `poet-proxy` substitutes the real value on the wire strictly for matching allowed hosts and denies any non-allowlisted host with HTTP `403` (`egress_denied`).
 3. **Verify signed receipts** after every run (`poet-sandbox receipt verify <receipt.json>` or `poet_sandbox_receipt::verify`): verifies both the dual signature and the hash-chained network boundary log (`decisions`) without exposing any secret values.
 
 ## Contract Verification

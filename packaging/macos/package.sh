@@ -20,7 +20,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 VERSION=""
 OUT_DIR="$ROOT/dist"
-IDENTITY="${POET_SANDBOX_SIGN_IDENTITY:-${AMPOULE_SIGN_IDENTITY:--}}"
+IDENTITY="${POET_SANDBOX_SIGN_IDENTITY:--}"
 REPO="chrysopoet/sandbox"
 SKIP_BUILD=0
 

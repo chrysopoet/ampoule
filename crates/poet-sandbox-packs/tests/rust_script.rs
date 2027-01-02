@@ -83,7 +83,7 @@ fn run(s: &Setup, arch: &str) -> i32 {
         });
     let path = poet_sandbox_packs::testkit::tools_path(&s.bin, poet_sandbox_packs::rust::TOOLS);
     Command::new("sh")
-        .args(["-c", &script, "potion-rust", "1.101.0"])
+        .args(["-c", &script, "poet-packs-rust", "1.101.0"])
         .current_dir(&s.pack)
         .env("PATH", path)
         .env("FAKE_PATH", std::env::var_os("PATH").unwrap())

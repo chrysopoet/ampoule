@@ -29,7 +29,7 @@ fn the_fake_store_passes_the_store_contract() {
 fn the_fake_store_fails_to_write_a_tree_on_demand() {
     use poet_sandbox_packs::core::{Store, StoreError};
     let store = poet_sandbox_packs::testkit::FakeStore::tree_failing(StoreError::FolderIgnoresCase);
-    let into = std::env::temp_dir().join(format!("potion-fake-tree-{}", std::process::id()));
+    let into = std::env::temp_dir().join(format!("poet-packs-fake-tree-{}", std::process::id()));
     assert_eq!(
         store.write_tree(&[0; 32], &into),
         Err(StoreError::FolderIgnoresCase)

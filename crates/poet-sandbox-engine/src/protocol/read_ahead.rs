@@ -140,56 +140,12 @@ impl ReadAheadRange {
             .metadata()
             .map_err(|error| format!("cannot stat layer image {}: {error}", path.display()))?
             .len();
-        let mut header = [0u8; 256];
+        let mut header = [0u8; poet_vm_image::HEADER_SIZE];
         file.read_exact(&mut header).map_err(|error| {
-            format!(
-                "cannot read 256-byte layer header from {}: {error}",
-                path.display()
-            )
+            format!("cannot read layer header from {}: {error}", path.display())
         })?;
-        if &header[0..8] != b"CARBOYIM" {
-            return Err(format!(
-                "{} is not a layer image (invalid magic)",
-                path.display()
-            ));
-        }
-        let u32_at = |at: usize| {
-            u32::from_le_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
-        };
-        let u64_at = |at: usize| {
-            u64::from_le_bytes([
-                header[at],
-                header[at + 1],
-                header[at + 2],
-                header[at + 3],
-                header[at + 4],
-                header[at + 5],
-                header[at + 6],
-                header[at + 7],
-            ])
-        };
-        let version = u32_at(8);
-        if version != poet_vm_image::VERSION {
-            return Err(format!(
-                "unsupported layer image version {version} in {} (expected {})",
-                path.display(),
-                poet_vm_image::VERSION
-            ));
-        }
-        let count = u64::from(u32_at(16));
-        let numbers = u64::from(u32_at(20));
-        let paths_len = u64_at(24);
-        let slots = u64_at(32);
-        let data_len = u64_at(40);
-        let shared = u64::from(u32_at(136));
-        if shared > poet_vm_image::MAX_SHARED as u64 {
-            return Err(format!(
-                "invalid shared image count {shared} in {}",
-                path.display()
-            ));
-        }
-        let layout = poet_vm_image::Layout::new(count, numbers, paths_len, slots, data_len, shared)
-            .ok_or_else(|| format!("layer header layout overflow in {}", path.display()))?;
+        let layout = poet_vm_image::Layout::from_header(&header)
+            .map_err(|error| format!("invalid layer image {}: {error}", path.display()))?;
         if file_len != layout.total {
             return Err(format!(
                 "layer image {} length {file_len} does not match header total {}",

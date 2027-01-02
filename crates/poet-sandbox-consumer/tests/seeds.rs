@@ -12,7 +12,7 @@ use poet_sandbox_clone::LayerCloner;
 use poet_sandbox_testkit::{FakeEgress, FakeMachine};
 
 /// Where the fake guest sees the layer's upper folder: the sandbox's layer share and its `upper`.
-const UPPER: &str = "/.ampoule/layer/upper";
+const UPPER: &str = "/.poet-sandbox/layer/upper";
 
 fn request(project: &std::path::Path, seeds: Vec<Seed>) -> Request {
     Request {

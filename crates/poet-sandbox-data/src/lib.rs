@@ -43,7 +43,7 @@ pub enum DataError {
     /// The home directory cannot be found.
     NoHome,
     /// poet-workspace refused, or could not do what was asked.
-    Workroom(poet_workspace::Error),
+    Workspace(poet_workspace::Error),
     /// A folder's id in the secret store is not one poet-sandbox wrote. It is refused, so no
     /// item of another folder is read in its place.
     BadStoreId(PathBuf),
@@ -57,7 +57,7 @@ impl DataError {
         match self {
             DataError::NoWorkspace { .. } => "no_workspace",
             DataError::NoHome
-            | DataError::Workroom(_)
+            | DataError::Workspace(_)
             | DataError::BadStoreId(_)
             | DataError::Io(_) => "data",
         }
@@ -71,7 +71,7 @@ impl std::fmt::Display for DataError {
                 write!(f, "{} is not inside a workspace", dir.display())
             }
             DataError::NoHome => write!(f, "the home directory cannot be found"),
-            DataError::Workroom(error) => write!(f, "{error}"),
+            DataError::Workspace(error) => write!(f, "{error}"),
             DataError::BadStoreId(path) => {
                 write!(
                     f,
@@ -89,27 +89,27 @@ impl std::error::Error for DataError {}
 /// The locations of one user's machine: the home directory, and the workspaces in it.
 pub struct Locations {
     home: PathBuf,
-    rooms: poet_workspace::Workroom<FsRegistry, FsDirectories>,
+    workspaces: poet_workspace::Workspaces<FsRegistry, FsDirectories>,
 }
 
 impl Locations {
     /// The locations of the user running the program.
     pub fn here() -> Result<Locations, DataError> {
-        let place = poet_workspace_fs::here().map_err(DataError::Workroom)?;
+        let place = poet_workspace_fs::here().map_err(DataError::Workspace)?;
         Ok(Locations::at(place.real_home.clone(), place.home))
     }
 
     /// The locations of the home directory `home` (its real path), with the workspaces in
     /// `<home>/.chrysopoet`. Tests use it with a folder of their own.
     pub fn at(real_home: PathBuf, home: PathBuf) -> Locations {
-        let rooms = poet_workspace::Workroom::new(
+        let workspaces = poet_workspace::Workspaces::new(
             FsRegistry::for_home(&home),
             FsDirectories,
             real_home.clone(),
         );
         Locations {
             home: real_home,
-            rooms,
+            workspaces,
         }
     }
 
@@ -122,11 +122,11 @@ impl Locations {
     /// [`DataError::NoWorkspace`] when there is none. A workspace is not created here: see
     /// [`Locations::locate_or_create_workspace`] and [`Locations::create_workspace_asking`].
     pub fn workspace_of(&self, dir: &Path) -> Result<Workspace, DataError> {
-        self.rooms.locate(dir).map_err(|error| match error {
+        self.workspaces.locate(dir).map_err(|error| match error {
             poet_workspace::Error::NoWorkspace => DataError::NoWorkspace {
                 dir: dir.to_path_buf(),
             },
-            other => DataError::Workroom(other),
+            other => DataError::Workspace(other),
         })
     }
 
@@ -134,9 +134,9 @@ impl Locations {
     /// (poet-workspace ADR 0003). The flag says whether this call created it.
     pub fn locate_or_create_workspace(&self, dir: &Path) -> Result<(Workspace, bool), DataError> {
         let located = self
-            .rooms
+            .workspaces
             .locate_or_create(dir)
-            .map_err(DataError::Workroom)?;
+            .map_err(DataError::Workspace)?;
         Ok((located.details.workspace, located.created))
     }
 
@@ -150,15 +150,17 @@ impl Locations {
         out: &mut impl io::Write,
     ) -> Result<Workspace, DataError> {
         let choice =
-            poet_workspace_prompt::ask_new_workspace(&self.rooms, dir, None, None, input, out)
+            poet_workspace_prompt::ask_new_workspace(&self.workspaces, dir, None, None, input, out)
                 .map_err(|error| match error {
                     poet_workspace_prompt::AskError::Io(error) => DataError::Io(error),
-                    poet_workspace_prompt::AskError::Workroom(error) => DataError::Workroom(error),
+                    poet_workspace_prompt::AskError::Workspace(error) => {
+                        DataError::Workspace(error)
+                    }
                 })?;
         let details = self
-            .rooms
+            .workspaces
             .create(&choice.name, &choice.dir, false)
-            .map_err(DataError::Workroom)?;
+            .map_err(DataError::Workspace)?;
         Ok(details.workspace)
     }
 
@@ -166,10 +168,10 @@ impl Locations {
     /// directory is never touched. A held workspace is refused. For a caller that made a workspace
     /// only for one run, such as an install, and leaves none behind.
     pub fn delete_workspace(&self, workspace: &Workspace) -> Result<(), DataError> {
-        self.rooms
+        self.workspaces
             .delete(workspace.name.as_str())
             .map(|_| ())
-            .map_err(DataError::Workroom)
+            .map_err(DataError::Workspace)
     }
 
     fn product() -> Product {
@@ -179,24 +181,24 @@ impl Locations {
     /// Holds the workspace for this product while the hold lives: `rename` and `delete` of the
     /// workspace are refused meanwhile.
     pub fn hold(&self, workspace: &Workspace) -> Result<Hold, DataError> {
-        self.rooms
+        self.workspaces
             .hold(&workspace.name, &Self::product())
-            .map_err(DataError::Workroom)
+            .map_err(DataError::Workspace)
     }
 
     /// The folder of this product in the workspace, made for its owner only when first asked for.
     pub fn product_dir(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
-        self.rooms
+        self.workspaces
             .data_dir(&workspace.name, &Self::product())
-            .map_err(DataError::Workroom)
+            .map_err(DataError::Workspace)
     }
 
     /// Resolve a policy without creating the product folder.
     pub fn policy_location(&self, workspace: &Workspace) -> Result<PathBuf, DataError> {
         let details = self
-            .rooms
+            .workspaces
             .show(workspace.name.as_str())
-            .map_err(DataError::Workroom)?;
+            .map_err(DataError::Workspace)?;
         Ok(details.folder.join(PRODUCT).join(POLICY_FILE))
     }
 
